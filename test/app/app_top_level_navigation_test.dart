@@ -1,7 +1,9 @@
+import 'dart:io';
 import 'dart:ui' show Tristate;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/app/app_top_level_transition.dart';
@@ -10,6 +12,8 @@ import 'package:mg_read/features/discovery/presentation/search_page.dart';
 import 'package:mg_read/features/library/presentation/library_page.dart';
 import 'package:mg_read/features/library/presentation/private_library_page.dart';
 import 'package:mg_read/features/import_export/presentation/import_export_page.dart';
+import 'package:mg_read/features/media/application/source_video_cache.dart';
+import 'package:mg_read/features/media/presentation/source_video_downloads_page.dart';
 import 'package:mg_read/features/profile/presentation/profile_page.dart';
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
 
@@ -129,6 +133,41 @@ void main() {
 
     expect(find.byType(PrivateLibraryPage), findsOneWidget);
     expect(find.descendant(of: find.byKey(const Key('app-nav-home')), matching: find.byIcon(Icons.visibility_off_rounded)), findsOneWidget);
+  });
+
+  testWidgets('opens video downloads directly from the My page header and returns', (WidgetTester tester) async {
+    final settings = await createTestAppSettings();
+    addTearDown(settings.close);
+    final cache = (await tester.runAsync(() async {
+      final support = await Directory.systemTemp.createTemp('mgread-profile-video-downloads-');
+      final cache = SourceVideoCache(supportDirectory: () async => support);
+      addTearDown(() async {
+        cache.dispose();
+        await support.delete(recursive: true);
+      });
+      await cache.ready;
+      return cache;
+    }))!;
+    final app = testMgReadApp(settings) as ProviderScope;
+    await tester.pumpWidget(
+      ProviderScope(overrides: [...app.overrides, sourceVideoCacheProvider.overrideWithValue(cache)], child: app.child),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('app-nav-profile')));
+    await tester.pumpAndSettle();
+    final shortcut = find.descendant(of: find.byType(ProfileTopBar), matching: find.byKey(const Key('profile-video-downloads')));
+    expect(tester.getCenter(shortcut).dx, greaterThan(tester.getCenter(find.byKey(const Key('theme-mode-toggle'))).dx));
+    await tester.tap(shortcut);
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SourceVideoDownloadsPage), findsOneWidget);
+    expect(find.text('暂无下载的视频'), findsOneWidget);
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(shortcut, findsOneWidget);
   });
 
   testWidgets('opens import export from My and returns through the secondary route', (WidgetTester tester) async {

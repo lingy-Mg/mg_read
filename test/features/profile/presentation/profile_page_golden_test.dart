@@ -53,7 +53,7 @@ Widget _host({required ThemeMode themeMode}) {
         child: TvModeScope(enabled: false, onChanged: (_) {}, child: child ?? const SizedBox.shrink()),
       );
     },
-    home: ProfilePage(appVersion: '1.2.0', onToggleTheme: () {}),
+    home: ProfilePage(appVersion: '1.2.0', onToggleTheme: () {}, onVideoDownloadsRequested: () {}),
   );
 }
 

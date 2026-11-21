@@ -375,6 +375,7 @@ class ProfileRoute extends GoRouteData with $ProfileRoute {
             onPluginCacheRequested: () {
               const PluginCacheRoute().push(context);
             },
+            onVideoDownloadsRequested: () => _openVideoDownloads(context),
             onImportExportRequested: () {
               const ImportExportRoute().push(context);
             },
@@ -569,17 +570,17 @@ class PluginCacheRoute extends GoRouteData with $PluginCacheRoute {
   Widget build(BuildContext context, GoRouterState state) {
     return CacheManagementPage(
       onBackRequested: () => _returnToProfile(context),
-      onVideoDownloadsRequested: () {
-        Navigator.of(
-          context,
-        ).push<void>(MaterialPageRoute<void>(builder: (_) => const SourceVideoDownloadsPage(onPlay: openCachedSourceVideoPlayer)));
-      },
+      onVideoDownloadsRequested: () => _openVideoDownloads(context),
       onDestinationRequested: (AppNavigationDestination destination) {
         _goToDestination(context, destination);
       },
     );
   }
 }
+
+Future<void> _openVideoDownloads(BuildContext context) => Navigator.of(
+  context,
+).push<void>(MaterialPageRoute<void>(builder: (_) => const SourceVideoDownloadsPage(onPlay: openCachedSourceVideoPlayer)));
 
 /// Selective local import/export reached from profile settings.
 class ImportExportRoute extends GoRouteData with $ImportExportRoute {
