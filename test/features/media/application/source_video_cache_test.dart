@@ -40,11 +40,13 @@ void main() {
       await request.response.close();
     });
     final uri = Uri.http('127.0.0.1:${server.port}', '/episode.mp4', {'token': 'transient-test-url'});
+    final cover = Uint8List.fromList([12, 46, 51, 230]);
     var resolutions = 0;
     Future<SourceVideoCacheEntry> download(SourceVideoCacheKey key) => cache.download(
       key: key,
       title: 'Series',
       episodeTitle: 'First/episode',
+      coverBytes: cover,
       resolve: () async {
         resolutions++;
         return VideoEpisode(
@@ -81,6 +83,7 @@ void main() {
     addTearDown(reopened.dispose);
     await reopened.ready;
     expect(reopened.entries.single.key, _first);
+    expect(await reopened.entries.single.coverFile!.readAsBytes(), cover);
     final saved = await reopened.withExportFile(_first, (file, name, mimeType) async {
       expect(name, 'Series - First_episode.mp4');
       expect(mimeType, 'video/mp4');

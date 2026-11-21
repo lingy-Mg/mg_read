@@ -1,5 +1,5 @@
-/// Presents app-scoped video downloads and forwards file export through a
-/// manager lease. Player actions capture the selected episode by identity.
+/// Presents app-scoped video downloads with offline playback as the primary
+/// action. Player actions capture the selected episode by identity.
 library;
 
 import 'dart:async';
@@ -14,9 +14,12 @@ import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
 import 'package:mg_read/features/media/application/source_video_cache.dart';
 import 'package:mg_read/features/media/application/source_video_data_source.dart';
+import 'package:mg_read/features/media/application/source_video_download_cover.dart';
 import 'package:mg_read/features/media/application/source_video_export.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
+import 'package:mg_read/shared/presentation/widgets/app_cover_image.dart';
 import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
+import 'package:mg_read/shared/presentation/widgets/async_book_cover_loader.dart';
 
 typedef SourceVideoDownloadPlay = Future<void> Function(BuildContext context, SourceVideoCacheEntry entry);
 
@@ -29,6 +32,7 @@ Future<void> showSourceVideoDownloadActions(
   required String title,
   required String episodeTitle,
   required Future<VideoEpisode> Function() resolve,
+  List<int>? coverBytes,
   SourceVideoDownloadPlay? onPlay,
 }) async {
   try {
@@ -78,7 +82,9 @@ Future<void> showSourceVideoDownloadActions(
   if (!context.mounted || action == null) return;
   switch (action) {
     case _CurrentVideoAction.download:
-      unawaited(_startDownload(context, cache, key: key, title: title, episodeTitle: episodeTitle, resolve: resolve));
+      unawaited(
+        _startDownload(context, cache, key: key, title: title, episodeTitle: episodeTitle, coverBytes: coverBytes, resolve: resolve),
+      );
       _showMessage(context, '已加入视频下载。');
     case _CurrentVideoAction.downloads:
       await _openDownloads(context, onPlay);
@@ -108,7 +114,6 @@ final class _SourceVideoDownloadsPageState extends ConsumerState<SourceVideoDown
     final cache = ref.watch(sourceVideoCacheProvider);
     return MotionScaffold(
       body: SafeArea(
-        bottom: false,
         child: AppSecondaryPageContent(
           child: Column(
             children: [
@@ -135,80 +140,37 @@ final class _SourceVideoDownloadsPageState extends ConsumerState<SourceVideoDown
   Widget _buildList(SourceVideoCache cache) {
     final entries = cache.entries;
     if (entries.isEmpty) {
-      return const Center(
-        child: Padding(
-          padding: EdgeInsets.all(AppSpacing.section),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.download_outlined, size: 40),
-              SizedBox(height: AppSpacing.regular),
-              Text('暂无下载的视频'),
-              SizedBox(height: AppSpacing.compact),
-              Text('在播放器内选择「下载缓存」即可下载当前选集。', textAlign: TextAlign.center),
-            ],
-          ),
-        ),
-      );
+      return const _EmptyDownloads();
     }
+    final completedEntries = entries.where((entry) => entry.status == SourceVideoCacheStatus.completed).toList();
+    final totalBytes = completedEntries.fold(0, (total, entry) => total + entry.receivedBytes);
+    final ordered = [...entries.where((entry) => entry.status != SourceVideoCacheStatus.completed), ...completedEntries];
     return ListView.separated(
-      padding: EdgeInsets.fromLTRB(
+      padding: const EdgeInsets.fromLTRB(
         AppDetailMetrics.horizontalPadding,
         AppSpacing.regular,
         AppDetailMetrics.horizontalPadding,
-        MediaQuery.paddingOf(context).bottom + AppSpacing.section,
+        AppSpacing.section,
       ),
-      itemCount: entries.length,
-      separatorBuilder: (_, _) => const Divider(height: AppSpacing.section),
+      itemCount: ordered.length + 1,
+      separatorBuilder: (_, _) => const SizedBox(height: AppSpacing.regular),
       itemBuilder: (context, index) {
-        final entry = entries[index];
+        if (index == 0) return _DownloadSummary(completed: completedEntries.length, totalBytes: totalBytes);
+        final entry = ordered[index - 1];
         final completed = entry.status == SourceVideoCacheStatus.completed;
         final failed = entry.status == SourceVideoCacheStatus.failed;
         final play = widget.onPlay;
         final exporting = _exporting == entry.key;
-        return Column(
+        return _DownloadCard(
           key: ValueKey(entry.key),
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(entry.title, style: Theme.of(context).textTheme.titleMedium, maxLines: 2, overflow: TextOverflow.ellipsis),
-            if (entry.episodeTitle.isNotEmpty && entry.episodeTitle != entry.title)
-              Text(entry.episodeTitle, maxLines: 2, overflow: TextOverflow.ellipsis),
-            const SizedBox(height: AppSpacing.compact),
-            _DownloadStatus(entry: entry),
-            Wrap(
-              spacing: AppSpacing.compact,
-              children: [
-                if (completed && play != null)
-                  TextButton.icon(
-                    icon: const Icon(Icons.play_arrow_rounded),
-                    label: Text(_openingPlayer == entry.key ? '正在打开' : '离线播放'),
-                    onPressed: _openingPlayer == null ? () => _play(play, entry) : null,
-                  ),
-                if (completed && canExportSourceVideo)
-                  TextButton.icon(
-                    icon: const Icon(Icons.file_upload_outlined),
-                    label: Text(exporting ? '正在导出' : '导出视频'),
-                    onPressed: _exporting == null ? () => _export(cache, entry.key) : null,
-                  ),
-                if (failed)
-                  TextButton.icon(
-                    icon: const Icon(Icons.refresh_rounded),
-                    label: const Text('重试下载'),
-                    onPressed: () => _retry(cache, entry),
-                  ),
-                TextButton(
-                  onPressed: exporting ? null : () => _remove(cache, entry),
-                  child: Text(
-                    completed
-                        ? '删除缓存'
-                        : failed
-                        ? '移除任务'
-                        : '取消下载',
-                  ),
-                ),
-              ],
-            ),
-          ],
+          entry: entry,
+          canPlay: completed && play != null,
+          opening: _openingPlayer == entry.key,
+          exporting: exporting,
+          onPlay: completed && play != null && _openingPlayer == null ? () => _play(play, entry) : null,
+          onExport: completed && canExportSourceVideo && _exporting == null ? () => _export(cache, entry.key) : null,
+          onRetry: failed ? () => _retry(cache, entry) : null,
+          onRemove: exporting ? null : () => _remove(cache, entry),
         );
       },
     );
@@ -227,6 +189,7 @@ final class _SourceVideoDownloadsPageState extends ConsumerState<SourceVideoDown
       key: key,
       title: entry.title,
       episodeTitle: entry.episodeTitle,
+      coverBytes: entry.coverBytes,
       resolve: () => dataSource.resolveDownloadEpisode(key.contentId, groupId: key.groupId, episodeId: key.episodeId),
     );
   }
@@ -283,6 +246,214 @@ final class _SourceVideoDownloadsPageState extends ConsumerState<SourceVideoDown
   }
 }
 
+final class _EmptyDownloads extends StatelessWidget {
+  const _EmptyDownloads();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = AppThemeTokens.of(context);
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(AppSpacing.section),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(color: tokens.accentSoft, shape: BoxShape.circle),
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.regular),
+                child: Icon(Icons.download_rounded, size: 32, color: tokens.accent),
+              ),
+            ),
+            const SizedBox(height: AppSpacing.regular),
+            Text('暂无下载的视频', style: theme.textTheme.titleMedium, textAlign: TextAlign.center),
+            const SizedBox(height: AppSpacing.compact),
+            Text(
+              '在播放器内选择「下载缓存」即可下载当前选集。',
+              style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+final class _DownloadSummary extends StatelessWidget {
+  const _DownloadSummary({required this.completed, required this.totalBytes});
+
+  final int completed;
+  final int totalBytes;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.unit),
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        spacing: AppSpacing.regular,
+        runSpacing: AppSpacing.unit,
+        children: [
+          Text('$completed 集已下载', style: theme.textTheme.labelLarge),
+          if (completed > 0)
+            Text('占用 ${_formatBytes(totalBytes)}', style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+        ],
+      ),
+    );
+  }
+}
+
+enum _DownloadCardAction { export, remove }
+
+final class _DownloadCard extends StatelessWidget {
+  const _DownloadCard({
+    required this.entry,
+    required this.canPlay,
+    required this.opening,
+    required this.exporting,
+    required this.onPlay,
+    required this.onExport,
+    required this.onRetry,
+    required this.onRemove,
+    super.key,
+  });
+
+  final SourceVideoCacheEntry entry;
+  final bool canPlay;
+  final bool opening;
+  final bool exporting;
+  final VoidCallback? onPlay;
+  final VoidCallback? onExport;
+  final VoidCallback? onRetry;
+  final VoidCallback? onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = AppThemeTokens.of(context);
+    final completed = entry.status == SourceVideoCacheStatus.completed;
+    final managed = completed || onRetry != null;
+    final subtitle = entry.episodeTitle.trim().replaceFirst(RegExp('^(?:播放\\s*)?${RegExp.escape(entry.title)}(?=\\s*第)'), '').trim();
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: tokens.surface,
+        border: Border.all(color: tokens.divider),
+        borderRadius: AppRadii.card,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.regular),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _DownloadCover(entry: entry),
+            const SizedBox(width: AppSpacing.regular),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    entry.title,
+                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (subtitle.isNotEmpty && subtitle != entry.title) ...[
+                    const SizedBox(height: AppSpacing.unit),
+                    Text(
+                      subtitle,
+                      style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ],
+                  const SizedBox(height: AppSpacing.compact),
+                  _DownloadStatus(entry: entry),
+                  const SizedBox(height: AppSpacing.unit),
+                  Wrap(
+                    spacing: AppSpacing.compact,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (canPlay)
+                        FilledButton.icon(
+                          icon: const Icon(Icons.play_arrow_rounded),
+                          label: Text(opening ? '正在打开' : '离线播放'),
+                          onPressed: onPlay,
+                        ),
+                      if (onRetry != null)
+                        FilledButton.tonalIcon(icon: const Icon(Icons.refresh_rounded), label: const Text('重试下载'), onPressed: onRetry),
+                      if (managed)
+                        MotionPopupMenuSurface(
+                          child: PopupMenuButton<_DownloadCardAction>(
+                            tooltip: '更多操作',
+                            icon: const Icon(Icons.more_horiz_rounded),
+                            popUpAnimationStyle: AppMotion.overlayStyle(context),
+                            enabled: !exporting,
+                            onSelected: (action) => switch (action) {
+                              _DownloadCardAction.export => onExport?.call(),
+                              _DownloadCardAction.remove => onRemove?.call(),
+                            },
+                            itemBuilder: (context) => [
+                              if (completed && canExportSourceVideo)
+                                PopupMenuItem(value: _DownloadCardAction.export, enabled: onExport != null, child: const Text('导出视频')),
+                              PopupMenuItem(
+                                value: _DownloadCardAction.remove,
+                                child: Text(completed ? '删除缓存' : '移除任务', style: TextStyle(color: theme.colorScheme.error)),
+                              ),
+                            ],
+                          ),
+                        )
+                      else
+                        TextButton(onPressed: onRemove, child: const Text('取消下载')),
+                      if (exporting) const Text('正在导出…'),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+final class _DownloadCover extends ConsumerWidget {
+  const _DownloadCover({required this.entry});
+
+  final SourceVideoCacheEntry entry;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final tokens = AppThemeTokens.of(context);
+    final file = entry.coverFile;
+    final remote = file == null && entry.coverBytes == null
+        ? ref.watch(sourceVideoDownloadCoverProvider((pluginId: entry.key.pluginId, contentId: entry.key.contentId)))
+        : null;
+    final bytes = entry.coverBytes ?? remote?.value;
+    final ImageProvider? image = switch ((file, bytes)) {
+      (final file?, _) => FileImage(file),
+      (_, final bytes?) when bytes.isNotEmpty => MemoryImage(normalizeBookCoverBytes(bytes)),
+      _ => null,
+    };
+    return ClipRRect(
+      borderRadius: AppRadii.control,
+      child: AppCoverImage(
+        image: image == null ? null : ResizeImage.resizeIfNeeded((80 * MediaQuery.devicePixelRatioOf(context)).round(), null, image),
+        label: '${entry.title} 的封面',
+        width: 80,
+        height: 114,
+        placeholder: ColoredBox(
+          color: tokens.mutedSurface,
+          child: Center(child: Icon(Icons.movie_outlined, color: tokens.mutedText)),
+        ),
+      ),
+    );
+  }
+}
+
 final class _DownloadStatus extends StatelessWidget {
   const _DownloadStatus({required this.entry});
 
@@ -295,7 +466,7 @@ final class _DownloadStatus extends StatelessWidget {
     final status = switch (entry.status) {
       SourceVideoCacheStatus.queued => '等待下载',
       SourceVideoCacheStatus.downloading => progress == null ? '下载中 · $received' : '下载中 · ${(progress * 100).floor()}% · $received',
-      SourceVideoCacheStatus.completed => '已缓存 · $received',
+      SourceVideoCacheStatus.completed => '已下载 · $received',
       SourceVideoCacheStatus.failed => entry.error ?? '下载失败，请重试。',
     };
     final colors = Theme.of(context).colorScheme;
@@ -324,9 +495,10 @@ Future<void> _startDownload(
   required String title,
   required String episodeTitle,
   required Future<VideoEpisode> Function() resolve,
+  List<int>? coverBytes,
 }) async {
   try {
-    await cache.download(key: key, title: title, episodeTitle: episodeTitle, resolve: resolve);
+    await cache.download(key: key, title: title, episodeTitle: episodeTitle, coverBytes: coverBytes, resolve: resolve);
   } on SourceVideoCacheException catch (error) {
     if (context.mounted) _showMessage(context, error.message);
   } on Object {

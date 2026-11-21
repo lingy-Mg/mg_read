@@ -1,6 +1,7 @@
 /// App-scoped offline video downloads, keyed by the full source episode identity.
 /// A download is discoverable only after its media and manifest are published
 /// together. URLs, headers, and resolution callbacks are never written to disk.
+/// An optional poster is stored alongside the episode; poster IO is best-effort.
 library;
 
 import 'dart:async';
@@ -14,6 +15,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mg_read_video_player/mg_read_video_player.dart';
 import 'package:path_provider/path_provider.dart';
 
+import '../../../core/content_limits.dart';
 import '../../network_proxy/application/flutter_network_proxy_manager.dart';
 import '../../network_proxy/application/network_proxy_settings.dart';
 import '../data/source_video_transfer.dart';
@@ -40,6 +42,8 @@ final class SourceVideoCacheEntry {
     this.receivedBytes = 0,
     this.totalBytes,
     this.error,
+    this.coverBytes,
+    this.coverFile,
     this._mediaName,
     this._mimeType,
   });
@@ -52,6 +56,8 @@ final class SourceVideoCacheEntry {
   final int receivedBytes;
   final int? totalBytes;
   final String? error;
+  final Uint8List? coverBytes;
+  final File? coverFile;
   final String? _mediaName;
   final String? _mimeType;
 
@@ -121,6 +127,7 @@ final class SourceVideoCache extends ChangeNotifier {
     required String title,
     required String episodeTitle,
     required Future<VideoEpisode> Function() resolve,
+    List<int>? coverBytes,
     Future<HttpClient> Function()? createClient,
   }) async {
     await ready;
@@ -149,6 +156,9 @@ final class SourceVideoCache extends ChangeNotifier {
         episodeTitle: episodeTitle,
         status: SourceVideoCacheStatus.queued,
         updatedAt: DateTime.now(),
+        coverBytes: coverBytes == null || coverBytes.isEmpty || coverBytes.length > ContentLimits.coverBytes
+            ? null
+            : Uint8List.fromList(coverBytes).asUnmodifiableView(),
       ),
       resolve: resolve,
       createClient: createClient ?? _createClient,
@@ -282,6 +292,8 @@ final class SourceVideoCache extends ChangeNotifier {
       }
       final length = await File(_child(directory.path, mediaName)).length();
       if (length <= 0) throw const SourceVideoCacheException('下载的视频文件为空。');
+      final target = _directoryFor(key);
+      final hasCover = await _writeCover(directory, job.entry.coverBytes);
       result = SourceVideoCacheEntry._(
         key: key,
         title: job.entry.title,
@@ -292,9 +304,9 @@ final class SourceVideoCache extends ChangeNotifier {
         totalBytes: length,
         mediaName: mediaName,
         mimeType: transferred.mimeType,
+        coverFile: hasCover ? _coverFile(target) : null,
       );
       await _writeManifest(directory, result);
-      final target = _directoryFor(key);
       // A previous download without a valid manifest is absent from the index.
       // Keep it during initialization, and replace it only on an explicit retry.
       await _retire(target);
@@ -368,11 +380,34 @@ final class SourceVideoCache extends ChangeNotifier {
         status: SourceVideoCacheStatus.failed,
         updatedAt: entry.updatedAt,
         error: _missingFile.message,
+        coverFile: entry.coverFile,
       ),
     );
   }
 
   static SourceVideoCacheEntry _failed(_DownloadJob job, String message) => job.withStatus(SourceVideoCacheStatus.failed, error: message);
+
+  static File _coverFile(Directory directory) => File(_child(directory.path, 'cover'));
+
+  static Future<bool> _writeCover(Directory directory, Uint8List? bytes) async {
+    if (bytes == null) return false;
+    try {
+      await _coverFile(directory).writeAsBytes(bytes, flush: true);
+      return true;
+    } on FileSystemException {
+      return false;
+    }
+  }
+
+  static Future<File?> _readCover(Directory directory) async {
+    final file = _coverFile(directory);
+    try {
+      final size = await file.length();
+      return size > 0 && size <= ContentLimits.coverBytes ? file : null;
+    } on FileSystemException {
+      return null;
+    }
+  }
 
   static Future<void> _writeManifest(Directory directory, SourceVideoCacheEntry entry) =>
       File(_child(directory.path, 'entry.json')).writeAsString(
@@ -388,6 +423,7 @@ final class SourceVideoCache extends ChangeNotifier {
           'bytes': entry.receivedBytes,
           'media': entry._mediaName,
           'mime': entry._mimeType,
+          if (entry.coverFile != null) 'hasCover': true,
         }),
         flush: true,
       );
@@ -418,6 +454,7 @@ final class SourceVideoCache extends ChangeNotifier {
         totalBytes: bytes,
         mediaName: media,
         mimeType: value['mime'] as String,
+        coverFile: value['hasCover'] == true ? await _readCover(directory) : null,
       );
     } on Object {
       return null;
@@ -482,6 +519,7 @@ final class _DownloadJob {
     receivedBytes: received,
     totalBytes: total,
     error: error,
+    coverBytes: entry.coverBytes,
   );
 }
 

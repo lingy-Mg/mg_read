@@ -425,6 +425,7 @@ final class SourceVideoPlayerDestinationState extends State<SourceVideoPlayerDes
       key: (pluginId: detail.pluginId, contentId: contentId, groupId: groupId, episodeId: episodeId),
       title: snapshot.title,
       episodeTitle: episode?.title ?? episodeId,
+      coverBytes: detail.summary.coverBytes,
       resolve: () => source.resolveDownloadEpisode(contentId, groupId: groupId, episodeId: episodeId),
       onPlay: (downloadContext, entry) async {
         if (!mounted) return;
