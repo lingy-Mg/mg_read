@@ -402,6 +402,9 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   final Color focusRing;
   final Color shadow;
 
+  /// High-contrast remote focus over film artwork in light and dark themes.
+  Color get videoFocusRing => pageBackground.computeLuminance() < .1 ? const Color(0xFFB2F24D) : const Color(0xFF426812);
+
   /// Bounds contrast even when the artwork is pure black or pure white.
   Color get coverBackdropScrim => pageBackground.withValues(alpha: pageBackground.computeLuminance() < 0.1 ? 0.80 : 0.94);
   final Color coverDuskStart;

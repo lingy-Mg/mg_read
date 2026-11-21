@@ -19,6 +19,7 @@ library;
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -57,6 +58,7 @@ part 'source_content_detail_primitives.dart';
 part 'source_content_detail_body.dart';
 part 'source_content_detail_deferred.dart';
 part 'source_content_detail_tv.dart';
+part 'source_content_detail_tv_video.dart';
 
 typedef SourceTextChapterRequested =
     Future<void> Function({
@@ -404,6 +406,7 @@ class _SourceDetailScreenState extends State<_SourceDetailScreen> {
                 _loadedChapters ?? widget.initialCatalog ?? _emptyChapters(pluginId: widget.pluginId, sourceName: widget.initialSourceName),
           );
     final bool readerOwnedTheme = previewDetail != null && _usesReaderOwnedTheme(previewDetail.summary.contentKind);
+    final tvVideo = TvModeScope.isEnabled(context) && previewDetail?.summary.contentKind == PluginContentKind.video;
     final Widget detailScreen = BookCoverSourceScope(
       pluginId: widget.pluginId,
       pluginVersion: widget.pluginVersion,
@@ -411,7 +414,13 @@ class _SourceDetailScreenState extends State<_SourceDetailScreen> {
         body: SafeArea(
           child: Center(
             child: ConstrainedBox(
-              constraints: BoxConstraints(maxWidth: TvModeScope.isEnabled(context) ? 1200 : AppSpacing.detailContentMaxWidth),
+              constraints: BoxConstraints(
+                maxWidth: tvVideo
+                    ? double.infinity
+                    : TvModeScope.isEnabled(context)
+                    ? 1200
+                    : AppSpacing.detailContentMaxWidth,
+              ),
               child: Column(
                 children: <Widget>[
                   if (widget.isModalSheet)
@@ -428,18 +437,19 @@ class _SourceDetailScreenState extends State<_SourceDetailScreen> {
                         ),
                       ),
                     ),
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      AppSpacing.discoveryPagePadding,
-                      AppSpacing.pageHeaderTopPaddingFor(context),
-                      AppSpacing.discoveryPagePadding,
-                      AppSpacing.pageHeaderTopPadding,
+                  if (!tvVideo)
+                    Padding(
+                      padding: EdgeInsets.fromLTRB(
+                        AppSpacing.discoveryPagePadding,
+                        AppSpacing.pageHeaderTopPaddingFor(context),
+                        AppSpacing.discoveryPagePadding,
+                        AppSpacing.pageHeaderTopPadding,
+                      ),
+                      child: Align(
+                        alignment: TvModeScope.isEnabled(context) ? Alignment.centerLeft : Alignment.center,
+                        child: _DetailHeader(isModalSheet: widget.isModalSheet, readerOwnedTheme: readerOwnedTheme),
+                      ),
                     ),
-                    child: Align(
-                      alignment: TvModeScope.isEnabled(context) ? Alignment.centerLeft : Alignment.center,
-                      child: _DetailHeader(isModalSheet: widget.isModalSheet, readerOwnedTheme: readerOwnedTheme),
-                    ),
-                  ),
                   Expanded(
                     child: FutureBuilder<_SourceDetailBundle>(
                       future: _detailFuture,

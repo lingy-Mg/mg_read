@@ -1,4 +1,4 @@
-/// TV 内容详情：摘要和操作独立于目录滚动，所有媒体共用已有加载与书架状态。
+/// TV 内容详情：影视使用全宽首屏，各媒体共用已有加载与书架状态。
 /// 来源标题、分组和章节保持原样；本文件不执行 IO，简介在遥控可读弹窗展开。
 part of 'source_content_detail_sheet.dart';
 
@@ -54,6 +54,16 @@ class _TvContentDetail extends StatelessWidget {
         onVideoEpisodeRequested: body.onVideoEpisodeRequested,
       ),
     );
+    if (video) {
+      return _TvVideoDetail(
+        body: body,
+        canPlay: canPlay,
+        canChangeShelf: canChangeShelf,
+        play: play,
+        recommendations: recommendations,
+        labels: labels,
+      );
+    }
     return TvDiscoveryWorkspace(
       key: const Key('source-content-detail-sheet'),
       sidebarFraction: .38,
@@ -124,8 +134,6 @@ class _TvContentDetail extends StatelessWidget {
                 child: Text(
                   body.isRefreshing
                       ? '正在加载…'
-                      : video
-                      ? '开始播放'
                       : audio
                       ? '开始收听'
                       : '开始阅读',
@@ -244,9 +252,11 @@ class _TvDetailEpisodes extends StatelessWidget {
     required this.onSelected,
     this.focusedEpisodeId,
     this.episodeFocusNode,
+    this.videoTitle,
   });
   final String? focusedEpisodeId;
   final FocusNode? episodeFocusNode;
+  final String? videoTitle;
   final Iterable<PluginChapterSummary> episodes;
   final String groupId;
   final ValueChanged<PluginChapterSummary> onSelected;
@@ -254,7 +264,11 @@ class _TvDetailEpisodes extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final columns = (constraints.maxWidth / (140 * MediaQuery.textScalerOf(context).scale(1))).floor().clamp(1, 6);
+      final video = videoTitle != null;
+      final columns = (constraints.maxWidth / ((video ? 88 : 140) * MediaQuery.textScalerOf(context).scale(1))).floor().clamp(
+        1,
+        video ? 8 : 6,
+      );
       final width = (constraints.maxWidth - 12 * (columns - 1)) / columns;
       return Padding(
         padding: const EdgeInsets.only(top: 12),
@@ -269,7 +283,20 @@ class _TvDetailEpisodes extends StatelessWidget {
                   key: ValueKey('source-detail-episode-$groupId-${episode.id}'),
                   focusNode: episode.id == focusedEpisodeId ? episodeFocusNode : null,
                   onPressed: () => onSelected(episode),
-                  child: Text(episode.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodyMedium),
+                  label: video ? episode.title : null,
+                  child: video
+                      ? Center(
+                          child: ExcludeSemantics(
+                            child: Text(
+                              _tvEpisodeLabel(episode.title, videoTitle!),
+                              textAlign: TextAlign.center,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        )
+                      : Text(episode.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodyMedium),
                 ),
               ),
           ],
@@ -327,7 +354,8 @@ class _TvDetailRecommendations extends StatelessWidget {
 
 /// Ungrouped catalogs reveal the first newly added chapter after remote paging.
 class _TvUngroupedCatalog extends StatefulWidget {
-  const _TvUngroupedCatalog({required this.episodes, required this.onSelected, super.key});
+  const _TvUngroupedCatalog({required this.episodes, required this.onSelected, this.videoTitle, super.key});
+  final String? videoTitle;
   final List<PluginChapterSummary> episodes;
   final ValueChanged<PluginChapterSummary> onSelected;
   @override
@@ -351,6 +379,7 @@ class _TvUngroupedCatalogState extends State<_TvUngroupedCatalog> {
       _TvDetailEpisodes(
         episodes: widget.episodes.take(_count),
         groupId: 'default',
+        videoTitle: widget.videoTitle,
         onSelected: widget.onSelected,
         focusedEpisodeId: _expandedId,
         episodeFocusNode: _expandedFocus,

@@ -1,17 +1,110 @@
 /// TV detail layout and remote action coverage without source/network IO.
 library;
 
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/app/app_tv_theme.dart';
+import 'package:mg_read/features/discovery/presentation/source_content_detail_sheet.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 import '../../../support/tv_media_test_fixture.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
 void main() {
+  for (final wideHero in [false, true]) {
+    testWidgets('TV hero (wide=$wideHero) and recommendation keep decoded proportions with an incorrect source hint', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1280, 720));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      Future<PluginContentSummary> cover(String id, int w, int h) async {
+        final bytes = await tester.runAsync(() async {
+          final recorder = ui.PictureRecorder();
+          ui.Canvas(recorder).drawColor(Colors.blue, ui.BlendMode.src);
+          final picture = recorder.endRecording();
+          final image = await picture.toImage(w, h);
+          final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+          image.dispose();
+          picture.dispose();
+          return bytes!.buffer.asUint8List();
+        });
+        return PluginContentSummary(
+          id: id,
+          title: id,
+          contentKind: PluginContentKind.video,
+          coverBytes: bytes!,
+          coverOrientation: PluginCoverOrientation.square,
+          url: null,
+          coverUrl: null,
+          description: null,
+          author: null,
+          language: null,
+          status: PluginContentStatus.unknown,
+          access: PluginAccessKind.free,
+          wordCount: null,
+          chapterCount: null,
+          publishedAt: null,
+          updatedAt: null,
+          latestChapter: null,
+          categories: const [],
+          tags: const [],
+          attributes: const [],
+        );
+      }
+
+      final portrait = await cover('海报', 90, 140);
+      final landscape = await cover('横幅', 160, 90);
+      final main = wideHero ? landscape : portrait;
+      final other = wideHero ? portrait : landscape;
+      final detail = PluginContentDetail(pluginId: 'tv-fixture', sourceName: '测试源', summary: main, aliases: const [], catalogUrl: null);
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: appTvTheme(AppTheme.dark()),
+            builder: (_, child) => TvModeScope(enabled: true, onChanged: (_) {}, child: child!),
+            home: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showSourceContentDetailSheet(
+                  context,
+                  gateway: TvDetailFixtureGateway(),
+                  pluginId: detail.pluginId,
+                  id: main.id,
+                  initialDetail: detail,
+                  initialCatalog: tvCatalogFixture,
+                  refreshInitialContent: false,
+                  relatedContents: [other],
+                  onRecommendationRequested: (_) async {},
+                ),
+                child: const Text('打开详情'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('打开详情'));
+      await tester.pump();
+      final hero = find.byKey(const Key('tv-video-detail-summary'));
+      final card = find.byKey(ValueKey('tv-detail-recommendation-${other.id}'));
+      // ImageDescriptor and the first decoded frame complete on the engine's clock.
+      for (var frame = 0; frame < 50; frame++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 100));
+        final decoded = tester.widgetList<RawImage>(find.byType(RawImage));
+        if (decoded.length == 3 && decoded.every((image) => image.image != null) && !tester.binding.hasScheduledFrame) break;
+      }
+      double displayedRatio(Finder region) {
+        final image = find.descendant(of: region, matching: find.byType(RawImage)).last;
+        expect(tester.widget<RawImage>(image).image, isNotNull);
+        return tester.getRect(image).size.aspectRatio;
+      }
+
+      expect(displayedRatio(hero), closeTo(wideHero ? 160 / 90 : 90 / 140, .01));
+      expect(displayedRatio(card), closeTo(wideHero ? 90 / 140 : 160 / 90, .01));
+    });
+  }
+
   for (final grouped in [true, false]) {
     testWidgets('expanding a long catalog (grouped=$grouped) focuses the first new episode', (tester) async {
       await tester.binding.setSurfaceSize(const Size(960, 540));
@@ -81,19 +174,21 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(960, 540));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
-      MaterialApp(
-        theme: appTvTheme(AppTheme.dark()),
-        builder: (_, child) => TvModeScope(
-          enabled: true,
-          onChanged: (_) {},
-          child: TvRemoteShortcuts(child: child!),
-        ),
-        home: TvDetailFixtureEntry(
-          onPlay: ({required detail, required firstCatalogPage, required chapter}) async {},
-          onSave: (_, _) async {},
-          onRemove: () async {
-            removed++;
-          },
+      ProviderScope(
+        child: MaterialApp(
+          theme: appTvTheme(AppTheme.dark()),
+          builder: (_, child) => TvModeScope(
+            enabled: true,
+            onChanged: (_) {},
+            child: TvRemoteShortcuts(child: child!),
+          ),
+          home: TvDetailFixtureEntry(
+            onPlay: ({required detail, required firstCatalogPage, required chapter}) async {},
+            onSave: (_, _) async {},
+            onRemove: () async {
+              removed++;
+            },
+          ),
         ),
       ),
     );
@@ -169,7 +264,7 @@ void main() {
       if (size.width == 960) {
         await expectLater(find.byKey(const Key('source-content-detail-sheet')), matchesGoldenFile('goldens/tv_video_detail.png'));
       }
-      // Move from the summary to the independent catalog pane, then down to an episode.
+      // Move across the hero actions, then down through the group tabs to an episode.
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pumpAndSettle();
       for (var i = 0; i < 12; i++) {
@@ -178,8 +273,7 @@ void main() {
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
         await tester.pumpAndSettle();
       }
-      // At short widths the episode grid has two columns; assert selection of
-      // an actual focused episode rather than relying on a fixed press count.
+      // The grid adapts to width and text scale. Select the actual focused episode.
       final focused = FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<TvFocusable>();
       expect(focused?.key.toString(), contains('source-detail-episode-'));
       await tester.sendKeyEvent(LogicalKeyboardKey.select);

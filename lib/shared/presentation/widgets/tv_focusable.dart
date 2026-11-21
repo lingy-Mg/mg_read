@@ -27,6 +27,7 @@ class TvFocusable extends StatefulWidget {
     this.onConfirmed,
     this.label,
     this.padding = const EdgeInsets.all(12),
+    this.backgroundColor,
     super.key,
   });
   final Widget child;
@@ -39,6 +40,7 @@ class TvFocusable extends StatefulWidget {
   final VoidCallback? onConfirmed;
   final String? label;
   final EdgeInsetsGeometry padding;
+  final Color? backgroundColor;
 
   @override
   State<TvFocusable> createState() => _TvFocusableState();
@@ -176,7 +178,7 @@ class _TvFocusableState extends State<TvFocusable> with AutomaticKeepAliveClient
                 padding: widget.padding,
                 constraints: const BoxConstraints(minHeight: 52),
                 decoration: BoxDecoration(
-                  color: widget.selected ? tokens.accentSoft : tokens.surface,
+                  color: widget.backgroundColor ?? (widget.selected ? tokens.accentSoft : tokens.surface),
                   borderRadius: AppRadii.detailControl,
                   boxShadow: _focused ? [BoxShadow(color: tokens.accent.withValues(alpha: .25), blurRadius: 12)] : null,
                 ),

@@ -34,6 +34,7 @@ class _DetailCatalogSection extends StatelessWidget {
     required this.onLoadMore,
     required this.onChapterSelected,
     required this.onOpenUrl,
+    this.tvVideoTitle,
   });
 
   final PluginChaptersResult catalog;
@@ -46,6 +47,7 @@ class _DetailCatalogSection extends StatelessWidget {
   final VoidCallback? onLoadMore;
   final void Function(PluginChapterSummary, PluginChaptersResult) onChapterSelected;
   final Future<void> Function(BuildContext context, Uri? url) onOpenUrl;
+  final String? tvVideoTitle;
 
   @override
   Widget build(BuildContext context) {
@@ -53,10 +55,20 @@ class _DetailCatalogSection extends StatelessWidget {
     final theme = Theme.of(context);
     final hasGroups = catalog.groups.isNotEmpty;
     final isVideo = contentKind == PluginContentKind.video;
+    if (tvVideoTitle != null && hasGroups && !(isRefreshing && catalog.items.isEmpty)) {
+      return _GroupedDetailCatalog(
+        key: ValueKey(contentId),
+        catalog: catalog,
+        gateway: gateway,
+        contentId: contentId,
+        onEpisodeSelected: onChapterSelected,
+        tvVideoTitle: tvVideoTitle,
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        const SizedBox(height: AppSpacing.section),
+        if (tvVideoTitle == null) const SizedBox(height: AppSpacing.section),
         if (!TvModeScope.isEnabled(context)) ...[Divider(color: tokens.divider, height: 1), const SizedBox(height: AppSpacing.comfortable)],
         Text(isVideo ? '选集播放' : '目录', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
         if (isRefreshing && catalog.items.isEmpty) ...<Widget>[
@@ -90,6 +102,7 @@ class _DetailCatalogSection extends StatelessWidget {
               _TvUngroupedCatalog(
                 key: ValueKey(contentId),
                 episodes: catalog.items,
+                videoTitle: tvVideoTitle,
                 onSelected: (chapter) => onChapterSelected(chapter, catalog),
               )
             else
@@ -118,12 +131,14 @@ class _GroupedDetailCatalog extends StatefulWidget {
     required this.gateway,
     required this.contentId,
     required this.onEpisodeSelected,
+    this.tvVideoTitle,
   });
 
   final PluginChaptersResult catalog;
   List<PluginMediaGroup> get groups => catalog.groups;
   final SourceContentGateway gateway;
   final String contentId;
+  final String? tvVideoTitle;
   final void Function(PluginChapterSummary, PluginChaptersResult) onEpisodeSelected;
 
   @override
@@ -225,28 +240,40 @@ class _GroupedDetailCatalogState extends State<_GroupedDetailCatalog> {
     final group = _selectedGroup;
     final episodes = group?.episodes ?? const <PluginChapterSummary>[];
     final visibleEpisodes = episodes.take(_visibleEpisodeCount).toList(growable: false);
+    final tabs = SingleChildScrollView(
+      key: const Key('source-detail-group-tabs'),
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final item in widget.groups)
+            Padding(
+              padding: const EdgeInsets.only(right: AppSpacing.compact),
+              child: _DetailGroupTab(
+                group: _loaded[item.id] ?? item,
+                selected: item.id == _selectedGroupId,
+                onTap: () => _selectGroup(item.id),
+                videoTab: widget.tvVideoTitle != null,
+              ),
+            ),
+        ],
+      ),
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        const SizedBox(height: AppSpacing.regular),
-        SingleChildScrollView(
-          key: const Key('source-detail-group-tabs'),
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: <Widget>[
-              for (final item in widget.groups)
-                Padding(
-                  padding: const EdgeInsets.only(right: AppSpacing.compact),
-                  child: _DetailGroupTab(
-                    group: _loaded[item.id] ?? item,
-                    selected: item.id == _selectedGroupId,
-                    onTap: () => _selectGroup(item.id),
-                  ),
-                ),
+        if (widget.tvVideoTitle != null)
+          Row(
+            children: [
+              Text('选集播放', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+              const SizedBox(width: 20),
+              Expanded(child: tabs),
             ],
-          ),
-        ),
-        const SizedBox(height: AppSpacing.regular),
+          )
+        else ...[
+          const SizedBox(height: AppSpacing.regular),
+          tabs,
+          const SizedBox(height: AppSpacing.regular),
+        ],
         if (group?.deferred == true)
           Padding(
             padding: const EdgeInsets.all(AppSpacing.regular),
@@ -267,6 +294,7 @@ class _GroupedDetailCatalogState extends State<_GroupedDetailCatalog> {
           _TvDetailEpisodes(
             episodes: visibleEpisodes,
             groupId: group.id,
+            videoTitle: widget.tvVideoTitle,
             focusedEpisodeId: _expandedEpisodeId,
             episodeFocusNode: _expandedEpisodeFocus,
             onSelected: (episode) => widget.onEpisodeSelected(episode, _catalog),
@@ -324,22 +352,33 @@ class _GroupedDetailCatalogState extends State<_GroupedDetailCatalog> {
 }
 
 class _DetailGroupTab extends StatelessWidget {
-  const _DetailGroupTab({required this.group, required this.selected, required this.onTap});
+  const _DetailGroupTab({required this.group, required this.selected, required this.onTap, this.videoTab = false});
 
   final PluginMediaGroup group;
   final bool selected;
   final VoidCallback onTap;
+  final bool videoTab;
 
   @override
   Widget build(BuildContext context) {
     final tokens = AppThemeTokens.of(context);
     final theme = Theme.of(context);
     if (TvModeScope.isEnabled(context)) {
+      final count = group.deferred ? '待加载' : '${group.episodes.length}${videoTab ? '集' : ''}';
+      final label = Text('${group.title} · $count', style: theme.textTheme.titleSmall);
       return TvFocusable(
         key: ValueKey('source-detail-group-${group.id}'),
         selected: selected,
         onPressed: onTap,
-        child: Text('${group.title} · ${group.deferred ? '待加载' : group.episodes.length}', style: theme.textTheme.titleSmall),
+        backgroundColor: videoTab ? Colors.transparent : null,
+        child: videoTab
+            ? DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: selected ? tokens.accent : Colors.transparent, width: 3)),
+                ),
+                child: Padding(padding: const EdgeInsets.only(bottom: 4), child: label),
+              )
+            : label,
       );
     }
     return Semantics(
