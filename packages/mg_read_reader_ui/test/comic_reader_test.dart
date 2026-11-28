@@ -141,6 +141,28 @@ class _RetryingComicSource extends _FakeComicSource {
   }
 }
 
+class _ReloadingComicSource extends _FakeComicSource
+    implements ComicReaderImageReloadDataSource {
+  var reloads = 0;
+
+  @override
+  Future<Uint8List> loadImageBytes(
+    String bookId,
+    String chapterId,
+    String imageId,
+  ) async => Uint8List(16);
+
+  @override
+  Future<Uint8List> reloadImageBytes(
+    String bookId,
+    String chapterId,
+    String imageId,
+  ) {
+    reloads++;
+    return super.loadImageBytes(bookId, chapterId, imageId);
+  }
+}
+
 class _BlockingComicSource extends _FakeComicSource {
   final List<String> started = <String>[];
   final Map<String, Completer<Uint8List>> _pending =

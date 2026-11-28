@@ -154,7 +154,7 @@ extension _ComicReaderSession on _ComicReaderViewState {
       final _BookStoreKey stateKey = _BookStoreKey(store, bookId);
       final Future<_Result<ComicReaderProgress?>> progressFuture = _captureCall(
         () async {
-          await (_progressWrites[stateKey] ?? Future<void>.value());
+          await _progressQueueFor(store).waitFor(bookId);
           return store.loadProgress(bookId);
         },
       );

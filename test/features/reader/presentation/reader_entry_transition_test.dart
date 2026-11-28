@@ -117,6 +117,19 @@ void main() {
     expect(observer.firstFrames, hasLength(1));
   });
 
+  testWidgets('an empty comic catalog reaches its empty state', (WidgetTester tester) async {
+    final observer = _RecordingComicObserver();
+    await tester.pumpWidget(_readerApp(_comicRequest(dataSource: _EmptyComicDataSource(), observer: observer), reduceMotion: true));
+    await tester.pumpAndSettle();
+
+    expect(find.text('暂无章节').hitTestable(), findsOneWidget);
+    expect(find.byKey(const Key('reader-entry-back')), findsNothing);
+    expect(observer.firstFrames, isEmpty);
+    await tester.tap(find.widgetWithText(TextButton, '返回'));
+    await tester.pumpAndSettle();
+    expect(observer.exitRequests, 1);
+  });
+
   testWidgets('hands off the first text frame once without a blank reader', (WidgetTester tester) async {
     final _RecordingObserver observer = _RecordingObserver();
     await tester.pumpWidget(_readerApp(_request(dataSource: const _ImmediateDataSource(), observer: observer)));
@@ -622,6 +635,12 @@ final class _ControlledComicDataSource extends _ImmediateComicDataSource {
       _image.complete(Uint8List.fromList(_onePixelPng));
     }
   }
+}
+
+final class _EmptyComicDataSource extends _ImmediateComicDataSource {
+  @override
+  Future<ComicChapterCatalogPage> loadChapterCatalog(String bookId, {String? cursor, int pageSize = 50}) async =>
+      ComicChapterCatalogPage(items: const [], total: 0, hasMore: false);
 }
 
 final class _FailThenSucceedComicDataSource extends _ImmediateComicDataSource {

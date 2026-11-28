@@ -5,6 +5,14 @@ extension _ComicReaderPreciseProgress on _ComicReaderViewState {
   bool get _supportsPreciseProgress =>
       widget.dataSource is ComicReaderPreciseProgressDataSource;
 
+  ComicReaderProgressWriteQueue _progressQueueFor(ComicReaderStateStore store) {
+    if (store is ComicReaderProgressQueueProvider) {
+      return (store as ComicReaderProgressQueueProvider).progressWriteQueue;
+    }
+    return _ComicReaderViewState._progressQueues[store] ??=
+        ComicReaderProgressWriteQueue();
+  }
+
   Future<void> _flushProgress() {
     _saveTimer?.cancel();
     final ComicReaderProgress? progress = _progress;
@@ -29,29 +37,27 @@ extension _ComicReaderPreciseProgress on _ComicReaderViewState {
         ? progress
         : _chapterStartProgress(progress);
     final _BookStoreKey stateKey = _BookStoreKey(store, bookId);
+    final queue = _progressQueueFor(store);
     final String writeKey =
         '${durableProgress.chapterId}\u0000'
         '${durableProgress.chapterIndex}'
         '${precise ? '\u0000${durableProgress.imageId}\u0000${durableProgress.imageFraction.toStringAsPrecision(8)}' : ''}';
     if (_lastProgressWriteKeys[stateKey] == writeKey) {
-      return _progressWrites[stateKey] ?? Future<void>.value();
+      return queue.waitFor(bookId);
     }
     _lastProgressWriteKeys[stateKey] = writeKey;
-    return _enqueueStoreWrite(
-      _progressWrites,
-      stateKey,
-      () => store.saveProgress(bookId, durableProgress),
-      (Object error) {
-        if (_lastProgressWriteKeys[stateKey] == writeKey) {
-          _lastProgressWriteKeys.remove(stateKey);
-        }
-        if (!_disposed &&
-            identical(store, widget.stateStore) &&
-            bookId == widget.bookId) {
-          unawaited(_reportFailure(_stateFailure(error)));
-        }
-      },
-    );
+    return queue
+        .enqueue(bookId, () => store.saveProgress(bookId, durableProgress))
+        .catchError((Object error, StackTrace stackTrace) {
+          if (_lastProgressWriteKeys[stateKey] == writeKey) {
+            _lastProgressWriteKeys.remove(stateKey);
+          }
+          if (!_disposed &&
+              identical(store, widget.stateStore) &&
+              bookId == widget.bookId) {
+            unawaited(_reportFailure(_stateFailure(error)));
+          }
+        });
   }
 
   ComicReaderProgress _chapterStartProgress(ComicReaderProgress progress) {

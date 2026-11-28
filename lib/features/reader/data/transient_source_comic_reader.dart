@@ -22,7 +22,7 @@ import 'package:mg_read/features/reader/data/content_library_comic_image_cache.d
 
 /// Serves one discovery/detail comic session without requiring a shelf item.
 final class TransientSourceComicReaderDataSource
-    implements ComicReaderDataSource, ComicReaderImageCacheStateDataSource, DisposableReaderDataSource {
+    implements ComicReaderDataSource, ComicReaderImageCacheStateDataSource, ComicReaderImageReloadDataSource, DisposableReaderDataSource {
   TransientSourceComicReaderDataSource({
     required this.detail,
     required this.catalog,
@@ -52,7 +52,7 @@ final class TransientSourceComicReaderDataSource
   final BoundedReaderSessionCache<String, _TransientChapterManifest> _manifests =
       BoundedReaderSessionCache<String, _TransientChapterManifest>(maxEntries: 3);
   final Map<String, Future<_TransientChapterManifest>> _manifestLoads = <String, Future<_TransientChapterManifest>>{};
-  final Map<String, Future<Uint8List>> _imageLoads = <String, Future<Uint8List>>{};
+  final _imageLoads = ComicImageRequests();
   bool _disposed = false;
 
   @override
@@ -159,23 +159,28 @@ final class TransientSourceComicReaderDataSource
   }
 
   @override
-  Future<Uint8List> loadImageBytes(String bookId, String chapterId, String imageId) {
+  Future<Uint8List> loadImageBytes(String bookId, String chapterId, String imageId) =>
+      _requestImage(bookId, chapterId, imageId, reload: false);
+
+  @override
+  Future<Uint8List> reloadImageBytes(String bookId, String chapterId, String imageId) =>
+      _requestImage(bookId, chapterId, imageId, reload: true);
+
+  Future<Uint8List> _requestImage(String bookId, String chapterId, String imageId, {required bool reload}) {
     _checkBook(bookId);
-    final key = '$chapterId\u0000$imageId';
-    final active = _imageLoads[key];
-    if (active != null) return active;
-    final task = _loadImageBytes(chapterId, imageId);
-    _imageLoads[key] = task;
-    return task.whenComplete(() {
-      if (identical(_imageLoads[key], task)) _imageLoads.remove(key);
-    });
+    return _imageLoads.load(
+      '$chapterId\u0000$imageId',
+      reload: reload,
+      fetch: () => _loadImageBytes(chapterId, imageId, reload: reload),
+    );
   }
 
-  Future<Uint8List> _loadImageBytes(String chapterId, String imageId) async {
+  Future<Uint8List> _loadImageBytes(String chapterId, String imageId, {required bool reload}) async {
+    _ensureActive();
     var manifest = await _manifest(chapterId);
     var page = manifest.page(imageId);
     if (page == null) throw StateError('Source comic image is not in the chapter.');
-    final cached = await _imageCache?.read(chapterId: chapterId, pageId: imageId, version: manifest.version);
+    final cached = reload ? null : await _imageCache?.read(chapterId: chapterId, pageId: imageId, version: manifest.version);
     _ensureActive();
     if (cached != null) return cached;
     var refreshed = false;

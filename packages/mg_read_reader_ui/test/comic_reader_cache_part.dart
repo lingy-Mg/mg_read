@@ -146,6 +146,47 @@ void _registerComicCacheTests() {
     expect(source.imageCalls, 2);
   });
 
+  testWidgets(
+    'retry fetches fresh bytes after a cached image fails to decode',
+    (tester) async {
+      final source = _ReloadingComicSource();
+      final cache = ComicImageByteCache(bookId: 'book', dataSource: source);
+      addTearDown(cache.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ComicProgressiveImageTile(
+            cache: cache,
+            chapterId: 'chapter-1',
+            image: _image('image-1', null),
+            width: 320,
+            placeholderHeight: 240,
+            palette: ReaderPalette.fromPreset(ReaderThemePreset.day),
+            onFailure: (_) {},
+            decodeBudget: ComicDecodedImageBudget(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final failedImage = find.byType(Image);
+      final failedProvider = tester.widget<Image>(failedImage).image;
+      final failedContext = tester.element(failedImage);
+      await tester.runAsync(
+        () => precacheImage(failedProvider, failedContext, onError: (_, _) {}),
+      );
+      await tester.pumpAndSettle();
+
+      final retry = find.byKey(
+        const ValueKey('comic-reader-image-retry-chapter-1-image-1'),
+      );
+      expect(retry, findsOneWidget);
+      await tester.tap(retry);
+      await _decodeFirstComicImage(tester);
+      expect(source.reloads, 1);
+      expect(retry, findsNothing);
+      expect(tester.widget<RawImage>(find.byType(RawImage)).image, isNotNull);
+    },
+  );
+
   test(
     'comic image cache enforces single-flight, byte LRU and the shared single-image limit',
     () async {

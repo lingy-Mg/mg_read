@@ -178,7 +178,7 @@ void main() {
       loadLibrary: () async => library,
       fetcher: (_) async {
         downloads++;
-        return Uint8List.fromList([1, 2, 3]);
+        return Uint8List.fromList(downloads == 1 ? [1, 2, 3] : [4, 5, 6]);
       },
     );
 
@@ -194,6 +194,8 @@ void main() {
     addTearDown(reopened.dispose);
     expect(await reopened.loadImageBytes('manga-1', 'chapter-1', 'image-1'), [1, 2, 3]);
     expect(downloads, 1);
+    expect(await reopened.reloadImageBytes('manga-1', 'chapter-1', 'image-1'), [4, 5, 6]);
+    expect(downloads, 2);
 
     final item = await library.addLibraryItem(
       BookshelfAddRequest(
@@ -216,7 +218,7 @@ void main() {
       fetcher: (_) async => throw StateError('shelf did not use the cached preview'),
     );
     addTearDown(shelf.dispose);
-    expect(await shelf.loadImageBytes(item.id.value, 'chapter-1', 'image-1'), [1, 2, 3]);
+    expect(await shelf.loadImageBytes(item.id.value, 'chapter-1', 'image-1'), [4, 5, 6]);
     final usage = await management.loadUsage();
     expect(usage.entries.single.title, _summary.title);
     expect(usage.totalBytes, 3);

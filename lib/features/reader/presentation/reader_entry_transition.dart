@@ -210,6 +210,7 @@ class _ReaderEntryTransitionState extends State<ReaderEntryTransition> with Tick
       ComicReaderLaunchRequest request => request.withObserver(
         _ComicEntryObserver(
           delegate: request.observer,
+          sessionStartedHandler: _handleComicSessionStarted,
           chapterReadyHandler: _markComicChapterReady,
           firstContentHandler: _presentComicContent,
           failureHandler: _presentInitialFailure,
@@ -274,6 +275,13 @@ class _ReaderEntryTransitionState extends State<ReaderEntryTransition> with Tick
   void _markComicChapterReady() {
     if (mounted && !_comicChapterReady) {
       setState(() => _comicChapterReady = true);
+    }
+  }
+
+  void _handleComicSessionStarted() {
+    // An empty catalog has a usable empty state but will never present an image.
+    if (mounted && !_comicChapterReady && _failure == null) {
+      _openComicWhileLoading();
     }
   }
 
@@ -675,18 +683,24 @@ final class _ReaderEntryObserver extends ReaderObserver {
 final class _ComicEntryObserver extends ComicReaderObserver {
   const _ComicEntryObserver({
     required this.delegate,
+    required this.sessionStartedHandler,
     required this.chapterReadyHandler,
     required this.firstContentHandler,
     required this.failureHandler,
     required this.imageFailureHandler,
   });
   final ComicReaderObserver? delegate;
+  final VoidCallback sessionStartedHandler;
   final VoidCallback chapterReadyHandler;
   final void Function(ComicFirstContentPresentation) firstContentHandler;
   final void Function(ReaderFailure) failureHandler;
   final ValueChanged<ReaderFailure> imageFailureHandler;
   @override
-  Future<void> onSessionStarted(String bookId) async => delegate?.onSessionStarted(bookId);
+  Future<void> onSessionStarted(String bookId) async {
+    sessionStartedHandler();
+    await delegate?.onSessionStarted(bookId);
+  }
+
   @override
   Future<void> onSessionEnded(String bookId, ComicReaderProgress? progress) async => delegate?.onSessionEnded(bookId, progress);
   @override

@@ -8,6 +8,25 @@ import 'package:novel_reader_ui/novel_reader_ui.dart';
 import 'package:novel_reader_ui/src/ui/comic/comic_image_tile.dart';
 
 void main() {
+  test(
+    'a failed comic progress write releases the next write and read',
+    () async {
+      final queue = ComicReaderProgressWriteQueue();
+      final failed = expectLater(
+        queue.enqueue('book', () async => throw StateError('write failed')),
+        throwsStateError,
+      );
+      var saved = false;
+      final nextWrite = queue.enqueue('book', () async {
+        saved = true;
+      });
+      await queue.waitFor('book');
+      expect(saved, isTrue);
+      await nextWrite;
+      await failed;
+    },
+  );
+
   testWidgets(
     'local comic restores and debounces exact progress after decoding unknown-size image',
     (WidgetTester tester) async {
@@ -429,6 +448,48 @@ void main() {
     },
   );
 
+  testWidgets('a reopened comic waits for the position saved on exit', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(400, 600)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final store = _SlowComicStore(
+      const ComicReaderProgress(
+        chapterId: 'chapter-1',
+        imageId: 'image-1',
+        imageFraction: .2,
+      ),
+    );
+    const source = _LocalComicSource();
+    final controller = ComicReaderController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_gatedComicReader(source, store, controller));
+    await tester.pumpAndSettle();
+    final position = tester
+        .state<ScrollableState>(find.byType(Scrollable))
+        .position;
+    position.jumpTo(position.pixels + 320);
+    await tester.pump(const Duration(milliseconds: 100));
+    final moved = controller.snapshot.progress!.imageFraction;
+    expect(moved, greaterThan(.2));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    expect(store.writeStarted, isTrue);
+    final reopened = ComicReaderController();
+    addTearDown(reopened.dispose);
+    await tester.pumpWidget(_gatedComicReader(source, store, reopened));
+    await tester.pumpAndSettle();
+    final beforeWrite = reopened.snapshot.progress;
+
+    store.finishWrite();
+    await tester.pumpAndSettle();
+    expect(beforeWrite, isNull);
+    expect(reopened.snapshot.progress?.imageFraction, closeTo(moved, .0001));
+  });
+
   testWidgets('the end of a short viewport records the final image', (
     tester,
   ) async {
@@ -698,4 +759,20 @@ class _MemoryComicStore implements ComicReaderStateStore {
 
   @override
   Future<void> removeBookmark(String bookId, String bookmarkId) async {}
+}
+
+class _SlowComicStore extends _MemoryComicStore {
+  _SlowComicStore(super.savedProgress);
+
+  final _write = Completer<void>();
+  bool writeStarted = false;
+
+  void finishWrite() => _write.complete();
+
+  @override
+  Future<void> saveProgress(String bookId, ComicReaderProgress progress) async {
+    writeStarted = true;
+    await _write.future;
+    await super.saveProgress(bookId, progress);
+  }
 }

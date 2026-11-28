@@ -5,6 +5,7 @@
 /// reader-session cache. Preference updates flush before returning.
 /// Local EPUB sessions fence progress and bookmark mutations by generation.
 /// Local bookmark labels resolve against the request's immutable chapter catalog.
+/// Store instances for the same library share pending comic progress writes.
 library;
 
 import 'package:novel_reader_ui/novel_reader_ui.dart';
@@ -13,8 +14,14 @@ import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read/core/settings/settings.dart';
 
 /// Comic reader state adapter backed by Content Library and app settings.
-final class ContentLibraryComicReaderStateStore implements ComicReaderStateStore {
+final class ContentLibraryComicReaderStateStore implements ComicReaderStateStore, ComicReaderProgressQueueProvider {
   ContentLibraryComicReaderStateStore(this.library, {required this.itemId, this.settings, this.localGeneration, this.localChapterTitle});
+
+  static final _progressQueues = Expando<ComicReaderProgressWriteQueue>();
+
+  static ComicReaderProgressWriteQueue progressQueueFor(ContentLibrary library) =>
+      _progressQueues[library] ??= ComicReaderProgressWriteQueue();
+
   final ContentLibrary library;
   final LibraryItemId itemId;
   final AppSettingsManager? settings;
@@ -23,6 +30,9 @@ final class ContentLibraryComicReaderStateStore implements ComicReaderStateStore
   Future<LibraryMangaReadingProgress?>? _durableProgress;
   LibraryMangaReadingProgress? _latestProgress;
   final Stopwatch _foregroundReading = Stopwatch();
+
+  @override
+  ComicReaderProgressWriteQueue get progressWriteQueue => progressQueueFor(library);
 
   Future<LibraryMangaReadingProgress?> _loadDurableProgress() =>
       _durableProgress ??= library.loadProgress(itemId).then((stored) => stored is LibraryMangaReadingProgress ? stored : null);

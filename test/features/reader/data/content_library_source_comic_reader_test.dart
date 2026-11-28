@@ -228,7 +228,11 @@ void main() {
     addTearDown(online.dispose);
     await online.loadImageBytes(bookId, 'chapter-1', 'image-2');
     final store = ContentLibraryComicReaderStateStore(fixture.library, itemId: fixture.manga.id);
-    await store.saveProgress(bookId, const ComicReaderProgress(chapterId: 'chapter-1', imageId: 'image-2', imageFraction: .4));
+    final releaseSave = Completer<void>();
+    final save = store.progressWriteQueue.enqueue(bookId, () async {
+      await releaseSave.future;
+      await store.saveProgress(bookId, const ComicReaderProgress(chapterId: 'chapter-1', imageId: 'image-2', imageFraction: .4));
+    });
 
     final offline = _Gateway(failChapters: true, failContent: true);
     var fetches = 0;
@@ -247,7 +251,14 @@ void main() {
     }
 
     final warmed = reopen();
-    expect(await warmed.warmLocalFirstContent(), 3);
+    final warming = warmed.warmLocalFirstContent();
+    try {
+      expect(await fixture.library.loadProgress(fixture.manga.id), isNull);
+    } finally {
+      releaseSave.complete();
+      await save;
+    }
+    expect(await warming, 3);
     final normal = reopen();
     expect((await normal.prepareFirstContent()).estimatedBytes, 3);
     expect(await normal.loadImageBytes(bookId, 'chapter-1', 'image-2'), <int>[7, 8, 9]);
@@ -439,7 +450,7 @@ void main() {
     expect(gateway.contentCalls, 1, reason: 'valid durable and refreshable URLs should not require a Runtime manifest refresh');
   });
 
-  test('single-flights concurrent requests for the same image', () async {
+  test('coalesces concurrent image loads and replaces bytes on retry', () async {
     final fixture = await _LibraryFixture.open();
     addTearDown(fixture.close);
     final gateway = _Gateway(pages: <PluginMangaPage>[_page()]);
@@ -447,19 +458,26 @@ void main() {
     final started = Completer<void>();
     var fetchCalls = 0;
     Future<Uint8List> fetch(Uri _) async {
-      fetchCalls++;
+      final attempt = ++fetchCalls;
       if (!started.isCompleted) started.complete();
       await release.future;
-      return Uint8List.fromList(<int>[9]);
+      return Uint8List.fromList(<int>[attempt == 1 ? 9 : 8]);
     }
 
     final adapter = ContentLibraryComicReaderDataSource(library: fixture.library, gateway: gateway, item: fixture.manga, fetcher: fetch);
+    addTearDown(adapter.dispose);
     final first = adapter.loadImageBytes(fixture.manga.id.value, 'chapter-1', 'image-1');
     final second = adapter.loadImageBytes(fixture.manga.id.value, 'chapter-1', 'image-1');
     await started.future.timeout(const Duration(seconds: 5));
+    final retry = adapter.reloadImageBytes(fixture.manga.id.value, 'chapter-1', 'image-1');
+    final sameRetry = adapter.reloadImageBytes(fixture.manga.id.value, 'chapter-1', 'image-1');
+    final loadDuringRetry = adapter.loadImageBytes(fixture.manga.id.value, 'chapter-1', 'image-1');
     expect(fetchCalls, 1);
     release.complete();
     expect(await Future.wait(<Future<Uint8List>>[first, second]), everyElement(<int>[9]));
+    expect(await Future.wait(<Future<Uint8List>>[retry, sameRetry, loadDuringRetry]), everyElement(<int>[8]));
+    expect(await adapter.loadImageBytes(fixture.manga.id.value, 'chapter-1', 'image-1'), <int>[8]);
+    expect(fetchCalls, 2);
     expect(gateway.contentCalls, 1);
   });
 

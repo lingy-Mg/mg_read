@@ -138,6 +138,7 @@ class ComicImageByteCache {
       generation: _generation,
       keyEpoch: _keyEpochs[key] ?? 0,
       visiblePriority: visiblePriority,
+      reload: forceRefresh,
     );
     _requests[key] = request;
     (visiblePriority ? _visibleQueue : _prefetchQueue).add(request);
@@ -234,7 +235,11 @@ class ComicImageByteCache {
 
   Future<void> _run(_ImageRequest request) async {
     try {
-      final Uint8List bytes = await dataSource.loadImageBytes(
+      final source = dataSource;
+      final load = request.reload && source is ComicReaderImageReloadDataSource
+          ? (source as ComicReaderImageReloadDataSource).reloadImageBytes
+          : source.loadImageBytes;
+      final Uint8List bytes = await load(
         bookId,
         request.chapterId,
         request.imageId,
@@ -343,6 +348,7 @@ class _ImageRequest {
     required this.generation,
     required this.keyEpoch,
     required this.visiblePriority,
+    required this.reload,
   });
 
   final String key;
@@ -351,6 +357,7 @@ class _ImageRequest {
   final int? expectedByteLength;
   final int generation;
   final int keyEpoch;
+  final bool reload;
   final Completer<Uint8List> completer = Completer<Uint8List>();
   bool visiblePriority;
   bool started = false;

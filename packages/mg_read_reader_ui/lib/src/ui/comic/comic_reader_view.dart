@@ -150,6 +150,7 @@ class _ComicReaderViewState extends State<ComicReaderView>
   static const double _boundaryExtent = 72;
   static const double _defaultAspectRatio = .75;
   static const double _progressProbeFraction = .34;
+  static final _progressQueues = Expando<ComicReaderProgressWriteQueue>();
 
   final Object _controllerOwner = Object();
   final Object _awakeHolder = Object();
@@ -227,8 +228,6 @@ class _ComicReaderViewState extends State<ComicReaderView>
   int _sessionGeneration = 0;
   int _navigationGeneration = 0;
   ReaderLifecycleState _lifecycleState = ReaderLifecycleState.foreground;
-  final Map<_BookStoreKey, Future<void>> _progressWrites =
-      <_BookStoreKey, Future<void>>{};
   final HashMap<ComicReaderStateStore, Future<void>> _preferenceWrites =
       HashMap<ComicReaderStateStore, Future<void>>.identity();
   final Map<_BookStoreKey, Future<void>> _bookmarkWrites =

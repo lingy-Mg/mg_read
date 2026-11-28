@@ -217,6 +217,7 @@ plugins/sources/                    真实数据源及其他能力参考实现
 - 文本锚点为 `chapterId + paragraphId + characterOffset`，漫画为
   `chapterId + imageId + imageFraction`；视频分组使用中性的 `groupId + episodeId`。
 - 漫画入架预取和书架启动以有效章节清单为打开条件，阅读页逐张加载网络图片，并优先请求续读位置的图片。
+- 同一内容库的漫画进度按书排队写入，书架预热和阅读会话在读取续读位置前等候在途写入。
 - 视频目录只保留安全的分组与选集元数据；签名或会话型播放资源由 `VideoEpisodeDataSource` 仅为当前选中集
   按需解析。宿主展示状态重建必须复用同一 DataSource 与进度 Store，不得触发整场播放器 reload。
 - Observer 只请求宿主动作；未注册 capability 隐藏。异步域必须有世代/取消，资源成对释放。

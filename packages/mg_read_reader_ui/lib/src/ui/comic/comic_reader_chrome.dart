@@ -38,9 +38,18 @@ extension _ComicReaderChrome on _ComicReaderViewState {
   Widget _buildReadingSurface(ReaderPalette palette) {
     if (!_loading && _failure == null && _window.isEmpty) {
       return Center(
-        child: Text(
-          ComicReaderStrings.noChapters,
-          style: TextStyle(color: palette.secondaryText),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              ComicReaderStrings.noChapters,
+              style: TextStyle(color: palette.secondaryText),
+            ),
+            TextButton(
+              onPressed: () => unawaited(_requestExit()),
+              child: const Text(ComicReaderStrings.back),
+            ),
+          ],
         ),
       );
     }

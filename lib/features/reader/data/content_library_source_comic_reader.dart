@@ -26,6 +26,8 @@ import 'package:mg_read/features/reader/data/bounded_reader_session_cache.dart';
 import 'package:mg_read/features/reader/data/comic_image_transport.dart';
 import 'package:mg_read/features/reader/data/content_library_comic_image_cache.dart';
 
+import 'content_library_comic_reader_state_store.dart';
+
 export 'comic_image_transport.dart';
 export 'content_library_comic_reader_state_store.dart';
 
@@ -34,6 +36,7 @@ final class ContentLibraryComicReaderDataSource
     implements
         ComicReaderDataSource,
         ComicReaderImageCacheStateDataSource,
+        ComicReaderImageReloadDataSource,
         ComicReaderPreciseProgressDataSource,
         DisposableReaderDataSource,
         ReaderCatalogRefreshDataSource {
@@ -63,7 +66,7 @@ final class ContentLibraryComicReaderDataSource
   Future<_CatalogSnapshot>? _catalogLoading;
   final BoundedReaderSessionCache<String, _ChapterManifest> _manifests = BoundedReaderSessionCache<String, _ChapterManifest>(maxEntries: 3);
   final Map<String, Future<_ChapterManifest>> _runtimeManifestLoads = <String, Future<_ChapterManifest>>{};
-  final Map<String, Future<Uint8List>> _imageLoads = <String, Future<Uint8List>>{};
+  final _imageLoads = ComicImageRequests();
   final Map<String, Uint8List> _preparedImages = <String, Uint8List>{};
   bool _usedNetwork = false;
   bool _disposed = false;
@@ -71,6 +74,8 @@ final class ContentLibraryComicReaderDataSource
   /// Resolves the target manifest and reuses any cached opening image.
   /// Network image requests belong to the progressive reader after navigation.
   Future<({int estimatedBytes, ReaderLaunchPreparationKind kind, Duration networkElapsed})> prepareFirstContent() async {
+    _ensureActive();
+    await ContentLibraryComicReaderStateStore.progressQueueFor(library).waitFor(item.id.value);
     _ensureActive();
     _usedNetwork = false;
     final stopwatch = Stopwatch()..start();
@@ -91,6 +96,8 @@ final class ContentLibraryComicReaderDataSource
 
   /// Warms a locally cached manifest and the image shown on entry.
   Future<int?> warmLocalFirstContent() async {
+    _ensureActive();
+    await ContentLibraryComicReaderStateStore.progressQueueFor(library).waitFor(item.id.value);
     _ensureActive();
     final session = await library.openMangaReaderSession(item.id);
     if (session == null) return null;
@@ -190,16 +197,20 @@ final class ContentLibraryComicReaderDataSource
   }
 
   @override
-  Future<Uint8List> loadImageBytes(String bookId, String chapterId, String imageId) {
+  Future<Uint8List> loadImageBytes(String bookId, String chapterId, String imageId) =>
+      _requestImage(bookId, chapterId, imageId, reload: false);
+
+  @override
+  Future<Uint8List> reloadImageBytes(String bookId, String chapterId, String imageId) =>
+      _requestImage(bookId, chapterId, imageId, reload: true);
+
+  Future<Uint8List> _requestImage(String bookId, String chapterId, String imageId, {required bool reload}) {
     _checkBook(bookId);
-    final key = '$chapterId\u0000$imageId';
-    final active = _imageLoads[key];
-    if (active != null) return active;
-    final task = _loadImageBytes(chapterId, imageId);
-    _imageLoads[key] = task;
-    return task.whenComplete(() {
-      if (identical(_imageLoads[key], task)) _imageLoads.remove(key);
-    });
+    return _imageLoads.load(
+      '$chapterId\u0000$imageId',
+      reload: reload,
+      fetch: () => _loadImageBytes(chapterId, imageId, reload: reload),
+    );
   }
 
   @override
@@ -349,7 +360,8 @@ final class ContentLibraryComicReaderDataSource
     );
   }
 
-  Future<Uint8List> _loadImageBytes(String chapterId, String imageId) async {
+  Future<Uint8List> _loadImageBytes(String chapterId, String imageId, {required bool reload}) async {
+    _ensureActive();
     var manifest = await _persistedManifest(chapterId);
     manifest ??= await _runtimeManifest(chapterId);
     var page = manifest.page(imageId);
@@ -357,9 +369,12 @@ final class ContentLibraryComicReaderDataSource
 
     final key = '$chapterId\u0000$imageId';
     final prepared = _preparedImages.remove(key);
-    if (prepared != null) return prepared;
-    final cached = await _readCachedImage(chapterId, page);
-    if (cached != null) return cached;
+    if (!reload) {
+      if (prepared != null) return prepared;
+      final cached = await _readCachedImage(chapterId, page);
+      if (cached != null) return cached;
+    }
+    _ensureActive();
 
     var uri = manifest.downloadUri(page);
     var refreshed = false;
