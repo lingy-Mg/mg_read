@@ -50,7 +50,7 @@ extension _ComicReaderPageTurning on _ComicReaderViewState {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_disposed) return;
       // Use one more frame so the Scrollable has fully left its pointer-up
-      // activity before animateTo takes ownership of the position.
+      // activity before moving the position.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!_disposed) _scrollByViewport(direction);
       });
@@ -59,17 +59,13 @@ extension _ComicReaderPageTurning on _ComicReaderViewState {
     WidgetsBinding.instance.scheduleFrame();
   }
 
-  void _scrollByViewport(int direction, {bool animate = true}) {
-    _scrollBy(
-      direction * _viewportHeight * _preferences.pageTurnFraction,
-      animate: animate,
-    );
-  }
+  void _scrollByViewport(int direction) =>
+      _scrollBy(direction * _pageTurnDistance);
 
   double get _pageTurnDistance =>
       _viewportHeight * _preferences.pageTurnFraction;
 
-  void _scrollBy(double delta, {bool animate = true}) {
+  void _scrollBy(double delta) {
     if (!_preferences.pageTurnShortcuts ||
         !_foreground ||
         _settingsVisible ||
@@ -78,19 +74,16 @@ extension _ComicReaderPageTurning on _ComicReaderViewState {
         !_scrollController.hasClients) {
       return;
     }
-    final double target = (_scrollController.offset + delta).clamp(
-      0,
-      _scrollController.position.maxScrollExtent,
+    final position = _scrollController.position;
+    final double target = (position.pixels + delta).clamp(
+      position.minScrollExtent,
+      position.maxScrollExtent,
     );
-    if (!animate || MediaQuery.disableAnimationsOf(context)) {
+    if (target != position.pixels) {
       _scrollController.jumpTo(target);
-    } else {
+    } else if (delta > 0 && _window.isNotEmpty) {
       unawaited(
-        _scrollController.animateTo(
-          target,
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOutCubic,
-        ),
+        _loadNextAdjacent(_afterBoundaryIndex ?? _window.last.info.index + 1),
       );
     }
   }

@@ -5,8 +5,7 @@ extension _ComicReaderPreciseProgress on _ComicReaderViewState {
   bool get _supportsPreciseProgress =>
       widget.dataSource is ComicReaderPreciseProgressDataSource;
 
-  void _onComicImagePresented(String chapterId, String imageId, bool cacheHit) {
-    _notifyFirstContentPresented(cacheHit);
+  void _onComicImageGeometryReady(String chapterId, String imageId) {
     final ComicReaderProgress? saved = _pendingExactRestore;
     if (saved == null ||
         saved.chapterId != chapterId ||

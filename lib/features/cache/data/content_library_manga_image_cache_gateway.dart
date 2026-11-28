@@ -23,7 +23,13 @@ final class ContentLibraryMangaImageCacheGateway implements MangaImageCacheGatew
       for (final item in page.items) {
         if (item.kind != ContentKind.manga) continue;
         seen.add(item.id.value);
-        entries.add(MangaImageCacheEntry(itemId: item.id.value, title: item.title, bytes: bytesByItem[item.id.value] ?? 0));
+        var bytes = bytesByItem[item.id.value] ?? 0;
+        if (!item.source.isLocal) {
+          final preview = sourceMangaPreviewCacheId(pluginId: item.source.pluginId, remoteContentId: item.source.remoteContentId);
+          seen.add(preview.value);
+          bytes += bytesByItem[preview.value] ?? 0;
+        }
+        entries.add(MangaImageCacheEntry(itemId: item.id.value, title: item.title, bytes: bytes));
       }
       final next = page.nextCursor;
       if (next == null || next.isEmpty || !cursors.add(next)) break;
@@ -31,7 +37,7 @@ final class ContentLibraryMangaImageCacheGateway implements MangaImageCacheGatew
     } while (true);
     for (final item in storage.items) {
       if (seen.contains(item.itemId.value)) continue;
-      entries.add(MangaImageCacheEntry(itemId: item.itemId.value, title: '已移出书架的漫画', bytes: item.bytes));
+      entries.add(MangaImageCacheEntry(itemId: item.itemId.value, title: item.isPreview ? '未入架的漫画' : '已移出书架的漫画', bytes: item.bytes));
     }
     entries.sort((a, b) {
       final byBytes = b.bytes.compareTo(a.bytes);

@@ -124,6 +124,16 @@ final class MangaImageCacheItemUsage {
 
   final LibraryItemId itemId;
   final int bytes;
+
+  bool get isPreview => itemId.value.startsWith(_mangaPreviewCachePrefix);
+}
+
+const _mangaPreviewCachePrefix = 'manga-preview-';
+
+/// Groups regenerable preview images by source and work without a shelf row.
+LibraryItemId sourceMangaPreviewCacheId({required String pluginId, required String remoteContentId}) {
+  final identity = utf8.encode(jsonEncode([pluginId, remoteContentId]));
+  return LibraryItemId('$_mangaPreviewCachePrefix${document_crypto.sha256.convert(identity)}');
 }
 
 /// A novel-reading view pinned to the catalog count captured at open time.

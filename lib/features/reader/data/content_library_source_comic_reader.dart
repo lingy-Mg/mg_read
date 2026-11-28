@@ -23,6 +23,7 @@ import 'package:mg_read/features/discovery/application/source_manga_projection.d
 import 'package:mg_read/features/reader/application/reader_launch_request.dart';
 import 'package:mg_read/features/reader/data/bounded_reader_session_cache.dart';
 import 'package:mg_read/features/reader/data/comic_image_transport.dart';
+import 'package:mg_read/features/reader/data/content_library_comic_image_cache.dart';
 
 export 'comic_image_transport.dart';
 export 'content_library_comic_reader_state_store.dart';
@@ -45,6 +46,11 @@ final class ContentLibraryComicReaderDataSource
   final ContentLibrary library;
   final SourceContentGateway gateway;
   LibraryItem item;
+  late final _shelfImages = ContentLibraryComicImageCache(() async => library, item.id);
+  late final _previewImages = ContentLibraryComicImageCache(
+    () async => library,
+    sourceMangaPreviewCacheId(pluginId: item.source.pluginId, remoteContentId: item.source.remoteContentId),
+  );
   final ComicImageFetcher? _externalFetcher;
   final ComicImageHttpClientOwner? _httpClientOwner;
   _CatalogSnapshot? _catalog;
@@ -380,35 +386,14 @@ final class ContentLibraryComicReaderDataSource
     if (bytes.length > _maximumImageBytes) {
       throw StateError('Comic image is ${bytes.length} bytes; the limit is $_maximumImageBytes bytes.');
     }
-    try {
-      await library.saveMangaImage(
-        itemId: item.id,
-        chapterId: chapterId,
-        pageId: page.pageId,
-        contentVersion: page.contentVersion,
-        bytes: bytes,
-        mimeType: page.mimeType ?? 'image/unknown',
-      );
-    } on Object {
-      // Validated network bytes remain readable when durable cache IO fails.
-    }
+    await _shelfImages.save(chapterId: chapterId, pageId: page.pageId, version: page.contentVersion, bytes: bytes, mimeType: page.mimeType);
     return bytes;
   }
 
   Future<Uint8List?> _readCachedImage(String chapterId, MangaPage page) async {
-    try {
-      final cached = await library.readMangaImage(
-        itemId: item.id,
-        chapterId: chapterId,
-        pageId: page.pageId,
-        contentVersion: page.contentVersion,
-      );
-      if (cached == null || cached.isEmpty || cached.length > _maximumImageBytes) return null;
-      return Uint8List.fromList(cached);
-    } on Object {
-      // A corrupt or unavailable cache is a miss; the source remains usable.
-      return null;
-    }
+    final cached = await _shelfImages.read(chapterId: chapterId, pageId: page.pageId, version: page.contentVersion);
+    if (cached != null) return cached;
+    return _previewImages.read(chapterId: chapterId, pageId: page.pageId, version: page.contentVersion);
   }
 
   Future<_ChapterManifest> _refreshRuntimeManifest(String chapterId, _ChapterManifest stale) {
@@ -443,10 +428,10 @@ final class ContentLibraryComicReaderDataSource
     title: manifest.title,
     contentVersion: '${manifest.pages.first.contentVersion}',
     images: [
-      for (final page in manifest.pages)
+      for (final (index, page) in manifest.pages.indexed)
         ComicImageInfo(
           id: page.pageId,
-          index: page.order,
+          index: index,
           width: page.width,
           height: page.height,
           contentType: page.mimeType,

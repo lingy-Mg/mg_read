@@ -183,11 +183,6 @@ class _AudioPlayerCoverState extends State<AudioPlayerCover> {
         child: ClipRRect(
           borderRadius: BorderRadius.circular(12),
           child: AnimatedSwitcher(
-            key: Key(
-              _switchDirection > 0
-                  ? 'audio-cover-switch-forward'
-                  : 'audio-cover-switch-backward',
-            ),
             duration: switchDuration,
             switchInCurve: Curves.easeOutCubic,
             switchOutCurve: Curves.easeInCubic,

@@ -169,6 +169,52 @@ void main() {
     expect(find.text('加载中'), findsNothing);
   });
 
+  testWidgets('shelf detail keeps the same scrolling surface as persisted chapters arrive', (tester) async {
+    await _setViewport(tester, const Size(390, 900));
+    final gateway = _DelayedDetailGateway();
+    final seed = Completer<SourceContentDetailSeed>();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showDeferredSourceContentDetailSheet(
+                context,
+                seed: seed.future,
+                previewDetail: gateway.detail,
+                previewPluginVersion: '1.0.0',
+                gateway: gateway,
+                shelfState: SourceDetailShelfState.alreadyAdded,
+                onShelfAction: (_) async {},
+                onStartReading: () async {},
+              ),
+              child: const Text('打开详情'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开详情'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    final scrollable = tester.state<ScrollableState>(_detailVerticalScrollableFinder().first);
+    seed.complete(
+      SourceContentDetailSeed(
+        pluginId: gateway.pluginId,
+        pluginVersion: '1.0.0',
+        id: gateway.bookId,
+        initialDetail: gateway.detail,
+        initialCatalog: AliceBookHouseDetailFixture.firstCatalogPage,
+      ),
+    );
+    await tester.pump();
+    expect(tester.state<ScrollableState>(_detailVerticalScrollableFinder().first), same(scrollable));
+    gateway.complete();
+    await tester.pumpAndSettle();
+    expect(tester.state<ScrollableState>(_detailVerticalScrollableFinder().first), same(scrollable));
+  });
+
   testWidgets('uses a compact shimmering detail skeleton before a summary exists', (tester) async {
     await _setViewport(tester, const Size(390, 900));
     final gateway = _DelayedDetailGateway();

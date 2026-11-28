@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:novel_reader_ui/novel_reader_ui.dart';
 
+import 'package:mg_read/core/content_library/content_library.dart';
+import 'package:mg_read/features/cache/data/content_library_manga_image_cache_gateway.dart';
 import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
 import 'package:mg_read/features/reader/data/content_library_source_comic_reader.dart';
 import 'package:mg_read/features/reader/data/transient_source_comic_reader.dart';
@@ -72,6 +74,79 @@ void main() {
     final contents = await Future.wait<ComicChapterContent>(<Future<ComicChapterContent>>[first, second]);
     expect(identical(contents.first, contents.last), isTrue);
     expect(gateway.contentCalls, 1);
+  });
+
+  test('preview images survive reopening, are reported in cache management, and can be reused from the shelf', () async {
+    final root = await Directory.systemTemp.createTemp('preview-comic-cache-');
+    final library = await ContentLibrary.open(dataRoot: root);
+    addTearDown(() async {
+      await library.close();
+      await root.delete(recursive: true);
+    });
+    final gateway = _Gateway();
+    var downloads = 0;
+    TransientSourceComicReaderDataSource openPreview() => TransientSourceComicReaderDataSource(
+      detail: _detail,
+      catalog: _catalog,
+      gateway: gateway,
+      loadLibrary: () async => library,
+      fetcher: (_) async {
+        downloads++;
+        return Uint8List.fromList([1, 2, 3]);
+      },
+    );
+
+    final first = openPreview();
+    expect(await first.loadImageBytes('manga-1', 'chapter-1', 'image-1'), [1, 2, 3]);
+    expect(await first.isImagePersistentlyCached('manga-1', 'chapter-1', 'image-1'), isTrue);
+    await first.dispose();
+    expect((await library.listLibrary(LibraryQuery())).items, isEmpty);
+
+    final management = ContentLibraryMangaImageCacheGateway(() async => library);
+    expect((await management.loadUsage()).entries.single.title, '未入架的漫画');
+    final reopened = openPreview();
+    addTearDown(reopened.dispose);
+    expect(await reopened.loadImageBytes('manga-1', 'chapter-1', 'image-1'), [1, 2, 3]);
+    expect(downloads, 1);
+
+    final item = await library.addLibraryItem(
+      BookshelfAddRequest(
+        kind: ContentKind.manga,
+        title: _summary.title,
+        author: _summary.author,
+        pluginId: _detail.pluginId,
+        pluginVersion: '1.0.0',
+        remoteContentId: _summary.id,
+      ),
+    );
+    await library.syncMangaCatalog(
+      itemId: item.id,
+      chapters: [const MangaChapterDescriptor(remoteIdentity: 'chapter-1', title: '第一章', index: 0, pages: [])],
+    );
+    final shelf = ContentLibraryComicReaderDataSource(
+      library: library,
+      item: item,
+      gateway: gateway,
+      fetcher: (_) async => throw StateError('shelf did not use the cached preview'),
+    );
+    addTearDown(shelf.dispose);
+    expect(await shelf.loadImageBytes(item.id.value, 'chapter-1', 'image-1'), [1, 2, 3]);
+    final usage = await management.loadUsage();
+    expect(usage.entries.single.title, _summary.title);
+    expect(usage.totalBytes, 3);
+    expect(await management.clear(), 3);
+    expect(await reopened.isImagePersistentlyCached('manga-1', 'chapter-1', 'image-1'), isFalse);
+  });
+
+  test('preview orders non-contiguous source pages before handing them to the reader', () async {
+    final reader = TransientSourceComicReaderDataSource(
+      detail: _detail,
+      catalog: _catalog,
+      gateway: _Gateway(pageIndexes: [30, 10, 20]),
+    );
+    addTearDown(reader.dispose);
+    final content = await reader.loadChapterContent('manga-1', 'chapter-1');
+    expect(content.images.map((image) => (image.id, image.index)), [('image-2', 0), ('image-3', 1), ('image-1', 2)]);
   });
 
   test('expired resource tokens trigger only one fresh manifest attempt', () async {
@@ -159,9 +234,10 @@ void main() {
 }
 
 final class _Gateway implements SourceContentGateway {
-  _Gateway({this.pageCount = 1, this.varyUrlByCall = true, this.contentRelease});
+  _Gateway({this.pageCount = 1, this.pageIndexes, this.varyUrlByCall = true, this.contentRelease});
 
   final int pageCount;
+  final List<int>? pageIndexes;
   final bool varyUrlByCall;
   final Completer<void>? contentRelease;
   final Completer<void> contentStarted = Completer<void>();
@@ -181,10 +257,10 @@ final class _Gateway implements SourceContentGateway {
       updatedAt: null,
       text: null,
       pages: <PluginMangaPage>[
-        for (var index = 0; index < pageCount; index++)
+        for (var index = 0; index < (pageIndexes?.length ?? pageCount); index++)
           PluginMangaPage(
             id: 'image-${index + 1}',
-            index: index,
+            index: pageIndexes?[index] ?? index,
             url: Uri.parse('https://example.com/$chapterId/image-${index + 1}.png${varyUrlByCall ? '?generation=$contentCalls' : ''}'),
             mimeType: 'image/png',
             width: 100,

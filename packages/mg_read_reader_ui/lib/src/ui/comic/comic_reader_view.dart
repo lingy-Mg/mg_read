@@ -90,13 +90,15 @@ class ComicReaderView extends StatefulWidget {
     required this.bookId,
     required this.dataSource,
     required this.stateStore,
+    this.initialChapterIndex,
     this.chapterPreloadCount = 1,
     this.observer,
     this.controller,
     this.commentFeed,
     this.bookRefreshCapability,
     this.catalogRefreshToken = 0,
-  }) : assert(chapterPreloadCount >= 0 && chapterPreloadCount <= 5);
+  }) : assert(initialChapterIndex == null || initialChapterIndex >= 0),
+       assert(chapterPreloadCount >= 0 && chapterPreloadCount <= 5);
 
   /// Stable host identifier for the comic.
   final String bookId;
@@ -106,6 +108,10 @@ class ComicReaderView extends StatefulWidget {
 
   /// Host-owned persistence for progress, preferences, and bookmarks.
   final ComicReaderStateStore stateStore;
+
+  /// Explicit chapter to open at session start, using its full-catalog index.
+  /// When omitted the reader restores the saved position or opens the first chapter.
+  final int? initialChapterIndex;
 
   /// Number of following comic chapters cached after the current chapter.
   ///

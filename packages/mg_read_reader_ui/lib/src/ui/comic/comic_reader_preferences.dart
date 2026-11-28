@@ -298,9 +298,10 @@ extension _ComicReaderPreferences on _ComicReaderViewState {
   void _mergeCatalog(
     ComicChapterCatalogPage page, {
     required String? requestedCursor,
+    bool replacing = false,
   }) {
     if (page.total < 0 ||
-        (_catalogTotal > 0 && page.total != _catalogTotal) ||
+        (!replacing && _catalogTotal > 0 && page.total != _catalogTotal) ||
         (page.hasMore && page.items.isEmpty) ||
         (!page.hasMore && page.nextCursor != null) ||
         (requestedCursor == null &&
@@ -310,13 +311,15 @@ extension _ComicReaderPreferences on _ComicReaderViewState {
             (page.nextCursor == null ||
                 page.nextCursor!.trim().isEmpty ||
                 page.nextCursor == requestedCursor ||
-                _catalogCursors.contains(page.nextCursor)))) {
+                (!replacing && _catalogCursors.contains(page.nextCursor))))) {
       throw StateError('Invalid comic catalog cursor response.');
     }
-    final Map<String, ComicChapterInfo> nextById =
-        Map<String, ComicChapterInfo>.of(_catalogById);
-    final Map<int, ComicChapterInfo> nextByIndex =
-        Map<int, ComicChapterInfo>.of(_catalogByIndex);
+    final Map<String, ComicChapterInfo> nextById = replacing
+        ? <String, ComicChapterInfo>{}
+        : Map<String, ComicChapterInfo>.of(_catalogById);
+    final Map<int, ComicChapterInfo> nextByIndex = replacing
+        ? <int, ComicChapterInfo>{}
+        : Map<int, ComicChapterInfo>.of(_catalogByIndex);
     var expectedPageIndex = requestedCursor == null ? 0 : _catalogPageCoverage;
     for (final ComicChapterInfo info in page.items) {
       _validateChapterInfo(info);
@@ -330,7 +333,10 @@ extension _ComicReaderPreferences on _ComicReaderViewState {
           (byIndex != null && byIndex.id != info.id)) {
         throw StateError('Comic catalog identifiers are inconsistent.');
       }
-      final merged = _preserveMeasuredCacheProgress(info, byId ?? byIndex);
+      final merged = _preserveMeasuredCacheProgress(
+        info,
+        replacing ? _catalogById[info.id] : byId ?? byIndex,
+      );
       nextById[info.id] = merged;
       nextByIndex[info.index] = merged;
     }
@@ -362,6 +368,7 @@ extension _ComicReaderPreferences on _ComicReaderViewState {
     _catalogPageCoverage = expectedPageIndex;
     _catalogHasMore = page.hasMore;
     _catalogCursor = page.nextCursor;
+    if (replacing) _catalogCursors.clear();
     if (page.nextCursor != null) _catalogCursors.add(page.nextCursor!);
   }
 

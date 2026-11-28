@@ -190,17 +190,23 @@ void main() {
     expect(backend.snapshot.position, const Duration(seconds: 15));
     expect(tester.widget<AnimatedRotation>(seekMotion).turns, greaterThan(0));
 
+    final cover = find.byKey(const Key('audio-cover'));
+    Finder coverFor(String track) =>
+        find.descendant(of: cover, matching: find.byKey(ValueKey(track)));
+
     await tester.tap(find.byKey(const Key('audio-next')));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 120));
-    expect(find.byKey(const Key('audio-cover-switch-forward')), findsOneWidget);
+    expect(coverFor('track-1'), findsOneWidget);
+    expect(coverFor('track-2'), findsOneWidget);
     expect(backend.snapshot.currentIndex, 1);
+    await tester.pump(const Duration(milliseconds: 700));
 
     await tester.tap(find.byKey(const Key('audio-previous')));
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 120));
-    expect(
-      find.byKey(const Key('audio-cover-switch-backward')),
-      findsOneWidget,
-    );
+    expect(coverFor('track-1'), findsOneWidget);
+    expect(coverFor('track-2'), findsOneWidget);
     expect(backend.snapshot.currentIndex, 0);
   });
 }

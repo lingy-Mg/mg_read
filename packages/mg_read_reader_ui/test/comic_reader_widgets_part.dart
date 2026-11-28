@@ -1,6 +1,19 @@
 /// Comic reader widget chrome, navigation, and session behavior.
 part of 'comic_reader_test.dart';
 
+Future<void> _decodeFirstComicImage(WidgetTester tester) async {
+  await tester.pumpAndSettle();
+  final image = find.byKey(
+    const ValueKey('comic-reader-image-chapter-1-image-1'),
+  );
+  final provider = tester.widget<Image>(image).image;
+  final context = tester.element(image);
+  await tester.runAsync(
+    () => precacheImage(provider, context).timeout(const Duration(seconds: 4)),
+  );
+  await tester.pumpAndSettle();
+}
+
 void _registerComicWidgetTests() {
   testWidgets(
     'a 9 MiB page passes the view metadata gate and becomes readable',
@@ -16,7 +29,7 @@ void _registerComicWidgetTests() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await _decodeFirstComicImage(tester);
       expect(observer.firstContentCount, 1);
       expect(find.bySemanticsLabel('漫画图片 1'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -38,7 +51,7 @@ void _registerComicWidgetTests() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await _decodeFirstComicImage(tester);
     expect(observer.firstContentCount, 1);
     expect(observer.firstPresentation?.anchor?.imageId, 'image-1');
     expect(observer.firstPresentation?.cacheHit, isTrue);
@@ -243,6 +256,66 @@ void _registerComicWidgetTests() {
     final Rect chapterRect = tester.getRect(currentChapter);
     expect(chapterRect.top, greaterThan(100));
     expect(chapterRect.bottom, lessThan(700));
+  });
+
+  testWidgets('opens an explicit chapter beyond the first catalog page', (
+    tester,
+  ) async {
+    final source = _PagedComicCatalogSource();
+    final controller = ComicReaderController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ComicReaderView(
+          bookId: 'book',
+          dataSource: source,
+          controller: controller,
+          initialChapterIndex: 75,
+          chapterPreloadCount: 0,
+          stateStore: _MemoryComicStateStore(
+            progress: const ComicReaderProgress(
+              chapterId: 'chapter-1',
+              imageId: 'image-1',
+              chapterIndex: 0,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(controller.snapshot.chapter?.id, 'chapter-76');
+    expect(source.catalogCursors, <String?>[null]);
+  });
+
+  testWidgets('rapid page shortcuts each advance a viewport-relative step', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(400, 600)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ComicReaderView(
+          bookId: 'book',
+          dataSource: _LongComicSource(),
+          stateStore: _MemoryComicStateStore(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final position = tester
+        .state<ScrollableState>(find.byType(Scrollable).first)
+        .position;
+    final start = position.pixels;
+    for (var index = 0; index < 3; index++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    }
+    await tester.pumpAndSettle();
+    expect(
+      position.pixels - start,
+      closeTo(position.viewportDimension * .9 * 3, 1),
+    );
   });
 
   testWidgets('tapping the comic reader middle area closes visible controls', (

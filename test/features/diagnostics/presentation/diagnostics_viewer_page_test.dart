@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mg_read_motion/mg_read_motion.dart';
 
 import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/core/diagnostics/diagnostics.dart';
@@ -147,6 +148,27 @@ void main() {
     expect(find.text('<html>safe preview</html>'), findsOneWidget);
   });
 
+  testWidgets('refreshing the current log keeps the existing event visible', (tester) async {
+    await _setViewport(tester, const Size(800, 1200));
+    final gateway = _FakeDiagnosticsViewerGateway();
+    await tester.pumpWidget(_host(gateway, _FakeDiagnosticsCapturePreferenceStore()));
+    await tester.pumpAndSettle();
+    final event = find.text('runtime.facade.call.error');
+    final eventTop = tester.getTopLeft(event);
+    final gate = Completer<void>();
+    gateway.eventReadGate = gate.future;
+
+    final refresh = tester.widget<MotionRefreshIndicator>(find.byType(MotionRefreshIndicator)).onRefresh();
+    await tester.pump();
+    expect(gateway.eventReads, 2);
+    expect(tester.getTopLeft(event), eventTop);
+
+    gate.complete();
+    await refresh;
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(event), eventTop);
+  });
+
   testWidgets('recording controls fit a narrow screen with enlarged text', (tester) async {
     await _setViewport(tester, const Size(320, 740));
     tester.platformDispatcher.textScaleFactorTestValue = 1.3;
@@ -279,6 +301,7 @@ final class _FakeDiagnosticsViewerGateway implements DiagnosticsViewerGateway {
   var detailReads = 0;
   var previewReads = 0;
   var eventReads = 0;
+  Future<void>? eventReadGate;
   var fileListReads = 0;
   var failNextCapture = false;
   final requestedFiles = <String>[];
@@ -317,6 +340,7 @@ final class _FakeDiagnosticsViewerGateway implements DiagnosticsViewerGateway {
     requestedSources.add(source);
     requestedFiles.add(logFileId);
     eventReads += 1;
+    await eventReadGate;
     return DiagnosticsViewerEventPage(
       items: <DiagnosticsViewerEvent>[
         DiagnosticsViewerEvent(

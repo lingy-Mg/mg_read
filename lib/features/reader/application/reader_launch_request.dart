@@ -118,6 +118,7 @@ final class ComicReaderLaunchRequest extends ReaderLaunchRequest {
     required this.dataSource,
     required this.stateStore,
     super.entryCoverBytes,
+    this.initialChapterIndex,
     this.chapterPreloadCount = 1,
     this.observer,
     this.controller,
@@ -131,6 +132,7 @@ final class ComicReaderLaunchRequest extends ReaderLaunchRequest {
 
   final ComicReaderDataSource dataSource;
   final ComicReaderStateStore stateStore;
+  final int? initialChapterIndex;
 
   /// Number of following comic chapters the reader may cache speculatively.
   final int chapterPreloadCount;
@@ -145,6 +147,7 @@ final class ComicReaderLaunchRequest extends ReaderLaunchRequest {
     bookId: bookId,
     dataSource: dataSource,
     stateStore: stateStore,
+    initialChapterIndex: initialChapterIndex,
     entryCoverBytes: entryCoverBytes,
     chapterPreloadCount: chapterPreloadCount,
     observer: observer,

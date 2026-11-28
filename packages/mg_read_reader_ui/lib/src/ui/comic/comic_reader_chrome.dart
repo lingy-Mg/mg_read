@@ -80,9 +80,11 @@ extension _ComicReaderChrome on _ComicReaderViewState {
       placeholderHeight: entry.placeholderExtent,
       palette: palette,
       decodeBudget: _decodeBudget,
+      onGeometryReady: () =>
+          _onComicImageGeometryReady(entry.chapter.info.id, entry.image.id),
       onPresented: (bool cacheHit) {
         _imageRetryCoordinator.markResolved(retryKey);
-        _onComicImagePresented(entry.chapter.info.id, entry.image.id, cacheHit);
+        _notifyFirstContentPresented(cacheHit);
       },
       onAutomaticRetryAvailable: (Future<void> Function() retry) {
         _imageRetryCoordinator.register(

@@ -96,7 +96,7 @@ void main() {
     expect(find.byKey(const ValueKey<String>('default-cover-kind-manga')), findsOneWidget);
 
     dataSource.completeImage();
-    await tester.pumpAndSettle();
+    await _presentComicImage(tester);
     expect(systemUi.last['immersiveMode'], isFalse);
   });
 
@@ -220,7 +220,7 @@ void main() {
     expect(observer.firstFrames, isEmpty);
 
     source.completeImage();
-    await tester.pumpAndSettle();
+    await _presentComicImage(tester);
 
     expect(observer.firstFrames, hasLength(1));
     expect(find.byKey(const Key('reader-entry-back')), findsNothing);
@@ -279,7 +279,7 @@ void main() {
 
     source.succeedOnNextRequest = true;
     await tester.tap(find.byKey(const Key('reader-entry-retry')));
-    await tester.pumpAndSettle();
+    await _presentComicImage(tester);
 
     expect(observer.firstFrames, hasLength(1));
     expect(find.byKey(const Key('reader-entry-retry')), findsNothing);
@@ -313,7 +313,7 @@ void main() {
     );
 
     await tester.tap(find.byKey(const Key('open-comic-reader')));
-    await tester.pumpAndSettle();
+    await _presentComicImage(tester);
 
     expect(observer.firstFrames, hasLength(1));
     final terminal = kit.sink.events.lastWhere(
@@ -361,6 +361,17 @@ Widget _readerApp(ReaderLaunchRequest request, {bool reduceMotion = false, Theme
   ),
   home: ReaderEntryTransition(request: request),
 );
+
+Future<void> _presentComicImage(WidgetTester tester) async {
+  final body = find.byKey(const Key('comic-reader-image-comic-chapter-1-comic-image-1'));
+  for (var frame = 0; frame < 30 && body.evaluate().isEmpty; frame++) {
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+  final image = tester.widget<Image>(body);
+  final context = tester.element(body);
+  await tester.runAsync(() => precacheImage(image.image, context).timeout(const Duration(seconds: 4)));
+  await tester.pumpAndSettle();
+}
 
 Future<void> _pumpReader(WidgetTester tester) async {
   await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));

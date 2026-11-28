@@ -67,36 +67,34 @@ extension _ComicReaderSession on _ComicReaderViewState {
     final int generation = _sessionGeneration;
     final ComicReaderDataSource dataSource = widget.dataSource;
     final String bookId = widget.bookId;
+    _catalogLoading = true;
     try {
       if (dataSource case final ReaderCatalogRefreshDataSource refreshable) {
         await refreshable.refreshCatalog(bookId);
       }
       if (!_isSessionForSource(generation, bookId, dataSource)) return;
-      final current = _currentChapter;
-      _catalog.clear();
-      _catalogById.clear();
-      _catalogByIndex.clear();
-      _catalogCursors.clear();
-      _catalogCursor = null;
-      _catalogTotal = 0;
-      _catalogHasMore = false;
-      _catalogPageCoverage = 0;
       final page = await dataSource.loadChapterCatalog(
         bookId,
         pageSize: _ComicReaderViewState._catalogPageSize,
       );
       if (!_isSessionForSource(generation, bookId, dataSource)) return;
-      _mergeCatalog(page, requestedCursor: null);
+      final current = _currentChapter;
+      _mergeCatalog(page, requestedCursor: null, replacing: true);
       if (current != null && !_catalogById.containsKey(current.id)) {
         _rememberChapter(current);
       }
       if (current != null) {
         _currentChapter = _catalogById[current.id] ?? current;
       }
-      if (mounted) setState(() {});
       _publishSnapshot();
     } on Object {
       // A silent background signal must never interrupt an active chapter.
+    } finally {
+      if (_isSessionForSource(generation, bookId, dataSource)) {
+        _catalogLoading = false;
+        _activeCatalogRevision?.value++;
+        if (mounted) setState(() {});
+      }
     }
   }
 
@@ -227,9 +225,14 @@ extension _ComicReaderSession on _ComicReaderViewState {
         );
         return;
       }
-      final ComicReaderProgress? saved = savedResult.value;
+      final int? initialIndex = widget.initialChapterIndex;
+      final ComicReaderProgress? saved = initialIndex == null
+          ? savedResult.value
+          : null;
       ComicChapterInfo target = _catalog.first;
-      if (saved != null) {
+      if (initialIndex != null) {
+        target = await _chapterAtIndex(initialIndex);
+      } else if (saved != null) {
         final ComicChapterInfo? restored = await _resolveSavedChapter(saved);
         if (restored != null) target = restored;
       }
@@ -712,7 +715,8 @@ extension _ComicReaderSession on _ComicReaderViewState {
   void _handleScroll() {
     if (_disposed || _restoring || !_scrollController.hasClients) return;
     _imageRetryCoordinator.onViewportChanged();
-    _updateProgressFromScroll();
+    // ScrollPosition notifies before the sliver lays out the new viewport.
+    _updateProgressFromScroll(useRenderedPosition: false);
     if (_supportsPreciseProgress) _schedulePreciseProgressProbe();
     final ScrollPosition position = _scrollController.position;
     final double trigger = position.viewportDimension * 1.5;

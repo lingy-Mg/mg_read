@@ -91,20 +91,22 @@ void main() {
     final later = item('later', 100);
     Future<void> show(List<AggregatedSearchItem> items, SearchPageStatus status) async {
       await tester.pumpWidget(
-        MaterialApp(
-          theme: AppTheme.light(),
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: SearchResultsSection(
-                result: AggregatedSearchResult(query: 'test', items: items, sourceStates: const []),
-                status: status,
-                query: 'test',
-                error: null,
-                sortOrder: SearchResultSortOrder.relevance,
-                onSortOrderChanged: (_) {},
-                onContentPressed: (_) {},
-                onRetry: () {},
-                onLoadMore: () {},
+        ProviderScope(
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(
+              body: SingleChildScrollView(
+                child: SearchResultsSection(
+                  result: AggregatedSearchResult(query: 'test', items: items, sourceStates: const []),
+                  status: status,
+                  query: 'test',
+                  error: null,
+                  sortOrder: SearchResultSortOrder.relevance,
+                  onSortOrderChanged: (_) {},
+                  onContentPressed: (_) {},
+                  onRetry: () {},
+                  onLoadMore: () {},
+                ),
               ),
             ),
           ),
@@ -113,7 +115,12 @@ void main() {
       await tester.pump();
     }
 
+    await show([first], SearchPageStatus.loaded);
+    final row = find.byKey(const ValueKey('first'));
+    final rowTop = tester.getTopLeft(row);
     await show([first], SearchPageStatus.searching);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.getTopLeft(row), rowTop);
     await show([later, first], SearchPageStatus.searching);
     expect(tester.getTopLeft(find.byKey(const ValueKey('first'))).dy, lessThan(tester.getTopLeft(find.byKey(const ValueKey('later'))).dy));
     await show([later, first], SearchPageStatus.loaded);

@@ -26,8 +26,8 @@ final class SourceContentDetailSeed {
   final PluginChaptersResult initialCatalog;
 }
 
-/// Opens the shelf detail surface immediately, then replaces its in-memory
-/// preview with the persisted seed and finally refreshes from the source.
+/// Opens the shelf detail surface immediately and updates its mounted preview
+/// as the persisted seed and source results arrive.
 Future<void> showDeferredSourceContentDetailSheet(
   BuildContext context, {
   required Future<SourceContentDetailSeed> seed,
@@ -110,112 +110,42 @@ class _DeferredSourceDetailScreen extends StatelessWidget {
   final SourceVideoEpisodeRequested? onVideoEpisodeRequested;
   final SourceExternalUrlLauncher onExternalUrlRequested;
 
-  _SourceDetailBundle get _previewBundle => _SourceDetailBundle(
-    detail: previewDetail,
-    chapters: PluginChaptersResult(
-      pluginId: previewDetail.pluginId,
-      sourceName: previewDetail.sourceName,
-      items: const <PluginChapterSummary>[],
-    ),
-  );
-
   @override
-  Widget build(BuildContext context) {
-    final Widget detail = FutureBuilder<SourceContentDetailSeed>(
-      future: seed,
-      builder: (context, snapshot) {
-        if (snapshot.hasData) {
-          final data = snapshot.requireData;
-          // The persisted/Runtime seed may not contain host-local bytes. Keep the
-          // cover already visible on the shelf as the detail screen's handoff
-          // fallback so the later refresh cannot discard it.
-          final coveredInitialDetail = preserveSourceContentCover(detail: data.initialDetail, fallbackSummary: previewDetail.summary);
-          return _SourceDetailScreen(
-            gateway: gateway,
-            pluginId: data.pluginId,
-            pluginVersion: data.pluginVersion,
-            id: data.id,
-            initialContent: coveredInitialDetail.summary,
-            initialDetail: coveredInitialDetail,
-            initialCatalog: data.initialCatalog,
-            initialSourceName: data.initialDetail.sourceName,
-            sourceVariants: const <SourceSearchHit>[],
-            onSourceVariantRequested: null,
-            relatedContents: const <PluginContentSummary>[],
-            onTextChapterRequested: onTextChapterRequested,
-            onComicChapterRequested: onComicChapterRequested,
-            onAudioChapterRequested: onAudioChapterRequested,
-            onVideoEpisodeRequested: onVideoEpisodeRequested,
-            onAddToShelf: null,
-            onRemoveFromShelf: null,
-            shelfState: shelfState,
-            onExternalUrlRequested: onExternalUrlRequested,
-            onShelfAction: onShelfAction,
-            onStartReading: onStartReading,
-            isCoverBlurred: isCoverBlurred,
-            isModalSheet: true,
-          );
-        }
-        return BookCoverSourceScope(
-          pluginId: previewDetail.pluginId,
-          pluginVersion: previewPluginVersion,
-          child: MotionScaffold(
-            body: SafeArea(
-              child: Column(
-                children: <Widget>[
-                  Padding(
-                    padding: EdgeInsets.only(top: 10, bottom: 2),
-                    child: SizedBox(
-                      width: 42,
-                      height: 5,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: AppThemeTokens.of(context).mutedText.withValues(alpha: 0.4),
-                          borderRadius: AppRadii.pill,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(
-                      AppSpacing.discoveryPagePadding,
-                      AppSpacing.pageHeaderTopPaddingFor(context),
-                      AppSpacing.discoveryPagePadding,
-                      AppSpacing.pageHeaderTopPadding,
-                    ),
-                    child: _DetailHeader(isModalSheet: true, readerOwnedTheme: _usesReaderOwnedTheme(previewDetail.summary.contentKind)),
-                  ),
-                  Expanded(
-                    child: _SourceDetailView(
-                      key: const ValueKey<String>('source-detail-deferred-preview'),
-                      bundle: _previewBundle,
-                      gateway: gateway,
-                      relatedContents: const <PluginContentSummary>[],
-                      sourceVariants: const <SourceSearchHit>[],
-                      onSourceVariantRequested: null,
-                      isRefreshing: !snapshot.hasError,
-                      hasLoadFailure: snapshot.hasError,
-                      onTextChapterRequested: onTextChapterRequested,
-                      onComicChapterRequested: onComicChapterRequested,
-                      onAudioChapterRequested: onAudioChapterRequested,
-                      onVideoEpisodeRequested: onVideoEpisodeRequested,
-                      onAddToShelf: null,
-                      onRemoveFromShelf: null,
-                      shelfState: shelfState,
-                      onShelfAction: onShelfAction,
-                      onStartReading: onStartReading,
-                      isCoverBlurred: isCoverBlurred,
-                      onRecommendationRequested: null,
-                      onExternalUrlRequested: onExternalUrlRequested,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-      },
-    );
-    return _usesReaderOwnedTheme(previewDetail.summary.contentKind) ? Theme(data: AppTheme.novelReader(), child: detail) : detail;
-  }
+  Widget build(BuildContext context) => FutureBuilder<SourceContentDetailSeed>(
+    future: seed,
+    builder: (context, snapshot) {
+      final data = snapshot.data;
+      final pluginId = data?.pluginId ?? previewDetail.pluginId;
+      final id = data?.id ?? previewDetail.summary.id;
+      final detail = data?.initialDetail ?? previewDetail;
+      return _SourceDetailScreen(
+        key: ValueKey((pluginId, id)),
+        gateway: gateway,
+        pluginId: pluginId,
+        pluginVersion: data?.pluginVersion ?? previewPluginVersion,
+        id: id,
+        initialContent: previewDetail.summary,
+        initialDetail: detail,
+        initialCatalog: data?.initialCatalog,
+        initialSourceName: detail.sourceName,
+        sourceVariants: const <SourceSearchHit>[],
+        onSourceVariantRequested: null,
+        relatedContents: const <PluginContentSummary>[],
+        onTextChapterRequested: onTextChapterRequested,
+        onComicChapterRequested: onComicChapterRequested,
+        onAudioChapterRequested: onAudioChapterRequested,
+        onVideoEpisodeRequested: onVideoEpisodeRequested,
+        onAddToShelf: null,
+        onRemoveFromShelf: null,
+        shelfState: shelfState,
+        onExternalUrlRequested: onExternalUrlRequested,
+        onShelfAction: onShelfAction,
+        onStartReading: onStartReading,
+        isCoverBlurred: isCoverBlurred,
+        isModalSheet: true,
+        waitingForSeed: data == null && !snapshot.hasError,
+        seedFailed: snapshot.hasError,
+      );
+    },
+  );
 }

@@ -129,6 +129,7 @@ class ComicProgressiveImageTile extends StatefulWidget {
     required this.palette,
     required this.onFailure,
     required this.decodeBudget,
+    this.onGeometryReady,
     this.onPresented,
     this.onAutomaticRetryAvailable,
     this.commentFeed,
@@ -144,6 +145,7 @@ class ComicProgressiveImageTile extends StatefulWidget {
   final ReaderPalette palette;
   final ValueChanged<Object> onFailure;
   final ComicDecodedImageBudget decodeBudget;
+  final VoidCallback? onGeometryReady;
   final ValueChanged<bool>? onPresented;
   final ValueChanged<Future<void> Function()>? onAutomaticRetryAvailable;
   final ReaderCommentFeed? commentFeed;
@@ -165,6 +167,7 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
   int? _reservedPixels;
   int? _reservedImagePixelLimit;
   bool _reportedError = false;
+  bool _geometryReady = false;
   bool _presented = false;
   late bool _cacheHit;
 
@@ -189,6 +192,7 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
         oldWidget.width != widget.width) {
       _evictDecodedImage();
       _reportedError = false;
+      _geometryReady = false;
       _presented = false;
       _cacheHit = widget.cache.contains(widget.chapterId, widget.image);
       _future = widget.cache.load(widget.chapterId, widget.image);
@@ -228,6 +232,7 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
     setState(() {
       _evictDecodedImage();
       _reportedError = false;
+      _geometryReady = false;
       _future = widget.cache.load(
         widget.chapterId,
         widget.image,
@@ -244,14 +249,18 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
 
   @override
   Widget build(BuildContext context) {
+    final future = _future;
     return FutureBuilder<Uint8List>(
-      future: _future,
+      future: future,
       builder: (BuildContext context, AsyncSnapshot<Uint8List> snapshot) {
         if (snapshot.hasData) {
-          if (!_presented) {
-            _presented = true;
+          if (snapshot.connectionState == ConnectionState.done &&
+              !_geometryReady) {
+            _geometryReady = true;
             WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted) widget.onPresented?.call(_cacheHit);
+              if (mounted && identical(_future, future)) {
+                widget.onGeometryReady?.call();
+              }
             });
           }
           final Uint8List bytes = snapshot.data!;
@@ -316,6 +325,20 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
                       'comic-reader-image-${widget.chapterId}-${widget.image.id}',
                     ),
                     image: _decodedProvider!,
+                    gaplessPlayback: true,
+                    frameBuilder: (_, child, frame, _) {
+                      if (frame != null &&
+                          snapshot.connectionState == ConnectionState.done &&
+                          !_presented) {
+                        _presented = true;
+                        WidgetsBinding.instance.addPostFrameCallback((_) {
+                          if (mounted && identical(_future, future)) {
+                            widget.onPresented?.call(_cacheHit);
+                          }
+                        });
+                      }
+                      return child;
+                    },
                     // The outer tile already uses the encoded image ratio.
                     // Fill it once that ratio is known so integer decode-size
                     // rounding cannot expose a fractional black row between

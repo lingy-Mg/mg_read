@@ -278,16 +278,11 @@ class _SearchResultsSectionState extends State<SearchResultsSection> {
       children: <Widget>[
         const Divider(),
         const SizedBox(height: AppSpacing.comfortable),
-        _ResultHeader(result: searchResult, sortOrder: sortOrder, onSortOrderChanged: onSortOrderChanged),
-        AnimatedSize(
-          duration: AppMotion.effectiveDuration(context, AppMotion.navigationSelection),
-          curve: AppMotion.navigationCurve,
-          child: isSearching && searchResult.items.isNotEmpty
-              ? Padding(
-                  padding: const EdgeInsets.only(top: AppSpacing.compact),
-                  child: Text('搜索中 · 新结果追加在下方', style: Theme.of(context).textTheme.bodySmall),
-                )
-              : const SizedBox.shrink(),
+        _ResultHeader(
+          result: searchResult,
+          sortOrder: sortOrder,
+          onSortOrderChanged: onSortOrderChanged,
+          isSearching: isSearching && searchResult.items.isNotEmpty,
         ),
         if (error != null) ...<Widget>[const SizedBox(height: AppSpacing.compact), _InlineSearchFailure(error: error, onRetry: onRetry)],
         if (searchResult.failedSources.isNotEmpty) ...<Widget>[
@@ -525,10 +520,11 @@ class _HotSearchItem extends StatelessWidget {
 }
 
 class _ResultHeader extends StatelessWidget {
-  const _ResultHeader({required this.result, required this.sortOrder, required this.onSortOrderChanged});
+  const _ResultHeader({required this.result, required this.sortOrder, required this.onSortOrderChanged, required this.isSearching});
   final AggregatedSearchResult result;
   final SearchResultSortOrder sortOrder;
   final ValueChanged<SearchResultSortOrder> onSortOrderChanged;
+  final bool isSearching;
   @override
   Widget build(BuildContext context) {
     final count = result.items.length;
@@ -540,6 +536,12 @@ class _ResultHeader extends StatelessWidget {
           children: <Widget>[
             Text('搜索结果', style: Theme.of(context).textTheme.titleMedium),
             const Spacer(),
+            if (isSearching)
+              Text(
+                '搜索中',
+                semanticsLabel: '搜索中，新结果追加在下方',
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.mutedText),
+              ),
             MotionPopupMenuSurface(
               child: PopupMenuButton<SearchResultSortOrder>(
                 popUpAnimationStyle: motionDisabled(context) ? AnimationStyle.noAnimation : null,

@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:novel_reader_ui/novel_reader_ui.dart';
 import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/local_import/application/local_import_controller.dart';
 import 'package:mg_read/features/network_proxy/application/flutter_network_proxy_manager.dart';
 import 'package:mg_read/features/reader/application/reader_launch_request.dart';
 import 'package:mg_read/features/reader/data/transient_source_comic_reader.dart';
@@ -149,14 +150,17 @@ Future<void> _openTransientSourceComicReader(
   if (navigator == null) throw StateError('The application navigator is not ready.');
   final container = ProviderScope.containerOf(context);
   final gateway = container.read(sourceContentGatewayProvider);
+  final chapterIndex = firstCatalogPage.items.indexWhere((entry) => entry.id == chapter.id);
   final request = ComicReaderLaunchRequest(
     bookId: detail.summary.id,
+    initialChapterIndex: chapterIndex < 0 ? null : chapterIndex,
     entryCoverBytes: entryCoverBytes,
     chapterPreloadCount: container.read(appSettingsProvider).get(AppSettingKeys.novelPreloadChapterCount),
     dataSource: TransientSourceComicReaderDataSource(
       detail: detail,
       catalog: firstCatalogPage,
       gateway: gateway,
+      loadLibrary: container.read(localContentLibraryProvider),
       httpClientFactory: createProxyAwareComicHttpClientFactory(container.read(configuredFlutterNetworkProxyManagerProvider)),
     ),
     stateStore: TransientComicReaderStateStore(),

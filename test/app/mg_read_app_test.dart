@@ -54,12 +54,15 @@ void main() {
     loader.completeNext(_overview('本地测试书籍'));
     await tester.pump();
     expect(find.text('本地测试书籍'), findsAtLeastNWidgets(1));
+    final heading = find.byKey(const Key('library-list-heading-row'));
+    final headingTop = tester.getTopLeft(heading);
 
     final BuildContext context = tester.element(find.byType(LibraryPage));
     final ProviderContainer container = ProviderScope.containerOf(context);
     final Future<void> refresh = container.read(libraryPageControllerProvider.notifier).refresh();
     await tester.pump();
     expect(find.bySemanticsLabel('正在刷新书架'), findsOneWidget);
+    expect(tester.getTopLeft(heading), headingTop);
 
     loader.completeNextError(AppError.fromCode(AppErrorCode.rateLimited));
     await refresh;

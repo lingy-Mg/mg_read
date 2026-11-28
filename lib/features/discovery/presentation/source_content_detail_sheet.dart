@@ -285,6 +285,9 @@ class _SourceDetailScreen extends StatefulWidget {
     this.isCoverBlurred = false,
     required this.isModalSheet,
     this.refreshInitialContent = true,
+    this.waitingForSeed = false,
+    this.seedFailed = false,
+    super.key,
   }) : sourceVariants = List<SourceSearchHit>.unmodifiable(sourceVariants);
   final SourceContentGateway gateway;
   final String pluginId;
@@ -313,13 +316,15 @@ class _SourceDetailScreen extends StatefulWidget {
   final bool isCoverBlurred;
   final bool isModalSheet;
   final bool refreshInitialContent;
+  final bool waitingForSeed;
+  final bool seedFailed;
 
   @override
   State<_SourceDetailScreen> createState() => _SourceDetailScreenState();
 }
 
 class _SourceDetailScreenState extends State<_SourceDetailScreen> {
-  late Future<_SourceDetailBundle> _detailFuture;
+  Future<_SourceDetailBundle>? _detailFuture;
   PluginContentDetail? _loadedDetail;
   PluginChaptersResult? _loadedChapters;
   PluginInvocationCancellation? _cancellation;
@@ -341,7 +346,19 @@ class _SourceDetailScreenState extends State<_SourceDetailScreen> {
     // Start the request after the route is mounted so FutureBuilder attaches
     // its error handler before a synchronous source failure can surface as an
     // uncaught framework error.
-    _detailFuture = _startDetailLoad();
+    _startWhenSeedIsReady();
+  }
+
+  @override
+  void didUpdateWidget(covariant _SourceDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _startWhenSeedIsReady();
+  }
+
+  void _startWhenSeedIsReady() {
+    if (_detailFuture == null && !widget.waitingForSeed && !widget.seedFailed) {
+      _detailFuture = _startDetailLoad();
+    }
   }
 
   void _retryDetail() {
@@ -453,7 +470,7 @@ class _SourceDetailScreenState extends State<_SourceDetailScreen> {
                     child: FutureBuilder<_SourceDetailBundle>(
                       future: _detailFuture,
                       builder: (context, snapshot) {
-                        final isRefreshing = snapshot.connectionState != ConnectionState.done;
+                        final isRefreshing = !widget.seedFailed && snapshot.connectionState != ConnectionState.done;
                         final bundle = isRefreshing ? previewBundle : snapshot.data ?? previewBundle;
                         final error = isRefreshing ? null : snapshot.error;
                         final Widget? failure;
@@ -509,7 +526,7 @@ class _SourceDetailScreenState extends State<_SourceDetailScreen> {
                                 sourceVariants: widget.sourceVariants,
                                 onSourceVariantRequested: widget.onSourceVariantRequested,
                                 isRefreshing: isRefreshing,
-                                hasLoadFailure: failure != null,
+                                hasLoadFailure: widget.seedFailed || failure != null,
                                 onTextChapterRequested: widget.onTextChapterRequested,
                                 onComicChapterRequested: widget.onComicChapterRequested,
                                 onAudioChapterRequested: widget.onAudioChapterRequested,
@@ -562,7 +579,6 @@ class _SourceDetailView extends StatefulWidget {
     required this.onRecommendationRequested,
     required this.onExternalUrlRequested,
     this.isCoverBlurred = false,
-    super.key,
   });
   final _SourceDetailBundle bundle;
   final SourceContentGateway gateway;

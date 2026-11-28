@@ -94,7 +94,6 @@ class _LibraryHomeShellState extends State<LibraryHomeShell> {
         filter: LibraryStatusFilter.all,
       ));
   String? _actionFeedback;
-  double _contentOpacity = 1;
   final Set<String> _removingBookIds = <String>{};
   final Set<String> _refreshingBookIds = <String>{};
   final Set<String> _coverBlurTogglingBookIds = <String>{};
@@ -116,15 +115,6 @@ class _LibraryHomeShellState extends State<LibraryHomeShell> {
     super.didUpdateWidget(oldWidget);
     if (!_layoutModeChangePending && oldWidget.initialLayoutMode != widget.initialLayoutMode) {
       _layoutMode = widget.initialLayoutMode;
-    }
-    if (oldWidget.isRefreshing && !widget.isRefreshing && !identical(oldWidget.data, widget.data)) {
-      _contentOpacity = 0.4;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        setState(() {
-          _contentOpacity = 1;
-        });
-      });
     }
   }
 
@@ -151,29 +141,43 @@ class _LibraryHomeShellState extends State<LibraryHomeShell> {
                 builder: (BuildContext context, BoxConstraints constraints) {
                   final bool useWidePagePadding = constraints.maxWidth >= AppSpacing.compactLayoutBreakpoint;
                   final double pagePadding = useWidePagePadding ? AppSpacing.widePagePadding : AppSpacing.compactPagePadding;
-                  return MotionRefreshIndicator(
-                    onRefresh: _handleRefresh,
-                    child: MotionScrollbar(
-                      controller: _scrollController,
-                      child: CustomScrollView(
-                        key: const Key('library-home-content'),
-                        controller: _scrollController,
-                        primary: false,
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        slivers: <Widget>[
-                          _buildTopSliver(context, pagePadding),
-                          SliverPadding(
-                            padding: EdgeInsets.fromLTRB(
-                              pagePadding,
-                              AppSpacing.compact,
-                              pagePadding,
-                              AppSpacing.bottomNavigationContentBottomPadding + MediaQuery.viewPaddingOf(context).bottom,
-                            ),
-                            sliver: _buildBodySlivers(context),
+                  return Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      MotionRefreshIndicator(
+                        onRefresh: _handleRefresh,
+                        child: MotionScrollbar(
+                          controller: _scrollController,
+                          child: CustomScrollView(
+                            key: const Key('library-home-content'),
+                            controller: _scrollController,
+                            primary: false,
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            slivers: <Widget>[
+                              _buildTopSliver(context, pagePadding),
+                              SliverPadding(
+                                padding: EdgeInsets.fromLTRB(
+                                  pagePadding,
+                                  AppSpacing.compact,
+                                  pagePadding,
+                                  AppSpacing.bottomNavigationContentBottomPadding + MediaQuery.viewPaddingOf(context).bottom,
+                                ),
+                                sliver: _buildBodySlivers(context),
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
-                    ),
+                      if (widget.isRefreshing || _manualRefreshPending)
+                        Positioned(
+                          top: MediaQuery.paddingOf(context).top,
+                          left: pagePadding,
+                          right: pagePadding,
+                          child: IgnorePointer(
+                            child: Semantics(label: '正在刷新书架', child: const MotionLinearProgressIndicator()),
+                          ),
+                        ),
+                    ],
                   );
                 },
               ),
@@ -215,17 +219,9 @@ class _LibraryHomeShellState extends State<LibraryHomeShell> {
                     Stack(
                       children: <Widget>[
                         if (!widget.showLoading && !_isFirstRunEmpty)
-                          AnimatedOpacity(
-                            opacity: _contentOpacity,
-                            duration: AppMotion.effectiveDuration(context, AppMotion.contentChange),
-                            curve: Curves.easeOut,
-                            child: KeyedSubtree(
-                              key: const Key('library-mobile-layout'),
-                              child: RepaintBoundary(
-                                key: const Key('library-stable-reading-surface'),
-                                child: _buildReadingSurface(context),
-                              ),
-                            ),
+                          KeyedSubtree(
+                            key: const Key('library-mobile-layout'),
+                            child: RepaintBoundary(key: const Key('library-stable-reading-surface'), child: _buildReadingSurface(context)),
                           ),
                         Transform.translate(
                           offset: const Offset(0, -8),
@@ -244,10 +240,6 @@ class _LibraryHomeShellState extends State<LibraryHomeShell> {
                         ),
                       ],
                     ),
-                    if (widget.isRefreshing || _manualRefreshPending) ...<Widget>[
-                      const SizedBox(height: AppSpacing.regular),
-                      Semantics(label: '正在刷新书架', child: const MotionLinearProgressIndicator()),
-                    ],
                     if (widget.errorNotice != null) ...<Widget>[const SizedBox(height: AppSpacing.comfortable), widget.errorNotice!],
                     if (_actionFeedback != null) ...<Widget>[
                       const SizedBox(height: AppSpacing.comfortable),
@@ -288,28 +280,19 @@ class _LibraryHomeShellState extends State<LibraryHomeShell> {
               final List<LibraryBookListItemViewData> books = _visibleBooks(selection.filter);
               return SliverMainAxisGroup(
                 slivers: <Widget>[
-                  SliverAnimatedOpacity(
-                    opacity: _contentOpacity,
-                    duration: AppMotion.effectiveDuration(context, AppMotion.contentChange),
-                    curve: Curves.easeOut,
-                    sliver: SliverToBoxAdapter(child: _buildLibraryListHeader(selection)),
-                  ),
-                  SliverAnimatedOpacity(
-                    opacity: _contentOpacity,
-                    duration: AppMotion.effectiveDuration(context, AppMotion.contentChange),
-                    curve: Curves.easeOut,
-                    sliver: books.isEmpty
-                        ? SliverToBoxAdapter(
-                            child: _isFirstRunEmpty && selection.section == LibraryHomeSection.recentUpdates
-                                ? _FirstRunWelcomeCard(
-                                    onDiscover: _handleDiscover,
-                                    onManageSources: _handleManageSources,
-                                    onImportLocal: widget.callbacks.onImportLocal,
-                                  )
-                                : _NoMatchingBooks(tokens: AppThemeTokens.of(context)),
-                          )
-                        : _buildBookCollection(books: books, section: selection.section),
-                  ),
+                  SliverToBoxAdapter(child: _buildLibraryListHeader(selection)),
+                  if (books.isEmpty)
+                    SliverToBoxAdapter(
+                      child: _isFirstRunEmpty && selection.section == LibraryHomeSection.recentUpdates
+                          ? _FirstRunWelcomeCard(
+                              onDiscover: _handleDiscover,
+                              onManageSources: _handleManageSources,
+                              onImportLocal: widget.callbacks.onImportLocal,
+                            )
+                          : _NoMatchingBooks(tokens: AppThemeTokens.of(context)),
+                    )
+                  else
+                    _buildBookCollection(books: books, section: selection.section),
                 ],
               );
             },
