@@ -513,7 +513,8 @@ class DiscoveryPageController extends Notifier<DiscoveryPageState> {
     _endActiveLoad(DiagnosticOutcome.cancelled);
     final availableSources = sources ?? state.sources;
     final parent = _stack.lastOrNull;
-    final cachedDocument = _readCachedDocument(pluginId, target);
+    final currentDocument = !push && parent?.target == target && parent?.document.pluginId == pluginId ? parent?.document : null;
+    final cachedDocument = currentDocument ?? _readCachedDocument(pluginId, target);
     final hasCachedDocument = cachedDocument != null;
     final navigationDepth = resetStack || _stack.isEmpty
         ? 0

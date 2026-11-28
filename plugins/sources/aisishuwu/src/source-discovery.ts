@@ -26,6 +26,7 @@ export interface HomeRankingCollection {
 export function buildHomeDiscoveryComponents(
   home: HomeDiscoveryCollections,
   categories: readonly { readonly id: string; readonly title: string }[],
+  rankings: readonly { readonly id: string; readonly title: string; readonly icon: DiscoveryIcon }[] = rankingRules,
 ): readonly DiscoveryComponent[] {
   const components: DiscoveryComponent[] = [];
   if (home.featured.length !== 0) {
@@ -64,11 +65,11 @@ export function buildHomeDiscoveryComponents(
           icon: categoryIcon(category.title),
         }))),
       })])),
-      section('source-rankings-section', '热门榜单', '按时段查看站内热度排行', 'ranking', Object.freeze([Object.freeze({
+      section('source-rankings-section', '热门榜单', null, 'ranking', Object.freeze([Object.freeze({
         type: 'categoryCollection' as const,
         id: 'source-rankings',
         layout: 'grid' as const,
-        categories: Object.freeze(rankingRules.map((ranking) => Object.freeze({
+        categories: Object.freeze(rankings.map((ranking) => Object.freeze({
           id: `ranking:${ranking.id}`,
           title: ranking.title,
           target: `ranking:${ranking.id}`,
@@ -156,7 +157,7 @@ function categoryIcon(title: string): DiscoveryIcon {
   return 'category';
 }
 
-function discoveryItems(contents: readonly ContentSummary[]): readonly {
+export function discoveryItems(contents: readonly ContentSummary[]): readonly {
   readonly content: ContentSummary;
   readonly rank: null;
   readonly metric: ReturnType<typeof discoveryMetric>;

@@ -23,7 +23,6 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:mg_read/shared/presentation/motion/app_content_transition.dart';
 import 'package:flutter/services.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -453,21 +452,64 @@ class _SourceDetailScreenState extends State<_SourceDetailScreen> {
                   Expanded(
                     child: FutureBuilder<_SourceDetailBundle>(
                       future: _detailFuture,
-                      initialData: previewBundle,
                       builder: (context, snapshot) {
-                        if (snapshot.connectionState != ConnectionState.done) {
-                          final loadingBundle = previewBundle;
-                          if (loadingBundle != null) {
-                            return AppContentTransition(
+                        final isRefreshing = snapshot.connectionState != ConnectionState.done;
+                        final bundle = isRefreshing ? previewBundle : snapshot.data ?? previewBundle;
+                        final error = isRefreshing ? null : snapshot.error;
+                        final Widget? failure;
+                        if (error == null) {
+                          failure = null;
+                        } else {
+                          final loadFailure = error is _SourceDetailLoadFailure
+                              ? error
+                              : _SourceDetailLoadFailure(
+                                  capability: 'source.getDetail.v1 / source.getChapters.v1',
+                                  error: AppError.fromUnknown(error),
+                                );
+                          failure = _DetailFailure(
+                            error: loadFailure.error,
+                            capability: loadFailure.capability,
+                            hasRetainedData: bundle != null,
+                            sourceName: bundle?.detail.sourceName ?? widget.initialSourceName,
+                            pluginId: widget.pluginId,
+                            pluginVersion: widget.pluginVersion,
+                            contentId: widget.id,
+                            onCopy: widget.onCopyFailure,
+                            onRetry: _retryDetail,
+                          );
+                        }
+                        if (bundle == null) {
+                          if (failure != null) return failure;
+                          return _SourceDetailLoadingView(
+                            initialContent: widget.initialContent,
+                            shelfState: widget.shelfState,
+                            onShelfAction: widget.onShelfAction == null ? null : _handleShelfAction,
+                            onStartReading: widget.onStartReading,
+                            isCoverBlurred: widget.isCoverBlurred,
+                          );
+                        }
+                        // Keep the visible detail mounted while the preview gains metadata and chapters.
+                        return Column(
+                          children: <Widget>[
+                            if (failure != null)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  AppSpacing.discoveryPagePadding,
+                                  0,
+                                  AppSpacing.discoveryPagePadding,
+                                  AppSpacing.regular,
+                                ),
+                                child: failure,
+                              ),
+                            Expanded(
                               child: _SourceDetailView(
-                                key: const ValueKey<String>('source-detail-preview'),
-                                bundle: loadingBundle,
+                                bundle: bundle,
                                 gateway: widget.gateway,
                                 relatedContents: widget.relatedContents,
                                 sourceVariants: widget.sourceVariants,
                                 onSourceVariantRequested: widget.onSourceVariantRequested,
-                                isRefreshing: true,
-                                hasLoadFailure: false,
+                                isRefreshing: isRefreshing,
+                                hasLoadFailure: failure != null,
                                 onTextChapterRequested: widget.onTextChapterRequested,
                                 onComicChapterRequested: widget.onComicChapterRequested,
                                 onAudioChapterRequested: widget.onAudioChapterRequested,
@@ -481,106 +523,8 @@ class _SourceDetailScreenState extends State<_SourceDetailScreen> {
                                 onRecommendationRequested: widget.onRecommendationRequested,
                                 onExternalUrlRequested: widget.onExternalUrlRequested,
                               ),
-                            );
-                          }
-                          return _SourceDetailLoadingView(
-                            initialContent: widget.initialContent,
-                            shelfState: widget.shelfState,
-                            onShelfAction: widget.onShelfAction == null ? null : _handleShelfAction,
-                            onStartReading: widget.onStartReading,
-                            isCoverBlurred: widget.isCoverBlurred,
-                          );
-                        }
-                        if (snapshot.hasError) {
-                          final failure = snapshot.error is _SourceDetailLoadFailure
-                              ? snapshot.error! as _SourceDetailLoadFailure
-                              : _SourceDetailLoadFailure(
-                                  capability: 'source.getDetail.v1 / source.getChapters.v1',
-                                  error: AppError.fromUnknown(snapshot.error!),
-                                );
-                          if (previewBundle != null) {
-                            return Column(
-                              key: const ValueKey<String>('source-detail-preview-error'),
-                              children: <Widget>[
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    AppSpacing.discoveryPagePadding,
-                                    0,
-                                    AppSpacing.discoveryPagePadding,
-                                    AppSpacing.regular,
-                                  ),
-                                  child: _DetailFailure(
-                                    error: failure.error,
-                                    capability: failure.capability,
-                                    hasRetainedData: true,
-                                    sourceName: previewBundle.detail.sourceName,
-                                    pluginId: widget.pluginId,
-                                    pluginVersion: widget.pluginVersion,
-                                    contentId: widget.id,
-                                    onCopy: widget.onCopyFailure,
-                                    onRetry: _retryDetail,
-                                  ),
-                                ),
-                                Expanded(
-                                  child: _SourceDetailView(
-                                    bundle: previewBundle,
-                                    gateway: widget.gateway,
-                                    relatedContents: widget.relatedContents,
-                                    sourceVariants: widget.sourceVariants,
-                                    onSourceVariantRequested: widget.onSourceVariantRequested,
-                                    isRefreshing: false,
-                                    hasLoadFailure: true,
-                                    onTextChapterRequested: widget.onTextChapterRequested,
-                                    onComicChapterRequested: widget.onComicChapterRequested,
-                                    onAudioChapterRequested: widget.onAudioChapterRequested,
-                                    onVideoEpisodeRequested: widget.onVideoEpisodeRequested,
-                                    onAddToShelf: widget.onAddToShelf,
-                                    onRemoveFromShelf: widget.onRemoveFromShelf,
-                                    shelfState: widget.shelfState,
-                                    onShelfAction: widget.onShelfAction == null ? null : _handleShelfAction,
-                                    onStartReading: widget.onStartReading,
-                                    isCoverBlurred: widget.isCoverBlurred,
-                                    onRecommendationRequested: widget.onRecommendationRequested,
-                                    onExternalUrlRequested: widget.onExternalUrlRequested,
-                                  ),
-                                ),
-                              ],
-                            );
-                          }
-                          return _DetailFailure(
-                            error: failure.error,
-                            capability: failure.capability,
-                            sourceName: previewBundle?.detail.sourceName ?? widget.initialSourceName,
-                            pluginId: widget.pluginId,
-                            pluginVersion: widget.pluginVersion,
-                            contentId: widget.id,
-                            onCopy: widget.onCopyFailure,
-                            onRetry: _retryDetail,
-                          );
-                        }
-                        return AppContentTransition(
-                          child: _SourceDetailView(
-                            key: const ValueKey<String>('source-detail-loaded'),
-                            bundle: snapshot.requireData,
-                            gateway: widget.gateway,
-                            relatedContents: widget.relatedContents,
-                            sourceVariants: widget.sourceVariants,
-                            onSourceVariantRequested: widget.onSourceVariantRequested,
-                            isRefreshing: false,
-                            hasLoadFailure: false,
-                            onTextChapterRequested: widget.onTextChapterRequested,
-                            onComicChapterRequested: widget.onComicChapterRequested,
-                            onAudioChapterRequested: widget.onAudioChapterRequested,
-                            onVideoEpisodeRequested: widget.onVideoEpisodeRequested,
-                            onAddToShelf: widget.onAddToShelf,
-                            onRemoveFromShelf: widget.onRemoveFromShelf,
-                            shelfState: widget.shelfState,
-                            onShelfAction: widget.onShelfAction == null ? null : _handleShelfAction,
-                            onStartReading: widget.onStartReading,
-                            isCoverBlurred: widget.isCoverBlurred,
-                            onRecommendationRequested: widget.onRecommendationRequested,
-                            onExternalUrlRequested: widget.onExternalUrlRequested,
-                          ),
+                            ),
+                          ],
                         );
                       },
                     ),
@@ -648,7 +592,6 @@ class _SourceDetailViewState extends State<_SourceDetailView> {
   bool get _tvCollection =>
       TvModeScope.isEnabled(context) &&
       (widget.bundle.detail.summary.contentKind == PluginContentKind.video || widget.onShelfAction == null);
-  late final List<PluginChapterSummary> _chapters;
   late SourceDetailShelfState _shelfState;
   var _visibleChapterCount = 20;
   bool _isSavingToShelf = false;
@@ -657,7 +600,6 @@ class _SourceDetailViewState extends State<_SourceDetailView> {
   @override
   void initState() {
     super.initState();
-    _chapters = List<PluginChapterSummary>.of(widget.bundle.chapters.items);
     _shelfState = widget.shelfState;
   }
 
@@ -723,21 +665,13 @@ class _SourceDetailViewState extends State<_SourceDetailView> {
 
   void _loadMore() {
     setState(() {
-      _visibleChapterCount = math.min(_visibleChapterCount + 20, _chapters.length);
+      _visibleChapterCount = math.min(_visibleChapterCount + 20, widget.bundle.chapters.items.length);
     });
   }
 
   @override
   Widget build(BuildContext context) => _SourceDetailBody(
-    bundle: _SourceDetailBundle(
-      detail: widget.bundle.detail,
-      chapters: PluginChaptersResult(
-        pluginId: widget.bundle.chapters.pluginId,
-        sourceName: widget.bundle.chapters.sourceName,
-        items: _chapters,
-        groups: widget.bundle.chapters.groups,
-      ),
-    ),
+    bundle: widget.bundle,
     gateway: widget.gateway,
     relatedContents: widget.relatedContents,
     sourceVariants: widget.sourceVariants,
@@ -761,6 +695,6 @@ class _SourceDetailViewState extends State<_SourceDetailView> {
     onRemoveFromShelfRequested: _removeFromShelf,
     onExternalUrlRequested: widget.onExternalUrlRequested,
     visibleChapterCount: _visibleChapterCount,
-    onLoadMore: _visibleChapterCount < _chapters.length ? _loadMore : null,
+    onLoadMore: _visibleChapterCount < widget.bundle.chapters.items.length ? _loadMore : null,
   );
 }

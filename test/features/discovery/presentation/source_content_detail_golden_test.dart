@@ -160,9 +160,11 @@ void main() {
     expect(find.text('变身绝色女神（ai加料）'), findsWidgets);
     expect(find.text('加载中'), findsOneWidget);
     expect(tester.widget<FilledButton>(find.byKey(const Key('source-detail-start-reading'))).onPressed, isNull);
+    final scrollable = tester.state<ScrollableState>(_detailVerticalScrollableFinder().first);
 
     gateway.complete();
-    await tester.pumpAndSettle();
+    await tester.pump();
+    expect(tester.state<ScrollableState>(_detailVerticalScrollableFinder().first), same(scrollable));
     expect(find.text('来源页面已验证的作品简介。'), findsOneWidget);
     expect(find.text('加载中'), findsNothing);
   });

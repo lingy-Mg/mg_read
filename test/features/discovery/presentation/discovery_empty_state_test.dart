@@ -27,6 +27,20 @@ void main() {
     expect(find.byKey(const Key('discovery-loading-content')), findsNothing);
   });
 
+  testWidgets('refreshing visible discovery content keeps it in place', (tester) async {
+    const components = <PluginDiscoveryComponent>[PluginDiscoveryTextComponent(id: 'content', text: '发现内容')];
+    await tester.pumpWidget(_host(components: components));
+    final content = find.text('发现内容');
+    final position = tester.getTopLeft(content);
+
+    await tester.pumpWidget(_host(components: components, loading: true));
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(tester.getTopLeft(content), position);
+
+    await tester.pumpWidget(_host(components: components));
+    expect(tester.getTopLeft(content), position);
+  });
+
   testWidgets('empty collections retain filters and pagination rather than a blank body', (tester) async {
     await tester.pumpWidget(
       _host(

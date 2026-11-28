@@ -181,9 +181,9 @@ class RuntimeDiscoveryPage extends StatelessWidget {
                     : null,
                 body: SafeArea(
                   bottom: false,
-                  child: Column(
+                  child: Stack(
                     children: [
-                      Expanded(
+                      Positioned.fill(
                         child: LayoutBuilder(
                           builder: (BuildContext context, BoxConstraints constraints) {
                             final bool useWidePagePadding = constraints.maxWidth >= AppSpacing.compactLayoutBreakpoint;
@@ -235,11 +235,6 @@ class RuntimeDiscoveryPage extends StatelessWidget {
                                               showSourceSelector: !isNestedPage && !tvContent,
                                               showSearchAction: !tvContent,
                                               showThemeToggle: false,
-                                            ),
-                                          if (result != null && components.isNotEmpty && isContentLoading)
-                                            const Padding(
-                                              padding: EdgeInsets.symmetric(vertical: 8),
-                                              child: MotionLinearProgressIndicator(),
                                             ),
                                           if (result != null && components.isNotEmpty && contentFailureMessage != null)
                                             DiscoveryContentState(
@@ -297,6 +292,8 @@ class RuntimeDiscoveryPage extends StatelessWidget {
                           },
                         ),
                       ),
+                      if (result != null && components.isNotEmpty && isContentLoading)
+                        const Positioned(top: 0, left: 0, right: 0, child: IgnorePointer(child: MotionLinearProgressIndicator())),
                     ],
                   ),
                 ),

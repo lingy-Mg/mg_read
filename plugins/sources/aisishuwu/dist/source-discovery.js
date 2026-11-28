@@ -1,6 +1,6 @@
 import { discoveryMetric } from './source-parsing.js';
 import { rankingRules } from './source-cache-policy.js';
-export function buildHomeDiscoveryComponents(home, categories) {
+export function buildHomeDiscoveryComponents(home, categories, rankings = rankingRules) {
     const components = [];
     if (home.featured.length !== 0) {
         components.push(section('source-featured-section', '重磅推荐', null, 'recommendation', Object.freeze([Object.freeze({
@@ -38,11 +38,11 @@ export function buildHomeDiscoveryComponents(home, categories) {
                         icon: categoryIcon(category.title),
                     }))),
                 })])),
-            section('source-rankings-section', '热门榜单', '按时段查看站内热度排行', 'ranking', Object.freeze([Object.freeze({
+            section('source-rankings-section', '热门榜单', null, 'ranking', Object.freeze([Object.freeze({
                     type: 'categoryCollection',
                     id: 'source-rankings',
                     layout: 'grid',
-                    categories: Object.freeze(rankingRules.map((ranking) => Object.freeze({
+                    categories: Object.freeze(rankings.map((ranking) => Object.freeze({
                         id: `ranking:${ranking.id}`,
                         title: ranking.title,
                         target: `ranking:${ranking.id}`,
@@ -134,7 +134,7 @@ function categoryIcon(title) {
         return 'other';
     return 'category';
 }
-function discoveryItems(contents) {
+export function discoveryItems(contents) {
     return Object.freeze(contents.map((content) => Object.freeze({
         content,
         rank: null,

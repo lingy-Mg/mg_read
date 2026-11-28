@@ -538,11 +538,11 @@ var DomHandler = class {
     this.lastNode = null;
   }
   oncdatastart() {
-    const text3 = new Text2("");
-    const node = new CDATA2([text3]);
+    const text4 = new Text2("");
+    const node = new CDATA2([text4]);
     this.addNode(node);
-    text3.parent = node;
-    this.lastNode = text3;
+    text4.parent = node;
+    this.lastNode = text4;
   }
   oncdataend() {
     this.lastNode = null;
@@ -4747,13 +4747,13 @@ function getChildFunc(next2, adapter) {
   };
 }
 var filters = {
-  contains(next2, text3, { adapter }) {
+  contains(next2, text4, { adapter }) {
     return function contains2(elem) {
-      return next2(elem) && adapter.getText(elem).includes(text3);
+      return next2(elem) && adapter.getText(elem).includes(text4);
     };
   },
-  icontains(next2, text3, { adapter }) {
-    const itext = text3.toLowerCase();
+  icontains(next2, text4, { adapter }) {
+    const itext = text4.toLowerCase();
     return function icontains(elem) {
       return next2(elem) && adapter.getText(elem).toLowerCase().includes(itext);
     };
@@ -6803,9 +6803,9 @@ function discoveryMetric(content) {
   return Object.freeze({ label: heat.label, value: displayCount(heat.value) });
 }
 function requiredText(value) {
-  const text3 = textOrNull(value);
-  if (text3 === null) throw new Error("A required source field was empty.");
-  return text3;
+  const text4 = textOrNull(value);
+  if (text4 === null) throw new Error("A required source field was empty.");
+  return text4;
 }
 function textOrNull(value) {
   return nonBlank(value);
@@ -6876,11 +6876,11 @@ function parseSourceDate(value) {
   return Number.isNaN(Date.parse(iso)) ? null : new Date(iso).toISOString();
 }
 function parseCatalogTotalCount($) {
-  const text3 = compactSourceText($(".book_newchap .tit, .mulu_title, .catalog_title").first().text());
-  const match = /全(\d+)章/u.exec(text3);
+  const text4 = compactSourceText($(".book_newchap .tit, .mulu_title, .catalog_title").first().text());
+  const match = /全(\d+)章/u.exec(text4);
   if (match?.[1] === void 0) return null;
-  const count = Number(match[1]);
-  return Number.isSafeInteger(count) && count >= 0 ? count : null;
+  const count2 = Number(match[1]);
+  return Number.isSafeInteger(count2) && count2 >= 0 ? count2 : null;
 }
 function findNextCatalogPage($, catalogUrl, novelId, currentPage) {
   const next2 = $('.pagination a[href], .page a[href], .pages a[href], a[rel="next"]').toArray().find((element) => /^(?:下一页|下页|next|›|»|>)$/iu.test(compactSourceText($(element).text())) || $(element).attr("rel") === "next");
@@ -6913,11 +6913,11 @@ function publicCoverUrl(value, base) {
   return normalized === null ? null : publicHttpUrl(normalized, base);
 }
 function displayCount(value) {
-  const count = Number(value);
-  if (!Number.isFinite(count)) return value;
-  if (count >= 1e8) return `${trimCount(count / 1e8)}亿`;
-  if (count >= 1e4) return `${trimCount(count / 1e4)}万`;
-  return String(Math.round(count));
+  const count2 = Number(value);
+  if (!Number.isFinite(count2)) return value;
+  if (count2 >= 1e8) return `${trimCount(count2 / 1e8)}亿`;
+  if (count2 >= 1e4) return `${trimCount(count2 / 1e4)}万`;
+  return String(Math.round(count2));
 }
 function trimCount(value) {
   return value.toFixed(1).replace(/\.0$/u, "");
@@ -6944,7 +6944,7 @@ function compactSourceText(value) {
 }
 
 // src/source-discovery.ts
-function buildHomeDiscoveryComponents(home, categories) {
+function buildHomeDiscoveryComponents(home, categories2, rankings = rankingRules) {
   const components = [];
   if (home.featured.length !== 0) {
     components.push(section("source-featured-section", "重磅推荐", null, "recommendation", Object.freeze([Object.freeze({
@@ -6973,7 +6973,7 @@ function buildHomeDiscoveryComponents(home, categories) {
         type: "categoryCollection",
         id: "source-categories",
         layout: "chips",
-        categories: Object.freeze(categories.map((category) => Object.freeze({
+        categories: Object.freeze(categories2.map((category) => Object.freeze({
           id: `category:${category.id}`,
           title: category.title,
           target: `category:${category.id}`,
@@ -6982,11 +6982,11 @@ function buildHomeDiscoveryComponents(home, categories) {
           icon: categoryIcon(category.title)
         })))
       })])),
-      section("source-rankings-section", "热门榜单", "按时段查看站内热度排行", "ranking", Object.freeze([Object.freeze({
+      section("source-rankings-section", "热门榜单", null, "ranking", Object.freeze([Object.freeze({
         type: "categoryCollection",
         id: "source-rankings",
         layout: "grid",
-        categories: Object.freeze(rankingRules.map((ranking) => Object.freeze({
+        categories: Object.freeze(rankings.map((ranking) => Object.freeze({
           id: `ranking:${ranking.id}`,
           title: ranking.title,
           target: `ranking:${ranking.id}`,
@@ -7237,13 +7237,13 @@ var orders = Object.freeze([
   Object.freeze({ id: "word", label: "按字数" }),
   Object.freeze({ id: "hits", label: "按人气" })
 ]);
-function browseState(target, categories) {
+function browseState(target, categories2) {
   if (target === "library:original") return { original: true, categoryId: null, order: "default" };
   if (target === "library:latest") return { original: false, categoryId: null, order: "update_time" };
-  const category = /^category:(\d+)$/u.exec(target);
-  const combined = /^browse:(all|\d+):(update_time|word|hits)$/u.exec(target);
+  const category = /^category:((?:v2-)?\d+)$/u.exec(target);
+  const combined = /^browse:(all|(?:v2-)?\d+):(update_time|word|hits)$/u.exec(target);
   const categoryId = category?.[1] ?? (combined?.[1] === "all" ? null : combined?.[1]);
-  if (categoryId === void 0 || categoryId !== null && !categories.some((entry) => entry.id === categoryId)) {
+  if (categoryId === void 0 || categoryId !== null && !categories2.some((entry) => entry.id === categoryId)) {
     throw new Error("Discovery browse target is invalid.");
   }
   return { original: false, categoryId, order: category === null ? combined[2] : "default" };
@@ -7264,7 +7264,7 @@ function browseCollectionId(state) {
   if (state.categoryId !== null && state.order === "default") return `category-books:${state.categoryId}`;
   return `browse-books:${state.categoryId ?? "all"}:${state.order}`;
 }
-function browseFilters(state, categories) {
+function browseFilters(state, categories2) {
   const availableOrders = state.categoryId === null ? orders : [{ id: "default", label: "官网默认" }, ...orders];
   return Object.freeze({
     type: "filters",
@@ -7275,7 +7275,7 @@ function browseFilters(state, categories) {
         id: "category",
         label: "分类",
         selectedOptionId: state.categoryId ?? "all",
-        options: Object.freeze([{ id: "all", title: "全部分类" }, ...categories].map((category) => Object.freeze({
+        options: Object.freeze([{ id: "all", title: "全部分类" }, ...categories2].map((category) => Object.freeze({
           id: category.id,
           label: category.title,
           target: browseTarget({ ...state, categoryId: category.id === "all" ? null : category.id }),
@@ -7523,9 +7523,9 @@ var AliceBookHouseSource = class {
       url: this.#sourceUrl(latestHref, detailUrl).toString(),
       updatedAt: latestUpdatedAt
     });
-    const coverUrl = this.#coverUrl($, detailUrl);
+    const coverUrl2 = this.#coverUrl($, detailUrl);
     const contentId = `novel:${novelId}`;
-    this.#coverUrls.set(contentId, coverUrl);
+    this.#coverUrls.set(contentId, coverUrl2);
     this.#chapterCounts.set(contentId, stats.chapterCount);
     const detail = Object.freeze({
       ...this.#summary({
@@ -7534,7 +7534,7 @@ var AliceBookHouseSource = class {
         author,
         description,
         category,
-        coverUrl,
+        coverUrl: coverUrl2,
         latestChapter,
         status: stats.status,
         wordCount: stats.wordCount,
@@ -7567,7 +7567,7 @@ var AliceBookHouseSource = class {
   }
   async #loadChapters(request) {
     const novelId = decodeNovelId(request.id);
-    const chapters = [];
+    const chapters2 = [];
     const seenChapterIds = /* @__PURE__ */ new Set();
     const seenPages = /* @__PURE__ */ new Set();
     let expiresAtMs = Number.MAX_SAFE_INTEGER;
@@ -7579,13 +7579,13 @@ var AliceBookHouseSource = class {
       for (const chapter of catalog.chapters) {
         if (seenChapterIds.has(chapter.id)) continue;
         seenChapterIds.add(chapter.id);
-        chapters.push(chapter);
+        chapters2.push(chapter);
       }
       page = catalog.nextPage;
     }
     const result = Object.freeze({
       items: Object.freeze(
-        chapters.map(
+        chapters2.map(
           (chapter, index2) => Object.freeze({
             id: chapter.id,
             title: chapter.title,
@@ -7615,8 +7615,8 @@ var AliceBookHouseSource = class {
     content.find("script, style, iframe, #user_ad, .chapter-control, .text-head, .right-bar-list, .left-bar-list").remove();
     const title = textOrNull($("h1, .read-title, .book-title").first().text());
     const markup = (content.html() ?? "").replace(/<br\s*\/?>/giu, "\n").replace(/<\/(?:p|div)>/giu, "\n\n");
-    const text3 = cheerio2.load(`<body>${markup}</body>`).text().replace(/\r/g, "").replace(/爱丽丝书屋[\s\S]*?Copyright\s*\d{4}/giu, "").replace(/[ \t]+\n/gu, "\n").replace(/\n[ \t]+/gu, "\n").replace(/\n{3,}/gu, "\n\n").trim();
-    if (text3.length === 0) {
+    const text4 = cheerio2.load(`<body>${markup}</body>`).text().replace(/\r/g, "").replace(/爱丽丝书屋[\s\S]*?Copyright\s*\d{4}/giu, "").replace(/[ \t]+\n/gu, "\n").replace(/\n[ \t]+/gu, "\n").replace(/\n{3,}/gu, "\n\n").trim();
+    if (text4.length === 0) {
       throw new Error(`章节正文为空（getContent）：来源页面未提供可阅读的文字。章节地址：${chapterUrl}`);
     }
     return Object.freeze({
@@ -7624,7 +7624,7 @@ var AliceBookHouseSource = class {
       contentKind: "novel",
       title,
       updatedAt: null,
-      text: text3,
+      text: text4,
       pages: Object.freeze([])
     });
   }
@@ -7844,7 +7844,7 @@ var AliceBookHouseSource = class {
     const cachedHtml = await this.#getHtmlResult(catalogUrl, catalogUrl, catalogHtmlCachePolicy);
     const $ = cheerio2.load(cachedHtml.body);
     const seen = /* @__PURE__ */ new Set();
-    const chapters = $('.mulu_list a[href*="/book/"], a[href*="/book/"]').toArray().flatMap((element) => {
+    const chapters2 = $('.mulu_list a[href*="/book/"], a[href*="/book/"]').toArray().flatMap((element) => {
       const title = textOrNull($(element).text());
       const href = $(element).attr("href");
       if (title === null || href === void 0) return [];
@@ -7855,7 +7855,7 @@ var AliceBookHouseSource = class {
       return [Object.freeze({ id, title, url })];
     });
     const result = Object.freeze({
-      chapters: Object.freeze(chapters),
+      chapters: Object.freeze(chapters2),
       expiresAtMs: cachedHtml.storedAtMs + catalogHtmlCachePolicy.staleAfterMs,
       nextPage: findNextCatalogPage($, catalogUrl, novelId, page),
       totalCount: parseCatalogTotalCount($)
@@ -7978,34 +7978,34 @@ var AliceBookHouseSource = class {
   async #withCover(content) {
     if (content.coverUrl !== null) return content;
     if (this.#coverUrls.has(content.id)) {
-      const coverUrl = this.#coverUrls.get(content.id);
-      return coverUrl === null ? content : Object.freeze({ ...content, coverUrl });
+      const coverUrl2 = this.#coverUrls.get(content.id);
+      return coverUrl2 === null ? content : Object.freeze({ ...content, coverUrl: coverUrl2 });
     }
     try {
-      const coverUrl = (await this.#getDiscoveryDetail({ id: content.id })).coverUrl;
-      return coverUrl === null ? content : Object.freeze({ ...content, coverUrl });
+      const coverUrl2 = (await this.#getDiscoveryDetail({ id: content.id })).coverUrl;
+      return coverUrl2 === null ? content : Object.freeze({ ...content, coverUrl: coverUrl2 });
     } catch {
       this.#coverUrls.set(content.id, null);
       return content;
     }
   }
   #withProxiedCover(content) {
-    const coverUrl = content.coverUrl;
-    if (coverUrl === null) return content;
+    const coverUrl2 = content.coverUrl;
+    if (coverUrl2 === null) return content;
     let parsed;
     try {
-      parsed = new URL(coverUrl);
+      parsed = new URL(coverUrl2);
     } catch {
       return Object.freeze({ ...content, coverUrl: null });
     }
     if (parsed.protocol !== "https:" || !allowedCoverOrigins.has(parsed.origin)) {
       return Object.freeze({ ...content, coverUrl: null });
     }
-    let proxied = this.#proxiedCoverUrls.get(coverUrl);
+    let proxied = this.#proxiedCoverUrls.get(coverUrl2);
     if (proxied === void 0) {
       try {
-        proxied = this.context.resource.proxy({ kind: "image", url: coverUrl, headers: { Accept: "image/*" } });
-        this.#proxiedCoverUrls.set(coverUrl, proxied);
+        proxied = this.context.resource.proxy({ kind: "image", url: coverUrl2, headers: { Accept: "image/*" } });
+        this.#proxiedCoverUrls.set(coverUrl2, proxied);
       } catch {
         return content;
       }
@@ -8049,6 +8049,349 @@ function isRecord2(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+// src/source-current-parsing.ts
+function apiRecord(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value) ? value : void 0;
+}
+function requiredRecord(value, field) {
+  const result = apiRecord(value);
+  if (result === void 0) throw new Error(`爱丽丝返回的${field}格式无效。`);
+  return result;
+}
+function requiredRows(value, field) {
+  if (!Array.isArray(value)) throw new Error(`爱丽丝返回的${field}格式无效。`);
+  return value.map((row) => requiredRecord(row, field));
+}
+function count(value) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : null;
+}
+function positiveId(value) {
+  const result = count(value);
+  return result === 0 ? null : result;
+}
+function text3(value) {
+  return typeof value === "string" ? value.trim() || null : null;
+}
+function categories(value) {
+  return requiredRows(value, "分类").flatMap((row) => {
+    const siteId = positiveId(row.id);
+    const title = text3(row.name);
+    if (siteId === null || title === null || row.is_active === false) return [];
+    const previousId = /^legacy-(\d+)$/u.exec(text3(row.slug) ?? "")?.[1];
+    return [{ id: previousId ?? `v2-${siteId}`, title, siteId }];
+  });
+}
+function bookSummary(row, origin, siteCategories) {
+  const bookNo = positiveId(row.book_no);
+  const title = text3(row.title);
+  if (bookNo === null || title === null) throw new Error("爱丽丝未返回有效的公开书号或书名。");
+  const category = text3(apiRecord(row.category)?.name) ?? siteCategories.find((entry) => entry.siteId === row.category_id)?.title;
+  const tags = Array.isArray(row.tags) ? row.tags.flatMap((tag) => text3(apiRecord(tag)?.name ?? tag) ?? []) : [];
+  const chapterCount = count(row.chapter_count);
+  const freeChapterCount = count(row.free_chapter_count);
+  const viewCount = count(row.view_count);
+  const favoriteCount = count(row.favorite_count);
+  return {
+    id: `novel:book:${bookNo}`,
+    title,
+    contentKind: "novel",
+    coverOrientation: "portrait",
+    author: text3(row.original_author) ?? text3(row.author_name) ?? text3(apiRecord(row.author)?.pen_name),
+    url: new URL(`/books/${bookNo}`, origin).href,
+    coverUrl: coverUrl(row.cover_url, origin),
+    description: text3(row.synopsis) ?? text3(apiRecord(row.content)?.synopsis),
+    language: null,
+    status: row.is_finished === true ? "completed" : row.is_finished === false ? "ongoing" : "unknown",
+    access: row.has_paid_chapters === true ? freeChapterCount === null ? "unknown" : freeChapterCount > 0 ? "mixed" : "paid" : row.is_vip_exclusive === true ? "paid" : row.is_free === true || row.has_paid_chapters === false ? "free" : "unknown",
+    wordCount: count(row.word_count),
+    chapterCount,
+    publishedAt: null,
+    updatedAt: sourceDate(row.last_chapter_at ?? row.updated_at),
+    latestChapter: null,
+    categories: category === void 0 ? [] : [category],
+    tags: [...new Set(tags)],
+    attributes: [
+      ...viewCount === null ? [] : [{ key: "heat", label: "阅读", value: String(viewCount) }],
+      ...favoriteCount === null ? [] : [{ key: "favorites", label: "收藏", value: String(favoriteCount) }]
+    ]
+  };
+}
+function coverUrl(value, origin) {
+  const raw = text3(value);
+  if (raw === null) return null;
+  try {
+    const url = new URL(raw, origin);
+    if (url.username || url.password) return null;
+    return url.origin === origin.origin || url.origin === "https://img.321cdn.com" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+function chapters(value, origin) {
+  const seen = /* @__PURE__ */ new Set();
+  return requiredRows(value, "目录").map((row, index2) => {
+    const chapterNo = positiveId(row.chapter_no);
+    const title = text3(row.display_title) ?? text3(row.title);
+    if (chapterNo === null || title === null || seen.has(chapterNo)) throw new Error("爱丽丝返回了无效或重复的章节。");
+    seen.add(chapterNo);
+    return {
+      id: `chapter:read:${chapterNo}`,
+      title,
+      order: index2,
+      url: new URL(`/read/${chapterNo}`, origin).href,
+      volumeTitle: text3(apiRecord(row.volume)?.title),
+      wordCount: count(row.word_count),
+      updatedAt: sourceDate(row.published_at),
+      isLocked: row.is_free === true || row.is_unlocked === true ? false : row.is_free === false ? true : null,
+      attributes: []
+    };
+  });
+}
+function sourceDate(value) {
+  const input = text3(value);
+  if (input === null) return null;
+  if (!/(?:Z|[+-]\d{2}:\d{2})$/u.test(input)) return parseSourceDate(input);
+  const parsed = new Date(input);
+  return Number.isNaN(parsed.valueOf()) ? null : parsed.toISOString();
+}
+function chapterText(value) {
+  const body = text3(value);
+  if (body === null || !/^\s*</u.test(body)) return body;
+  const $ = load(body, {}, false);
+  $("script, style, iframe, noscript").remove();
+  $("br").replaceWith("\n");
+  $("p, div, li, blockquote, h1, h2, h3").append("\n\n");
+  return text3($.root().text().replace(/\r/gu, "").replace(/\n[\t ]+/gu, "\n").replace(/\n{3,}/gu, "\n\n"));
+}
+function popularQueries(html3) {
+  const $ = load(html3);
+  const group = $(".filter-line").filter((_, element) => $(element).find(".filter-label").text().trim() === "热门搜索");
+  return [...new Set(group.find("button.filter-option").toArray().flatMap((button) => text3($(button).text()) ?? []))];
+}
+
+// src/source-current.ts
+var apiPageSize = 30;
+var currentRankings = [
+  { id: "hot", title: "热度榜", icon: "hot", sort: "hot" },
+  { id: "views", title: "阅读榜", icon: "ranking", sort: "view_count" },
+  { id: "favorites", title: "收藏榜", icon: "star", sort: "favorite_count" },
+  { id: "words", title: "字数榜", icon: "books", sort: "word_count" }
+];
+var browseSort = { default: "updated_at", update_time: "updated_at", word: "word_count", hits: "view_count" };
+var CurrentAliceSource = class _CurrentAliceSource {
+  constructor(context, origin, siteCategories) {
+    this.context = context;
+    this.origin = origin;
+    this.siteCategories = siteCategories;
+    this.#cache = new PluginCache(context.cacheDir, { logger: context.log });
+  }
+  context;
+  origin;
+  siteCategories;
+  #cache;
+  static async open(context, origin) {
+    const base = new URL(origin);
+    const url = new URL("/api/v1/categories", base);
+    const response = await context.http.fetch(url, { headers: { Accept: "application/json" } });
+    if (response.status === 404) return null;
+    const siteCategories = categories(await apiData(context, response, url));
+    return new _CurrentAliceSource(context, base, siteCategories);
+  }
+  async discover(request) {
+    const pageSize = boundedPageSize(request.pageSize);
+    const result = request.target === null ? await this.#discoverHome(request, pageSize) : await this.#discoverList(request, request.target, pageSize);
+    const projected = compactDiscoveryResult(result);
+    if (projected !== result) {
+      this.context.log.debug(`source_discover_payload_compacted bytesBefore=${discoveryPayloadBytes(result)} bytesAfter=${discoveryPayloadBytes(projected)}`);
+    }
+    return projected;
+  }
+  async #discoverHome(request, pageSize) {
+    if (request.cursor !== null || request.collectionId !== null) throw new Error("首页发现请求无效。");
+    const page = { page: 1, offset: 0 };
+    const [originals, popular, latest] = await Promise.all([
+      this.#books("/books", { original: 1, sort_by: "created_at", sort_order: "desc" }, page),
+      this.#books("/books", { sort_by: "hot", sort_order: "desc" }, page),
+      this.#books("/books", { sort_by: "updated_at", sort_order: "desc" }, page)
+    ]);
+    const limit = Math.min(pageSize, 12);
+    const visible = (result) => result.items.slice(0, limit).map((book) => this.#registerCover(book));
+    const components = buildHomeDiscoveryComponents({
+      featured: [],
+      originals: visible(originals),
+      popular: visible(popular),
+      latest: visible(latest)
+    }, this.siteCategories, currentRankings);
+    return { kind: "document", document: { components } };
+  }
+  async #discoverList(request, target, pageSize) {
+    const ranking = currentRankings.find((entry) => target === `ranking:${entry.id}`);
+    const state = ranking === void 0 ? browseState(target, this.siteCategories) : null;
+    const category = this.siteCategories.find((entry) => entry.id === state?.categoryId);
+    const collectionId = state === null ? `ranking-books:${ranking.id}` : browseCollectionId(state);
+    if (request.collectionId !== null && (request.collectionId !== collectionId || request.cursor === null)) {
+      throw new Error("发现续页请求无效。");
+    }
+    const window = decodeWindow(request.cursor);
+    const page = await this.#books("/books", {
+      ...category === void 0 ? {} : { category_id: category.siteId },
+      ...state?.original === true ? { original: 1 } : {},
+      sort_by: ranking?.sort ?? (state?.original === true ? "created_at" : browseSort[state.order]),
+      sort_order: "desc"
+    }, window);
+    const { visible, nextCursor } = pageItems(page, window, pageSize);
+    const items = discoveryItems(visible.map((content) => this.#registerCover(content)));
+    const continuation = nextCursor === null ? null : { target, cursor: nextCursor };
+    if (request.collectionId !== null) return { kind: "append", collectionId, items, continuation };
+    const title = ranking?.title ?? category?.title ?? (state?.original === true ? "原创专区" : "最新小说");
+    const components = [];
+    if (state !== null && !state.original) components.push(browseFilters(state, this.siteCategories));
+    components.push({
+      type: "section",
+      id: `source-results-section:${collectionId}`,
+      title,
+      subtitle: null,
+      children: [{ type: "contentCollection", id: collectionId, layout: "list", items, continuation }]
+    });
+    return { kind: "document", document: { components } };
+  }
+  async search(request) {
+    const window = decodeWindow(request.cursor);
+    const pageSize = boundedPageSize(request.pageSize);
+    const query = request.query.trim();
+    const page = await this.#books("/search/books", { q: query, sort: "relevance" }, window);
+    const sorted = window.page === 1 ? { ...page, items: [...page.items].sort((a, b) => Number(b.title === query) - Number(a.title === query)) } : page;
+    const { visible, nextCursor } = pageItems(sorted, window, pageSize);
+    return { items: visible.map((book) => this.#registerCover(book)), nextCursor, totalCount: page.total };
+  }
+  async searchSuggestions(request) {
+    const page = decodePageCursor(request.cursor, "search-suggestions-page");
+    const pageSize = boundedPageSize(request.pageSize);
+    if (page > 1) return { items: [], nextCursor: null };
+    const url = new URL("/search?sort=latest", this.origin);
+    const html3 = await this.#cache.getOrFetchText(url, hotSearchHtmlCachePolicy, async () => {
+      const response = await this.context.http.fetch(url, { headers: { Accept: "text/html" } });
+      checkResponse(this.context, response, url);
+      return response.text();
+    });
+    return { items: popularQueries(html3).slice(0, pageSize).map((query) => ({ query, metric: null })), nextCursor: null };
+  }
+  async getDetail(request) {
+    const { bookNo, siteId } = await this.#bookIdentity(request.id);
+    const book = requiredRecord(await this.#cachedApi(`/books/${siteId}`, {}, detailHtmlCachePolicy), "作品详情");
+    if (book.id !== siteId || book.book_no !== bookNo) throw new Error("爱丽丝返回的作品身份不一致。");
+    const summary = bookSummary(book, this.origin, this.siteCategories);
+    return this.#registerCover({ ...summary, aliases: [], catalogUrl: summary.url });
+  }
+  async getChapters(request) {
+    const { siteId } = await this.#bookIdentity(request.id);
+    const data2 = await this.#cachedApi(`/books/${siteId}/chapters`, {}, catalogHtmlCachePolicy);
+    return { items: chapters(data2, this.origin) };
+  }
+  async getContent(request) {
+    const chapterNo = numberFromId(request.chapterId, /^chapter:read:(\d+)$/u);
+    if (chapterNo === null) throw new Error("官网改版后旧章节编号已失效，请从作品新目录打开章节。");
+    const { siteId } = await this.#bookIdentity(request.id);
+    const data2 = requiredRecord(await this.#readApi(new URL(`/api/v1/chapters/${chapterNo}`, this.origin)), "章节正文");
+    const chapter = requiredRecord(data2.chapter, "章节资料");
+    if (chapter.book_id !== siteId || chapter.chapter_no !== chapterNo) throw new Error("爱丽丝返回的章节身份不一致。");
+    if (data2.can_read !== true) {
+      this.context.errors.raise({ code: "source_access_blocked", message: "爱丽丝未向访客开放本章。" });
+    }
+    const body = chapterText(data2.content);
+    if (body === null) throw new Error("爱丽丝未返回可阅读的章节正文。");
+    return {
+      chapterId: request.chapterId,
+      contentKind: "novel",
+      title: text3(chapter.display_title) ?? text3(chapter.title),
+      updatedAt: sourceDate(chapter.updated_at) ?? sourceDate(chapter.published_at),
+      text: body,
+      pages: []
+    };
+  }
+  async #bookIdentity(id) {
+    const bookNo = numberFromId(id, /^novel:book:(\d+)$/u);
+    if (bookNo === null) throw new Error("官网改版后旧作品编号已失效，请重新搜索该作品。");
+    const data2 = requiredRecord(await this.#cachedApi(`/books/by-no/${bookNo}`, {}, detailHtmlCachePolicy), "作品编号");
+    const siteId = positiveId(data2.id);
+    if (siteId === null || data2.book_no !== bookNo) throw new Error("爱丽丝无法解析该作品的公开书号。");
+    return { bookNo, siteId };
+  }
+  async #books(path, query, window) {
+    const isSearch = path === "/search/books";
+    const policy = isSearch ? searchListingHtmlCachePolicy : discoveryListingHtmlCachePolicy;
+    const data2 = requiredRecord(await this.#cachedApi(path, { ...query, page: window.page, page_size: apiPageSize }, policy), "作品列表");
+    const total = count(data2.total);
+    const totalPages = count(data2.total_pages);
+    if (total === null || totalPages === null || data2.page !== window.page) throw new Error("爱丽丝返回的分页信息无效。");
+    const rows = requiredRows(isSearch ? data2.items : data2.books, "作品列表");
+    const books = rows.map((row) => bookSummary(row, this.origin, this.siteCategories));
+    const unique = new Map(books.map((book) => [book.id, book]));
+    return { items: [...unique.values()], total, totalPages };
+  }
+  #cachedApi(path, query, policy) {
+    const url = new URL(`/api/v1${path}`, this.origin);
+    for (const [key, value] of Object.entries(query)) url.searchParams.set(key, String(value));
+    return this.#cache.getOrFetchJson(url.href, policy, async () => ({
+      value: await this.#readApi(url),
+      storedAtMs: Date.now()
+    }), decodeApiData);
+  }
+  async #readApi(url) {
+    const response = await this.context.http.fetch(url, { headers: { Accept: "application/json" } });
+    return apiData(this.context, response, url);
+  }
+  #registerCover(content) {
+    if (content.coverUrl === null) return content;
+    const coverUrl2 = this.context.resource.proxy({ kind: "image", url: content.coverUrl, headers: { Accept: "image/*" } });
+    return { ...content, coverUrl: coverUrl2 };
+  }
+};
+function decodeApiData(value) {
+  return Array.isArray(value) ? value : apiRecord(value);
+}
+function checkResponse(context, response, url) {
+  if (response.status === 401 || response.status === 403 || response.status === 429) {
+    context.errors.raise({ code: "source_access_blocked", message: `爱丽丝限制了本次访问（HTTP ${response.status}）。` });
+  }
+  if (!response.ok) throw new Error(`爱丽丝请求失败（HTTP ${response.status}，${url.pathname}）。`);
+}
+async function apiData(context, response, url) {
+  checkResponse(context, response, url);
+  let payload;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error(`爱丽丝未返回有效的接口响应（${url.pathname}）。`);
+  }
+  const envelope = apiRecord(payload);
+  const data2 = decodeApiData(envelope?.data);
+  if (envelope?.code !== 200 && envelope?.code !== 0 || data2 === void 0) {
+    throw new Error(`爱丽丝返回了无效结果（${url.pathname}）。`);
+  }
+  return data2;
+}
+function numberFromId(id, format) {
+  const number = format.exec(id)?.[1];
+  return number === void 0 ? null : positiveId(Number(number));
+}
+function decodeWindow(cursor) {
+  if (cursor === null) return { page: 1, offset: 0 };
+  const match = /^alice-page:(\d+):(\d+)$/u.exec(cursor);
+  const page = positiveId(Number(match?.[1]));
+  const offset = count(Number(match?.[2]));
+  if (page === null || offset === null || offset >= apiPageSize) throw new Error("爱丽丝分页游标无效。");
+  return { page, offset };
+}
+function pageItems(data2, window, pageSize) {
+  const { page, offset } = window;
+  if (offset > data2.items.length) throw new Error("爱丽丝分页游标超出列表范围。");
+  const visible = data2.items.slice(offset, offset + pageSize);
+  const nextOffset = offset + visible.length;
+  const nextCursor = nextOffset < data2.items.length ? `alice-page:${page}:${nextOffset}` : page < data2.totalPages ? `alice-page:${page + 1}:0` : null;
+  return { visible, nextCursor };
+}
+
 // src/index.mts
 var source;
 var categoryRules = Object.freeze([
@@ -8084,6 +8427,7 @@ var categoryRules = Object.freeze([
 ]);
 async function activate(context) {
   globalThisContext = context;
+  source = void 0;
 }
 async function discover(request) {
   return invoke(async (activeContext) => {
@@ -8126,11 +8470,17 @@ async function invoke(action) {
 }
 async function loadSource(activeContext) {
   if (source !== void 0) return source;
-  source = new AliceBookHouseSource(activeContext, {
-    origin: "https://www.alicesw.com",
-    categories: categoryRules
-  });
-  return source;
+  const origin = "https://www.alicesw.com";
+  const pending = CurrentAliceSource.open(activeContext, origin).then(
+    (current) => current ?? new AliceBookHouseSource(activeContext, { origin, categories: categoryRules })
+  );
+  source = pending;
+  try {
+    return await pending;
+  } catch (error) {
+    if (source === pending) source = void 0;
+    throw error;
+  }
 }
 export {
   activate,

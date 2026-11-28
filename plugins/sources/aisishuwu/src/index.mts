@@ -1,4 +1,4 @@
-/** 爱丽丝公开能力入口；延迟装配来源，原样保留错误及 cause，由 Runtime 统一归类与投影。 */
+/** 爱丽丝公开能力入口；按官网接口版本装配来源，并将调用错误交给 Runtime。 */
 import type {
   ChapterContent,
   ChaptersRequest,
@@ -15,8 +15,9 @@ import type {
   SearchSuggestionsResult,
 } from './mgread-api.js';
 import { AliceBookHouseSource, type SourceRules } from './source.js';
+import { CurrentAliceSource } from './source-current.js';
 
-let source: AliceBookHouseSource | undefined;
+let source: Promise<AliceBookHouseSource | CurrentAliceSource> | undefined;
 
 const categoryRules: SourceRules['categories'] = Object.freeze([
   Object.freeze({ id: '71', title: '科幻' }),
@@ -53,6 +54,7 @@ const categoryRules: SourceRules['categories'] = Object.freeze([
 /** Runtime cold activation retains only the lightweight category projection. */
 export async function activate(context: MgReadPluginContext): Promise<void> {
   globalThisContext = context;
+  source = undefined;
 }
 
 /** Maps source categories and category pages to the host discovery screen. */
@@ -113,11 +115,17 @@ async function invoke<T>(
   return action(requireContext());
 }
 
-async function loadSource(activeContext: MgReadPluginContext): Promise<AliceBookHouseSource> {
+async function loadSource(activeContext: MgReadPluginContext): Promise<AliceBookHouseSource | CurrentAliceSource> {
   if (source !== undefined) return source;
-  source = new AliceBookHouseSource(activeContext, {
-    origin: 'https://www.alicesw.com',
-    categories: categoryRules,
-  } satisfies SourceRules);
-  return source;
+  const origin = 'https://www.alicesw.com';
+  const pending = CurrentAliceSource.open(activeContext, origin).then((current) =>
+    current ?? new AliceBookHouseSource(activeContext, { origin, categories: categoryRules }),
+  );
+  source = pending;
+  try {
+    return await pending;
+  } catch (error) {
+    if (source === pending) source = undefined;
+    throw error;
+  }
 }

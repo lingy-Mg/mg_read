@@ -15,8 +15,8 @@ export function browseState(target, categories) {
         return { original: true, categoryId: null, order: 'default' };
     if (target === 'library:latest')
         return { original: false, categoryId: null, order: 'update_time' };
-    const category = /^category:(\d+)$/u.exec(target);
-    const combined = /^browse:(all|\d+):(update_time|word|hits)$/u.exec(target);
+    const category = /^category:((?:v2-)?\d+)$/u.exec(target);
+    const combined = /^browse:(all|(?:v2-)?\d+):(update_time|word|hits)$/u.exec(target);
     const categoryId = category?.[1] ?? (combined?.[1] === 'all' ? null : combined?.[1]);
     if (categoryId === undefined || (categoryId !== null && !categories.some((entry) => entry.id === categoryId))) {
         throw new Error('Discovery browse target is invalid.');

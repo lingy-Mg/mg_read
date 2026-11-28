@@ -40,7 +40,11 @@ test('public entry preserves empty, HTTP and nested network errors for Runtime',
   let response = new Response('<div class="read-content"> </div>');
   const harness = await createSourceTestHarness({
     plugin, pluginId: 'org.mgread.aisishuwu', version: '0.2.19',
-    fetch: async () => { if (failure) throw failure; return response.clone(); },
+    fetch: async (input) => {
+      if (new URL(input).pathname === '/api/v1/categories') return new Response(null, { status: 404 });
+      if (failure) throw failure;
+      return response.clone();
+    },
   });
   t.after(harness.cleanup);
   const request = {id: 'novel:42', chapterId};

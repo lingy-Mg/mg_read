@@ -1,0 +1,263 @@
+/** 新版爱丽丝的发现、检索和阅读请求。缓存保存上游 JSON；封面在返回前由 Runtime 登记。 */
+import type {
+  ChapterContent, ChaptersRequest, ChaptersResult, ContentDetail, ContentReferenceRequest, ContentRequest,
+  ContentSummary, DiscoverRequest, DiscoverResult, DiscoveryComponent, DiscoveryIcon, MgReadPluginContext,
+  SearchRequest, SearchResult, SearchSuggestionsRequest, SearchSuggestionsResult,
+} from './mgread-api.js';
+import { PluginCache, type HtmlCachePolicy } from './html-cache.js';
+import {
+  catalogHtmlCachePolicy, detailHtmlCachePolicy, discoveryListingHtmlCachePolicy, hotSearchHtmlCachePolicy,
+  searchListingHtmlCachePolicy,
+} from './source-cache-policy.js';
+import { browseCollectionId, browseFilters, browseState } from './source-browse-routes.js';
+import {
+  apiRecord, bookSummary, categories, chapters, chapterText, count, positiveId, popularQueries,
+  requiredRecord, requiredRows, sourceDate, text, type ApiRecord, type SiteCategory,
+} from './source-current-parsing.js';
+import { buildHomeDiscoveryComponents, discoveryItems } from './source-discovery.js';
+import { compactDiscoveryResult, discoveryPayloadBytes } from './source-discovery-budget.js';
+import { boundedPageSize, decodePageCursor } from './source-parsing.js';
+
+type ApiData = ApiRecord | readonly unknown[];
+type Query = Readonly<Record<string, string | number>>;
+type PageWindow = { readonly page: number; readonly offset: number };
+
+interface BookPage {
+  readonly items: readonly ContentSummary[];
+  readonly total: number;
+  readonly totalPages: number;
+}
+
+const apiPageSize = 30;
+const currentRankings = [
+  { id: 'hot', title: '热度榜', icon: 'hot', sort: 'hot' },
+  { id: 'views', title: '阅读榜', icon: 'ranking', sort: 'view_count' },
+  { id: 'favorites', title: '收藏榜', icon: 'star', sort: 'favorite_count' },
+  { id: 'words', title: '字数榜', icon: 'books', sort: 'word_count' },
+] as const satisfies readonly { id: string; title: string; icon: DiscoveryIcon; sort: string }[];
+
+const browseSort = { default: 'updated_at', update_time: 'updated_at', word: 'word_count', hits: 'view_count' } as const;
+
+export class CurrentAliceSource {
+  readonly #cache: PluginCache;
+
+  private constructor(
+    private readonly context: MgReadPluginContext,
+    private readonly origin: URL,
+    private readonly siteCategories: readonly SiteCategory[],
+  ) {
+    this.#cache = new PluginCache(context.cacheDir, { logger: context.log });
+  }
+
+  static async open(context: MgReadPluginContext, origin: string): Promise<CurrentAliceSource | null> {
+    const base = new URL(origin);
+    const url = new URL('/api/v1/categories', base);
+    const response = await context.http.fetch(url, { headers: { Accept: 'application/json' } });
+    if (response.status === 404) return null;
+    const siteCategories = categories(await apiData(context, response, url));
+    return new CurrentAliceSource(context, base, siteCategories);
+  }
+
+  async discover(request: DiscoverRequest): Promise<DiscoverResult> {
+    const pageSize = boundedPageSize(request.pageSize);
+    const result = request.target === null ? await this.#discoverHome(request, pageSize) : await this.#discoverList(request, request.target, pageSize);
+    const projected = compactDiscoveryResult(result);
+    if (projected !== result) {
+      this.context.log.debug(`source_discover_payload_compacted bytesBefore=${discoveryPayloadBytes(result)} bytesAfter=${discoveryPayloadBytes(projected)}`);
+    }
+    return projected;
+  }
+
+  async #discoverHome(request: DiscoverRequest, pageSize: number): Promise<DiscoverResult> {
+    if (request.cursor !== null || request.collectionId !== null) throw new Error('首页发现请求无效。');
+    const page = { page: 1, offset: 0 };
+    const [originals, popular, latest] = await Promise.all([
+      this.#books('/books', { original: 1, sort_by: 'created_at', sort_order: 'desc' }, page),
+      this.#books('/books', { sort_by: 'hot', sort_order: 'desc' }, page),
+      this.#books('/books', { sort_by: 'updated_at', sort_order: 'desc' }, page),
+    ]);
+    const limit = Math.min(pageSize, 12);
+    const visible = (result: BookPage) => result.items.slice(0, limit).map((book) => this.#registerCover(book));
+    const components = buildHomeDiscoveryComponents({
+      featured: [], originals: visible(originals), popular: visible(popular), latest: visible(latest),
+    }, this.siteCategories, currentRankings);
+    return { kind: 'document', document: { components } };
+  }
+
+  async #discoverList(request: DiscoverRequest, target: string, pageSize: number): Promise<DiscoverResult> {
+    const ranking = currentRankings.find((entry) => target === `ranking:${entry.id}`);
+    const state = ranking === undefined ? browseState(target, this.siteCategories) : null;
+    const category = this.siteCategories.find((entry) => entry.id === state?.categoryId);
+    const collectionId = state === null ? `ranking-books:${ranking!.id}` : browseCollectionId(state);
+    if (request.collectionId !== null && (request.collectionId !== collectionId || request.cursor === null)) {
+      throw new Error('发现续页请求无效。');
+    }
+    const window = decodeWindow(request.cursor);
+    const page = await this.#books('/books', {
+      ...(category === undefined ? {} : { category_id: category.siteId }),
+      ...(state?.original === true ? { original: 1 } : {}),
+      sort_by: ranking?.sort ?? (state?.original === true ? 'created_at' : browseSort[state!.order]),
+      sort_order: 'desc',
+    }, window);
+    const { visible, nextCursor } = pageItems(page, window, pageSize);
+    const items = discoveryItems(visible.map((content) => this.#registerCover(content)));
+    const continuation = nextCursor === null ? null : { target, cursor: nextCursor };
+    if (request.collectionId !== null) return { kind: 'append', collectionId, items, continuation };
+    const title = ranking?.title ?? category?.title ?? (state?.original === true ? '原创专区' : '最新小说');
+    const components: DiscoveryComponent[] = [];
+    if (state !== null && !state.original) components.push(browseFilters(state, this.siteCategories));
+    components.push({
+      type: 'section', id: `source-results-section:${collectionId}`, title, subtitle: null,
+      children: [{ type: 'contentCollection', id: collectionId, layout: 'list', items, continuation }],
+    });
+    return { kind: 'document', document: { components } };
+  }
+
+  async search(request: SearchRequest): Promise<SearchResult> {
+    const window = decodeWindow(request.cursor);
+    const pageSize = boundedPageSize(request.pageSize);
+    const query = request.query.trim();
+    const page = await this.#books('/search/books', { q: query, sort: 'relevance' }, window);
+    const sorted = window.page === 1 ? { ...page, items: [...page.items].sort((a, b) => Number(b.title === query) - Number(a.title === query)) } : page;
+    const { visible, nextCursor } = pageItems(sorted, window, pageSize);
+    return { items: visible.map((book) => this.#registerCover(book)), nextCursor, totalCount: page.total };
+  }
+
+  async searchSuggestions(request: SearchSuggestionsRequest): Promise<SearchSuggestionsResult> {
+    const page = decodePageCursor(request.cursor, 'search-suggestions-page');
+    const pageSize = boundedPageSize(request.pageSize);
+    if (page > 1) return { items: [], nextCursor: null };
+    const url = new URL('/search?sort=latest', this.origin);
+    const html = await this.#cache.getOrFetchText(url, hotSearchHtmlCachePolicy, async () => {
+      const response = await this.context.http.fetch(url, { headers: { Accept: 'text/html' } });
+      checkResponse(this.context, response, url);
+      return response.text();
+    });
+    return { items: popularQueries(html).slice(0, pageSize).map((query) => ({ query, metric: null })), nextCursor: null };
+  }
+
+  async getDetail(request: ContentReferenceRequest): Promise<ContentDetail> {
+    const { bookNo, siteId } = await this.#bookIdentity(request.id);
+    const book = requiredRecord(await this.#cachedApi(`/books/${siteId}`, {}, detailHtmlCachePolicy), '作品详情');
+    if (book.id !== siteId || book.book_no !== bookNo) throw new Error('爱丽丝返回的作品身份不一致。');
+    const summary = bookSummary(book, this.origin, this.siteCategories);
+    return this.#registerCover({ ...summary, aliases: [], catalogUrl: summary.url });
+  }
+
+  async getChapters(request: ChaptersRequest): Promise<ChaptersResult> {
+    const { siteId } = await this.#bookIdentity(request.id);
+    const data = await this.#cachedApi(`/books/${siteId}/chapters`, {}, catalogHtmlCachePolicy);
+    return { items: chapters(data, this.origin) };
+  }
+
+  async getContent(request: ContentRequest): Promise<ChapterContent> {
+    const chapterNo = numberFromId(request.chapterId, /^chapter:read:(\d+)$/u);
+    if (chapterNo === null) throw new Error('官网改版后旧章节编号已失效，请从作品新目录打开章节。');
+    const { siteId } = await this.#bookIdentity(request.id);
+    const data = requiredRecord(await this.#readApi(new URL(`/api/v1/chapters/${chapterNo}`, this.origin)), '章节正文');
+    const chapter = requiredRecord(data.chapter, '章节资料');
+    if (chapter.book_id !== siteId || chapter.chapter_no !== chapterNo) throw new Error('爱丽丝返回的章节身份不一致。');
+    if (data.can_read !== true) {
+      this.context.errors.raise({ code: 'source_access_blocked', message: '爱丽丝未向访客开放本章。' });
+    }
+    const body = chapterText(data.content);
+    if (body === null) throw new Error('爱丽丝未返回可阅读的章节正文。');
+    return {
+      chapterId: request.chapterId, contentKind: 'novel', title: text(chapter.display_title) ?? text(chapter.title),
+      updatedAt: sourceDate(chapter.updated_at) ?? sourceDate(chapter.published_at), text: body, pages: [],
+    };
+  }
+
+  async #bookIdentity(id: string): Promise<{ bookNo: number; siteId: number }> {
+    const bookNo = numberFromId(id, /^novel:book:(\d+)$/u);
+    if (bookNo === null) throw new Error('官网改版后旧作品编号已失效，请重新搜索该作品。');
+    const data = requiredRecord(await this.#cachedApi(`/books/by-no/${bookNo}`, {}, detailHtmlCachePolicy), '作品编号');
+    const siteId = positiveId(data.id);
+    if (siteId === null || data.book_no !== bookNo) throw new Error('爱丽丝无法解析该作品的公开书号。');
+    return { bookNo, siteId };
+  }
+
+  async #books(path: '/books' | '/search/books', query: Query, window: PageWindow): Promise<BookPage> {
+    const isSearch = path === '/search/books';
+    const policy = isSearch ? searchListingHtmlCachePolicy : discoveryListingHtmlCachePolicy;
+    const data = requiredRecord(await this.#cachedApi(path, { ...query, page: window.page, page_size: apiPageSize }, policy), '作品列表');
+    const total = count(data.total);
+    const totalPages = count(data.total_pages);
+    if (total === null || totalPages === null || data.page !== window.page) throw new Error('爱丽丝返回的分页信息无效。');
+    const rows = requiredRows(isSearch ? data.items : data.books, '作品列表');
+    const books = rows.map((row) => bookSummary(row, this.origin, this.siteCategories));
+    const unique = new Map(books.map((book) => [book.id, book]));
+    return { items: [...unique.values()], total, totalPages };
+  }
+
+  #cachedApi(path: string, query: Query, policy: HtmlCachePolicy): Promise<ApiData> {
+    const url = new URL(`/api/v1${path}`, this.origin);
+    for (const [key, value] of Object.entries(query)) url.searchParams.set(key, String(value));
+    return this.#cache.getOrFetchJson(url.href, policy, async () => ({
+      value: await this.#readApi(url),
+      storedAtMs: Date.now(),
+    }), decodeApiData);
+  }
+
+  async #readApi(url: URL): Promise<ApiData> {
+    const response = await this.context.http.fetch(url, { headers: { Accept: 'application/json' } });
+    return apiData(this.context, response, url);
+  }
+
+  #registerCover<T extends ContentSummary>(content: T): T {
+    if (content.coverUrl === null) return content;
+    const coverUrl = this.context.resource.proxy({ kind: 'image', url: content.coverUrl, headers: { Accept: 'image/*' } });
+    return { ...content, coverUrl };
+  }
+}
+
+function decodeApiData(value: unknown): ApiData | undefined {
+  return Array.isArray(value) ? value : apiRecord(value);
+}
+
+function checkResponse(context: MgReadPluginContext, response: Response, url: URL): void {
+  if (response.status === 401 || response.status === 403 || response.status === 429) {
+    context.errors.raise({ code: 'source_access_blocked', message: `爱丽丝限制了本次访问（HTTP ${response.status}）。` });
+  }
+  if (!response.ok) throw new Error(`爱丽丝请求失败（HTTP ${response.status}，${url.pathname}）。`);
+}
+
+async function apiData(context: MgReadPluginContext, response: Response, url: URL): Promise<ApiData> {
+  checkResponse(context, response, url);
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    throw new Error(`爱丽丝未返回有效的接口响应（${url.pathname}）。`);
+  }
+  const envelope = apiRecord(payload);
+  const data = decodeApiData(envelope?.data);
+  if ((envelope?.code !== 200 && envelope?.code !== 0) || data === undefined) {
+    throw new Error(`爱丽丝返回了无效结果（${url.pathname}）。`);
+  }
+  return data;
+}
+
+function numberFromId(id: string, format: RegExp): number | null {
+  const number = format.exec(id)?.[1];
+  return number === undefined ? null : positiveId(Number(number));
+}
+
+function decodeWindow(cursor: string | null): PageWindow {
+  if (cursor === null) return { page: 1, offset: 0 };
+  const match = /^alice-page:(\d+):(\d+)$/u.exec(cursor);
+  const page = positiveId(Number(match?.[1]));
+  const offset = count(Number(match?.[2]));
+  if (page === null || offset === null || offset >= apiPageSize) throw new Error('爱丽丝分页游标无效。');
+  return { page, offset };
+}
+
+function pageItems(data: BookPage, window: PageWindow, pageSize: number) {
+  const { page, offset } = window;
+  if (offset > data.items.length) throw new Error('爱丽丝分页游标超出列表范围。');
+  const visible = data.items.slice(offset, offset + pageSize);
+  const nextOffset = offset + visible.length;
+  const nextCursor = nextOffset < data.items.length ? `alice-page:${page}:${nextOffset}`
+    : page < data.totalPages ? `alice-page:${page + 1}:0` : null;
+  return { visible, nextCursor };
+}
