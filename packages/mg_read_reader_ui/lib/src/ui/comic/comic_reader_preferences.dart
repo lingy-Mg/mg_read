@@ -570,7 +570,7 @@ extension _ComicReaderPreferences on _ComicReaderViewState {
           (item) => Object.hash(item.info.id, identityHashCode(item.content)),
         ),
       ),
-      Object.hashAll(_boundaryLoadOwners.keys),
+      Object.hashAll(_boundaryLoads.keys),
       Object.hashAll(
         _boundaryFailures.entries.map(
           (entry) => Object.hash(entry.key, identityHashCode(entry.value)),
@@ -599,7 +599,7 @@ extension _ComicReaderPreferences on _ComicReaderViewState {
         result.add(
           _ComicBoundaryEntry(
             index: nextIndex,
-            loading: _boundaryLoadOwners.containsKey(nextIndex),
+            loading: _boundaryLoads.containsKey(nextIndex),
             failure: _boundaryFailures[nextIndex],
             atEnd: _catalogTotal > 0 && nextIndex >= _catalogTotal,
           ),

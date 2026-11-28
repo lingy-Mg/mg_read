@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:novel_reader_ui/novel_reader_ui.dart';
@@ -9,8 +11,10 @@ import 'package:novel_reader_ui/novel_reader_ui.dart';
 import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read/features/cache/data/content_library_manga_image_cache_gateway.dart';
 import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/reader/application/reader_launch_request.dart';
 import 'package:mg_read/features/reader/data/content_library_source_comic_reader.dart';
 import 'package:mg_read/features/reader/data/transient_source_comic_reader.dart';
+import 'package:mg_read/features/reader/presentation/reader_entry_transition.dart';
 
 void main() {
   test('loads one manifest for every image in a discovery manga chapter', () async {
@@ -74,6 +78,88 @@ void main() {
     final contents = await Future.wait<ComicChapterContent>(<Future<ComicChapterContent>>[first, second]);
     expect(identical(contents.first, contents.last), isTrue);
     expect(gateway.contentCalls, 1);
+  });
+
+  testWidgets('preview keeps preloading after spaced page turns start loading the next chapter', (tester) async {
+    tester.view
+      ..physicalSize = const Size(400, 450)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final controller = ComicReaderController();
+    addTearDown(controller.dispose);
+    final currentLastPage = Completer<void>();
+    final nextChapterStarted = Completer<void>();
+    final nextChapterManifest = Completer<void>();
+    final fetchedNextPages = <String>{};
+    final pixels = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=');
+    final gateway = _Gateway(
+      pageCount: 8,
+      imageHeight: 100,
+      beforeContent: (chapterId) async {
+        if (chapterId != 'chapter-2') return;
+        nextChapterStarted.complete();
+        await nextChapterManifest.future;
+      },
+    );
+    final reader = TransientSourceComicReaderDataSource(
+      detail: _detail,
+      catalog: _catalog,
+      gateway: gateway,
+      fetcher: (uri) async {
+        if (uri.path == '/chapter-1/image-8.png') await currentLastPage.future;
+        if (uri.pathSegments.first == 'chapter-2') fetchedNextPages.add(uri.pathSegments.last);
+        return pixels;
+      },
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ReaderEntryTransition(
+          request: ComicReaderLaunchRequest(
+            bookId: _summary.id,
+            dataSource: reader,
+            stateStore: TransientComicReaderStateStore(),
+            controller: controller,
+            chapterPreloadCount: 1,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final firstPage = find.byKey(const ValueKey('comic-reader-image-chapter-1-image-1'));
+    final firstImage = tester.widget<Image>(firstPage);
+    final firstContext = tester.element(firstPage);
+    await tester.runAsync(() => precacheImage(firstImage.image, firstContext).timeout(const Duration(seconds: 4)));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('reader-entry-back')), findsNothing);
+
+    final surface = tester.getRect(find.byKey(const Key('comic-reader-content-surface')));
+    final turn = Offset(surface.center.dx, surface.bottom - 24);
+    Future<void> turnPage() async {
+      await tester.tapAt(turn);
+      for (var frame = 0; frame < 5; frame++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    for (var page = 2; page <= 8; page++) {
+      await turnPage();
+      expect(controller.snapshot.progress?.imageId, 'image-$page');
+    }
+    final position = tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+    expect(nextChapterStarted.isCompleted, isTrue, reason: 'distance left ${position.extentAfter} of ${position.viewportDimension}');
+    expect(controller.snapshot.chapter?.id, 'chapter-1');
+    currentLastPage.complete();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byKey(const Key('comic-reader-image-chapter-1-image-8')), findsOneWidget);
+    expect(fetchedNextPages, isEmpty);
+
+    nextChapterManifest.complete();
+    await tester.pumpAndSettle();
+    expect(fetchedNextPages, hasLength(8), reason: 'the next chapter is preloaded while the reader still shows the current chapter');
+
+    await turnPage();
+    expect(controller.snapshot.chapter?.id, 'chapter-2');
+    expect(controller.snapshot.progress?.imageId, 'image-1');
   });
 
   test('preview images survive reopening, are reported in cache management, and can be reused from the shelf', () async {
@@ -234,12 +320,21 @@ void main() {
 }
 
 final class _Gateway implements SourceContentGateway {
-  _Gateway({this.pageCount = 1, this.pageIndexes, this.varyUrlByCall = true, this.contentRelease});
+  _Gateway({
+    this.pageCount = 1,
+    this.imageHeight = 200,
+    this.pageIndexes,
+    this.varyUrlByCall = true,
+    this.contentRelease,
+    this.beforeContent,
+  });
 
   final int pageCount;
+  final int imageHeight;
   final List<int>? pageIndexes;
   final bool varyUrlByCall;
   final Completer<void>? contentRelease;
+  final Future<void> Function(String chapterId)? beforeContent;
   final Completer<void> contentStarted = Completer<void>();
   int contentCalls = 0;
 
@@ -248,6 +343,7 @@ final class _Gateway implements SourceContentGateway {
     contentCalls += 1;
     if (!contentStarted.isCompleted) contentStarted.complete();
     await contentRelease?.future;
+    await beforeContent?.call(chapterId);
     return PluginChapterContent(
       pluginId: pluginId,
       sourceName: '示例漫画源',
@@ -264,7 +360,7 @@ final class _Gateway implements SourceContentGateway {
             url: Uri.parse('https://example.com/$chapterId/image-${index + 1}.png${varyUrlByCall ? '?generation=$contentCalls' : ''}'),
             mimeType: 'image/png',
             width: 100,
-            height: 200,
+            height: imageHeight,
             resourcePolicy: PluginMangaPageResourcePolicy.sessionOnly,
             expiresAt: null,
           ),

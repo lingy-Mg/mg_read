@@ -32,7 +32,7 @@ extension _ComicReaderSession on _ComicReaderViewState {
     _catalogByIndex.clear();
     _window.clear();
     _boundaryFailures.clear();
-    _boundaryLoadOwners.clear();
+    _boundaryLoads.clear();
     _catalogCursors.clear();
     _catalogCursor = null;
     _catalogTotal = 0;
@@ -345,7 +345,7 @@ extension _ComicReaderSession on _ComicReaderViewState {
         _loading = true;
         _failure = null;
         if (replaceWindow) {
-          _boundaryLoadOwners.clear();
+          _boundaryLoads.clear();
           _boundaryFailures.clear();
           _afterBoundaryIndex = null;
         }
@@ -499,12 +499,15 @@ extension _ComicReaderSession on _ComicReaderViewState {
         index < 0 ||
         (_catalogTotal > 0 && index >= _catalogTotal) ||
         !_isNextBoundaryCursor(index) ||
-        _window.any((chapter) => chapter.info.index == index) ||
-        _boundaryLoadOwners.containsKey(index)) {
+        _window.any((chapter) => chapter.info.index == index)) {
       return;
     }
-    final int owner = ++_nextBoundaryLoadOwner;
-    _boundaryLoadOwners[index] = owner;
+    // Scrolling and preloading share the append so the preloader can wait
+    // for a chapter already being fetched at the end of the reading surface.
+    final active = _boundaryLoads[index];
+    if (active != null) return active.future;
+    final load = Completer<void>();
+    _boundaryLoads[index] = load;
     if (mounted) setState(() => _boundaryFailures.remove(index));
     final int navigation = _navigationGeneration;
     var scanAdvanced = false;
@@ -553,13 +556,14 @@ extension _ComicReaderSession on _ComicReaderViewState {
       setState(() => _boundaryFailures[index] = failure);
       unawaited(_reportFailure(failure));
     } finally {
-      if (_boundaryLoadOwners[index] == owner) {
-        _boundaryLoadOwners.remove(index);
+      if (identical(_boundaryLoads[index], load)) {
+        _boundaryLoads.remove(index);
         if (mounted && _isNavigation(navigation)) setState(() {});
         if (_isNavigation(navigation) && scanAdvanced) {
           unawaited(_loadNextAdjacent(index + 1));
         }
       }
+      load.complete();
     }
   }
 
