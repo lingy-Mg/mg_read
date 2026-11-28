@@ -228,10 +228,17 @@ final class NovelReaderSession {
 
 /// Manga reader session pinned to the catalog count captured at open time.
 final class MangaReaderSession {
-  MangaReaderSession._({required this._library, required this.item, required this.initialChapter, required this.catalogCount});
+  MangaReaderSession._({
+    required this._library,
+    required this.item,
+    required this.progress,
+    required this.initialChapter,
+    required this.catalogCount,
+  });
 
   final ContentLibrary _library;
   final LibraryItem item;
+  final LibraryMangaReadingProgress? progress;
   final CatalogEntry initialChapter;
   final int catalogCount;
 

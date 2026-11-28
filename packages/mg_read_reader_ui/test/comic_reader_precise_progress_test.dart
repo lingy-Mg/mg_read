@@ -345,6 +345,77 @@ void main() {
   });
 
   testWidgets(
+    'an image expanding at the chapter start keeps resume at the top',
+    (tester) async {
+      tester.view
+        ..physicalSize = const Size(400, 600)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final store = _MemoryComicStore(null);
+      final imageReady = Completer<void>();
+      final source = _LocalComicSource(waitForImage: (_) => imageReady.future);
+      final controller = ComicReaderController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_gatedComicReader(source, store, controller));
+      await tester.pumpAndSettle();
+      imageReady.complete();
+      await tester.pumpAndSettle();
+
+      final position = tester
+          .state<ScrollableState>(find.byType(Scrollable))
+          .position;
+      expect(position.pixels, position.minScrollExtent);
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(store.savedProgress?.imageFraction, 0);
+
+      position.jumpTo(400);
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(store.savedProgress?.imageFraction, greaterThan(0));
+      position.jumpTo(position.minScrollExtent);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      expect(store.savedProgress?.imageFraction, 0);
+
+      await tester.pumpWidget(_gatedComicReader(source, store, controller));
+      await tester.pumpAndSettle();
+      final reopened = tester
+          .state<ScrollableState>(find.byType(Scrollable))
+          .position;
+      expect(reopened.pixels, reopened.minScrollExtent);
+    },
+  );
+
+  testWidgets('the end of a short viewport records the final image', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(400, 150)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const source = _LocalComicSource(
+      images: [
+        ComicImageInfo(id: 'image-1', index: 0),
+        ComicImageInfo(id: 'image-2', index: 1),
+      ],
+    );
+    final store = _MemoryComicStore(null);
+    final controller = ComicReaderController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_gatedComicReader(source, store, controller));
+    await tester.pumpAndSettle();
+
+    final position = tester
+        .state<ScrollableState>(find.byType(Scrollable))
+        .position;
+    expect(position.pixels, position.minScrollExtent);
+    position.jumpTo(position.maxScrollExtent);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    expect(store.savedProgress?.imageId, 'image-2');
+    expect(store.savedProgress?.imageFraction, 1);
+  });
+
+  testWidgets(
     'scrolling before a restored image loads saves the new position',
     (tester) async {
       tester.view

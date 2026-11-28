@@ -282,18 +282,26 @@ extension _ComicReaderSession on _ComicReaderViewState {
     }
     final ComicChapterInfo? known = _catalogById[saved.chapterId];
     if (known != null) return known;
-    if (saved.chapterIndex < 0 ||
-        (_catalogTotal > 0 && saved.chapterIndex >= _catalogTotal)) {
-      return null;
+    final int session = _sessionGeneration;
+    final String bookId = widget.bookId;
+    final ComicReaderDataSource source = widget.dataSource;
+    bool isCurrent() => _isSessionForSource(session, bookId, source);
+    final ComicChapterInfo? byIndex = saved.chapterIndex < _catalogTotal
+        ? await _chapterAtIndex(saved.chapterIndex)
+        : null;
+    if (!isCurrent()) return null;
+    if (byIndex?.id == saved.chapterId) return byIndex;
+
+    // A catalog refresh can move a chapter to a different page. Resolve its
+    // stable ID before using its old index as a fallback.
+    while (_catalogHasMore) {
+      final loaded = await _loadNextCatalogPage(throwOnFailure: true);
+      if (!isCurrent()) return null;
+      if (!loaded) throw StateError('The comic catalog is being refreshed.');
+      final chapter = _catalogById[saved.chapterId];
+      if (chapter != null) return chapter;
     }
-    try {
-      final ComicChapterInfo info = await _chapterAtIndex(saved.chapterIndex);
-      if (info.id != saved.chapterId) return null;
-      return info;
-    } catch (error) {
-      unawaited(_reportFailure(_asFailure(error, ReaderFailureKind.data)));
-      return null;
-    }
+    return byIndex;
   }
 
   Future<void> _openChapterById(String chapterId) async {
@@ -659,30 +667,34 @@ extension _ComicReaderSession on _ComicReaderViewState {
   double get _progressProbeOffset =>
       _viewportHeight * _ComicReaderViewState._progressProbeFraction;
 
+  double _offsetForImageAnchor(
+    _ComicImageEntry entry,
+    double start,
+    double fraction,
+  ) {
+    if (entry.image.index == 0 && fraction == 0) {
+      return start - _ComicReaderViewState._chapterHeaderExtent;
+    }
+    return _topPadding + start + entry.extent * fraction - _progressProbeOffset;
+  }
+
   void _restorePosition(ComicReaderProgress? saved) {
     if (!_scrollController.hasClients || _window.isEmpty) return;
-    double anchorOffset = _topPadding;
-    bool found = false;
-    for (final _ComicListEntry entry in _entryCache) {
-      if (entry is _ComicImageEntry &&
-          saved != null &&
-          entry.chapter.info.id == saved.chapterId &&
-          entry.image.id == saved.imageId) {
-        anchorOffset +=
-            entry.placeholderExtent * saved.imageFraction.clamp(0, 1);
-        found = true;
-        break;
+    final chapterId = saved?.chapterId ?? _currentChapter?.id;
+    double offset = 0;
+    for (var index = 0; index < _entryCache.length; index++) {
+      final entry = _entryCache[index];
+      if (entry is! _ComicImageEntry || entry.chapter.info.id != chapterId) {
+        continue;
       }
-      if (saved == null &&
-          entry is _ComicImageEntry &&
-          entry.chapter.info.id == _currentChapter?.id) {
-        found = true;
-        break;
-      }
-      anchorOffset += entry.extent;
+      if (saved != null && entry.image.id != saved.imageId) continue;
+      offset = _offsetForImageAnchor(
+        entry,
+        _entryStarts[index],
+        saved?.imageFraction.clamp(0, 1) ?? 0,
+      );
+      break;
     }
-    if (!found) anchorOffset = _topPadding;
-    final double offset = anchorOffset - _progressProbeOffset;
     _scrollController.jumpTo(
       offset.clamp(0, _scrollController.position.maxScrollExtent),
     );
@@ -731,22 +743,25 @@ extension _ComicReaderSession on _ComicReaderViewState {
     }
     // Use the extents that the current viewport uses. A fetched image's
     // new height may be known before its next layout pass.
-    final double probe =
-        _scrollController.offset + _progressProbeOffset - _topPadding;
-    _ComicImageEntry? selected;
-    double fraction = 0;
-    for (
-      int index = _entryIndexAt(probe);
-      index < _entryCache.length;
-      index++
-    ) {
-      final entry = _entryCache[index];
-      if (entry is! _ComicImageEntry) continue;
-      selected = entry;
-      fraction = ((probe - _entryStarts[index]) / entry.extent).clamp(0, 1);
-      break;
+    final top = _scrollController.offset - _topPadding;
+    final probe = top <= 0 ? 0.0 : top + _progressProbeOffset;
+    final probeIndex = _entryIndexAt(probe);
+    var index = probeIndex;
+    while (index < _entryCache.length &&
+        _entryCache[index] is! _ComicImageEntry) {
+      index++;
     }
-    if (selected == null) return;
+    if (index == _entryCache.length) {
+      // A short viewport can put the probe in the footer or bottom padding.
+      index = probeIndex - 1;
+      while (index >= 0 && _entryCache[index] is! _ComicImageEntry) {
+        index--;
+      }
+    }
+    if (index < 0) return;
+    final selected = _entryCache[index] as _ComicImageEntry;
+    final double fraction = ((probe - _entryStarts[index]) / selected.extent)
+        .clamp(0, 1);
     final _LoadedComicChapter chapter = selected.chapter;
     final int imageIndex = selected.image.index.clamp(
       0,

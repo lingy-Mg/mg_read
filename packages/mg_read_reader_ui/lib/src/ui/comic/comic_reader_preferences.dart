@@ -265,7 +265,7 @@ extension _ComicReaderPreferences on _ComicReaderViewState {
     });
   }
 
-  Future<bool> _loadNextCatalogPage() async {
+  Future<bool> _loadNextCatalogPage({bool throwOnFailure = false}) async {
     if (_catalogLoading || !_catalogHasMore) return false;
     final String? cursor = _catalogCursor;
     final int session = _sessionGeneration;
@@ -284,6 +284,7 @@ extension _ComicReaderPreferences on _ComicReaderViewState {
       return true;
     } catch (error) {
       if (_isSessionForSource(session, bookId, source)) {
+        if (throwOnFailure) rethrow;
         unawaited(_reportFailure(_asFailure(error, ReaderFailureKind.data)));
       }
       return false;
@@ -634,10 +635,11 @@ extension _ComicReaderPreferences on _ComicReaderViewState {
     if (restored != null) {
       final index = indexes[(restored.chapterId, restored.imageId)];
       if (index == null) return null;
-      return _topPadding +
-          starts[index] +
-          entries[index].extent * restored.imageFraction -
-          _progressProbeOffset;
+      return _offsetForImageAnchor(
+        entries[index] as _ComicImageEntry,
+        starts[index],
+        restored.imageFraction,
+      );
     }
 
     final pixels = _scrollController.offset;

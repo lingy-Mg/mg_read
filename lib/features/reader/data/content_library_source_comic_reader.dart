@@ -68,7 +68,7 @@ final class ContentLibraryComicReaderDataSource
   bool _usedNetwork = false;
   bool _disposed = false;
 
-  /// Resolves the target manifest and first image before shelf navigation.
+  /// Resolves the target manifest and prepares an image before shelf navigation.
   Future<({int estimatedBytes, ReaderLaunchPreparationKind kind, Duration networkElapsed})> prepareFirstContent() async {
     _ensureActive();
     _usedNetwork = false;
@@ -82,12 +82,20 @@ final class ContentLibraryComicReaderDataSource
         networkElapsed: _usedNetwork ? stopwatch.elapsed : Duration.zero,
       );
     }
-    final entry = session.initialChapter;
-    final content = await loadChapterContent(item.id.value, entry.remoteIdentity);
-    if (content.images.isEmpty) throw StateError('Source manga manifest is empty.');
-    final first = content.images.first;
-    final bytes = await loadImageBytes(item.id.value, entry.remoteIdentity, first.id);
-    _preparedImages['${entry.remoteIdentity}\u0000${first.id}'] = bytes;
+    final chapterId = session.initialChapter.remoteIdentity;
+    final manifest = await _persistedManifest(chapterId) ?? await _runtimeManifest(chapterId);
+    final first = manifest.pages.first;
+    var page = _resumePage(manifest, session.progress);
+    Uint8List bytes;
+    try {
+      bytes = await loadImageBytes(item.id.value, chapterId, page.pageId);
+    } on Object {
+      if (page.pageId == first.pageId) rethrow;
+      // A failed resume image can be retried in the reader after launch.
+      page = first;
+      bytes = await loadImageBytes(item.id.value, chapterId, page.pageId);
+    }
+    _preparedImages['$chapterId\u0000${page.pageId}'] = bytes;
     stopwatch.stop();
     return (
       estimatedBytes: bytes.lengthInBytes,
@@ -96,7 +104,7 @@ final class ContentLibraryComicReaderDataSource
     );
   }
 
-  /// Warms only a fully local target manifest and first image.
+  /// Warms a locally cached manifest and the image shown on entry.
   Future<int?> warmLocalFirstContent() async {
     _ensureActive();
     final session = await library.openMangaReaderSession(item.id);
@@ -112,11 +120,19 @@ final class ContentLibraryComicReaderDataSource
       sessionOnlyUrls: const <String, Uri>{},
     );
     _manifests[entry.remoteIdentity] = manifest;
-    final first = manifest.pages.first;
-    final bytes = await _readCachedImage(entry.remoteIdentity, first);
+    final page = _resumePage(manifest, session.progress);
+    final bytes = await _readCachedImage(entry.remoteIdentity, page);
     if (bytes == null) return null;
-    _preparedImages['${entry.remoteIdentity}\u0000${first.pageId}'] = bytes;
+    _preparedImages['${entry.remoteIdentity}\u0000${page.pageId}'] = bytes;
     return bytes.lengthInBytes;
+  }
+
+  MangaPage _resumePage(_ChapterManifest manifest, LibraryMangaReadingProgress? progress) {
+    if (progress != null && progress.chapterId == manifest.chapterId && progress.imageFraction >= 0 && progress.imageFraction <= 1) {
+      final page = manifest.page(progress.imageId);
+      if (page != null) return page;
+    }
+    return manifest.pages.first;
   }
 
   @override

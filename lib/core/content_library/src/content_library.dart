@@ -248,9 +248,11 @@ final class ContentLibrary {
     final chapter = projection?.chapter;
     if (projection == null || chapter == null) return null;
     final count = projection.values['catalog_count']! as int;
+    final progress = projection.progress;
     return MangaReaderSession._(
       library: this,
       item: _storedItem(projection.item),
+      progress: progress == null ? null : _storedMangaProgress(progress, itemId),
       initialChapter: _storedEntry(chapter, itemId),
       catalogCount: count,
     );

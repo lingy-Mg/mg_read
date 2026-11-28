@@ -473,6 +473,7 @@ class _MemoryComicStateStore implements ComicReaderStateStore {
   _MemoryComicStateStore({this.progress});
 
   final ComicReaderProgress? progress;
+  final List<ComicReaderProgress> progressWrites = [];
   ComicReaderPreferences? preferences;
 
   @override
@@ -481,7 +482,7 @@ class _MemoryComicStateStore implements ComicReaderStateStore {
   Future<void> saveProgress(
     String bookId,
     ComicReaderProgress progress,
-  ) async {}
+  ) async => progressWrites.add(progress);
   @override
   Future<ComicReaderPreferences?> loadPreferences() async => preferences;
   @override
@@ -496,10 +497,12 @@ class _MemoryComicStateStore implements ComicReaderStateStore {
   Future<void> removeBookmark(String bookId, String bookmarkId) async {}
 }
 
-class _PagedComicCatalogSource extends _FakeComicSource {
+class _PagedComicCatalogSource extends _FakeComicSource
+    implements ComicReaderPreciseProgressDataSource {
   static const int chapterTotal = 120;
 
   final List<String?> catalogCursors = <String?>[];
+  bool failNextCatalogPage = false;
 
   ComicChapterInfo _chapter(int index) => ComicChapterInfo(
     id: 'chapter-${index + 1}',
@@ -517,6 +520,10 @@ class _PagedComicCatalogSource extends _FakeComicSource {
     int pageSize = 50,
   }) async {
     catalogCursors.add(cursor);
+    if (cursor != null && failNextCatalogPage) {
+      failNextCatalogPage = false;
+      throw StateError('Comic catalog page is temporarily unavailable.');
+    }
     final int start = cursor == null ? 0 : int.parse(cursor);
     final int requestedEnd = start + pageSize;
     final int end = requestedEnd < chapterTotal ? requestedEnd : chapterTotal;

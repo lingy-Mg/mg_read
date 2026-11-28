@@ -287,6 +287,43 @@ void _registerComicWidgetTests() {
     expect(source.catalogCursors, <String?>[null]);
   });
 
+  testWidgets('retries a moved resume chapter without writing a fallback', (
+    tester,
+  ) async {
+    final source = _PagedComicCatalogSource()..failNextCatalogPage = true;
+    final controller = ComicReaderController();
+    addTearDown(controller.dispose);
+    final store = _MemoryComicStateStore(
+      progress: const ComicReaderProgress(
+        chapterId: 'chapter-76',
+        chapterIndex: 51,
+        imageId: 'image-1',
+        imageFraction: .4,
+      ),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ComicReaderView(
+          bookId: 'book',
+          dataSource: source,
+          controller: controller,
+          chapterPreloadCount: 0,
+          stateStore: store,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(controller.snapshot.failure, isNotNull);
+    await tester.pump(const Duration(milliseconds: 900));
+    expect(store.progressWrites, isEmpty);
+
+    await tester.tap(find.widgetWithText(FilledButton, '重试'));
+    await tester.pumpAndSettle();
+    expect(controller.snapshot.chapter?.id, 'chapter-76');
+    expect(controller.snapshot.progress?.chapterIndex, 75);
+    expect(controller.snapshot.progress?.imageFraction, .4);
+  });
+
   testWidgets('rapid page shortcuts each advance a viewport-relative step', (
     tester,
   ) async {

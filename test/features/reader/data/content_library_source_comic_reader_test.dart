@@ -210,6 +210,82 @@ void main() {
     expect(offline.contentCalls, 0, reason: 'a valid durable manifest should open without probing the offline source');
   });
 
+  test('prepares the saved cached image when the first image is unavailable', () async {
+    final fixture = await _LibraryFixture.open();
+    addTearDown(fixture.close);
+    final bookId = fixture.manga.id.value;
+    final online = ContentLibraryComicReaderDataSource(
+      library: fixture.library,
+      gateway: _Gateway(
+        pages: <PluginMangaPage>[
+          _page(),
+          _page(id: 'image-2', index: 1),
+        ],
+      ),
+      item: fixture.manga,
+      fetcher: (_) async => Uint8List.fromList(<int>[7, 8, 9]),
+    );
+    addTearDown(online.dispose);
+    await online.loadImageBytes(bookId, 'chapter-1', 'image-2');
+    final store = ContentLibraryComicReaderStateStore(fixture.library, itemId: fixture.manga.id);
+    await store.saveProgress(bookId, const ComicReaderProgress(chapterId: 'chapter-1', imageId: 'image-2', imageFraction: .4));
+
+    final offline = _Gateway(failChapters: true, failContent: true);
+    var fetches = 0;
+    ContentLibraryComicReaderDataSource reopen() {
+      final source = ContentLibraryComicReaderDataSource(
+        library: fixture.library,
+        gateway: offline,
+        item: fixture.manga,
+        fetcher: (_) async {
+          fetches++;
+          throw StateError('network offline');
+        },
+      );
+      addTearDown(source.dispose);
+      return source;
+    }
+
+    final warmed = reopen();
+    expect(await warmed.warmLocalFirstContent(), 3);
+    final normal = reopen();
+    expect((await normal.prepareFirstContent()).estimatedBytes, 3);
+    expect(await normal.loadImageBytes(bookId, 'chapter-1', 'image-2'), <int>[7, 8, 9]);
+    expect(fetches, 0);
+    expect(offline.contentCalls, 0);
+  });
+
+  test('allows entry when the saved manga image fails but the first is readable', () async {
+    final fixture = await _LibraryFixture.open();
+    addTearDown(fixture.close);
+    final bookId = fixture.manga.id.value;
+    final store = ContentLibraryComicReaderStateStore(fixture.library, itemId: fixture.manga.id);
+    await store.saveProgress(bookId, const ComicReaderProgress(chapterId: 'chapter-1', imageId: 'image-2', imageFraction: .4));
+
+    final fetched = <String>[];
+    final source = ContentLibraryComicReaderDataSource(
+      library: fixture.library,
+      gateway: _Gateway(
+        pages: <PluginMangaPage>[
+          _page(url: Uri.parse('https://fixture/first.png')),
+          _page(id: 'image-2', index: 1, url: Uri.parse('https://fixture/resume.png')),
+        ],
+      ),
+      item: fixture.manga,
+      fetcher: (uri) async {
+        fetched.add(uri.path);
+        if (uri.path == '/resume.png') throw StateError('Manga image unavailable');
+        return Uint8List.fromList(<int>[7, 8, 9]);
+      },
+    );
+    addTearDown(source.dispose);
+    expect((await source.prepareFirstContent()).estimatedBytes, 3);
+    expect(fetched, <String>['/resume.png', '/first.png']);
+    final saved = await fixture.library.loadProgress(fixture.manga.id) as LibraryMangaReadingProgress;
+    expect(saved.imageId, 'image-2');
+    expect(saved.imageFraction, .4);
+  });
+
   test('reopens an evicted runtime manifest from persistent metadata', () async {
     final fixture = await _LibraryFixture.open();
     addTearDown(fixture.close);
