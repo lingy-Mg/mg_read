@@ -1,13 +1,20 @@
-/// Applies a one-shot geometry correction during layout, preserving drag and
-/// ballistic activity rather than interrupting a gesture with jumpTo.
+/// Supports very fast comic flings and applies one-shot geometry corrections
+/// during layout while preserving drag and ballistic activity.
 library;
 
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart' show kMaxFlingVelocity;
 import 'package:flutter/widgets.dart';
 
 class ComicScrollPhysics extends ScrollPhysics {
   const ComicScrollPhysics({required this.takeCorrection, super.parent});
 
   final double Function() takeCorrection;
+
+  @override
+  double get maxFlingVelocity =>
+      math.max(super.maxFlingVelocity, 2 * kMaxFlingVelocity);
 
   @override
   ComicScrollPhysics applyTo(ScrollPhysics? ancestor) => ComicScrollPhysics(

@@ -318,6 +318,58 @@ void _registerComicWidgetTests() {
     );
   });
 
+  testWidgets(
+    'a faster comic swipe travels farther immediately after release',
+    (tester) async {
+      tester.view
+        ..physicalSize = const Size(400, 600)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ComicReaderView(
+            bookId: 'book',
+            dataSource: _LongComicSource(),
+            stateStore: _MemoryComicStateStore(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final surface = find.byKey(
+        const ValueKey<String>('comic-reader-content-surface'),
+      );
+      final position = tester
+          .state<ScrollableState>(
+            find.descendant(of: surface, matching: find.byType(Scrollable)),
+          )
+          .position;
+
+      Future<double> travelAfterRelease(double speed) async {
+        position.jumpTo(position.minScrollExtent);
+        await tester.pump();
+        await tester.fling(surface, const Offset(0, -240), speed);
+        final double releaseOffset = position.pixels;
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 120));
+        return position.pixels - releaseOffset;
+      }
+
+      final double fastTravel = await travelAfterRelease(9000);
+      final double veryFastTravel = await travelAfterRelease(15500);
+
+      expect(
+        veryFastTravel,
+        greaterThan(fastTravel + position.viewportDimension),
+      );
+      await tester.pumpAndSettle();
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+
   testWidgets('tapping the comic reader middle area closes visible controls', (
     WidgetTester tester,
   ) async {
