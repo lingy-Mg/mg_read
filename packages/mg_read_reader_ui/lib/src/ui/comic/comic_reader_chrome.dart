@@ -4,6 +4,24 @@ part of 'comic_reader_view.dart';
 
 enum _ComicOverflowAction { refreshBook }
 
+class _ComicListDelegate extends SliverChildBuilderDelegate {
+  const _ComicListDelegate(
+    super.builder, {
+    required super.childCount,
+    required this.contentExtent,
+  });
+
+  final double contentExtent;
+
+  @override
+  double estimateMaxScrollOffset(
+    int firstIndex,
+    int lastIndex,
+    double leadingScrollOffset,
+    double trailingScrollOffset,
+  ) => contentExtent;
+}
+
 extension _ComicReaderChrome on _ComicReaderViewState {
   void _handleVolumeKey(ReaderVolumeKey key) {
     if (!_preferences.pageTurnShortcuts ||
@@ -42,10 +60,10 @@ extension _ComicReaderChrome on _ComicReaderViewState {
               PointerDeviceKind.mouse,
             },
           ),
-          child: ListView.builder(
+          child: ListView.custom(
             key: _readingSurfaceKey,
             controller: _scrollController,
-            physics: ComicScrollPhysics(takeCorrection: _takeLayoutCorrection),
+            physics: const ComicScrollPhysics(),
             padding: EdgeInsets.fromLTRB(
               _horizontalInset,
               _topPadding,
@@ -53,16 +71,24 @@ extension _ComicReaderChrome on _ComicReaderViewState {
               MediaQuery.paddingOf(context).bottom + 48,
             ),
             scrollCacheExtent: const ScrollCacheExtent.viewport(.7),
-            itemCount: entries.length,
-            itemExtentBuilder: (int index, _) => entries[index].extent,
-            itemBuilder: (BuildContext context, int index) {
-              final _ComicListEntry entry = entries[index];
-              return switch (entry) {
-                _ComicHeaderEntry() => _buildChapterHeader(entry),
-                _ComicImageEntry() => _buildImageTile(entry, palette),
-                _ComicBoundaryEntry() => _buildBoundary(entry, palette),
-              };
-            },
+            semanticChildCount: entries.length,
+            itemExtentBuilder: (int index, _) =>
+                index < entries.length ? entries[index].extent : null,
+            childrenDelegate: _ComicListDelegate(
+              (BuildContext context, int index) {
+                final _ComicListEntry entry = entries[index];
+                return switch (entry) {
+                  _ComicHeaderEntry() => _buildChapterHeader(entry),
+                  _ComicImageEntry() => _buildImageTile(entry, palette),
+                  _ComicBoundaryEntry() => _buildBoundary(entry, palette),
+                };
+              },
+              childCount: entries.length,
+              // All row heights are known for this layout, including placeholders.
+              contentExtent: entries.isEmpty
+                  ? 0
+                  : _entryStarts.last + entries.last.extent,
+            ),
           ),
         ),
       ),
@@ -80,8 +106,6 @@ extension _ComicReaderChrome on _ComicReaderViewState {
       placeholderHeight: entry.placeholderExtent,
       palette: palette,
       decodeBudget: _decodeBudget,
-      onGeometryReady: () =>
-          _onComicImageGeometryReady(entry.chapter.info.id, entry.image.id),
       onPresented: (bool cacheHit) {
         _imageRetryCoordinator.markResolved(retryKey);
         _notifyFirstContentPresented(cacheHit);

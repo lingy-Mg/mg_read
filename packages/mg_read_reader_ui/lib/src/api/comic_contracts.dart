@@ -53,9 +53,9 @@ abstract interface class ComicReaderDataSource {
 
 /// Opts a comic source into durable image-level progress restoration.
 ///
-/// Without this marker the reader preserves its legacy chapter-start save
-/// policy. Sources should implement it only when image IDs remain stable and
-/// loading bytes provides reliable image geometry for semantic restoration.
+/// Sources should implement it when image IDs remain stable across sessions.
+/// The reader can restore from placeholder geometry and reconcile each image's
+/// height as its bytes arrive. Sources without this marker save chapter starts.
 abstract interface class ComicReaderPreciseProgressDataSource {}
 
 /// Optional host capability for distinguishing readable bytes from a durable

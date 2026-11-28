@@ -1,58 +1,9 @@
 part of 'comic_reader_view.dart';
 
-/// Opt-in exact image progress support for stable local image catalogs.
+/// Opt-in exact image progress support for stable image catalogs.
 extension _ComicReaderPreciseProgress on _ComicReaderViewState {
   bool get _supportsPreciseProgress =>
       widget.dataSource is ComicReaderPreciseProgressDataSource;
-
-  void _onComicImageGeometryReady(String chapterId, String imageId) {
-    final ComicReaderProgress? saved = _pendingExactRestore;
-    if (saved == null ||
-        saved.chapterId != chapterId ||
-        saved.imageId != imageId ||
-        !_scrollController.hasClients) {
-      return;
-    }
-    final int navigation = _navigationGeneration;
-    if (_exactRestoreGeneration == navigation) return;
-    _exactRestoreGeneration = navigation;
-    // Decoding can change several preceding image extents in one frame.
-    // Let layout publish the new scroll range before releasing the durable
-    // semantic anchor; a placeholder-clamped offset must never replace it.
-    void afterLayout(int remainingPasses) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!_isNavigation(navigation) ||
-            !identical(_pendingExactRestore, saved) ||
-            !_scrollController.hasClients) {
-          return;
-        }
-        if (remainingPasses == 0) {
-          _pendingExactRestore = null;
-          _updateProgressFromScroll();
-          return;
-        }
-        _restoring = true;
-        _restorePosition(saved);
-        _restoring = false;
-        afterLayout(remainingPasses - 1);
-      });
-      WidgetsBinding.instance.ensureVisualUpdate();
-    }
-
-    afterLayout(2);
-  }
-
-  void _schedulePreciseProgressProbe() {
-    if (_preciseProgressProbeScheduled) return;
-    _preciseProgressProbeScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _preciseProgressProbeScheduled = false;
-      if (!_disposed && !_restoring && _scrollController.hasClients) {
-        _updateProgressFromScroll();
-      }
-    });
-    WidgetsBinding.instance.ensureVisualUpdate();
-  }
 
   Future<void> _flushProgress() {
     _saveTimer?.cancel();
@@ -74,15 +25,9 @@ extension _ComicReaderPreciseProgress on _ComicReaderViewState {
     final bool precise =
         precisePosition ??
         (identical(store, widget.stateStore) && _supportsPreciseProgress);
-    final ComicReaderProgress effectiveProgress =
-        precise &&
-            _pendingExactRestore?.chapterId == progress.chapterId &&
-            _pendingExactRestore?.chapterIndex == progress.chapterIndex
-        ? _pendingExactRestore!
-        : progress;
     final ComicReaderProgress durableProgress = precise
-        ? effectiveProgress
-        : _chapterStartProgress(effectiveProgress);
+        ? progress
+        : _chapterStartProgress(progress);
     final _BookStoreKey stateKey = _BookStoreKey(store, bookId);
     final String writeKey =
         '${durableProgress.chapterId}\u0000'

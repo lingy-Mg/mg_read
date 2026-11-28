@@ -44,14 +44,14 @@ extension _ComicReaderSession on _ComicReaderViewState {
     _currentChapter = null;
     _pendingChapter = null;
     _progress = null;
-    _pendingExactRestore = null;
+    _restoredProgress = null;
     _preferences = ComicReaderPreferences.defaults;
     _preferencesAuthoritative = false;
     _bookmarks = const <ComicReaderBookmark>[];
     _firstContentPresented = false;
     _preloader?.cancel();
     _imageRetryCoordinator.clear();
-    _layoutCorrection = 0;
+    _layoutOffset = null;
     _failure = null;
     _loading = true;
     if (mounted) setState(() {});
@@ -336,9 +336,8 @@ extension _ComicReaderSession on _ComicReaderViewState {
       );
     }
     _saveTimer?.cancel();
-    _pendingExactRestore = null;
     _preloader?.cancel();
-    _layoutCorrection = 0;
+    _layoutOffset = null;
     final int navigation = ++_navigationGeneration;
     if (mounted) {
       setState(() {
@@ -373,7 +372,7 @@ extension _ComicReaderSession on _ComicReaderViewState {
         restore,
       );
       _progress = resolvedRestore;
-      _pendingExactRestore = _supportsPreciseProgress && restore != null
+      _restoredProgress = _supportsPreciseProgress && restore != null
           ? resolvedRestore
           : null;
       if (resolvedRestore != null) _scheduleProgressSave();
@@ -522,34 +521,13 @@ extension _ComicReaderSession on _ComicReaderViewState {
         return;
       }
       if (!_isNextBoundaryCursor(index)) return;
-      double removedFromTop = 0;
       setState(() {
         _afterBoundaryIndex = index + 1;
         _window
           ..add(_LoadedComicChapter(info, content))
           ..sort((a, b) => a.info.index.compareTo(b.info.index));
-        removedFromTop = _trimWindow(
-          aroundIndex: _currentChapter?.index ?? info.index,
-        );
+        _trimWindow(aroundIndex: _currentChapter?.index ?? info.index);
       });
-      if (removedFromTop != 0) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!_isNavigation(navigation) || !_scrollController.hasClients) {
-            return;
-          }
-          _restoring = true;
-          // Preserve the visible content when a now-distant chapter is
-          // removed from the top of the forward-only window.
-          final double liveOffset = _scrollController.offset;
-          _scrollController.jumpTo(
-            (liveOffset - removedFromTop).clamp(
-              0,
-              _scrollController.position.maxScrollExtent,
-            ),
-          );
-          _restoring = false;
-        });
-      }
     } catch (error) {
       if (!_isNavigation(navigation)) return;
       final ReaderFailure failure = _asFailure(error, ReaderFailureKind.data);
@@ -599,15 +577,12 @@ extension _ComicReaderSession on _ComicReaderViewState {
     return load;
   }
 
-  double _trimWindow({required int aroundIndex}) {
-    double removedFromTop = 0;
+  void _trimWindow({required int aroundIndex}) {
     while (_window.length > _ComicReaderViewState._metadataWindowLimit) {
       final int firstDistance = (_window.first.info.index - aroundIndex).abs();
       final int lastDistance = (_window.last.info.index - aroundIndex).abs();
       if (firstDistance > lastDistance) {
-        final _LoadedComicChapter removed = _window.first;
         _window.removeAt(0);
-        removedFromTop += _chapterExtent(removed.content);
       } else {
         final _LoadedComicChapter removed = _window.removeLast();
         _afterBoundaryIndex = removed.info.index;
@@ -623,7 +598,6 @@ extension _ComicReaderSession on _ComicReaderViewState {
     for (final String id in _contentCache.keys.toList()) {
       if (!retained.contains(id)) _contentCache.remove(id);
     }
-    return removedFromTop;
   }
 
   Future<void> _nextChapter() async {
@@ -682,11 +656,14 @@ extension _ComicReaderSession on _ComicReaderViewState {
     );
   }
 
+  double get _progressProbeOffset =>
+      _viewportHeight * _ComicReaderViewState._progressProbeFraction;
+
   void _restorePosition(ComicReaderProgress? saved) {
     if (!_scrollController.hasClients || _window.isEmpty) return;
     double anchorOffset = _topPadding;
     bool found = false;
-    for (final _ComicListEntry entry in _entries()) {
+    for (final _ComicListEntry entry in _entryCache) {
       if (entry is _ComicImageEntry &&
           saved != null &&
           entry.chapter.info.id == saved.chapterId &&
@@ -705,23 +682,20 @@ extension _ComicReaderSession on _ComicReaderViewState {
       anchorOffset += entry.extent;
     }
     if (!found) anchorOffset = _topPadding;
-    final double offset =
-        anchorOffset -
-        _viewportHeight * _ComicReaderViewState._progressProbeFraction;
+    final double offset = anchorOffset - _progressProbeOffset;
     _scrollController.jumpTo(
       offset.clamp(0, _scrollController.position.maxScrollExtent),
     );
-    if (!_supportsPreciseProgress || _pendingExactRestore == null) {
-      _updateProgressFromScroll(useRenderedPosition: false);
-    }
+    _updateProgressFromScroll();
   }
 
   void _handleScroll() {
     if (_disposed || _restoring || !_scrollController.hasClients) return;
+    // Layout corrections do not notify the controller. Scrolling takes over
+    // from the restored point immediately, even while images are still loading.
+    _restoredProgress = null;
     _imageRetryCoordinator.onViewportChanged();
-    // ScrollPosition notifies before the sliver lays out the new viewport.
-    _updateProgressFromScroll(useRenderedPosition: false);
-    if (_supportsPreciseProgress) _schedulePreciseProgressProbe();
+    _updateProgressFromScroll();
     final ScrollPosition position = _scrollController.position;
     final double trigger = position.viewportDimension * 1.5;
     if (position.extentAfter < trigger && _window.isNotEmpty) {
@@ -749,29 +723,28 @@ extension _ComicReaderSession on _ComicReaderViewState {
         imageTop <= surface.size.height + padding;
   }
 
-  void _updateProgressFromScroll({bool useRenderedPosition = true}) {
-    if (_supportsPreciseProgress && _pendingExactRestore != null) return;
-    if (_window.isEmpty || _viewportWidth <= 0) return;
+  void _updateProgressFromScroll() {
+    if (_restoredProgress != null ||
+        _entryCache.isEmpty ||
+        _viewportWidth <= 0) {
+      return;
+    }
+    // Use the extents that the current viewport uses. A fetched image's
+    // new height may be known before its next layout pass.
     final double probe =
-        _scrollController.offset +
-        _viewportHeight * _ComicReaderViewState._progressProbeFraction;
-    final ({_ComicImageEntry entry, double fraction})? measured =
-        useRenderedPosition ? _imageAtViewportProbe() : null;
-    _ComicImageEntry? selected = measured?.entry;
-    double fraction = measured?.fraction ?? 0;
-    if (selected == null) {
-      final List<_ComicListEntry> entries = _entries();
-      final int candidate = _entryIndexAt(probe - _topPadding);
-      for (int index = candidate; index < entries.length; index++) {
-        final _ComicListEntry entry = entries[index];
-        if (entry is! _ComicImageEntry) continue;
-        selected = entry;
-        final double start = _entryStarts[index] + _topPadding;
-        fraction = ((probe - start) / entry.placeholderExtent)
-            .clamp(0, 1)
-            .toDouble();
-        break;
-      }
+        _scrollController.offset + _progressProbeOffset - _topPadding;
+    _ComicImageEntry? selected;
+    double fraction = 0;
+    for (
+      int index = _entryIndexAt(probe);
+      index < _entryCache.length;
+      index++
+    ) {
+      final entry = _entryCache[index];
+      if (entry is! _ComicImageEntry) continue;
+      selected = entry;
+      fraction = ((probe - _entryStarts[index]) / entry.extent).clamp(0, 1);
+      break;
     }
     if (selected == null) return;
     final _LoadedComicChapter chapter = selected.chapter;
@@ -904,10 +877,10 @@ extension _ComicReaderSession on _ComicReaderViewState {
     if (revision != null) revision.value++;
   }
 
-  double _takeLayoutCorrection() {
-    final correction = _layoutCorrection;
-    _layoutCorrection = 0;
-    return correction;
+  double? _takeLayoutOffset() {
+    final offset = _layoutOffset;
+    _layoutOffset = null;
+    return offset;
   }
 
   void _scheduleDimensionsUpdate() {
@@ -918,36 +891,6 @@ extension _ComicReaderSession on _ComicReaderViewState {
       if (mounted && !_disposed) setState(() {});
     });
     WidgetsBinding.instance.ensureVisualUpdate();
-  }
-
-  ({_ComicImageEntry entry, double fraction})? _imageAtViewportProbe() {
-    final RenderBox? surface =
-        _readingSurfaceKey.currentContext?.findRenderObject() as RenderBox?;
-    if (surface == null || !surface.hasSize) return null;
-    final double probeY = surface
-        .localToGlobal(
-          Offset(
-            0,
-            _viewportHeight * _ComicReaderViewState._progressProbeFraction,
-          ),
-        )
-        .dy;
-    for (final _ComicListEntry entry in _entries()) {
-      if (entry is! _ComicImageEntry) continue;
-      final RenderBox? image =
-          _imageKeys['${entry.chapter.info.id}\u0000${entry.image.id}']
-                  ?.currentContext
-                  ?.findRenderObject()
-              as RenderBox?;
-      if (image == null || !image.hasSize || image.size.height <= 0) continue;
-      final double top = image.localToGlobal(Offset.zero).dy;
-      if (probeY < top || probeY > top + image.size.height) continue;
-      return (
-        entry: entry,
-        fraction: ((probeY - top) / image.size.height).clamp(0, 1).toDouble(),
-      );
-    }
-    return null;
   }
 
   void _scheduleProgressSave() {

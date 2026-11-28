@@ -117,6 +117,7 @@ void main() {
       pages: <PluginMangaPage>[_page(policy: PluginMangaPageResourcePolicy.sessionOnly)],
     );
     final adapter = ContentLibraryComicReaderDataSource(library: fixture.library, gateway: gateway, item: fixture.manga);
+    expect(adapter, isA<ComicReaderPreciseProgressDataSource>());
     final book = await adapter.loadBookInfo(fixture.manga.id.value);
     expect(book.sourceName, 'fixture');
     expect(book.sourceUrl, Uri.parse('https://fixture.example/comic'));

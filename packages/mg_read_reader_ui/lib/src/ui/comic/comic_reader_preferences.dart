@@ -607,45 +607,59 @@ extension _ComicReaderPreferences on _ComicReaderViewState {
       }
     }
     final List<double> starts = <double>[];
-    final Map<String, int> indexes = <String, int>{};
+    final Map<Object, int> indexes = <Object, int>{};
     double cursor = 0;
     for (int index = 0; index < result.length; index++) {
       final _ComicListEntry entry = result[index];
       starts.add(cursor);
-      if (entry is _ComicImageEntry) {
-        indexes['${entry.chapter.info.id}\u0000${entry.image.id}'] = index;
-      }
+      indexes[entry.layoutKey] = index;
       cursor += entry.extent;
     }
-    if (_layoutDimensionsRevision != _imageCache.dimensionsRevision &&
-        _scrollController.hasClients &&
-        !_restoring &&
-        _scrollController.offset > _topPadding &&
-        _entryCache.isNotEmpty) {
-      final oldOffset = _scrollController.offset - _topPadding;
-      final oldIndex = _entryIndexAt(oldOffset);
-      final oldEntry = _entryCache[oldIndex];
-      if (oldEntry is _ComicImageEntry) {
-        final key = '${oldEntry.chapter.info.id}\u0000${oldEntry.image.id}';
-        final nextIndex = indexes[key];
-        if (nextIndex != null) {
-          final fraction =
-              ((oldOffset - _entryStarts[oldIndex]) / oldEntry.extent).clamp(
-                0,
-                1,
-              );
-          _layoutCorrection +=
-              starts[nextIndex] +
-              result[nextIndex].extent * fraction -
-              oldOffset;
-        }
-      }
-    }
-    _layoutDimensionsRevision = _imageCache.dimensionsRevision;
+    _layoutOffset = _offsetAfterLayoutChange(result, starts, indexes);
     _entryCacheSignature = signature;
     _entryCache = List<_ComicListEntry>.unmodifiable(result);
     _entryStarts = List<double>.unmodifiable(starts);
     return _entryCache;
+  }
+
+  double? _offsetAfterLayoutChange(
+    List<_ComicListEntry> entries,
+    List<double> starts,
+    Map<Object, int> indexes,
+  ) {
+    if (_restoring || !_scrollController.hasClients || _entryCache.isEmpty) {
+      return null;
+    }
+    final restored = _restoredProgress;
+    if (restored != null) {
+      final index = indexes[(restored.chapterId, restored.imageId)];
+      if (index == null) return null;
+      return _topPadding +
+          starts[index] +
+          entries[index].extent * restored.imageFraction -
+          _progressProbeOffset;
+    }
+
+    final pixels = _scrollController.offset;
+    final top = pixels - _topPadding;
+    if (top <= 0) return null;
+    final probe = top + _progressProbeOffset;
+    final probeIndex = _entryIndexAt(probe);
+    // Keep the viewport's reading point through image resize or window trim.
+    final atBoundary = _entryCache[probeIndex] is _ComicBoundaryEntry;
+    final oldIndex = atBoundary ? _entryIndexAt(top) : probeIndex;
+    final oldEntry = _entryCache[oldIndex];
+    final index = indexes[oldEntry.layoutKey];
+    if (index == null) return null;
+    final fraction =
+        (((atBoundary ? top : probe) - _entryStarts[oldIndex]) /
+                oldEntry.extent)
+            .clamp(0, 1);
+    final correction =
+        starts[index] -
+        _entryStarts[oldIndex] +
+        (entries[index].extent - oldEntry.extent) * fraction;
+    return correction == 0 ? null : pixels + correction;
   }
 
   int _entryIndexAt(double contentOffset) {
@@ -679,11 +693,4 @@ extension _ComicReaderPreferences on _ComicReaderViewState {
             : _ComicReaderViewState._defaultAspectRatio);
     return _viewportWidth <= 0 ? 600 : _viewportWidth / ratio;
   }
-
-  double _chapterExtent(ComicChapterContent content) =>
-      _ComicReaderViewState._chapterHeaderExtent +
-      content.images.fold<double>(
-        0,
-        (sum, image) => sum + _placeholderExtent(content.chapterId, image),
-      );
 }

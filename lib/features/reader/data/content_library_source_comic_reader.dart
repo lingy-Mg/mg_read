@@ -2,6 +2,7 @@
 ///
 /// Runtime supplies catalogs and regenerable manifests; Content Library owns
 /// the catalog, URL-safe manifest, progress, bookmarks, and persistent images.
+/// Stable manifest page IDs support resuming at a fraction within an image.
 /// Session resource state and request single-flights stay in this file. Live
 /// manifests use a three-entry LRU so visiting chapters cannot grow session
 /// memory without bound. An injected fetcher remains caller-owned; otherwise
@@ -30,7 +31,12 @@ export 'content_library_comic_reader_state_store.dart';
 
 /// Content Library adapter for a source-backed comic session.
 final class ContentLibraryComicReaderDataSource
-    implements ComicReaderDataSource, ComicReaderImageCacheStateDataSource, DisposableReaderDataSource, ReaderCatalogRefreshDataSource {
+    implements
+        ComicReaderDataSource,
+        ComicReaderImageCacheStateDataSource,
+        ComicReaderPreciseProgressDataSource,
+        DisposableReaderDataSource,
+        ReaderCatalogRefreshDataSource {
   ContentLibraryComicReaderDataSource({
     required this.library,
     required this.gateway,

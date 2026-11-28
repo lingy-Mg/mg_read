@@ -155,7 +155,9 @@ class _ComicReaderViewState extends State<ComicReaderView>
   final Object _awakeHolder = Object();
   final FocusNode _focusNode = FocusNode(debugLabel: 'ComicReader');
   StreamSubscription<ReaderVolumeKey>? _volumeKeySubscription;
-  final ScrollController _scrollController = ScrollController();
+  late final _scrollController = ComicScrollController(
+    takeLayoutOffset: _takeLayoutOffset,
+  );
   final ComicDecodedImageBudget _decodeBudget = ComicDecodedImageBudget();
   ComicImageMemoryPolicy _imageMemoryPolicy = ComicImageMemoryPolicy.fallback;
   Timer? _memoryBudgetTimer;
@@ -193,8 +195,8 @@ class _ComicReaderViewState extends State<ComicReaderView>
   ComicBookInfo? _book;
   ComicChapterInfo? _currentChapter;
   ComicReaderProgress? _progress;
-  ComicReaderProgress? _pendingExactRestore;
-  int? _exactRestoreGeneration;
+  // Keep a restored point through layout changes until the viewport scrolls.
+  ComicReaderProgress? _restoredProgress;
   List<ComicReaderBookmark> _bookmarks = const <ComicReaderBookmark>[];
   ComicReaderPreferences _preferences = ComicReaderPreferences.defaults;
   ReaderPlatformCapabilities _platformCapabilities =
@@ -218,7 +220,6 @@ class _ComicReaderViewState extends State<ComicReaderView>
   ComicChapterPreloader? _preloader;
   ValueNotifier<int>? _activeCatalogRevision;
   bool _dimensionsUpdateScheduled = false;
-  bool _preciseProgressProbeScheduled = false;
   double _viewportWidth = 0;
   double _viewportHeight = 0;
   double _topPadding = 0;
@@ -249,8 +250,7 @@ class _ComicReaderViewState extends State<ComicReaderView>
     debugLabel: 'comic-reader-overflow-menu',
   );
   int _entryCacheSignature = 0;
-  int _layoutDimensionsRevision = 0;
-  double _layoutCorrection = 0;
+  double? _layoutOffset;
   int _sheetGeneration = 0;
   BuildContext? _activeSheetContext;
 
@@ -457,8 +457,7 @@ class _ComicReaderViewState extends State<ComicReaderView>
                     if ((widthChanged || preciseVerticalMetricsChanged) &&
                         _progress != null &&
                         !_restoring) {
-                      final ComicReaderProgress anchor =
-                          _pendingExactRestore ?? _progress!;
+                      final ComicReaderProgress anchor = _progress!;
                       _restoring = true;
                       WidgetsBinding.instance.addPostFrameCallback((_) {
                         if (_disposed) return;
@@ -525,12 +524,15 @@ class _LoadedComicChapter {
 
 sealed class _ComicListEntry {
   const _ComicListEntry();
+  Object get layoutKey;
   double get extent;
 }
 
 class _ComicHeaderEntry extends _ComicListEntry {
   const _ComicHeaderEntry(this.chapter);
   final _LoadedComicChapter chapter;
+  @override
+  Object get layoutKey => chapter.info.id;
   @override
   double get extent => _ComicReaderViewState._chapterHeaderExtent;
 }
@@ -544,6 +546,8 @@ class _ComicImageEntry extends _ComicListEntry {
   final _LoadedComicChapter chapter;
   final ComicImageInfo image;
   final double placeholderExtent;
+  @override
+  Object get layoutKey => (chapter.info.id, image.id);
   @override
   double get extent => placeholderExtent;
 }
@@ -559,6 +563,8 @@ class _ComicBoundaryEntry extends _ComicListEntry {
   final bool loading;
   final ReaderFailure? failure;
   final bool atEnd;
+  @override
+  Object get layoutKey => index;
   @override
   double get extent => _ComicReaderViewState._boundaryExtent;
 }

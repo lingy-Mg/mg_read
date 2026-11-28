@@ -177,8 +177,11 @@ void main() {
       final _MemoryComicStore store = _MemoryComicStore(saved);
       final Completer<void> imageBytesGate = Completer<void>();
       final _LocalComicSource source = _LocalComicSource(
-        imageBytesGate: imageBytesGate,
-        imageCount: 4,
+        waitForImage: (_) => imageBytesGate.future,
+        images: [
+          for (var index = 0; index < 4; index++)
+            ComicImageInfo(id: 'image-${index + 1}', index: index),
+        ],
       );
       final ComicReaderController controller = ComicReaderController();
       addTearDown(controller.dispose);
@@ -271,8 +274,134 @@ void main() {
     },
   );
 
+  testWidgets('late image heights preserve the restored reading point', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(400, 600)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    const saved = ComicReaderProgress(
+      chapterId: 'chapter-1',
+      imageId: 'image-2',
+      imageFraction: .05,
+    );
+    final store = _MemoryComicStore(saved);
+    final firstImage = Completer<void>();
+    final targetImage = Completer<void>();
+    final lastImage = Completer<void>();
+    final imageGates = {
+      'image-1': firstImage.future,
+      'image-2': targetImage.future,
+      'image-3': lastImage.future,
+    };
+    final source = _LocalComicSource(
+      waitForImage: (id) => imageGates[id],
+      images: const [
+        ComicImageInfo(id: 'image-1', index: 0, width: 100, height: 100),
+        ComicImageInfo(id: 'image-2', index: 1),
+        ComicImageInfo(id: 'image-3', index: 2, width: 100, height: 700),
+      ],
+    );
+    final controller = ComicReaderController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_gatedComicReader(source, store, controller));
+    await tester.pumpAndSettle();
+
+    final position = tester
+        .state<ScrollableState>(find.byType(Scrollable))
+        .position;
+    final targetTile = find.byWidgetPredicate(
+      (widget) =>
+          widget is ComicProgressiveImageTile &&
+          widget.image.id == saved.imageId,
+    );
+    void expectReadingPoint() {
+      final rect = tester.getRect(targetTile);
+      expect(
+        rect.top + rect.height * saved.imageFraction,
+        closeTo(600 * .34, 1),
+      );
+    }
+
+    expectReadingPoint();
+    targetImage.complete();
+    await tester.pumpAndSettle();
+    expect(tester.getSize(targetTile).height, closeTo(1600, 1));
+    expectReadingPoint();
+
+    // One page expands by the same amount that another shrinks.
+    final extent = position.maxScrollExtent;
+    firstImage.complete();
+    lastImage.complete();
+    await tester.pumpAndSettle();
+    expect(position.maxScrollExtent, closeTo(extent, .01));
+    expectReadingPoint();
+    expect(controller.snapshot.progress?.imageId, saved.imageId);
+    expect(controller.snapshot.progress?.imageFraction, saved.imageFraction);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+    expect(store.savedProgress?.imageFraction, saved.imageFraction);
+  });
+
   testWidgets(
-    'remote comic sources keep the legacy chapter-start save policy',
+    'scrolling before a restored image loads saves the new position',
+    (tester) async {
+      tester.view
+        ..physicalSize = const Size(400, 600)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final store = _MemoryComicStore(
+        const ComicReaderProgress(
+          chapterId: 'chapter-1',
+          imageId: 'image-2',
+          imageFraction: .45,
+        ),
+      );
+      final targetImage = Completer<void>();
+      final source = _LocalComicSource(
+        waitForImage: (id) => id == 'image-2' ? targetImage.future : null,
+        images: const [
+          ComicImageInfo(id: 'image-1', index: 0),
+          ComicImageInfo(id: 'image-2', index: 1),
+          ComicImageInfo(id: 'image-3', index: 2),
+        ],
+      );
+      final controller = ComicReaderController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(_gatedComicReader(source, store, controller));
+      await tester.pumpAndSettle();
+
+      await tester.drag(
+        find.byKey(const ValueKey<String>('comic-reader-content-surface')),
+        const Offset(0, -140),
+      );
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(store.savedProgress?.imageId, 'image-2');
+      final fraction = store.savedProgress!.imageFraction;
+      expect(fraction, greaterThan(.6));
+
+      targetImage.complete();
+      await tester.pumpAndSettle();
+      final targetTile = find.byWidgetPredicate(
+        (widget) =>
+            widget is ComicProgressiveImageTile && widget.image.id == 'image-2',
+      );
+      final rect = tester.getRect(targetTile);
+      expect(rect.top + rect.height * fraction, closeTo(600 * .34, 1));
+      expect(
+        controller.snapshot.progress?.imageFraction,
+        closeTo(fraction, .001),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpAndSettle();
+      expect(store.savedProgress?.imageFraction, closeTo(fraction, .001));
+    },
+  );
+
+  testWidgets(
+    'comic sources without stable progress support save the chapter start',
     (WidgetTester tester) async {
       const ComicReaderProgress savedAtImage = ComicReaderProgress(
         chapterId: 'chapter-1',
@@ -305,6 +434,24 @@ void main() {
     },
   );
 }
+
+Widget _gatedComicReader(
+  ComicReaderDataSource source,
+  ComicReaderStateStore store,
+  ComicReaderController controller,
+) => MaterialApp(
+  builder: (context, child) => MediaQuery(
+    data: MediaQuery.of(context).copyWith(disableAnimations: true),
+    child: child!,
+  ),
+  home: ComicReaderView(
+    bookId: 'book',
+    dataSource: source,
+    stateStore: store,
+    controller: controller,
+    chapterPreloadCount: 0,
+  ),
+);
 
 class _BaseComicSource implements ComicReaderDataSource {
   const _BaseComicSource();
@@ -361,9 +508,12 @@ class _BaseComicSource implements ComicReaderDataSource {
 
 class _LocalComicSource extends _BaseComicSource
     implements ComicReaderPreciseProgressDataSource {
-  const _LocalComicSource({this.imageBytesGate, this.imageCount = 1});
-  final Completer<void>? imageBytesGate;
-  final int imageCount;
+  const _LocalComicSource({
+    this.waitForImage,
+    this.images = const [ComicImageInfo(id: 'image-1', index: 0)],
+  });
+  final Future<void>? Function(String imageId)? waitForImage;
+  final List<ComicImageInfo> images;
 
   @override
   Future<ComicChapterCatalogPage> loadChapterCatalog(
@@ -382,21 +532,15 @@ class _LocalComicSource extends _BaseComicSource
         id: 'chapter-1',
         title: '第一章',
         index: 0,
-        imageCount: imageCount,
+        imageCount: images.length,
       );
 
   @override
   Future<ComicChapterContent> loadChapterContent(
     String bookId,
     String chapterId,
-  ) async => ComicChapterContent(
-    chapterId: chapterId,
-    title: '第一章',
-    images: [
-      for (var index = 0; index < imageCount; index++)
-        ComicImageInfo(id: 'image-${index + 1}', index: index),
-    ],
-  );
+  ) async =>
+      ComicChapterContent(chapterId: chapterId, title: '第一章', images: images);
 
   @override
   Future<Uint8List> loadImageBytes(
@@ -404,7 +548,7 @@ class _LocalComicSource extends _BaseComicSource
     String chapterId,
     String imageId,
   ) async {
-    await imageBytesGate?.future;
+    await waitForImage?.call(imageId);
     return super.loadImageBytes(bookId, chapterId, imageId);
   }
 }

@@ -30,5 +30,5 @@ EPUB 由宿主解析并区分正文类型：纯文字复用 `TextReaderView` 与
 图文混排 EPUB 暂不支持。宿主必须明确拒绝此类导入，不能静默去图或去文字后降级。package 不解析 ZIP、
 访问宿主路径或执行书籍脚本；图片仍由漫画数据源按稳定图片 ID 按需提供。
 
-本地不可变图片源通过 `ComicReaderPreciseProgressDataSource` 声明精确进度能力，保存和恢复图片 ID 与图片内比例；
-未声明该能力的源沿用既有章首进度策略。
+图片 ID 跨会话稳定的源可通过 `ComicReaderPreciseProgressDataSource` 声明精确进度能力，保存和恢复图片 ID 与图片内比例。
+阅读器在图片逐张加载时校正位置。未声明该能力的源保存章首进度。
