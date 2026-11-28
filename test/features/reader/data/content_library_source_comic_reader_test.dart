@@ -255,36 +255,41 @@ void main() {
     expect(offline.contentCalls, 0);
   });
 
-  test('allows entry when the saved manga image fails but the first is readable', () async {
-    final fixture = await _LibraryFixture.open();
-    addTearDown(fixture.close);
-    final bookId = fixture.manga.id.value;
-    final store = ContentLibraryComicReaderStateStore(fixture.library, itemId: fixture.manga.id);
-    await store.saveProgress(bookId, const ComicReaderProgress(chapterId: 'chapter-1', imageId: 'image-2', imageFraction: .4));
+  for (final resume in [false, true]) {
+    test('prepares the ${resume ? 'resumed' : 'first'} chapter when its opening image is unavailable', () async {
+      final fixture = await _LibraryFixture.open();
+      addTearDown(fixture.close);
+      final bookId = fixture.manga.id.value;
+      final store = ContentLibraryComicReaderStateStore(fixture.library, itemId: fixture.manga.id);
+      const saved = ComicReaderProgress(chapterId: 'chapter-1', imageId: 'image-2', imageFraction: .4);
+      if (resume) await store.saveProgress(bookId, saved);
 
-    final fetched = <String>[];
-    final source = ContentLibraryComicReaderDataSource(
-      library: fixture.library,
-      gateway: _Gateway(
-        pages: <PluginMangaPage>[
-          _page(url: Uri.parse('https://fixture/first.png')),
-          _page(id: 'image-2', index: 1, url: Uri.parse('https://fixture/resume.png')),
-        ],
-      ),
-      item: fixture.manga,
-      fetcher: (uri) async {
-        fetched.add(uri.path);
-        if (uri.path == '/resume.png') throw StateError('Manga image unavailable');
-        return Uint8List.fromList(<int>[7, 8, 9]);
-      },
-    );
-    addTearDown(source.dispose);
-    expect((await source.prepareFirstContent()).estimatedBytes, 3);
-    expect(fetched, <String>['/resume.png', '/first.png']);
-    final saved = await fixture.library.loadProgress(fixture.manga.id) as LibraryMangaReadingProgress;
-    expect(saved.imageId, 'image-2');
-    expect(saved.imageFraction, .4);
-  });
+      final fetched = <String>[];
+      final unavailable = resume ? '/second.png' : '/first.png';
+      final source = ContentLibraryComicReaderDataSource(
+        library: fixture.library,
+        gateway: _Gateway(
+          pages: <PluginMangaPage>[
+            _page(url: Uri.parse('https://fixture/first.png')),
+            _page(id: 'image-2', index: 1, url: Uri.parse('https://fixture/second.png')),
+          ],
+        ),
+        item: fixture.manga,
+        fetcher: (uri) async {
+          fetched.add(uri.path);
+          if (uri.path == unavailable) throw StateError('Manga image unavailable');
+          return Uint8List.fromList(<int>[7, 8, 9]);
+        },
+      );
+      addTearDown(source.dispose);
+      expect((await source.prepareFirstContent()).estimatedBytes, 0);
+      expect(fetched, isEmpty);
+      await expectLater(source.loadImageBytes(bookId, 'chapter-1', resume ? 'image-2' : 'image-1'), throwsA(isA<ReaderFailure>()));
+      expect(await source.loadImageBytes(bookId, 'chapter-1', resume ? 'image-1' : 'image-2'), <int>[7, 8, 9]);
+      final reopened = ContentLibraryComicReaderStateStore(fixture.library, itemId: fixture.manga.id);
+      expect(await reopened.loadProgress(bookId), resume ? saved : null);
+    });
+  }
 
   test('reopens an evicted runtime manifest from persistent metadata', () async {
     final fixture = await _LibraryFixture.open();

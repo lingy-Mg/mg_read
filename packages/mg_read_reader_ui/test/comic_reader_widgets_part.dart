@@ -628,6 +628,79 @@ void _registerComicWidgetTests() {
     expect(controller.snapshot.failure, isNull);
   });
 
+  testWidgets('late chapter metadata cannot override the latest selection', (
+    tester,
+  ) async {
+    final source = _DelayedChapterInfoComicSource();
+    final controller = ComicReaderController();
+    final store = _MemoryComicStateStore();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ComicReaderView(
+          bookId: 'book',
+          dataSource: source,
+          stateStore: store,
+          controller: controller,
+          chapterPreloadCount: 0,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final next = controller.nextChapter();
+    await tester.pump();
+    expect(controller.snapshot.isLoading, isTrue);
+    await controller.openChapter('chapter-1');
+    await tester.pumpAndSettle();
+    source.completeNextChapter();
+    await next;
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 900));
+
+    expect(controller.snapshot.chapter?.id, 'chapter-1');
+    expect(
+      store.progressWrites.map((progress) => progress.chapterId),
+      everyElement('chapter-1'),
+    );
+  });
+
+  testWidgets('retry keeps the target when chapter lookup fails', (
+    tester,
+  ) async {
+    final source = _DelayedChapterInfoComicSource();
+    final controller = ComicReaderController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ComicReaderView(
+          bookId: 'book',
+          dataSource: source,
+          stateStore: _MemoryComicStateStore(),
+          controller: controller,
+          chapterPreloadCount: 0,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final next = controller.nextChapter();
+    await tester.pump();
+    source.failNextChapter();
+    await next;
+    await tester.pumpAndSettle();
+    expect(controller.snapshot.chapter?.id, 'chapter-1');
+    expect(controller.snapshot.failure, isNotNull);
+
+    final retry = controller.refreshCurrentChapter();
+    await tester.pump();
+    source.completeNextChapter();
+    await retry;
+    await tester.pumpAndSettle();
+    expect(controller.snapshot.chapter?.id, 'chapter-2');
+    expect(controller.snapshot.failure, isNull);
+  });
+
   testWidgets(
     'opening a saved middle chapter only stitches following chapters',
     (WidgetTester tester) async {

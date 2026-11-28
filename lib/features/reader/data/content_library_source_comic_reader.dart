@@ -68,37 +68,22 @@ final class ContentLibraryComicReaderDataSource
   bool _usedNetwork = false;
   bool _disposed = false;
 
-  /// Resolves the target manifest and prepares an image before shelf navigation.
+  /// Resolves the target manifest and reuses any cached opening image.
+  /// Network image requests belong to the progressive reader after navigation.
   Future<({int estimatedBytes, ReaderLaunchPreparationKind kind, Duration networkElapsed})> prepareFirstContent() async {
     _ensureActive();
     _usedNetwork = false;
     final stopwatch = Stopwatch()..start();
     final session = (await _ensureCatalog()).session;
-    if (session == null) {
-      stopwatch.stop();
-      return (
-        estimatedBytes: 0,
-        kind: _usedNetwork ? ReaderLaunchPreparationKind.network : ReaderLaunchPreparationKind.persistent,
-        networkElapsed: _usedNetwork ? stopwatch.elapsed : Duration.zero,
-      );
+    var estimatedBytes = 0;
+    if (session != null) {
+      final chapterId = session.initialChapter.remoteIdentity;
+      final manifest = await _persistedManifest(chapterId) ?? await _runtimeManifest(chapterId);
+      estimatedBytes = await _warmOpeningImage(manifest, session.progress) ?? 0;
     }
-    final chapterId = session.initialChapter.remoteIdentity;
-    final manifest = await _persistedManifest(chapterId) ?? await _runtimeManifest(chapterId);
-    final first = manifest.pages.first;
-    var page = _resumePage(manifest, session.progress);
-    Uint8List bytes;
-    try {
-      bytes = await loadImageBytes(item.id.value, chapterId, page.pageId);
-    } on Object {
-      if (page.pageId == first.pageId) rethrow;
-      // A failed resume image can be retried in the reader after launch.
-      page = first;
-      bytes = await loadImageBytes(item.id.value, chapterId, page.pageId);
-    }
-    _preparedImages['$chapterId\u0000${page.pageId}'] = bytes;
     stopwatch.stop();
     return (
-      estimatedBytes: bytes.lengthInBytes,
+      estimatedBytes: estimatedBytes,
       kind: _usedNetwork ? ReaderLaunchPreparationKind.network : ReaderLaunchPreparationKind.persistent,
       networkElapsed: _usedNetwork ? stopwatch.elapsed : Duration.zero,
     );
@@ -120,10 +105,14 @@ final class ContentLibraryComicReaderDataSource
       sessionOnlyUrls: const <String, Uri>{},
     );
     _manifests[entry.remoteIdentity] = manifest;
-    final page = _resumePage(manifest, session.progress);
-    final bytes = await _readCachedImage(entry.remoteIdentity, page);
+    return _warmOpeningImage(manifest, session.progress);
+  }
+
+  Future<int?> _warmOpeningImage(_ChapterManifest manifest, LibraryMangaReadingProgress? progress) async {
+    final page = _resumePage(manifest, progress);
+    final bytes = await _readCachedImage(manifest.chapterId, page);
     if (bytes == null) return null;
-    _preparedImages['${entry.remoteIdentity}\u0000${page.pageId}'] = bytes;
+    _preparedImages['${manifest.chapterId}\u0000${page.pageId}'] = bytes;
     return bytes.lengthInBytes;
   }
 

@@ -156,21 +156,13 @@ extension _ComicReaderSheets on _ComicReaderViewState {
   }
 
   Future<void> _openBookmark(ComicReaderBookmark bookmark) async {
-    ComicChapterInfo? chapter = _catalogById[bookmark.chapterId];
-    while (chapter == null && _catalogHasMore && !_disposed) {
-      if (!await _loadNextCatalogPage()) break;
-      chapter = _catalogById[bookmark.chapterId];
-    }
-    if (chapter == null) return;
-    await _openChapterInfo(
-      chapter,
+    await _openChapterById(
+      bookmark.chapterId,
       restore: ComicReaderProgress(
         chapterId: bookmark.chapterId,
         imageId: bookmark.imageId,
         imageFraction: bookmark.imageFraction,
-        chapterIndex: chapter.index,
       ),
-      replaceWindow: true,
     );
   }
 

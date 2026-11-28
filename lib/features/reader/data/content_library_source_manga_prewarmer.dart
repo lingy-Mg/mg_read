@@ -2,8 +2,8 @@
 ///
 /// The app composition injects this reader-owned operation into discovery so
 /// adding a shelf item can persist configured manifests and images without a
-/// discovery-to-reader feature dependency. Chapters are processed in order;
-/// the first persisted image is the reader readiness boundary.
+/// discovery-to-reader feature dependency. Chapters are processed in order
+/// after the initial manifest is ready for the reader.
 library;
 
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
@@ -20,12 +20,7 @@ final class ContentLibrarySourceMangaPrewarmer {
   final ComicImageFetcher? imageFetcher;
   final ComicHttpClientFactory? httpClientFactory;
 
-  Future<int> warm({
-    required LibraryItem item,
-    required List<PluginChapterSummary> chapters,
-    required int followingChapterCount,
-    required void Function() onFirstImagePersisted,
-  }) async {
+  Future<int> warm({required LibraryItem item, required List<PluginChapterSummary> chapters, required int followingChapterCount}) async {
     final source = ContentLibraryComicReaderDataSource(
       library: library,
       gateway: gateway,
@@ -41,14 +36,12 @@ final class ContentLibrarySourceMangaPrewarmer {
           final chapter = await source.loadChapterAtIndex(item.id.value, index);
           final content = await source.loadChapterContent(item.id.value, chapter.id);
           if (content.images.isEmpty) continue;
-          for (var imageIndex = 0; imageIndex < content.images.length; imageIndex++) {
-            final image = content.images[imageIndex];
+          for (final image in content.images) {
             await source.loadImageBytes(item.id.value, chapter.id, image.id);
             final persisted = await source.isImagePersistentlyCached(item.id.value, chapter.id, image.id);
             if (!persisted) {
               throw StateError('Manga image cache write did not persist.');
             }
-            if (index == 0 && imageIndex == 0) onFirstImagePersisted();
           }
           cached++;
         } on Object {

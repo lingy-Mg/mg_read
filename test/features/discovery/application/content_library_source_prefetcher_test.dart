@@ -87,16 +87,16 @@ void main() {
     await settings.set(AppSettingKeys.novelPreloadChapterCount, 1);
     addTearDown(settings.close);
     final fetchedImages = <Uri>[];
-    final secondImageRequested = Completer<void>();
-    final releaseSecondImage = Completer<void>();
+    final firstImageRequested = Completer<void>();
+    final releaseFirstImage = Completer<void>();
     final mangaPrewarmer = ContentLibrarySourceMangaPrewarmer(
       library: library,
       gateway: gateway,
       imageFetcher: (uri) async {
         fetchedImages.add(uri);
-        if (fetchedImages.length == 2) {
-          secondImageRequested.complete();
-          await releaseSecondImage.future;
+        if (fetchedImages.length == 1) {
+          firstImageRequested.complete();
+          await releaseFirstImage.future;
         }
         return Uint8List.fromList(<int>[0xff, 0xd8, 0xff, 0xd9]);
       },
@@ -104,10 +104,16 @@ void main() {
     final prefetcher = ContentLibrarySourcePrefetcher(library, gateway, settings: settings, mangaWarm: mangaPrewarmer.warm);
 
     prefetcher.start(item);
-    await prefetcher.prepareForReading(item).timeout(const Duration(seconds: 1));
-    await secondImageRequested.future.timeout(const Duration(seconds: 1));
-    releaseSecondImage.complete();
-    await prefetcher.waitFor(item.id.value);
+    try {
+      await firstImageRequested.future.timeout(const Duration(seconds: 2));
+      await prefetcher.prepareForReading(item).timeout(const Duration(seconds: 2));
+      final catalog = await library.listAllCatalog(item.id);
+      expect(catalog.first.contentStatus, 'ready');
+      expect(fetchedImages, hasLength(1));
+    } finally {
+      releaseFirstImage.complete();
+      await prefetcher.waitFor(item.id.value);
+    }
 
     final catalog = await library.listAllCatalog(item.id);
     expect(catalog.map((entry) => entry.remoteIdentity), <String>['manga:1', 'manga:2']);

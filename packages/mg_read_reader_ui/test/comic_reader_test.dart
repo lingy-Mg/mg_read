@@ -173,8 +173,13 @@ class _BlockingComicSource extends _FakeComicSource {
 }
 
 class _DelayedChapterInfoComicSource extends _FakeComicSource {
-  final Completer<ComicChapterInfo> _nextChapter =
-      Completer<ComicChapterInfo>();
+  Completer<ComicChapterInfo> _nextChapter = Completer<ComicChapterInfo>();
+
+  void failNextChapter() {
+    final pending = _nextChapter;
+    _nextChapter = Completer<ComicChapterInfo>();
+    pending.completeError(StateError('Temporary chapter lookup failure'));
+  }
 
   void completeNextChapter() {
     if (_nextChapter.isCompleted) return;

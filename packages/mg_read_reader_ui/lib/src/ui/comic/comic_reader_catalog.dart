@@ -430,7 +430,7 @@ extension _ComicReaderCatalog on _ComicReaderViewState {
                       return;
                     }
                     Navigator.of(context).pop();
-                    unawaited(_openChapterInfo(chapter, replaceWindow: true));
+                    unawaited(_openChapter((_) => chapter));
                   },
                 ),
               ),

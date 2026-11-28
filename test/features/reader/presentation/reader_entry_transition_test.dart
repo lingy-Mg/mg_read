@@ -100,6 +100,23 @@ void main() {
     expect(systemUi.last['immersiveMode'], isFalse);
   });
 
+  testWidgets('a ready comic chapter can open while its image is stalled', (WidgetTester tester) async {
+    final source = _ControlledComicDataSource();
+    final observer = _RecordingComicObserver();
+    await tester.pumpWidget(_readerApp(_comicRequest(dataSource: source, observer: observer), reduceMotion: true));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('reader-entry-open-comic')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('reader-entry-back')), findsNothing);
+    expect(find.byKey(const Key('comic-reader-content-surface')).hitTestable(), findsOneWidget);
+    expect(observer.firstFrames, isEmpty);
+
+    source.completeImage();
+    await _presentComicImage(tester);
+    expect(observer.firstFrames, hasLength(1));
+  });
+
   testWidgets('hands off the first text frame once without a blank reader', (WidgetTester tester) async {
     final _RecordingObserver observer = _RecordingObserver();
     await tester.pumpWidget(_readerApp(_request(dataSource: const _ImmediateDataSource(), observer: observer)));

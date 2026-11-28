@@ -345,6 +345,50 @@ void main() {
   });
 
   testWidgets(
+    'slow earlier images leave a download slot for the resume image',
+    (tester) async {
+      tester.view
+        ..physicalSize = const Size(400, 600)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      const saved = ComicReaderProgress(
+        chapterId: 'chapter-1',
+        imageId: 'image-6',
+        imageFraction: .45,
+      );
+      final stalled = Completer<void>();
+      final startedImages = <String>[];
+      final source = _LocalComicSource(
+        images: [
+          for (var index = 0; index < 7; index++)
+            ComicImageInfo(id: 'image-${index + 1}', index: index),
+        ],
+        waitForImage: (imageId) {
+          startedImages.add(imageId);
+          return imageId == saved.imageId ? null : stalled.future;
+        },
+      );
+      final controller = ComicReaderController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _gatedComicReader(source, _MemoryComicStore(saved), controller),
+      );
+      await tester.pumpAndSettle();
+      final resumeTile = find.byWidgetPredicate(
+        (widget) =>
+            widget is ComicProgressiveImageTile &&
+            widget.image.id == saved.imageId,
+      );
+      expect(startedImages, contains(saved.imageId));
+      expect(tester.getSize(resumeTile).height, closeTo(1600, 1));
+      expect(controller.snapshot.progress?.imageFraction, saved.imageFraction);
+
+      stalled.complete();
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
     'an image expanding at the chapter start keeps resume at the top',
     (tester) async {
       tester.view

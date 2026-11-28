@@ -16,18 +16,13 @@ import 'package:mg_read/features/discovery/application/source_content_gateway.da
 import 'package:mg_read/features/discovery/application/source_manga_projection.dart';
 
 typedef MangaShelfWarmOperation =
-    Future<int> Function({
-      required LibraryItem item,
-      required List<PluginChapterSummary> chapters,
-      required int followingChapterCount,
-      required void Function() onFirstImagePersisted,
-    });
+    Future<int> Function({required LibraryItem item, required List<PluginChapterSummary> chapters, required int followingChapterCount});
 
 /// Warms the app-owned source data immediately after a book is added.
 ///
-/// Novel and manga share catalog, configured chapter-body and detail work. A
-/// validated first novel body or first manga image is committed before a
-/// waiting reader continues; the remainder keeps warming in the background.
+/// Novel and manga share catalog, configured chapter-body and detail work.
+/// A validated novel body or manga manifest releases the waiting reader.
+/// Image warming and subsequent chapters continue in the background.
 /// Detail-page seeds bypass duplicate detail/catalog Runtime calls while
 /// preserving the same persistence path. Audio and video are intentionally
 /// outside this reader-owned pipeline.
@@ -166,18 +161,12 @@ final class ContentLibrarySourcePrefetcher {
           final entry = await session?.itemByRemoteIdentity(chapterId);
           if (entry == null) throw StateError('Synchronized manga chapter is unavailable.');
           await _library.cacheMangaChapter(entryId: entry.id, pages: projection.descriptors);
+          if (!readable.isCompleted) readable.complete();
           final mangaWarm = _mangaWarm;
           if (mangaWarm == null) {
             cachedChapterCount = 1;
           } else {
-            cachedChapterCount = await mangaWarm(
-              item: item,
-              chapters: catalogResult.items,
-              followingChapterCount: _followingChapterCount,
-              onFirstImagePersisted: () {
-                if (!readable.isCompleted) readable.complete();
-              },
-            );
+            cachedChapterCount = await mangaWarm(item: item, chapters: catalogResult.items, followingChapterCount: _followingChapterCount);
           }
         case ContentKind.audio || ContentKind.video:
           throw StateError('Media does not use reader prefetch.');

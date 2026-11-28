@@ -202,7 +202,7 @@ class _ComicReaderViewState extends State<ComicReaderView>
   ReaderPlatformCapabilities _platformCapabilities =
       const ReaderPlatformCapabilities();
   ReaderFailure? _failure;
-  ComicChapterInfo? _pendingChapter;
+  Future<void> Function()? _retryChapterOpen;
   String? _catalogCursor;
   int _catalogTotal = 0;
   bool _catalogHasMore = false;
