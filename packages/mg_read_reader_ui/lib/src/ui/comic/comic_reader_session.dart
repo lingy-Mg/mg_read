@@ -331,6 +331,7 @@ extension _ComicReaderSession on _ComicReaderViewState {
     FutureOr<ComicChapterInfo> Function(int navigation) resolveChapter, {
     ComicReaderProgress? restore,
     bool forceRefresh = false,
+    bool reloadImages = false,
   }) async {
     if (!mounted || _disposed) return;
     final ComicReaderProgress? checkpoint = _progress;
@@ -354,6 +355,7 @@ extension _ComicReaderSession on _ComicReaderViewState {
       resolveChapter,
       restore: restore,
       forceRefresh: forceRefresh,
+      reloadImages: reloadImages,
     );
     setState(() {
       _loading = true;
@@ -366,14 +368,24 @@ extension _ComicReaderSession on _ComicReaderViewState {
     try {
       final info = await resolveChapter(navigation);
       if (!_isNavigation(navigation)) return;
-      _retryChapterOpen = () =>
-          _openChapter((_) => info, restore: restore, forceRefresh: true);
-      if (forceRefresh) _imageCache.removeChapter(info.id);
+      _retryChapterOpen = () => _openChapter(
+        (_) => info,
+        restore: restore,
+        forceRefresh: true,
+        reloadImages: reloadImages,
+      );
       final ComicChapterContent content = await _loadContent(
         info,
         forceRefresh: forceRefresh,
+        reloadImages: reloadImages,
       );
       if (!_isNavigation(navigation)) return;
+      if (forceRefresh) {
+        _imageCache.removeChapter(info.id);
+        // Reloads commonly return the same page IDs and content versions.
+        // Recreate their mounted tiles so they resolve fresh bytes as well.
+        _imageKeys.removeWhere((key, _) => key.startsWith('${info.id}\u0000'));
+      }
       _window
         ..clear()
         ..add(_LoadedComicChapter(info, content));
@@ -472,6 +484,7 @@ extension _ComicReaderSession on _ComicReaderViewState {
   Future<ComicChapterContent> _loadContent(
     ComicChapterInfo info, {
     bool forceRefresh = false,
+    bool reloadImages = false,
   }) {
     if (forceRefresh) {
       _contentEpochs[info.id] = (_contentEpochs[info.id] ?? 0) + 1;
@@ -489,11 +502,13 @@ extension _ComicReaderSession on _ComicReaderViewState {
     final int contentEpoch = _contentEpochs[info.id] ?? 0;
     final String bookId = widget.bookId;
     final ComicReaderDataSource source = widget.dataSource;
+    final loadContent =
+        reloadImages && source is ComicReaderChapterReloadDataSource
+        ? (source as ComicReaderChapterReloadDataSource).reloadChapterContent
+        : source.loadChapterContent;
     late final Future<ComicChapterContent> load;
-    load = source.loadChapterContent(bookId, info.id).then((
-      ComicChapterContent content,
-    ) {
-      _validateContent(content, info);
+    load = loadContent(bookId, info.id).then((ComicChapterContent content) {
+      _validateContent(content, info, refreshedManifest: reloadImages);
       if (_isSessionForSource(session, bookId, source) &&
           contentEpoch == (_contentEpochs[info.id] ?? 0) &&
           identical(_contentLoads[info.id], load)) {
@@ -646,6 +661,17 @@ extension _ComicReaderSession on _ComicReaderViewState {
     final ComicChapterInfo? target = _currentChapter;
     if (target == null) return;
     await _openChapter((_) => target, restore: _progress, forceRefresh: true);
+  }
+
+  Future<void> _reloadCurrentChapter() async {
+    final target = _currentChapter;
+    if (target == null || _loading) return;
+    await _openChapter(
+      (_) => target,
+      restore: _progress,
+      forceRefresh: true,
+      reloadImages: true,
+    );
   }
 
   double get _progressProbeOffset =>

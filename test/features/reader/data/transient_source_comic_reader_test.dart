@@ -222,6 +222,12 @@ void main() {
     final usage = await management.loadUsage();
     expect(usage.entries.single.title, _summary.title);
     expect(usage.totalBytes, 3);
+
+    final refreshed = await reopened.reloadChapterContent('manga-1', 'chapter-1');
+    expect(refreshed.images.single.id, 'image-1');
+    expect(await reopened.isImagePersistentlyCached('manga-1', 'chapter-1', 'image-1'), isFalse);
+    expect(await reopened.loadImageBytes('manga-1', 'chapter-1', 'image-1'), [4, 5, 6]);
+    expect(downloads, 3);
     expect(await management.clear(), 3);
     expect(await reopened.isImagePersistentlyCached('manga-1', 'chapter-1', 'image-1'), isFalse);
   });

@@ -231,6 +231,11 @@ final class ContentLibrary {
   Future<int> mangaImageCacheUsageBytes() => _mangaImageCache.usageBytes();
   Future<MangaImageCacheStorageUsage> inspectMangaImageCache() => _mangaImageCache.usage();
   Future<int> clearMangaImageCache() => _mangaImageCache.clear();
+  Future<void> clearMangaChapterImages({
+    required LibraryItemId itemId,
+    required String chapterId,
+    required Iterable<({String pageId, int contentVersion})> pages,
+  }) => _mangaImageCache.clearChapter(itemId: itemId, chapterId: chapterId, pages: pages);
   Future<StorageCleanupPreview> inspectStorage() => _storageMaintenance.inspect();
   Future<StorageCleanupResult> clearStorage() => _storageMaintenance.clearAll();
   Future<StorageCompactionResult> compactStorage() => _storageMaintenance.compact();

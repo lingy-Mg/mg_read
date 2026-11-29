@@ -294,6 +294,11 @@ final class LazyFileObjectStore {
   Future<int> mangaImageCacheUsageBytes() async => (await _opener.open()).mangaImageCacheUsageBytes();
   Future<({int totalBytes, Map<String, int> bytesByItem})> mangaImageCacheUsage() async => (await _opener.open()).mangaImageCacheUsage();
   Future<int> clearMangaImageCache() async => (await _opener.open()).clearMangaImageCache();
+  Future<void> clearMangaChapterImages({
+    required String itemId,
+    required String chapterId,
+    required Iterable<({String pageId, int contentVersion})> pages,
+  }) async => (await _opener.open()).clearMangaChapterImages(itemId: itemId, chapterId: chapterId, pages: pages);
   Future<void> deleteMangaAssets(String mangaId) async => (await _opener.open()).deleteMangaAssets(mangaId);
   Future<void> close() => _opener.close((value) => value.close());
 }

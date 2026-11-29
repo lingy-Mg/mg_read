@@ -37,6 +37,7 @@ final class ContentLibraryComicReaderDataSource
         ComicReaderDataSource,
         ComicReaderImageCacheStateDataSource,
         ComicReaderImageReloadDataSource,
+        ComicReaderChapterReloadDataSource,
         ComicReaderPreciseProgressDataSource,
         DisposableReaderDataSource,
         ReaderCatalogRefreshDataSource {
@@ -197,6 +198,24 @@ final class ContentLibraryComicReaderDataSource
   }
 
   @override
+  Future<ComicChapterContent> reloadChapterContent(String bookId, String chapterId) {
+    _checkBook(bookId);
+    return _imageLoads.reloadChapter(chapterId, () async {
+      _ensureActive();
+      final previous = await _persistedManifest(chapterId);
+      final refreshed = await _runtimeManifest(chapterId, forceRefresh: true);
+      _ensureActive();
+      final pages = {
+        for (final page in [...?previous?.pages, ...refreshed.pages]) (pageId: page.pageId, contentVersion: page.contentVersion),
+      };
+      _preparedImages.removeWhere((key, _) => key.startsWith('$chapterId\u0000'));
+      await _shelfImages.clearChapter(chapterId, pages);
+      await _previewImages.clearChapter(chapterId, pages);
+      return _readerContent(refreshed);
+    });
+  }
+
+  @override
   Future<Uint8List> loadImageBytes(String bookId, String chapterId, String imageId) =>
       _requestImage(bookId, chapterId, imageId, reload: false);
 
@@ -207,9 +226,10 @@ final class ContentLibraryComicReaderDataSource
   Future<Uint8List> _requestImage(String bookId, String chapterId, String imageId, {required bool reload}) {
     _checkBook(bookId);
     return _imageLoads.load(
-      '$chapterId\u0000$imageId',
+      chapterId,
+      imageId,
       reload: reload,
-      fetch: () => _loadImageBytes(chapterId, imageId, reload: reload),
+      fetch: (fresh) => _loadImageBytes(chapterId, imageId, reload: fresh),
     );
   }
 

@@ -481,6 +481,74 @@ void main() {
     expect(gateway.contentCalls, 1);
   });
 
+  test('chapter reload drains old writes, clears that chapter and refetches every page', () async {
+    final fixture = await _LibraryFixture.open();
+    addTearDown(fixture.close);
+    final gateway = _Gateway(
+      pages: [
+        _page(),
+        _page(id: 'image-2', index: 1),
+      ],
+    );
+    final oldDownloadStarted = Completer<void>();
+    final finishOldDownload = Completer<void>();
+    final finishFreshDownloads = Completer<void>();
+    var fetchCalls = 0;
+    final adapter = ContentLibraryComicReaderDataSource(
+      library: fixture.library,
+      gateway: gateway,
+      item: fixture.manga,
+      fetcher: (_) async {
+        final attempt = ++fetchCalls;
+        if (attempt == 1) {
+          oldDownloadStarted.complete();
+          await finishOldDownload.future;
+        } else {
+          await finishFreshDownloads.future;
+        }
+        return Uint8List.fromList([attempt]);
+      },
+    );
+    addTearDown(adapter.dispose);
+    final bookId = fixture.manga.id.value;
+    const version = 1700000000000;
+    Future<List<int>?> read(String chapter, String image) =>
+        fixture.library.readMangaImage(itemId: fixture.manga.id, chapterId: chapter, pageId: image, contentVersion: version);
+    for (final chapter in ['chapter-1', 'chapter-2']) {
+      await fixture.library.saveMangaImage(
+        itemId: fixture.manga.id,
+        chapterId: chapter,
+        pageId: 'image-2',
+        contentVersion: version,
+        bytes: [9],
+        mimeType: 'image/png',
+      );
+    }
+
+    final old = adapter.loadImageBytes(bookId, 'chapter-1', 'image-1');
+    await oldDownloadStarted.future;
+    final reload = adapter.reloadChapterContent(bookId, 'chapter-1');
+    final concurrent = adapter.loadImageBytes(bookId, 'chapter-1', 'image-1');
+    expect(adapter.reloadChapterContent(bookId, 'chapter-1'), same(reload));
+    expect(fetchCalls, 1);
+    finishOldDownload.complete();
+    expect(await old, [1]);
+
+    final manifest = await reload;
+    expect(manifest.images.map((page) => page.id), ['image-1', 'image-2']);
+    expect(await read('chapter-1', 'image-1'), isNull);
+    expect(await read('chapter-1', 'image-2'), isNull);
+    expect(await read('chapter-2', 'image-2'), [9]);
+
+    finishFreshDownloads.complete();
+    expect(await concurrent, [2]);
+    expect(await adapter.loadImageBytes(bookId, 'chapter-1', 'image-2'), [3]);
+    expect(await read('chapter-1', 'image-1'), [2]);
+    expect(await read('chapter-1', 'image-2'), [3]);
+    expect(fetchCalls, 3);
+    expect(gateway.contentCalls, 2);
+  });
+
   test('reuses one owned HTTP client for multiple images and closes it on dispose', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));

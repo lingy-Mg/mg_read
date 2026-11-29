@@ -33,5 +33,7 @@ EPUB 由宿主解析并区分正文类型：纯文字复用 `TextReaderView` 与
 图片 ID 跨会话稳定的源可通过 `ComicReaderPreciseProgressDataSource` 声明精确进度能力，保存和恢复图片 ID 与图片内比例。
 阅读器在图片逐张加载时校正位置。未声明该能力的源保存章首进度。
 
-宿主可实现 `ComicReaderImageReloadDataSource`，让失败单图的重试重新获取字节。每次进入阅读器都新建
-状态 Store 的宿主可通过 `ComicReaderProgressQueueProvider` 共享同一库的进度写入队列。
+宿主可实现 `ComicReaderImageReloadDataSource`，让长按图片的「重新加载」和失败单图的重试重新获取字节。
+实现 `ComicReaderChapterReloadDataSource` 后，阅读器的「更多」会提供当前章节重载。宿主刷新清单并清掉该章图片缓存，
+阅读器从当前位置开始继续下载本章全部图片。每次进入阅读器都新建状态 Store 的宿主可通过
+`ComicReaderProgressQueueProvider` 共享同一库的进度写入队列。

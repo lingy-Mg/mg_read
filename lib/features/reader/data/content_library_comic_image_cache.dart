@@ -4,6 +4,8 @@ library;
 
 import 'dart:typed_data';
 
+import 'package:novel_reader_ui/novel_reader_ui.dart';
+
 import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read/core/content_limits.dart';
 
@@ -45,25 +47,76 @@ final class ContentLibraryComicImageCache {
       // A disk failure must not hide successfully downloaded bytes.
     }
   }
+
+  Future<void> clearChapter(String chapterId, Iterable<({String pageId, int contentVersion})> pages) async {
+    final library = await _loadLibrary();
+    await library.clearMangaChapterImages(itemId: ownerId, chapterId: chapterId, pages: pages);
+  }
 }
 
-/// Shares loads for one image. An explicit reload follows an ordinary load so
-/// it can replace cached bytes after any earlier write has finished.
+/// Coordinates image requests and explicit reloads within one reader session.
 final class ComicImageRequests {
-  final _pending = <String, ({bool reload, Future<Uint8List> bytes})>{};
+  final _pending = <({String chapterId, String imageId}), ({bool reload, Future<Uint8List> bytes})>{};
+  final _chapterReloads = <String, Future<ComicChapterContent>>{};
+  final _freshImages = <String, Set<String>>{};
 
-  Future<Uint8List> load(String key, {required bool reload, required Future<Uint8List> Function() fetch}) {
+  Future<Uint8List> load(String chapterId, String imageId, {required bool reload, required Future<Uint8List> Function(bool) fetch}) {
+    final chapterReload = _chapterReloads[chapterId];
+    if (chapterReload != null) return chapterReload.then((_) => load(chapterId, imageId, reload: reload, fetch: fetch));
+
+    final key = (chapterId: chapterId, imageId: imageId);
+    final remaining = _freshImages[chapterId];
+    final shouldReload = reload || (remaining?.contains(imageId) ?? false);
     final active = _pending[key];
-    if (active != null && (!reload || active.reload)) return active.bytes;
+    if (active != null && (!shouldReload || active.reload)) return active.bytes;
+    final task = active == null
+        ? fetch(shouldReload)
+        : active.bytes.then((_) => fetch(shouldReload), onError: (Object _, StackTrace _) => fetch(shouldReload));
 
-    final task = active == null ? fetch() : active.bytes.then((_) => fetch(), onError: (Object _, StackTrace _) => fetch());
     late final Future<Uint8List> tracked;
-    tracked = task.whenComplete(() {
-      if (identical(_pending[key]?.bytes, tracked)) _pending.remove(key);
-    });
-    _pending[key] = (reload: reload, bytes: tracked);
+    tracked = task
+        .then((bytes) {
+          if (remaining != null && identical(_freshImages[chapterId], remaining)) {
+            remaining.remove(imageId);
+            if (remaining.isEmpty) _freshImages.remove(chapterId);
+          }
+          return bytes;
+        })
+        .whenComplete(() {
+          if (identical(_pending[key]?.bytes, tracked)) _pending.remove(key);
+        });
+    _pending[key] = (reload: shouldReload, bytes: tracked);
     return tracked;
   }
 
-  void clear() => _pending.clear();
+  Future<ComicChapterContent> reloadChapter(String chapterId, Future<ComicChapterContent> Function() reload) {
+    final active = _chapterReloads[chapterId];
+    if (active != null) return active;
+    // Drain older writes before clearing disk. New requests for this chapter
+    // wait, then fetch fresh bytes even if another route populated the cache.
+    final previousWrites = [
+      for (final entry in _pending.entries)
+        if (entry.key.chapterId == chapterId) entry.value.bytes.then<void>((_) {}, onError: (Object _, StackTrace _) {}),
+    ];
+    late final Future<ComicChapterContent> tracked;
+    tracked = Future.wait(previousWrites)
+        .then((_) => reload())
+        .then((content) {
+          if (identical(_chapterReloads[chapterId], tracked)) {
+            _freshImages[chapterId] = {for (final image in content.images) image.id};
+          }
+          return content;
+        })
+        .whenComplete(() {
+          if (identical(_chapterReloads[chapterId], tracked)) _chapterReloads.remove(chapterId);
+        });
+    _chapterReloads[chapterId] = tracked;
+    return tracked;
+  }
+
+  void clear() {
+    _pending.clear();
+    _chapterReloads.clear();
+    _freshImages.clear();
+  }
 }

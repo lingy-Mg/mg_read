@@ -22,7 +22,12 @@ import 'package:mg_read/features/reader/data/content_library_comic_image_cache.d
 
 /// Serves one discovery/detail comic session without requiring a shelf item.
 final class TransientSourceComicReaderDataSource
-    implements ComicReaderDataSource, ComicReaderImageCacheStateDataSource, ComicReaderImageReloadDataSource, DisposableReaderDataSource {
+    implements
+        ComicReaderDataSource,
+        ComicReaderImageCacheStateDataSource,
+        ComicReaderImageReloadDataSource,
+        ComicReaderChapterReloadDataSource,
+        DisposableReaderDataSource {
   TransientSourceComicReaderDataSource({
     required this.detail,
     required this.catalog,
@@ -99,6 +104,24 @@ final class TransientSourceComicReaderDataSource
     return (await _manifest(chapterId)).content;
   }
 
+  @override
+  Future<ComicChapterContent> reloadChapterContent(String bookId, String chapterId) {
+    _checkBook(bookId);
+    return _imageLoads.reloadChapter(chapterId, () async {
+      _ensureActive();
+      final previous = _manifests[chapterId];
+      final refreshed = await _manifest(chapterId, forceRefresh: true);
+      final pages = {
+        if (previous != null)
+          for (final image in previous.content.images) (pageId: image.id, contentVersion: previous.version),
+        for (final image in refreshed.content.images) (pageId: image.id, contentVersion: refreshed.version),
+      };
+      _ensureActive();
+      await _imageCache?.clearChapter(chapterId, pages);
+      return refreshed.content;
+    });
+  }
+
   Future<_TransientChapterManifest> _manifest(String chapterId, {bool forceRefresh = false}) async {
     final cached = _manifests[chapterId];
     if (!forceRefresh && cached != null) return cached;
@@ -169,9 +192,10 @@ final class TransientSourceComicReaderDataSource
   Future<Uint8List> _requestImage(String bookId, String chapterId, String imageId, {required bool reload}) {
     _checkBook(bookId);
     return _imageLoads.load(
-      '$chapterId\u0000$imageId',
+      chapterId,
+      imageId,
       reload: reload,
-      fetch: () => _loadImageBytes(chapterId, imageId, reload: reload),
+      fetch: (fresh) => _loadImageBytes(chapterId, imageId, reload: fresh),
     );
   }
 

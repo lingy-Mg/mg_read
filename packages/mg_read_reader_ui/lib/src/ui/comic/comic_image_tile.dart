@@ -13,6 +13,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
 
+import '../../api/comic_contracts.dart';
 import '../../api/contracts.dart';
 import '../../api/comic_models.dart';
 import '../../api/models.dart';
@@ -268,6 +269,8 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
       widget.predecodedImages?.remove(widget.chapterId, widget.image);
       _evictDecodedImage();
       _reportedError = false;
+      _presented = false;
+      _cacheHit = false;
       _future = widget.cache.load(
         widget.chapterId,
         widget.image,
@@ -282,12 +285,35 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
     return _future.then<void>((_) {}, onError: (Object _, StackTrace _) {});
   }
 
+  Future<void> _showReloadMenu(Offset position) async {
+    final future = _future;
+    final overlay =
+        Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
+    final reload = await showMenu<bool>(
+      context: context,
+      position: RelativeRect.fromSize(
+        overlay.globalToLocal(position) & Size.zero,
+        overlay.size,
+      ),
+      popUpAnimationStyle: motionDisabled(context)
+          ? AnimationStyle.noAnimation
+          : null,
+      items: const [
+        PopupMenuItem(value: true, child: Text(ComicReaderStrings.reloadImage)),
+      ],
+    );
+    if (mounted && reload == true && identical(_future, future)) _retry();
+  }
+
   @override
   Widget build(BuildContext context) {
     final future = _future;
     return FutureBuilder<Uint8List>(
       future: future,
       builder: (BuildContext context, AsyncSnapshot<Uint8List> snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return _loadingPlaceholder();
+        }
         if (snapshot.hasData) {
           final Uint8List bytes = snapshot.data!;
           final double devicePixelRatio = MediaQuery.devicePixelRatioOf(
@@ -352,8 +378,7 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
                         // Keep the existing frame while a new size decodes.
                         return _presented ? child : _loadingPlaceholder();
                       }
-                      if (snapshot.connectionState == ConnectionState.done &&
-                          !_presented) {
+                      if (!_presented) {
                         _presented = true;
                         WidgetsBinding.instance.addPostFrameCallback((_) {
                           if (mounted && identical(_future, future)) {
@@ -361,7 +386,16 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
                           }
                         });
                       }
-                      return child;
+                      if (widget.cache.dataSource
+                          is! ComicReaderImageReloadDataSource) {
+                        return child;
+                      }
+                      return GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onLongPressStart: (details) =>
+                            _showReloadMenu(details.globalPosition),
+                        child: child,
+                      );
                     },
                     // The outer tile already uses the encoded image ratio.
                     // Fill it once that ratio is known so integer decode-size
@@ -452,8 +486,9 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
   void _reportErrorOnce(Object error) {
     if (_reportedError) return;
     _reportedError = true;
+    final future = _future;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
+      if (mounted && identical(_future, future)) {
         widget.onAutomaticRetryAvailable?.call(_retryForAutomatic);
         widget.onFailure(error);
       }

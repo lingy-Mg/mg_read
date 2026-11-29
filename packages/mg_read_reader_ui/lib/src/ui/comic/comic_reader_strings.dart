@@ -13,6 +13,8 @@ abstract final class ComicReaderStrings {
   static const noBookmarks = '暂无书签';
   static const addBookmark = '添加书签';
   static const refreshBook = '更新书籍';
+  static const reloadImage = '重新加载';
+  static const reloadChapter = '重新加载当前章节';
   static const more = '更多';
   static const removeBookmark = '删除书签';
   static const brightness = '亮度';

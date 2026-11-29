@@ -15,6 +15,104 @@ Future<void> _decodeFirstComicImage(WidgetTester tester) async {
 }
 
 void _registerComicWidgetTests() {
+  testWidgets('long pressing a displayed comic page reloads only that image', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(400, 600)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final source = _ReloadableComicSource();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ComicReaderView(
+          bookId: 'book',
+          dataSource: source,
+          stateStore: _MemoryComicStateStore(),
+          chapterPreloadCount: 0,
+        ),
+      ),
+    );
+    await _decodeFirstComicImage(tester);
+    final image = find.byKey(const Key('comic-reader-image-chapter-1-image-1'));
+    final before = tester.widget<Image>(image).image;
+    source.loadedImages.clear();
+
+    await tester.longPressAt(tester.getCenter(image));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('重新加载'));
+    await _decodeFirstComicImage(tester);
+
+    expect(source.reloadedImages, ['image-1']);
+    expect(source.loadedImages, isEmpty);
+    expect(source.reloadedChapters, isEmpty);
+    expect(tester.widget<Image>(image).image, isNot(same(before)));
+  });
+
+  testWidgets(
+    'chapter menu reloads visible and offscreen images from the same reading position',
+    (tester) async {
+      tester.view
+        ..physicalSize = const Size(400, 600)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final source = _ReloadableComicSource();
+      final controller = ComicReaderController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ComicReaderView(
+            bookId: 'book',
+            dataSource: source,
+            stateStore: _MemoryComicStateStore(),
+            controller: controller,
+            chapterPreloadCount: 0,
+          ),
+        ),
+      );
+      await _decodeFirstComicImage(tester);
+      tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position
+          .jumpTo(480);
+      await tester.pumpAndSettle();
+      final before = controller.snapshot.progress!;
+      expect(before.imageId, 'image-2');
+      final visible = find.byKey(
+        const Key('comic-reader-image-chapter-1-image-2'),
+      );
+      final provider = tester.widget<Image>(visible).image;
+      final last = find.byKey(
+        const Key('comic-reader-image-chapter-1-image-5'),
+      );
+      expect(last, findsNothing);
+      source.loadedImages.clear();
+
+      await controller.showControls();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('更多'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('重新加载当前章节'));
+      await tester.pumpAndSettle();
+
+      expect(source.reloadedChapters, ['chapter-1']);
+      expect(
+        source.loadedImages,
+        unorderedEquals([
+          'image-1',
+          'image-2',
+          'image-3',
+          'image-4',
+          'image-5',
+        ]),
+      );
+      expect(tester.widget<Image>(visible).image, isNot(same(provider)));
+      final after = controller.snapshot.progress!;
+      expect(after.imageId, before.imageId);
+      expect(after.imageFraction, closeTo(before.imageFraction, .01));
+    },
+  );
+
   testWidgets(
     'a 9 MiB page passes the view metadata gate and becomes readable',
     (tester) async {
@@ -834,4 +932,79 @@ void _registerComicWidgetTests() {
       expect(controller.snapshot.chapter?.id, 'chapter-3');
     },
   );
+}
+
+class _ReloadableComicSource extends _FakeComicSource
+    implements
+        ComicReaderImageReloadDataSource,
+        ComicReaderChapterReloadDataSource,
+        ComicReaderPreciseProgressDataSource {
+  static const _chapter = ComicChapterInfo(
+    id: 'chapter-1',
+    title: '第一章',
+    index: 0,
+    imageCount: 5,
+  );
+  final loadedImages = <String>[];
+  final reloadedImages = <String>[];
+  final reloadedChapters = <String>[];
+
+  @override
+  Future<ComicChapterCatalogPage> loadChapterCatalog(
+    String bookId, {
+    String? cursor,
+    int pageSize = 50,
+  }) async =>
+      ComicChapterCatalogPage(items: [_chapter], total: 1, hasMore: false);
+
+  @override
+  Future<ComicChapterInfo> loadChapterAtIndex(String bookId, int index) async =>
+      _chapter;
+
+  @override
+  Future<ComicChapterContent> loadChapterContent(
+    String bookId,
+    String chapterId,
+  ) async => ComicChapterContent(
+    chapterId: chapterId,
+    title: '第一章',
+    images: [
+      for (var index = 0; index < 5; index++)
+        ComicImageInfo(
+          id: 'image-${index + 1}',
+          index: index,
+          width: 1,
+          height: 1,
+        ),
+    ],
+  );
+
+  @override
+  Future<ComicChapterContent> reloadChapterContent(
+    String bookId,
+    String chapterId,
+  ) {
+    reloadedChapters.add(chapterId);
+    return loadChapterContent(bookId, chapterId);
+  }
+
+  @override
+  Future<Uint8List> loadImageBytes(
+    String bookId,
+    String chapterId,
+    String imageId,
+  ) {
+    loadedImages.add(imageId);
+    return super.loadImageBytes(bookId, chapterId, 'image-1');
+  }
+
+  @override
+  Future<Uint8List> reloadImageBytes(
+    String bookId,
+    String chapterId,
+    String imageId,
+  ) {
+    reloadedImages.add(imageId);
+    return super.loadImageBytes(bookId, chapterId, 'image-1');
+  }
 }

@@ -434,7 +434,11 @@ extension _ComicReaderPreferences on _ComicReaderViewState {
     }
   }
 
-  void _validateContent(ComicChapterContent content, ComicChapterInfo info) {
+  void _validateContent(
+    ComicChapterContent content,
+    ComicChapterInfo info, {
+    bool refreshedManifest = false,
+  }) {
     if (content.chapterId != info.id || content.title.trim().isEmpty) {
       throw StateError(
         'Comic chapter content does not match its catalog item.',
@@ -458,7 +462,9 @@ extension _ComicReaderPreferences on _ComicReaderViewState {
         throw StateError('Comic image metadata is invalid.');
       }
     }
-    if (info.imageCount != null && info.imageCount != content.images.length) {
+    if (!refreshedManifest &&
+        info.imageCount != null &&
+        info.imageCount != content.images.length) {
       throw StateError('Comic chapter image count is inconsistent.');
     }
   }

@@ -2,7 +2,7 @@ part of 'comic_reader_view.dart';
 
 // ignore_for_file: invalid_use_of_protected_member
 
-enum _ComicOverflowAction { refreshBook }
+enum _ComicOverflowAction { reloadChapter, refreshBook }
 
 class _ComicListDelegate extends SliverChildBuilderDelegate {
   const _ComicListDelegate(
@@ -276,7 +276,9 @@ extension _ComicReaderChrome on _ComicReaderViewState {
                                 label: ComicReaderStrings.addBookmark,
                                 onPressed: () => unawaited(_addBookmark()),
                               ),
-                              if (widget.bookRefreshCapability != null)
+                              if (widget.bookRefreshCapability != null ||
+                                  widget.dataSource
+                                      is ComicReaderChapterReloadDataSource)
                                 MotionPopupMenuSurface(
                                   child: PopupMenuButton<_ComicOverflowAction>(
                                     popUpAnimationStyle: motionDisabled(context)
@@ -287,38 +289,64 @@ extension _ComicReaderChrome on _ComicReaderViewState {
                                     icon: const Icon(Icons.more_vert_rounded),
                                     onSelected: (_ComicOverflowAction action) {
                                       switch (action) {
+                                        case _ComicOverflowAction.reloadChapter:
+                                          unawaited(_reloadCurrentChapter());
                                         case _ComicOverflowAction.refreshBook:
                                           unawaited(_refreshBookFromHost());
                                       }
                                     },
                                     itemBuilder: (BuildContext context) =>
                                         <PopupMenuEntry<_ComicOverflowAction>>[
-                                          PopupMenuItem<_ComicOverflowAction>(
-                                            value: _ComicOverflowAction
-                                                .refreshBook,
-                                            enabled: !_bookRefreshLoading,
-                                            child: Row(
-                                              children: <Widget>[
-                                                _bookRefreshLoading
-                                                    ? const SizedBox.square(
-                                                        dimension: 20,
-                                                        child:
-                                                            MotionCircularProgressIndicator(
-                                                              strokeWidth: 2,
-                                                            ),
-                                                      )
-                                                    : const Icon(
-                                                        Icons.sync_rounded,
-                                                        size: 20,
-                                                      ),
-                                                const SizedBox(width: 12),
-                                                const Text(
-                                                  ComicReaderStrings
-                                                      .refreshBook,
-                                                ),
-                                              ],
+                                          if (widget.dataSource
+                                              is ComicReaderChapterReloadDataSource)
+                                            PopupMenuItem<_ComicOverflowAction>(
+                                              value: _ComicOverflowAction
+                                                  .reloadChapter,
+                                              enabled:
+                                                  !_loading &&
+                                                  _currentChapter != null,
+                                              child: const Row(
+                                                children: <Widget>[
+                                                  Icon(
+                                                    Icons.refresh_rounded,
+                                                    size: 20,
+                                                  ),
+                                                  SizedBox(width: 12),
+                                                  Text(
+                                                    ComicReaderStrings
+                                                        .reloadChapter,
+                                                  ),
+                                                ],
+                                              ),
                                             ),
-                                          ),
+                                          if (widget.bookRefreshCapability !=
+                                              null)
+                                            PopupMenuItem<_ComicOverflowAction>(
+                                              value: _ComicOverflowAction
+                                                  .refreshBook,
+                                              enabled: !_bookRefreshLoading,
+                                              child: Row(
+                                                children: <Widget>[
+                                                  _bookRefreshLoading
+                                                      ? const SizedBox.square(
+                                                          dimension: 20,
+                                                          child:
+                                                              MotionCircularProgressIndicator(
+                                                                strokeWidth: 2,
+                                                              ),
+                                                        )
+                                                      : const Icon(
+                                                          Icons.sync_rounded,
+                                                          size: 20,
+                                                        ),
+                                                  const SizedBox(width: 12),
+                                                  const Text(
+                                                    ComicReaderStrings
+                                                        .refreshBook,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
                                         ],
                                   ),
                                 ),

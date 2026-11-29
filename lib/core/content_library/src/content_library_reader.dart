@@ -108,6 +108,12 @@ final class _MangaImageCacheOperations {
   }
 
   Future<int> clear() => _library._persistence.fileObjects.clearMangaImageCache();
+
+  Future<void> clearChapter({
+    required LibraryItemId itemId,
+    required String chapterId,
+    required Iterable<({String pageId, int contentVersion})> pages,
+  }) => _library._persistence.fileObjects.clearMangaChapterImages(itemId: itemId.value, chapterId: chapterId, pages: pages);
 }
 
 final class MangaImageCacheStorageUsage {

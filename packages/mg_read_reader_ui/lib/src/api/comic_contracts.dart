@@ -82,6 +82,16 @@ abstract interface class ComicReaderImageReloadDataSource {
   );
 }
 
+/// Optional host capability for reloading a chapter's image list and bytes.
+abstract interface class ComicReaderChapterReloadDataSource {
+  /// Returns the current image list after invalidating its persistent cache.
+  /// The next load of each image in the returned chapter fetches fresh bytes.
+  Future<ComicChapterContent> reloadChapterContent(
+    String bookId,
+    String chapterId,
+  );
+}
+
 /// Persists comic-specific state without reusing text position models.
 abstract interface class ComicReaderStateStore {
   /// Loads the latest semantic comic progress, or null when none exists.

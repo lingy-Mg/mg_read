@@ -164,6 +164,26 @@ final class FileObjectStore {
   Future<int> clearMangaImageCache() =>
       _instrument(operation: 'clearMangaImageCache', recordKind: 'mangaImageCache', action: _clearMangaImageCache);
 
+  /// Removes the cached page versions referenced by one chapter's manifests.
+  Future<void> clearMangaChapterImages({
+    required String itemId,
+    required String chapterId,
+    required Iterable<({String pageId, int contentVersion})> pages,
+  }) {
+    final keys = {for (final page in pages) _mangaImageKey(itemId, chapterId, page.pageId, page.contentVersion)};
+    return _instrument(
+      operation: 'clearMangaChapterImages',
+      recordKind: 'mangaImageCache',
+      count: keys.length,
+      action: () async {
+        final files = await _mangaImageFiles();
+        for (final key in keys) {
+          await _removeMangaImageFile(files, key);
+        }
+      },
+    );
+  }
+
   Future<void> deleteMangaAssets(String mangaId) =>
       _instrument(operation: 'deleteMangaAssets', recordKind: 'mangaAsset', count: 1, action: () => _deleteMangaAssets(mangaId));
 
@@ -503,12 +523,24 @@ final class FileObjectStore {
       ..sort((left, right) => left.value.modified.compareTo(right.value.modified));
     for (final entry in entries) {
       if (total <= _mangaImageMaxBytesPerItem) break;
-      await entry.value.file.parent.delete(recursive: true);
-      files.remove(entry.key);
-      _mangaImageLastTouches.remove(entry.key);
+      await _removeMangaImageFile(files, entry.key);
       total -= entry.value.length;
     }
-    _mangaImageBytesByItem[itemId] = total;
+  }
+
+  Future<void> _removeMangaImageFile(Map<String, _MangaImageFile> files, String key) async {
+    final directory = Directory('${_root.path}${Platform.pathSeparator}manga-image-cache${Platform.pathSeparator}$key');
+    if (await directory.exists()) await directory.delete(recursive: true);
+    final removed = files.remove(key);
+    _mangaImageLastTouches.remove(key);
+    final ownerId = removed?.ownerId;
+    if (ownerId == null) return;
+    final remaining = (_mangaImageBytesByItem[ownerId] ?? 0) - removed!.length;
+    if (remaining > 0) {
+      _mangaImageBytesByItem[ownerId] = remaining;
+    } else {
+      _mangaImageBytesByItem.remove(ownerId);
+    }
   }
 
   String _mangaImageKey(String item, String chapter, String page, int version) =>
