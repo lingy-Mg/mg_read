@@ -399,6 +399,7 @@ void main() {
             widget.image.id == saved.imageId,
       );
       expect(startedImages, contains(saved.imageId));
+      expect(startedImages.take(2), [saved.imageId, 'image-7']);
       expect(tester.getSize(resumeTile).height, closeTo(1600, 1));
       expect(controller.snapshot.progress?.imageFraction, saved.imageFraction);
 

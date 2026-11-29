@@ -7,9 +7,59 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:novel_reader_ui/novel_reader_ui.dart';
 import 'package:novel_reader_ui/src/ui/comic/comic_image_cache.dart';
 import 'package:novel_reader_ui/src/ui/comic/comic_image_tile.dart';
+import 'package:novel_reader_ui/src/ui/comic/comic_predecoded_image_cache.dart';
 import 'package:novel_reader_ui/src/ui/reader_theme.dart';
 
 void main() {
+  testWidgets('predecoding tall pages stops at the live byte limit', (
+    tester,
+  ) async {
+    final bytes = await _patternBytes(tester, width: 960, height: 1920);
+    final source = _PatternSource(bytes);
+    final encoded = ComicImageByteCache(bookId: 'book', dataSource: source);
+    final chapter = ComicChapterContent(
+      chapterId: 'chapter',
+      title: 'Chapter',
+      images: List.generate(
+        40,
+        (index) => ComicImageInfo(
+          id: 'image-$index',
+          index: index,
+          width: 960,
+          height: 1920,
+        ),
+      ),
+    );
+    final pageBytes = bytes.lengthInBytes + 480 * 960 * 4;
+    final decoded = ComicPredecodedImageCache(pageBytes * 5 ~/ 2);
+    addTearDown(encoded.dispose);
+    addTearDown(decoded.clear);
+
+    bool ready(int index) =>
+        decoded.bytesFor(chapter.chapterId, chapter.images[index]) != null;
+    await tester.runAsync(() async {
+      decoded.prepareChapter(
+        chapter,
+        encoded,
+        imageIndex: 0,
+        pixelWidth: 480,
+        maximumImagePixels: null,
+      );
+      for (var attempt = 0; attempt < 100 && !ready(1); attempt++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    });
+    expect(ready(1), isTrue);
+    expect(ready(2), isFalse);
+    expect(decoded.byteCount, pageBytes * 2);
+    expect(source.calls, lessThanOrEqualTo(3));
+
+    decoded.updateByteLimit(pageBytes);
+    expect(ready(0), isTrue);
+    expect(ready(1), isFalse);
+    expect(decoded.byteCount, pageBytes);
+  });
+
   testWidgets(
     'unlimited decoding can shrink under pressure and recover without a parent rebuild',
     (tester) async {
@@ -260,24 +310,27 @@ Future<(int, int)> _sampleCorners(WidgetTester tester) async =>
       );
     }))!;
 
-Future<Uint8List> _patternBytes(WidgetTester tester) async =>
-    (await tester.runAsync(() async {
-      final recorder = ui.PictureRecorder();
-      final canvas = Canvas(recorder);
-      canvas.drawColor(const Color(0xFFFF0000), BlendMode.src);
-      canvas.drawRect(
-        const Rect.fromLTWH(32, 32, 32, 32),
-        Paint()..color = const Color(0xFF0000FF),
-      );
-      final picture = recorder.endRecording();
-      final image = await picture.toImage(64, 64);
-      final bytes = (await image.toByteData(
-        format: ui.ImageByteFormat.png,
-      ))!.buffer.asUint8List();
-      image.dispose();
-      picture.dispose();
-      return bytes;
-    }))!;
+Future<Uint8List> _patternBytes(
+  WidgetTester tester, {
+  int width = 64,
+  int height = 64,
+}) async => (await tester.runAsync(() async {
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder);
+  canvas.drawColor(const Color(0xFFFF0000), BlendMode.src);
+  canvas.drawRect(
+    Rect.fromLTWH(width / 2, height / 2, width / 2, height / 2),
+    Paint()..color = const Color(0xFF0000FF),
+  );
+  final picture = recorder.endRecording();
+  final image = await picture.toImage(width, height);
+  final bytes = (await image.toByteData(
+    format: ui.ImageByteFormat.png,
+  ))!.buffer.asUint8List();
+  image.dispose();
+  picture.dispose();
+  return bytes;
+}))!;
 
 class _PatternSource implements ComicReaderDataSource {
   _PatternSource(this.bytes);

@@ -9,6 +9,7 @@ library;
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'dart:typed_data';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
@@ -189,6 +190,7 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
   late Future<Uint8List> _future;
   Uint8List? _decodedBytes;
   ImageProvider<Object>? _decodedProvider;
+  ui.Image? _animationPreview;
   double? _decodedAspectRatio;
   int? _decodeWidth;
   int? _reservedPixels;
@@ -227,6 +229,7 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
     final warmedBytes = widget.predecodedImages?.bytesFor(
       widget.chapterId,
       widget.image,
+      includePending: true,
     );
     _cacheHit =
         warmedBytes != null ||
@@ -247,6 +250,8 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
     final ImageProvider<Object>? provider = _decodedProvider;
     _decodedBytes = null;
     _decodedProvider = null;
+    _animationPreview?.dispose();
+    _animationPreview = null;
     _decodedAspectRatio = null;
     _decodeWidth = null;
     if (provider != null) provider.evict().ignore();
@@ -358,6 +363,15 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
               widget.chapterId,
               widget.image,
             );
+            if (!_presented) {
+              _animationPreview = widget.predecodedImages
+                  ?.cloneAnimationPreview(
+                    widget.chapterId,
+                    widget.image,
+                    bytes,
+                    decodeWidth,
+                  );
+            }
           }
           return AspectRatio(
             aspectRatio: _decodedAspectRatio ?? _declaredAspectRatio,
@@ -375,9 +389,21 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
                     gaplessPlayback: true,
                     frameBuilder: (_, child, frame, _) {
                       if (frame == null) {
+                        final preview = _animationPreview;
+                        if (preview != null) {
+                          return RawImage(
+                            image: preview,
+                            fit: _decodedAspectRatio == null
+                                ? BoxFit.contain
+                                : BoxFit.fill,
+                            alignment: Alignment.topCenter,
+                          );
+                        }
                         // Keep the existing frame while a new size decodes.
                         return _presented ? child : _loadingPlaceholder();
                       }
+                      _animationPreview?.dispose();
+                      _animationPreview = null;
                       if (!_presented) {
                         _presented = true;
                         WidgetsBinding.instance.addPostFrameCallback((_) {

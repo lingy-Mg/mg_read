@@ -827,12 +827,21 @@ extension _ComicReaderSession on _ComicReaderViewState {
     final chapters = _window.where((c) => c.info.id == _currentChapter!.id);
     if (chapters.isEmpty) return;
     final chapter = chapters.first;
+    final int anchor = math.max(
+      0,
+      imageIndex ??
+          chapter.content.images.indexWhere(
+            (image) => image.id == _progress?.imageId,
+          ),
+    );
     final int navigation = _navigationGeneration;
     (_preloader ??= ComicChapterPreloader(
       _imageCache,
       onProgress: _updateChapterCacheProgress,
+      predecodedImages: _predecodedImages,
     )).start(
       chapter.content,
+      initialImageIndex: anchor,
       followingChapterCount: widget.chapterPreloadCount,
       followingChapter: (int offset) async {
         final int index = chapter.info.index + offset;
@@ -854,15 +863,10 @@ extension _ComicReaderSession on _ComicReaderViewState {
         return _isNavigation(navigation) ? content : null;
       },
     );
-    final int anchor =
-        imageIndex ??
-        chapter.content.images.indexWhere(
-          (image) => image.id == _progress?.imageId,
-        );
     _predecodedImages.prepareChapter(
       chapter.content,
       _imageCache,
-      imageIndex: math.max(0, anchor),
+      imageIndex: anchor,
       pixelWidth: _viewportPixelWidth,
       maximumImagePixels: _decodeBudget.maximumImagePixels,
     );

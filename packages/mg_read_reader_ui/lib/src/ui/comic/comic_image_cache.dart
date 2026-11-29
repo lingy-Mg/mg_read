@@ -77,6 +77,10 @@ class ComicImageByteCache {
   bool contains(String chapterId, ComicImageInfo image) =>
       _entries.containsKey(_key(chapterId, image));
 
+  // A forced reload can replace bytes without changing the image metadata.
+  int imageRevision(String chapterId, ComicImageInfo image) =>
+      _keyEpochs[_key(chapterId, image)] ?? 0;
+
   Future<Uint8List> load(
     String chapterId,
     ComicImageInfo image, {
@@ -244,6 +248,19 @@ class ComicImageByteCache {
         request.chapterId,
         request.imageId,
       );
+      final bool current =
+          !_disposed &&
+          request.generation == _generation &&
+          request.keyEpoch == (_keyEpochs[request.key] ?? 0) &&
+          identical(_requests[request.key], request);
+      if (!current) {
+        if (!request.completer.isCompleted) {
+          request.completer.completeError(
+            StateError('The comic image request is no longer active.'),
+          );
+        }
+        return;
+      }
       if (bytes.isEmpty) {
         throw StateError('Comic image bytes must not be empty.');
       }
@@ -259,28 +276,15 @@ class ComicImageByteCache {
       // The host owns its mutable buffer. Retain a reader-owned copy so later
       // host reuse cannot corrupt cached or in-flight decoding bytes.
       final Uint8List ownedBytes = Uint8List.fromList(bytes);
-      final bool current =
-          !_disposed &&
-          request.generation == _generation &&
-          request.keyEpoch == (_keyEpochs[request.key] ?? 0) &&
-          identical(_requests[request.key], request);
-      if (current) {
-        final double? ratio = comicEncodedAspectRatio(ownedBytes);
-        if (ratio != null && _aspectRatios[request.key] != ratio) {
-          _aspectRatios[request.key] = ratio;
-          dimensionsRevision++;
-          onDimensionsChanged?.call();
-        }
-        _insert(request.key, ownedBytes);
+      final double? ratio = comicEncodedAspectRatio(ownedBytes);
+      if (ratio != null && _aspectRatios[request.key] != ratio) {
+        _aspectRatios[request.key] = ratio;
+        dimensionsRevision++;
+        onDimensionsChanged?.call();
       }
+      _insert(request.key, ownedBytes);
       if (!request.completer.isCompleted) {
-        if (!current) {
-          request.completer.completeError(
-            StateError('The comic image request is no longer active.'),
-          );
-        } else {
-          request.completer.complete(ownedBytes);
-        }
+        request.completer.complete(ownedBytes);
       }
     } catch (error, stackTrace) {
       if (!request.completer.isCompleted) {

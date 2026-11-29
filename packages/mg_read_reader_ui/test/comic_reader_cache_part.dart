@@ -1,6 +1,31 @@
 /// Comic image cache and chapter preloading behavior.
 part of 'comic_reader_test.dart';
 
+class _DelayedLongComicSource extends _LongComicSource {
+  final releaseImages = Completer<void>();
+
+  @override
+  Future<Uint8List> loadImageBytes(
+    String bookId,
+    String chapterId,
+    String imageId,
+  ) async {
+    await releaseImages.future;
+    return super.loadImageBytes(bookId, chapterId, imageId);
+  }
+}
+
+class _AnimatedWarmComicSource extends _FakeComicSource {
+  @override
+  Future<Uint8List> loadImageBytes(
+    String bookId,
+    String chapterId,
+    String imageId,
+  ) async => base64Decode(
+    'R0lGODlhAwAEAIEAAP8AAAAAAAAAAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAAAwAEAAAICAABCBxIUGBAACH5BAEKAAEALAAAAAADAAQAgQD/AAAAAAAAAAAAAAgIAAEIHEhQYEAAOw==',
+  );
+}
+
 void _registerComicCacheTests() {
   testWidgets('owns transparent system bars while the comic chapter loads', (
     WidgetTester tester,
@@ -268,6 +293,7 @@ void _registerComicCacheTests() {
         ..devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final source = _GatedFirstImageComicSource();
+      final chapter = await source.loadChapterContent('book', 'chapter-1');
 
       await tester.pumpWidget(
         MaterialApp(
@@ -278,13 +304,28 @@ void _registerComicCacheTests() {
           ),
         ),
       );
+      await tester.pumpAndSettle();
+      final prepared = tester
+          .widget<ComicProgressiveImageTile>(
+            find.byType(ComicProgressiveImageTile).first,
+          )
+          .predecodedImages!;
+      final later = chapter.images.last;
       for (
         var frame = 0;
-        frame < 20 && source.requestedImages.isEmpty;
+        frame < 60 && prepared.bytesFor(chapter.chapterId, later) == null;
         frame++
       ) {
-        await tester.pump(const Duration(milliseconds: 10));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump();
       }
+      expect(prepared.bytesFor(chapter.chapterId, later), isNotNull);
+      expect(
+        prepared.bytesFor(chapter.chapterId, chapter.images.first),
+        isNull,
+      );
 
       expect(
         source.requestedImages,
@@ -309,7 +350,7 @@ void _registerComicCacheTests() {
         ..physicalSize = const Size(400, 600)
         ..devicePixelRatio = 1;
       addTearDown(tester.view.reset);
-      final source = _LongComicSource();
+      final source = _DelayedLongComicSource();
       final chapter = await source.loadChapterContent('book', 'chapter-1');
       await tester.pumpWidget(
         MaterialApp(
@@ -325,6 +366,10 @@ void _registerComicCacheTests() {
       final tile = tester.widget<ComicProgressiveImageTile>(
         find.byType(ComicProgressiveImageTile).first,
       );
+      // A chapter larger than the encoded cache must share each download
+      // between byte preloading and predecoding.
+      tile.cache.updateByteLimit(1);
+      source.releaseImages.complete();
       final prepared = tile.predecodedImages!;
       bool chapterReady() => chapter.images.every(
         (image) => prepared.bytesFor(chapter.chapterId, image) != null,
@@ -339,7 +384,7 @@ void _registerComicCacheTests() {
       expect(source.imageCalls, chapter.images.length);
       expect(prepared.byteCount, inInclusiveRange(1, prepared.maxBytes));
 
-      tile.cache.updateByteLimit(1);
+      expect(tile.cache.entryCount, 0);
       final page = find.byKey(
         const ValueKey<String>('comic-reader-image-chapter-1-image-24'),
       );
@@ -408,6 +453,79 @@ void _registerComicCacheTests() {
       decoded.updateByteLimit(pageCost * 3);
       await waitForPages([8, 9, 10]);
       expect(decoded.byteCount, pageCost * 3);
+    },
+  );
+
+  testWidgets(
+    'an animated page can warm before a frame is pumped and animates once shown',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final source = _AnimatedWarmComicSource();
+      final chapter = await source.loadChapterContent('book', 'chapter-1');
+      final image = chapter.images.single;
+      final encoded = ComicImageByteCache(bookId: 'book', dataSource: source);
+      final decoded = ComicPredecodedImageCache(1024 * 1024);
+      addTearDown(encoded.dispose);
+      addTearDown(decoded.clear);
+
+      await tester.runAsync(() async {
+        decoded.prepareChapter(
+          chapter,
+          encoded,
+          imageIndex: 0,
+          pixelWidth: 12,
+          maximumImagePixels: null,
+        );
+        for (
+          var attempt = 0;
+          attempt < 80 && decoded.bytesFor(chapter.chapterId, image) == null;
+          attempt++
+        ) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+      });
+      final bytes = decoded.bytesFor(chapter.chapterId, image);
+      expect(bytes, isNotNull);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ComicProgressiveImageTile(
+            cache: encoded,
+            chapterId: chapter.chapterId,
+            image: image,
+            width: 12,
+            placeholderHeight: 16,
+            palette: ReaderPalette.fromPreset(ReaderThemePreset.day),
+            decodeBudget: ComicDecodedImageBudget(),
+            predecodedImages: decoded,
+            onFailure: (error) => fail('Unexpected animation failure: $error'),
+          ),
+        ),
+      );
+
+      final raw = find.byType(RawImage);
+      Future<int?> pixel() {
+        final frame = tester.widget<RawImage>(raw).image?.clone();
+        return tester.runAsync<int?>(() async {
+          try {
+            return (await frame?.toByteData())?.getUint32(0);
+          } finally {
+            frame?.dispose();
+          }
+        });
+      }
+
+      expect(await pixel(), 0xff0000ff);
+      var animated = false;
+      for (var attempt = 0; attempt < 30 && !animated; attempt++) {
+        await tester.pump(const Duration(milliseconds: 40));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        animated = await pixel() == 0x00ff00ff;
+      }
+      expect(animated, isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
     },
   );
 
