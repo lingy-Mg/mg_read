@@ -39,9 +39,11 @@ import '../reader_theme.dart';
 import '../reader_source_strip.dart';
 import 'comic_image_cache.dart';
 import 'comic_chapter_preloader.dart';
+import 'comic_image_dimensions.dart';
 import 'comic_image_retry_coordinator.dart';
 import 'comic_image_tile.dart';
 import 'comic_image_memory_policy.dart';
+import 'comic_predecoded_image_cache.dart';
 import 'comic_reader_strings.dart';
 import 'comic_scroll_physics.dart';
 
@@ -148,7 +150,6 @@ class _ComicReaderViewState extends State<ComicReaderView>
   static const int _maxSingleImageBytes = ReaderContentLimits.imageBytes;
   static const double _chapterHeaderExtent = 54;
   static const double _boundaryExtent = 72;
-  static const double _defaultAspectRatio = .75;
   static const double _progressProbeFraction = .34;
   static final _progressQueues = Expando<ComicReaderProgressWriteQueue>();
 
@@ -159,7 +160,12 @@ class _ComicReaderViewState extends State<ComicReaderView>
   late final _scrollController = ComicScrollController(
     takeLayoutOffset: _takeLayoutOffset,
   );
-  final ComicDecodedImageBudget _decodeBudget = ComicDecodedImageBudget();
+  late final ComicDecodedImageBudget _decodeBudget = ComicDecodedImageBudget(
+    onUsageChanged: _updatePredecodeLimit,
+  );
+  final ComicPredecodedImageCache _predecodedImages = ComicPredecodedImageCache(
+    ComicImageMemoryPolicy.fallback.predecodedCacheBytes,
+  );
   ComicImageMemoryPolicy _imageMemoryPolicy = ComicImageMemoryPolicy.fallback;
   Timer? _memoryBudgetTimer;
   Timer? _memoryProbeTimer;
@@ -222,6 +228,7 @@ class _ComicReaderViewState extends State<ComicReaderView>
   ValueNotifier<int>? _activeCatalogRevision;
   bool _dimensionsUpdateScheduled = false;
   double _viewportWidth = 0;
+  double _viewportPixelWidth = 0;
   double _viewportHeight = 0;
   double _topPadding = 0;
   double _horizontalInset = 0;
@@ -324,6 +331,7 @@ class _ComicReaderViewState extends State<ComicReaderView>
         ),
       );
       unawaited(_releaseAwake());
+      _predecodedImages.clear();
       _preloader?.cancel();
       _preloader = null;
       _imageCache.dispose();
@@ -360,6 +368,7 @@ class _ComicReaderViewState extends State<ComicReaderView>
     _stopMemoryBudgetRefresh();
     _preloader?.cancel();
     _disposed = true;
+    _predecodedImages.clear();
     _sessionGeneration++;
     _navigationGeneration++;
     _saveTimer?.cancel();
@@ -433,11 +442,19 @@ class _ComicReaderViewState extends State<ComicReaderView>
                 body: LayoutBuilder(
                   builder: (BuildContext context, BoxConstraints constraints) {
                     final double previousWidth = _viewportWidth;
+                    final double previousPixelWidth = _viewportPixelWidth;
                     final double previousHeight = _viewportHeight;
                     final double previousTopPadding = _topPadding;
                     _viewportWidth =
                         constraints.maxWidth *
                         _preferences.contentWidthFraction;
+                    _viewportPixelWidth =
+                        _viewportWidth * MediaQuery.devicePixelRatioOf(context);
+                    if (previousPixelWidth != _viewportPixelWidth) {
+                      WidgetsBinding.instance.addPostFrameCallback(
+                        (_) => _startChapterPreload(),
+                      );
+                    }
                     _horizontalInset =
                         ((constraints.maxWidth - _viewportWidth) / 2).clamp(
                           0,

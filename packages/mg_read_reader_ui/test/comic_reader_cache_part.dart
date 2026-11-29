@@ -303,6 +303,115 @@ void _registerComicCacheTests() {
   );
 
   testWidgets(
+    'turning to a predecoded page reuses its first frame after byte cache eviction',
+    (tester) async {
+      tester.view
+        ..physicalSize = const Size(400, 600)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final source = _LongComicSource();
+      final chapter = await source.loadChapterContent('book', 'chapter-1');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ComicReaderView(
+            bookId: 'book',
+            dataSource: source,
+            stateStore: _MemoryComicStateStore(),
+            chapterPreloadCount: 0,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final tile = tester.widget<ComicProgressiveImageTile>(
+        find.byType(ComicProgressiveImageTile).first,
+      );
+      final prepared = tile.predecodedImages!;
+      bool chapterReady() => chapter.images.every(
+        (image) => prepared.bytesFor(chapter.chapterId, image) != null,
+      );
+      for (var frame = 0; frame < 100 && !chapterReady(); frame++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 5)),
+        );
+        await tester.pump();
+      }
+      expect(chapterReady(), isTrue);
+      expect(source.imageCalls, chapter.images.length);
+      expect(prepared.byteCount, inInclusiveRange(1, prepared.maxBytes));
+
+      tile.cache.updateByteLimit(1);
+      final page = find.byKey(
+        const ValueKey<String>('comic-reader-image-chapter-1-image-24'),
+      );
+      expect(page, findsNothing);
+      final position = tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position;
+      position.jumpTo(54 + 24 * 400);
+      await tester.pump();
+      final frame = find.descendant(of: page, matching: find.byType(RawImage));
+      expect(tester.widget<RawImage>(frame).image, isNotNull);
+      expect(source.imageCalls, chapter.images.length);
+
+      tester.binding.handleMemoryPressure();
+      await tester.pump();
+      expect(prepared.byteCount, 0);
+      expect(tester.widget<RawImage>(frame).image, isNotNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  test(
+    'a limited predecoded cache follows reading progress and expands',
+    () async {
+      final source = _LongComicSource();
+      final chapter = await source.loadChapterContent('book', 'chapter-1');
+      final encoded = ComicImageByteCache(bookId: 'book', dataSource: source);
+      final bytes = await encoded.load(chapter.chapterId, chapter.images.first);
+      final pageCost = bytes.lengthInBytes + 4;
+      final decoded = ComicPredecodedImageCache(pageCost * 2);
+      addTearDown(encoded.dispose);
+      addTearDown(decoded.clear);
+
+      void prepareAt(int imageIndex) => decoded.prepareChapter(
+        chapter,
+        encoded,
+        imageIndex: imageIndex,
+        pixelWidth: 400,
+        maximumImagePixels: null,
+      );
+      bool ready(int index) =>
+          decoded.bytesFor(chapter.chapterId, chapter.images[index]) != null;
+      Future<void> waitForPages(List<int> pages) async {
+        for (var attempt = 0; attempt < 50 && !pages.every(ready); attempt++) {
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        expect(pages.every(ready), isTrue);
+      }
+
+      prepareAt(0);
+      await waitForPages([0, 1]);
+      expect(ready(2), isFalse);
+      expect(decoded.byteCount, pageCost * 2);
+
+      prepareAt(8);
+      await waitForPages([8, 9]);
+      expect(ready(0), isFalse);
+      expect(ready(1), isFalse);
+      expect(decoded.byteCount, pageCost * 2);
+
+      decoded.updateByteLimit(pageCost);
+      expect(ready(8), isTrue);
+      expect(ready(9), isFalse);
+      expect(decoded.byteCount, pageCost);
+
+      decoded.updateByteLimit(pageCost * 3);
+      await waitForPages([8, 9, 10]);
+      expect(decoded.byteCount, pageCost * 3);
+    },
+  );
+
+  testWidgets(
     'comic reader caches configured following chapter manifests and images',
     (WidgetTester tester) async {
       final source = _MultiChapterPreloadComicSource();

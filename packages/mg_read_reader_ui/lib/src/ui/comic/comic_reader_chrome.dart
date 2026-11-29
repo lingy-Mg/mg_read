@@ -124,6 +124,7 @@ extension _ComicReaderChrome on _ComicReaderViewState {
       leadingScrollOffset: leadingScrollOffset,
       palette: palette,
       decodeBudget: _decodeBudget,
+      predecodedImages: _predecodedImages,
       onPresented: (bool cacheHit) {
         _imageRetryCoordinator.markResolved(retryKey);
         _notifyFirstContentPresented(cacheHit);

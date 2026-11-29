@@ -10,6 +10,7 @@ import 'package:mg_read_motion/mg_read_motion.dart';
 import 'dart:typed_data';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show SynchronousFuture;
 import 'package:flutter/material.dart';
 
 import '../../api/contracts.dart';
@@ -18,12 +19,15 @@ import '../../api/models.dart';
 import '../comments/reader_comment_strings.dart';
 import '../reader_theme.dart';
 import 'comic_image_cache.dart';
+import 'comic_image_dimensions.dart';
+import 'comic_predecoded_image_cache.dart';
 import 'comic_reader_strings.dart';
 
 class ComicDecodedImageBudget {
   ComicDecodedImageBudget({
     int? maximumPixels = 500 * 1024 * 1024 ~/ 4,
     int? maximumImagePixels = 125 * 1024 * 1024 ~/ 4,
+    this.onUsageChanged,
   }) : assert(maximumPixels == null || maximumPixels > 0),
        assert(maximumImagePixels == null || maximumImagePixels > 0),
        _maximumPixels = maximumPixels,
@@ -33,6 +37,9 @@ class ComicDecodedImageBudget {
   int? _maximumImagePixels;
   int? get maximumPixels => _maximumPixels;
   int? get maximumImagePixels => _maximumImagePixels;
+  final VoidCallback? onUsageChanged;
+  int _allocatedPixels = 0;
+  int get allocatedPixels => _allocatedPixels;
   final Map<Object, _ComicDecodeReservation> _reservations =
       <Object, _ComicDecodeReservation>{};
   bool _notificationScheduled = false;
@@ -77,15 +84,21 @@ class ComicDecodedImageBudget {
       (total, reservation) => total + reservation.desiredPixels,
     );
     bool notify = false;
+    var allocated = 0;
     for (final _ComicDecodeReservation reservation in _reservations.values) {
       final int? maximum = maximumPixels;
       final int granted = maximum == null || desiredTotal <= maximum
           ? reservation.desiredPixels
           : reservation.desiredPixels * maximum ~/ desiredTotal;
+      allocated += granted;
       if (granted != reservation.grantedPixels) {
         reservation.grantedPixels = granted;
         notify = notify || reservation.onChanged != null;
       }
+    }
+    if (_allocatedPixels != allocated) {
+      _allocatedPixels = allocated;
+      notify = notify || onUsageChanged != null;
     }
     if (notify) _scheduleNotification();
   }
@@ -101,6 +114,7 @@ class ComicDecodedImageBudget {
       for (final Object owner in _reservations.keys.toList()) {
         _reservations[owner]?.onChanged?.call();
       }
+      onUsageChanged?.call();
     });
     WidgetsBinding.instance.scheduleFrame();
   }
@@ -129,6 +143,7 @@ class ComicProgressiveImageTile extends StatefulWidget {
     required this.palette,
     required this.onFailure,
     required this.decodeBudget,
+    this.predecodedImages,
     this.leadingScrollOffset,
     this.onPresented,
     this.onAutomaticRetryAvailable,
@@ -148,6 +163,7 @@ class ComicProgressiveImageTile extends StatefulWidget {
   final ReaderPalette palette;
   final ValueChanged<Object> onFailure;
   final ComicDecodedImageBudget decodeBudget;
+  final ComicPredecodedImageCache? predecodedImages;
   final ValueChanged<bool>? onPresented;
   final ValueChanged<Future<void> Function()>? onAutomaticRetryAvailable;
   final ReaderCommentFeed? commentFeed;
@@ -174,7 +190,6 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
   ImageProvider<Object>? _decodedProvider;
   double? _decodedAspectRatio;
   int? _decodeWidth;
-  int? _decodeHeight;
   int? _reservedPixels;
   int? _reservedImagePixelLimit;
   bool _reportedError = false;
@@ -184,8 +199,7 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
   @override
   void initState() {
     super.initState();
-    _cacheHit = widget.cache.contains(widget.chapterId, widget.image);
-    _future = widget.cache.load(widget.chapterId, widget.image);
+    _loadBytes();
   }
 
   @override
@@ -196,6 +210,7 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
       _reservedPixels = null;
     }
     if (oldWidget.cache != widget.cache ||
+        oldWidget.predecodedImages != widget.predecodedImages ||
         oldWidget.chapterId != widget.chapterId ||
         oldWidget.image.id != widget.image.id ||
         oldWidget.image.contentVersion != widget.image.contentVersion ||
@@ -203,9 +218,21 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
       _evictDecodedImage();
       _reportedError = false;
       _presented = false;
-      _cacheHit = widget.cache.contains(widget.chapterId, widget.image);
-      _future = widget.cache.load(widget.chapterId, widget.image);
+      _loadBytes();
     }
+  }
+
+  void _loadBytes() {
+    final warmedBytes = widget.predecodedImages?.bytesFor(
+      widget.chapterId,
+      widget.image,
+    );
+    _cacheHit =
+        warmedBytes != null ||
+        widget.cache.contains(widget.chapterId, widget.image);
+    _future = warmedBytes == null
+        ? widget.cache.load(widget.chapterId, widget.image)
+        : SynchronousFuture(warmedBytes);
   }
 
   @override
@@ -221,7 +248,6 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
     _decodedProvider = null;
     _decodedAspectRatio = null;
     _decodeWidth = null;
-    _decodeHeight = null;
     if (provider != null) provider.evict().ignore();
   }
 
@@ -239,6 +265,7 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
   void _retry() {
     if (!mounted) return;
     setState(() {
+      widget.predecodedImages?.remove(widget.chapterId, widget.image);
       _evictDecodedImage();
       _reportedError = false;
       _future = widget.cache.load(
@@ -268,13 +295,13 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
           );
           final double logicalRatio = _declaredAspectRatio;
           final double idealWidth = widget.width * devicePixelRatio;
-          final int idealPixels = (idealWidth * (idealWidth / logicalRatio))
-              .round();
           final int maxDecodedPixels = widget.decodeBudget.reserve(
             this,
-            widget.decodeBudget.maximumImagePixels == null
-                ? math.max(1, idealPixels)
-                : idealPixels.clamp(1, widget.decodeBudget.maximumImagePixels!),
+            comicImagePixelDemand(
+              idealWidth,
+              logicalRatio,
+              widget.decodeBudget.maximumImagePixels,
+            ),
             onChanged: _handleDecodeBudgetChanged,
           );
           _reservedPixels = maxDecodedPixels;
@@ -282,28 +309,25 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
           if (maxDecodedPixels == 0) {
             return _loadingPlaceholder();
           }
-          final double pixelSafeWidth = math.sqrt(
-            maxDecodedPixels * logicalRatio,
-          );
-          final int decodeWidth =
-              (idealWidth < pixelSafeWidth ? idealWidth : pixelSafeWidth)
-                  .floor()
-                  .clamp(1, 8192);
           // Limit decode width only. Supplying a height derived from source
           // metadata can distort an image whose declared dimensions are stale.
-          const int? decodeHeight = null;
-          if (!identical(_decodedBytes, bytes) ||
-              _decodeWidth != decodeWidth ||
-              _decodeHeight != decodeHeight) {
+          final int decodeWidth = comicImageDecodeWidth(
+            idealWidth,
+            logicalRatio,
+            maxDecodedPixels,
+          );
+          if (!identical(_decodedBytes, bytes) || _decodeWidth != decodeWidth) {
             _evictDecodedImage();
             _decodedBytes = bytes;
             _decodeWidth = decodeWidth;
-            _decodeHeight = decodeHeight;
-            _decodedProvider = ResizeImage.resizeIfNeeded(
-              decodeWidth,
-              decodeHeight,
-              MemoryImage(bytes),
-            );
+            _decodedProvider =
+                widget.predecodedImages?.providerFor(
+                  widget.chapterId,
+                  widget.image,
+                  bytes,
+                  decodeWidth,
+                ) ??
+                ResizeImage(MemoryImage(bytes), width: decodeWidth);
             _decodedAspectRatio = widget.cache.aspectRatio(
               widget.chapterId,
               widget.image,
@@ -390,17 +414,10 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
     );
   }
 
-  double get _declaredAspectRatio {
-    final double? known = widget.cache.aspectRatio(
-      widget.chapterId,
-      widget.image,
-    );
-    if (known != null) return known;
-    final int? width = widget.image.width;
-    final int? height = widget.image.height;
-    if (width == null || height == null) return .75;
-    return (width / height).clamp(.02, 20).toDouble();
-  }
+  double get _declaredAspectRatio => comicImageAspectRatio(
+    widget.image,
+    widget.cache.aspectRatio(widget.chapterId, widget.image),
+  );
 
   Widget _loadingPlaceholder() => _placeholder(
     Icon(

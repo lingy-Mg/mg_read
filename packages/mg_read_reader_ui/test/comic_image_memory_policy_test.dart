@@ -105,6 +105,32 @@ void main() {
     },
   );
 
+  test('chapter predecoding follows the available headroom', () {
+    expect(
+      ComicImageMemoryPolicy.forDevice(
+        _memory(8, available: 768 * _mib),
+      ).predecodedCacheBytes,
+      128 * _mib,
+    );
+    expect(
+      ComicImageMemoryPolicy.forDevice(
+        _memory(8, available: 640 * _mib),
+        retainedPredecodedBytes: 128 * _mib,
+      ).predecodedCacheBytes,
+      128 * _mib,
+    );
+    expect(
+      ComicImageMemoryPolicy.forDevice(_memory(4)).predecodedCacheBytes,
+      250 * _mib,
+    );
+    expect(
+      ComicImageMemoryPolicy.forDevice(
+        _memory(8, available: 128 * _mib),
+      ).predecodedCacheBytes,
+      0,
+    );
+  });
+
   test('native memory snapshot parsing rejects malformed numbers', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
@@ -147,14 +173,17 @@ void main() {
       expect(_tile(tester).decodeBudget.maximumPixels, isNull);
       expect(_tile(tester).decodeBudget.maximumImagePixels, isNull);
       expect(_tile(tester).cache.maxBytes, 128 * _mib);
+      expect(_tile(tester).predecodedImages!.maxBytes, 960 * _mib);
       tester.binding.handleMemoryPressure();
       await tester.pump();
       expect(_tile(tester).decodeBudget.maximumPixels! * 4, 32 * _mib);
       expect(_tile(tester).cache.maxBytes, 8 * _mib);
+      expect(_tile(tester).predecodedImages!.maxBytes, 0);
       await tester.pump(const Duration(seconds: 30));
       await tester.pump();
       expect(_tile(tester).decodeBudget.maximumPixels, isNull);
       expect(_tile(tester).decodeBudget.maximumImagePixels, isNull);
+      expect(_tile(tester).predecodedImages!.maxBytes, 960 * _mib);
       expect(platform.calls, 2);
       await tester.pumpWidget(const SizedBox.shrink());
     },

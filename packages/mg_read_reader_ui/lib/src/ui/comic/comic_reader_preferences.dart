@@ -111,6 +111,7 @@ extension _ComicReaderPreferences on _ComicReaderViewState {
     } else {
       _stopMemoryBudgetRefresh();
       _preloader?.cancel();
+      _predecodedImages.clear();
       unawaited(_releaseAwake());
       unawaited(_flushProgress());
       if (_preferencesDirty) unawaited(_commitPreferences());
@@ -688,11 +689,10 @@ extension _ComicReaderPreferences on _ComicReaderViewState {
   }
 
   double _placeholderExtent(String chapterId, ComicImageInfo image) {
-    final double ratio =
-        _imageCache.aspectRatio(chapterId, image) ??
-        (image.width != null && image.height != null
-            ? (image.width! / image.height!).clamp(.02, 20).toDouble()
-            : _ComicReaderViewState._defaultAspectRatio);
+    final double ratio = comicImageAspectRatio(
+      image,
+      _imageCache.aspectRatio(chapterId, image),
+    );
     return _viewportWidth <= 0 ? 600 : _viewportWidth / ratio;
   }
 }

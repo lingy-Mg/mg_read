@@ -345,6 +345,7 @@ extension _ComicReaderSession on _ComicReaderViewState {
     }
     _saveTimer?.cancel();
     _preloader?.cancel();
+    _predecodedImages.clear();
     _layoutOffset = null;
     _restoring = false;
     // Own the navigation before waiting for catalog metadata or chapter content.
@@ -790,10 +791,10 @@ extension _ComicReaderSession on _ComicReaderViewState {
       _scheduleProgressSave();
     }
     _scheduleSnapshotPublish();
-    _startChapterPreload();
+    _startChapterPreload(imageIndex: imageIndex);
   }
 
-  void _startChapterPreload() {
+  void _startChapterPreload({int? imageIndex}) {
     if (_disposed || _loading || !_foreground || _currentChapter == null) {
       return;
     }
@@ -826,6 +827,18 @@ extension _ComicReaderSession on _ComicReaderViewState {
         final ComicChapterContent content = await _loadContent(info);
         return _isNavigation(navigation) ? content : null;
       },
+    );
+    final int anchor =
+        imageIndex ??
+        chapter.content.images.indexWhere(
+          (image) => image.id == _progress?.imageId,
+        );
+    _predecodedImages.prepareChapter(
+      chapter.content,
+      _imageCache,
+      imageIndex: math.max(0, anchor),
+      pixelWidth: _viewportPixelWidth,
+      maximumImagePixels: _decodeBudget.maximumImagePixels,
     );
   }
 

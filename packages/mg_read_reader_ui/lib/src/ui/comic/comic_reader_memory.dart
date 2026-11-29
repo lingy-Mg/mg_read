@@ -4,12 +4,30 @@ part of 'comic_reader_view.dart';
 /// 查询超时/旧桥缺失时沿用当前预算，过期结果不得撤销内存压力后的收缩。
 extension _ComicReaderMemory on _ComicReaderViewState {
   void _applyImageMemoryPolicy(ComicImageMemoryPolicy policy) {
+    final bool imageLimitChanged =
+        _imageMemoryPolicy.maximumImagePixels != policy.maximumImagePixels;
     _imageMemoryPolicy = policy;
     _decodeBudget.updateLimits(
       maximumPixels: policy.maximumPixels,
       maximumImagePixels: policy.maximumImagePixels,
     );
     _imageCache.updateByteLimit(policy.encodedCacheBytes);
+    _updatePredecodeLimit();
+    if (imageLimitChanged) _startChapterPreload();
+  }
+
+  void _updatePredecodeLimit() {
+    if (_disposed) return;
+    final int allowance = _imageMemoryPolicy.predecodedCacheBytes;
+    final int? total = _imageMemoryPolicy.decodedBytes;
+    _predecodedImages.updateByteLimit(
+      total == null
+          ? allowance
+          : math.min(
+              allowance,
+              math.max(0, total - _decodeBudget.allocatedPixels * 4),
+            ),
+    );
   }
 
   Future<void> _refreshMemoryBudget() async {
@@ -23,7 +41,12 @@ extension _ComicReaderMemory on _ComicReaderViewState {
       }
       if (memory != null) {
         _memoryInfoSupported = true;
-        _applyImageMemoryPolicy(ComicImageMemoryPolicy.forDevice(memory));
+        _applyImageMemoryPolicy(
+          ComicImageMemoryPolicy.forDevice(
+            memory,
+            retainedPredecodedBytes: _predecodedImages.byteCount,
+          ),
+        );
       }
     } catch (_) {
       // This optional probe must not turn an otherwise readable image into

@@ -1,7 +1,24 @@
-/// Header-only image dimensions; no decoding, IO or retained byte buffers.
+/// Image geometry and decode sizing shared by the reader and its predecoder.
 library;
 
+import 'dart:math' as math;
 import 'dart:typed_data';
+
+import '../../api/comic_models.dart';
+
+double comicImageAspectRatio(ComicImageInfo image, double? encodedRatio) =>
+    encodedRatio ??
+    (image.width != null && image.height != null
+        ? (image.width! / image.height!).clamp(.02, 20).toDouble()
+        : .75);
+
+int comicImagePixelDemand(double width, double ratio, int? maximumPixels) {
+  final pixels = math.max(1, (width * width / ratio).round());
+  return maximumPixels == null ? pixels : math.min(pixels, maximumPixels);
+}
+
+int comicImageDecodeWidth(double width, double ratio, int pixels) =>
+    math.min(width, math.sqrt(pixels * ratio)).floor().clamp(1, 8192);
 
 double? comicEncodedAspectRatio(Uint8List bytes) {
   if (_isPng(bytes)) {
