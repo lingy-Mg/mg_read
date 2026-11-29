@@ -129,6 +129,7 @@ class ComicProgressiveImageTile extends StatefulWidget {
     required this.palette,
     required this.onFailure,
     required this.decodeBudget,
+    this.leadingScrollOffset,
     this.onPresented,
     this.onAutomaticRetryAvailable,
     this.commentFeed,
@@ -141,6 +142,9 @@ class ComicProgressiveImageTile extends StatefulWidget {
   final ComicImageInfo image;
   final double width;
   final double placeholderHeight;
+
+  /// The tile's list offset, including leading padding.
+  final double? leadingScrollOffset;
   final ReaderPalette palette;
   final ValueChanged<Object> onFailure;
   final ComicDecodedImageBudget decodeBudget;
@@ -149,6 +153,15 @@ class ComicProgressiveImageTile extends StatefulWidget {
   final ReaderCommentFeed? commentFeed;
   final String? bookId;
   final ValueChanged<ReaderCommentTarget>? onOpenComments;
+
+  bool overlapsViewport(ScrollMetrics metrics) {
+    final double? offset = leadingScrollOffset;
+    return offset != null &&
+        metrics.hasPixels &&
+        metrics.hasViewportDimension &&
+        offset < metrics.pixels + metrics.viewportDimension &&
+        offset + placeholderHeight > metrics.pixels;
+  }
 
   @override
   State<ComicProgressiveImageTile> createState() =>
@@ -267,9 +280,7 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
           _reservedPixels = maxDecodedPixels;
           _reservedImagePixelLimit = widget.decodeBudget.maximumImagePixels;
           if (maxDecodedPixels == 0) {
-            return _placeholder(
-              const MotionCircularProgressIndicator(strokeWidth: 2),
-            );
+            return _loadingPlaceholder();
           }
           final double pixelSafeWidth = math.sqrt(
             maxDecodedPixels * logicalRatio,
@@ -313,8 +324,11 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
                     image: _decodedProvider!,
                     gaplessPlayback: true,
                     frameBuilder: (_, child, frame, _) {
-                      if (frame != null &&
-                          snapshot.connectionState == ConnectionState.done &&
+                      if (frame == null) {
+                        // Keep the existing frame while a new size decodes.
+                        return _presented ? child : _loadingPlaceholder();
+                      }
+                      if (snapshot.connectionState == ConnectionState.done &&
                           !_presented) {
                         _presented = true;
                         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -371,19 +385,7 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
           _reportErrorOnce(snapshot.error!);
           return _error();
         }
-        return _placeholder(
-          Semantics(
-            label: ComicReaderStrings.loadingImage,
-            child: SizedBox(
-              width: 24,
-              height: 24,
-              child: MotionCircularProgressIndicator(
-                strokeWidth: 2,
-                color: widget.palette.accent,
-              ),
-            ),
-          ),
-        );
+        return _loadingPlaceholder();
       },
     );
   }
@@ -399,6 +401,15 @@ class _ComicProgressiveImageTileState extends State<ComicProgressiveImageTile> {
     if (width == null || height == null) return .75;
     return (width / height).clamp(.02, 20).toDouble();
   }
+
+  Widget _loadingPlaceholder() => _placeholder(
+    Icon(
+      Icons.hourglass_empty_rounded,
+      color: widget.palette.accent,
+      size: 24,
+      semanticLabel: ComicReaderStrings.loadingImage,
+    ),
+  );
 
   Widget _placeholder(Widget child) => SizedBox(
     height: widget.placeholderHeight,

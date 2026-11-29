@@ -1,4 +1,4 @@
-/// Comic fling limits and scroll position correction during layout.
+/// Comic fling limits, image decode timing, and layout offset correction.
 library;
 
 import 'dart:math' as math;
@@ -6,12 +6,30 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart' show kMaxFlingVelocity;
 import 'package:flutter/widgets.dart';
 
+import 'comic_image_tile.dart' show ComicProgressiveImageTile;
+
 class ComicScrollPhysics extends ScrollPhysics {
   const ComicScrollPhysics({super.parent});
 
   @override
   double get maxFlingVelocity =>
       math.max(super.maxFlingVelocity, 2 * kMaxFlingVelocity);
+
+  @override
+  bool recommendDeferredLoading(
+    double velocity,
+    ScrollMetrics metrics,
+    BuildContext context,
+  ) {
+    if (!super.recommendDeferredLoading(velocity, metrics, context)) {
+      return false;
+    }
+    // Flutter's image provider checks again each frame. Let a comic page
+    // resolve as soon as it overlaps the viewport, even mid-fling.
+    final tile = context
+        .findAncestorWidgetOfExactType<ComicProgressiveImageTile>();
+    return !(tile?.overlapsViewport(metrics) ?? false);
+  }
 
   @override
   ComicScrollPhysics applyTo(ScrollPhysics? ancestor) =>

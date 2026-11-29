@@ -88,7 +88,11 @@ extension _ComicReaderChrome on _ComicReaderViewState {
                 final _ComicListEntry entry = entries[index];
                 return switch (entry) {
                   _ComicHeaderEntry() => _buildChapterHeader(entry),
-                  _ComicImageEntry() => _buildImageTile(entry, palette),
+                  _ComicImageEntry() => _buildImageTile(
+                    entry,
+                    palette,
+                    _topPadding + _entryStarts[index],
+                  ),
                   _ComicBoundaryEntry() => _buildBoundary(entry, palette),
                 };
               },
@@ -104,7 +108,11 @@ extension _ComicReaderChrome on _ComicReaderViewState {
     );
   }
 
-  Widget _buildImageTile(_ComicImageEntry entry, ReaderPalette palette) {
+  Widget _buildImageTile(
+    _ComicImageEntry entry,
+    ReaderPalette palette,
+    double leadingScrollOffset,
+  ) {
     final String retryKey = '${entry.chapter.info.id}\u0000${entry.image.id}';
     return ComicProgressiveImageTile(
       key: _imageKeyFor(entry),
@@ -113,6 +121,7 @@ extension _ComicReaderChrome on _ComicReaderViewState {
       image: entry.image,
       width: _viewportWidth,
       placeholderHeight: entry.placeholderExtent,
+      leadingScrollOffset: leadingScrollOffset,
       palette: palette,
       decodeBudget: _decodeBudget,
       onPresented: (bool cacheHit) {

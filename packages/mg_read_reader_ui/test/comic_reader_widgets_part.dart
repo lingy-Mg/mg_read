@@ -407,6 +407,74 @@ void _registerComicWidgetTests() {
     }),
   );
 
+  testWidgets(
+    'visible comic pages start decoding and show feedback during a fast swipe',
+    (tester) async {
+      tester.view
+        ..physicalSize = const Size(400, 600)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ComicReaderView(
+            bookId: 'book',
+            dataSource: _LongComicSource(),
+            stateStore: _MemoryComicStateStore(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final surface = find.byKey(
+        const ValueKey<String>('comic-reader-content-surface'),
+      );
+      final position = tester
+          .state<ScrollableState>(
+            find.descendant(of: surface, matching: find.byType(Scrollable)),
+          )
+          .position;
+      await tester.fling(surface, const Offset(0, -240), 15500);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 120));
+      await tester.pump();
+      expect(position.isScrollingNotifier.value, isTrue);
+
+      final viewport = tester.getRect(surface);
+      final images = tester.widgetList<Image>(
+        find.descendant(of: surface, matching: find.byType(Image)),
+      );
+      final widget = images.firstWhere(
+        (image) => viewport.contains(tester.getCenter(find.byWidget(image))),
+      );
+      final image = find.byKey(widget.key!);
+      final context = tester.element(image);
+      final status = await widget.image.obtainCacheStatus(
+        configuration: createLocalImageConfiguration(context),
+      );
+      expect(status?.tracked, isTrue);
+      expect(tester.semantics.find(image).label, contains('正在加载图片'));
+
+      // Wait for the in-flight decode without advancing the fling's clock.
+      await tester.runAsync(
+        () => precacheImage(
+          widget.image,
+          context,
+        ).timeout(const Duration(seconds: 4)),
+      );
+      await tester.pump();
+      final rendered = tester.widget<RawImage>(
+        find.descendant(of: image, matching: find.byType(RawImage)),
+      );
+      expect(rendered.image, isNotNull);
+      expect(position.isScrollingNotifier.value, isTrue);
+      await tester.pumpAndSettle();
+    },
+    variant: const TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.iOS,
+    }),
+  );
+
   testWidgets('tapping the comic reader middle area closes visible controls', (
     WidgetTester tester,
   ) async {
