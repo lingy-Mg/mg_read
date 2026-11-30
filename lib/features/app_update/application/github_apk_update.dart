@@ -16,6 +16,7 @@ export 'update_check_result.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart' as crypto;
@@ -27,11 +28,12 @@ import 'package:mg_read/features/lan_sync/application/app_update_service.dart';
 import 'package:mg_read/features/lan_sync/data/lan_sync_checksum.dart';
 import 'package:mg_read/features/lan_sync/domain/app_update_models.dart';
 
+part 'github_apk_downloader.dart';
+
 const Duration githubApkUpdateCheckInterval = Duration(minutes: 30);
 const String githubApkUpdateManifestUrl = 'https://github.com/lingy-Mg/mg_read/releases/latest/download/update.json';
 const int _maxReleaseMetadataBytes = 256 * 1024;
 const Duration _requestTimeout = Duration(seconds: 12);
-const int _parallelApkDownloadCount = 4;
 
 enum GitHubApkUpdateStage { downloading, verifying, openingInstaller }
 
@@ -203,10 +205,10 @@ final class GitHubApkRelease {
     Future<Directory> Function()? temporaryDirectory,
     GitHubApkDownloadProgressCallback? onProgress,
   }) async {
-    final http = client ?? HttpClient();
-    final ownsClient = client == null;
     final temporary = await (temporaryDirectory ?? getTemporaryDirectory)();
     final directory = await temporary.createTemp('mgread-github-update-');
+    final http = client ?? HttpClient();
+    final ownsClient = client == null;
     final file = File('${directory.path}${Platform.pathSeparator}$apkName');
     final apkAssets = assets.where((asset) => asset.name == apkName);
     final expectedSize = apkAssets.isEmpty ? 0 : apkAssets.first.size;
@@ -216,7 +218,7 @@ final class GitHubApkRelease {
 
     try {
       if (expectedSize > 0) reportProgress(0, expectedSize);
-      final downloadedBytes = await _downloadApkToFile(http, file, expectedSize, reportProgress);
+      final downloadedBytes = await _downloadApkToFile(http, apkUrl, file, expectedSize, reportProgress);
       _reportApkProgress(
         onProgress,
         GitHubApkDownloadProgress(receivedBytes: downloadedBytes, totalBytes: downloadedBytes, stage: GitHubApkUpdateStage.verifying),
@@ -239,114 +241,6 @@ final class GitHubApkRelease {
       rethrow;
     } finally {
       if (ownsClient) http.close(force: true);
-    }
-  }
-
-  Future<int> _downloadApkToFile(
-    HttpClient http,
-    File file,
-    int expectedSize,
-    void Function(int receivedBytes, int totalBytes) reportProgress,
-  ) async {
-    final probe = await _openApkResponse(http, apkUrl, range: 'bytes=0-0');
-    if (probe.statusCode == HttpStatus.ok) {
-      return _downloadSequentialResponse(probe, file, expectedSize, reportProgress);
-    }
-    if (probe.statusCode != HttpStatus.partialContent) throw const HttpException('github_apk_download_failed');
-
-    final totalBytes = _parseContentRange(probe, expectedStart: 0, expectedEnd: 0);
-    _validateApkSize(totalBytes, expectedSize);
-    final firstByte = await _readBounded(probe, 1);
-    if (firstByte.length != 1) throw const FormatException('github_apk_range_invalid');
-
-    final output = await file.open(mode: FileMode.write);
-    try {
-      await output.writeFrom(firstByte);
-      var receivedBytes = 1;
-      reportProgress(receivedBytes, totalBytes);
-      if (totalBytes == 1) {
-        await output.flush();
-        return receivedBytes;
-      }
-
-      var pendingWrites = Future<void>.value();
-      Future<void> writeAt(int offset, List<int> bytes) {
-        final nextWrite = pendingWrites.then((_) async {
-          await output.setPosition(offset);
-          await output.writeFrom(bytes);
-        });
-        pendingWrites = nextWrite;
-        return nextWrite;
-      }
-
-      final remainingBytes = totalBytes - 1;
-      final segmentCount = remainingBytes < _parallelApkDownloadCount ? remainingBytes : _parallelApkDownloadCount;
-      final ranges = <({int start, int end})>[];
-      for (var index = 0; index < segmentCount; index++) {
-        final start = 1 + (remainingBytes * index ~/ segmentCount);
-        final endExclusive = 1 + (remainingBytes * (index + 1) ~/ segmentCount);
-        ranges.add((start: start, end: endExclusive - 1));
-      }
-
-      await Future.wait<void>(
-        ranges.map((range) async {
-          final response = await _openApkResponse(http, apkUrl, range: 'bytes=${range.start}-${range.end}');
-          if (response.statusCode != HttpStatus.partialContent) throw const HttpException('github_apk_range_unsupported');
-          final rangeTotal = _parseContentRange(response, expectedStart: range.start, expectedEnd: range.end);
-          if (rangeTotal != totalBytes) throw const FormatException('github_apk_size_invalid');
-          final expectedRangeBytes = range.end - range.start + 1;
-          if (response.contentLength >= 0 && response.contentLength != expectedRangeBytes) {
-            throw const FormatException('github_apk_range_invalid');
-          }
-
-          var rangeBytes = 0;
-          var position = range.start;
-          await for (final chunk in response.timeout(_requestTimeout)) {
-            rangeBytes += chunk.length;
-            if (rangeBytes > expectedRangeBytes) throw const FormatException('github_apk_range_invalid');
-            await writeAt(position, chunk);
-            position += chunk.length;
-            receivedBytes += chunk.length;
-            reportProgress(receivedBytes, totalBytes);
-          }
-          if (rangeBytes != expectedRangeBytes) throw const FormatException('github_apk_range_invalid');
-        }),
-      );
-      await pendingWrites;
-      if (receivedBytes != totalBytes) throw const FormatException('github_apk_size_invalid');
-      await output.flush();
-      return receivedBytes;
-    } finally {
-      await output.close();
-    }
-  }
-
-  Future<int> _downloadSequentialResponse(
-    HttpClientResponse response,
-    File file,
-    int expectedSize,
-    void Function(int receivedBytes, int totalBytes) reportProgress,
-  ) async {
-    if (response.statusCode != HttpStatus.ok) throw const HttpException('github_apk_download_failed');
-    final totalBytes = response.contentLength > 0 ? response.contentLength : expectedSize;
-    _validateApkSize(totalBytes, expectedSize);
-
-    final output = await file.open(mode: FileMode.write);
-    try {
-      var receivedBytes = 0;
-      await for (final chunk in response.timeout(_requestTimeout)) {
-        receivedBytes += chunk.length;
-        if (receivedBytes > totalBytes || receivedBytes > appUpdateMaxPackageBytes) {
-          throw const FormatException('github_apk_size_invalid');
-        }
-        await output.writeFrom(chunk);
-        reportProgress(receivedBytes, totalBytes);
-      }
-      if (receivedBytes != totalBytes) throw const FormatException('github_apk_size_invalid');
-      await output.flush();
-      return receivedBytes;
-    } finally {
-      await output.close();
     }
   }
 }
@@ -376,29 +270,6 @@ Future<({int bytes, String checksum})> _verifyGitHubApk(
     throw const FormatException('github_apk_hash_mismatch');
   }
   return (bytes: verifiedBytes, checksum: checksum.close());
-}
-
-Future<HttpClientResponse> _openApkResponse(HttpClient http, Uri url, {String? range}) async {
-  final request = await http.getUrl(url).timeout(_requestTimeout);
-  request.headers.set(HttpHeaders.acceptHeader, 'application/octet-stream');
-  request.headers.set(HttpHeaders.userAgentHeader, 'MgRead-Android-Updater');
-  if (range != null) request.headers.set('range', range);
-  return request.close().timeout(_requestTimeout);
-}
-
-int _parseContentRange(HttpClientResponse response, {required int expectedStart, required int expectedEnd}) {
-  final value = response.headers.value('content-range');
-  final match = value == null ? null : RegExp(r'^bytes (\d+)-(\d+)/(\d+)$', caseSensitive: false).firstMatch(value.trim());
-  if (match == null || int.parse(match.group(1)!) != expectedStart || int.parse(match.group(2)!) != expectedEnd) {
-    throw const FormatException('github_apk_range_invalid');
-  }
-  return int.parse(match.group(3)!);
-}
-
-void _validateApkSize(int totalBytes, int expectedSize) {
-  if (totalBytes <= 0 || totalBytes > appUpdateMaxPackageBytes || (expectedSize > 0 && expectedSize != totalBytes)) {
-    throw const FormatException('github_apk_size_invalid');
-  }
 }
 
 @immutable

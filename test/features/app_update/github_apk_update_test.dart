@@ -1,9 +1,10 @@
-/// Verifies APK-only update cadence, worker-verified downloads, and stage order.
+/// Covers APK update cadence, range recovery, file verification, and stage order.
 library;
 
-import 'dart:io';
-import 'dart:convert';
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -310,6 +311,75 @@ void main() {
     expect(progress.every((item) => item.totalBytes == bytes.length), isTrue);
     expect(progress.map((item) => item.receivedBytes), orderedEquals(progress.map((item) => item.receivedBytes).toList()..sort()));
     await prepared.close();
+  });
+
+  test('idle APK workers split a stalled range and its retry starts after the saved bytes', () async {
+    final bytes = Uint8List(17 * 1024 * 1024);
+    for (var index = 0; index < bytes.length; index++) {
+      bytes[index] = (index ^ (index >> 16)) & 0xff;
+    }
+    const savedBytes = 4096;
+    final stalled = Completer<void>();
+    final assetRanges = <({int start, int end})>[];
+    final redirectedRanges = <String>[];
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final served = server.listen((request) async {
+      final range = request.headers.value(HttpHeaders.rangeHeader)!;
+      final response = request.response;
+      if (request.uri.path == '/apk') {
+        redirectedRanges.add(range);
+        response.statusCode = HttpStatus.found;
+        response.headers.set(HttpHeaders.locationHeader, '/asset');
+        await response.close();
+        return;
+      }
+
+      final match = RegExp(r'^bytes=(\d+)-(\d+)$').firstMatch(range)!;
+      final start = int.parse(match.group(1)!);
+      final end = int.parse(match.group(2)!);
+      assetRanges.add((start: start, end: end));
+      response.statusCode = HttpStatus.partialContent;
+      response.headers.set(HttpHeaders.contentRangeHeader, 'bytes $start-$end/${bytes.length}');
+      response.contentLength = end - start + 1;
+      if (start == 1) {
+        response.bufferOutput = false;
+        response.add(Uint8List.sublistView(bytes, start, start + savedBytes));
+        await response.flush();
+        await stalled.future;
+        return;
+      }
+      response.add(Uint8List.sublistView(bytes, start, end + 1));
+      await response.close();
+    });
+    final temporary = await Directory.systemTemp.createTemp('mgread-github-apk-stall-');
+    addTearDown(() async {
+      stalled.complete();
+      await server.close(force: true);
+      await served.cancel();
+      if (await temporary.exists()) await temporary.delete(recursive: true);
+    });
+    final release = _release(
+      apkUrl: Uri.parse('http://${server.address.address}:${server.port}/apk'),
+      apkName: 'MgRead-1.2.3+4-android-arm64.apk',
+      sha256: sha256.convert(bytes).toString(),
+    );
+    final progress = <int>[];
+
+    final prepared = await release.download(
+      temporaryDirectory: () async => temporary,
+      onProgress: (update) => progress.add(update.receivedBytes),
+    );
+    addTearDown(prepared.close);
+
+    final initial = assetRanges.singleWhere((range) => range.start == 1);
+    final retry = assetRanges.singleWhere((range) => range.start == initial.start + savedBytes);
+    final beforeRetry = assetRanges.take(assetRanges.indexOf(retry));
+    expect(beforeRetry.any((range) => range.start > retry.end && range.end <= initial.end), isTrue);
+    expect(redirectedRanges, ['bytes=0-0', 'bytes=${retry.start}-${retry.end}']);
+    expect(prepared.descriptor.bytes, bytes.length);
+    expect(progress, orderedEquals(progress.toList()..sort()));
+    expect(progress.every((received) => received <= bytes.length), isTrue);
+    expect(progress.last, bytes.length);
   });
 
   test('APK download rejects a mismatch with the release checksum', () async {
