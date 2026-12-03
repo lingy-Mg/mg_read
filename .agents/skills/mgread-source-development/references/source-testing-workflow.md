@@ -41,19 +41,26 @@ mock 或单独 build 替代主程序 EXE CLI。两层都可访问真站，“快
 packages\mg_read_node_runtime\tools\node-v26.10.0-win-x64\node.exe --use-env-proxy packages\mg_read_source_testkit\bin\mgread-source-test.mjs --source aisishuwu --report artifacts\source-tests\quick-aisishuwu.json
 ```
 
+直接开发的单文件可通过 `--source-file` 指定。示例的发现页只有输入框，可用已知的公开链接或者关键词作为搜索后备。
+
+```text
+packages\mg_read_node_runtime\tools\node-v26.10.0-win-x64\node.exe --use-env-proxy packages\mg_read_source_testkit\bin\mgread-source-test.mjs --source-file plugins\examples\bilibili-audio.mgplugin.js --search-query 关键词 --report artifacts\source-tests\quick-single-file.json
+```
+
 全源：
 
 ```text
 packages\mg_read_node_runtime\tools\node-v26.10.0-win-x64\node.exe --use-env-proxy packages\mg_read_source_testkit\bin\mgread-source-test.mjs --all --report artifacts\source-tests\quick-all.json
 ```
 
-`--source` 接受来源目录、package 名或 pluginId。默认先执行来源声明的 build，然后从 `dist` 装载。
+`--source` 接受来源目录、package 名或 pluginId。工程来源默认先执行声明的 build，然后从 `dist` 装载。
+`--all` 同时枚举 `plugins/sources` 下的工程和直接开发的 `.mgplugin.js` 文件，单文件沿用原代码加载。
 `--skip-build` 只用于已证明 dist 与源码一致的重复诊断。`test/acceptance.json.searchQuery` 只是无法从当前发现/建议
 派生查询时的后备，不得固定 `contentId` 绕过发现与搜索。
 
 CLI 退出码：`0` 所有来源严格通过、`1` 已完成但存在 `failed/partial`、`2` 参数或启动失败。全源必须
 遇错继续到最后一个来源。源码项目缺 `node_modules` 导致的 build `127` 先按 lock 恢复开发依赖，
-不记为来源代码失败。安装或同步发布产物时不得恢复依赖；两种 artifact 都运行单个已打包 JS。
+不记为来源代码失败。安装或同步时不得恢复依赖，执行入口始终是自包含的单文件 JS。
 
 testkit 自身变化时运行固定 Node 的离线直接测试：
 

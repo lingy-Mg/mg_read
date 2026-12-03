@@ -110,12 +110,14 @@ plugins/sources/                    真实数据源及其他能力参考实现
 
 ## 标准插件项目、artifact 与安装
 
-- Node 数据源是可信 ESM 项目；各后端精确 Node 版本见 Runtime 版本矩阵，`package.json.mgread` 是其唯一元数据。
+- Node 数据源执行可信 ESM，各后端精确 Node 版本见 Runtime 版本矩阵。简单来源可直接开发 `.mgplugin.js`，
+  首行 `/* @mgread-source-v1` 声明 JSON 元数据，文件末尾可选 `@mgread-source-icon` 图标注释。
+  同一文件可直接导入和分享，Runtime 在读取时计算代码及图标摘要。完整项目用 `package.json.mgread` 和包版本声明元数据。
 - 仓库不维护空白官方模板；新数据源默认参考 `plugins/sources/aisishuwu/`，漫画、WebView、音频或视频
   按能力参考现有同类真实数据源。公共契约仍以 Runtime 类型和直接测试为准，不以某个来源副本为权威。
-- Node 数据源执行代码必须是一个已打包的兼容全部固定后端版本的 ESM JS 文件。`single-file` 发布 `.mgplugin.js`；
+- Node 数据源执行代码必须是一个自包含的兼容全部固定后端版本的 ESM JS 文件。`single-file` 发布 `.mgplugin.js`；
   `archive` 发布 `.mgplugin` 压缩容器，内部同样只有单个 JS 入口及元数据、图标，不是 npm 安装包。
-- 新 `.mgplugin.js` 使用 `/* @mgread-plugin-v2` 文件头，注释内为可读的 UTF-8 JSON。正文是一个 ESM，图标可选，
+- 工程打出的 `.mgplugin.js` 使用 `/* @mgread-plugin-v2` 文件头，注释内为可读的 UTF-8 JSON。正文是一个 ESM，图标可选，
   Base64 图标字节放在末尾的 `@mgread-plugin-icon` 注释。Runtime 按文件头识别格式，继续读取已有 v1，
   校验代码和图标的大小、SHA-256，并在安装时生成内部执行入口。发布格式版本独立于插件更新版本和 Source API 版本。
 - 独立原生来源参考 `plugins/sources/aisishuwu-native/`；`.mgplugin` 归档的 `manifest.json` 使用
@@ -134,6 +136,7 @@ plugins/sources/                    真实数据源及其他能力参考实现
   `manifest.json` 的 `format=mgread-source-collection`、`schemaVersion=2`（仍兼容读取 1），`plugins` 数组逐项声明
   `id/name/version/format/path/bytes/sha256/contentKinds/r18`；每项仍是原始自包含的单来源 artifact。App 在安装前校验清单、
   条目、大小和 SHA-256，让用户选择新增及覆盖项，再交给 Runtime 批量安装。合集暂不包含原生来源。
+  `plugins/sources` 根目录的直接开发 `.mgplugin.js` 使用文件头元数据加入清单，并按原始字节发布。
 - 在线 Node 插件仓库直接托管在 GitHub Release。发布流程上传各自独立的 `.mgplugin.js` 和
   `catalog-v2.json`（`schemaVersion=2`），同时生成 `catalog.json`（`schemaVersion=1`，不含新增分类字段）。
   清单版本描述清单结构，v2 插件仍要求支持 v2 artifact 的 Runtime。清单固定声明版本、下载 URL、大小、CRC32

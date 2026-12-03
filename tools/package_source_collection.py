@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
 """Build a deterministic MgRead collection from built Node source artifacts.
 
-Only packages with package.json, mgread metadata, and pack:plugin are eligible.
-The script never searches for arbitrary old artifacts: it requires the exact
-filename derived from the package's id and version in that package's artifacts
-directory. --artifact-root supports fixtures/local prebuilt outputs.
+Standalone sources use their original JS bytes. For projects, the script
+requires the exact id/version artifact produced by pack:plugin.
+--artifact-root supports fixtures/local prebuilt project outputs.
 Collection and catalog rows carry validated contentKinds/r18 from mgread metadata
 so the app can filter before downloading or selecting any plugin payload.
 """
@@ -26,7 +25,9 @@ MAX_TOTAL_BYTES = 512 * 1024 * 1024
 MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
 MAX_MANIFEST_BYTES = 1024 * 1024
 MAX_PLUGINS = 256
-SINGLE_FILE_PREFIXES = (b"/* @mgread-plugin-v2\n", b"// @mgread-plugin-v1 ")
+SOURCE_HEADER = re.compile(rb"\A/\* @mgread-source-v1\r?\n(.*?)\r?\n\*/\r?\n", re.DOTALL)
+SINGLE_FILE_PREFIXES = (b"/* @mgread-plugin-v2\n", b"// @mgread-plugin-v1 ",
+                        b"/* @mgread-source-v1\n", b"/* @mgread-source-v1\r\n")
 ZIP_TIME = (2020, 1, 1, 0, 0, 0)
 SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 SAFE_VERSION = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
@@ -55,22 +56,55 @@ def eligible_packages(sources: Path) -> list[tuple[Path, dict]]:
         package_mode = meta.get("packageMode", "single-file")
         if package_mode not in ("single-file", "archive"):
             raise ValueError(f"Unsupported mgread.packageMode {package_mode!r} in {package_path}")
-        plugin_id, name, version = meta.get("id"), meta.get("displayName"), package.get("version")
-        if not isinstance(plugin_id, str) or not SAFE_ID.fullmatch(plugin_id):
-            raise ValueError(f"Unsafe or missing mgread.id in {package_path}")
-        if not isinstance(name, str) or not name.strip() or len(name) > 200:
-            raise ValueError(f"Missing mgread.displayName in {package_path}")
-        if not isinstance(version, str) or not SAFE_VERSION.fullmatch(version):
-            raise ValueError(f"Unsafe or missing package.version in {package_path}")
-        kinds = meta.get("contentKinds")
-        if (not isinstance(kinds, list) or not kinds
-                or any(not isinstance(kind, str) or kind not in ("novel", "manga", "video", "audio") for kind in kinds)
-                or len(set(kinds)) != len(kinds)):
-            raise ValueError(f"Invalid mgread.contentKinds in {package_path}")
-        if not isinstance(meta.get("r18", False), bool):
-            raise ValueError(f"Invalid mgread.r18 in {package_path}")
+        validate_catalog_metadata(meta, package.get("version"), package_path)
         found.append((package_path.parent, package))
-    return found
+    for source_file in sources.glob("*.mgplugin.js"):
+        if source_file.is_symlink() or not source_file.is_file():
+            raise ValueError(f"Missing regular source file: {source_file}")
+        with source_file.open("rb") as stream:
+            header = SOURCE_HEADER.match(stream.read(512 * 1024))
+        if header is None or b"*/" in header[1]:
+            raise ValueError(f"Missing or invalid direct source header in {source_file}")
+        try:
+            meta = json.loads(header[1].decode("utf-8"))
+        except (UnicodeError, json.JSONDecodeError) as exc:
+            raise ValueError(f"Invalid direct source metadata in {source_file}: {exc}") from exc
+        if not isinstance(meta, dict) or meta.get("pluginApi") != 1:
+            raise ValueError(f"Invalid plugin API in {source_file}")
+        version = meta.get("version")
+        validate_catalog_metadata(meta, version, source_file)
+        found.append((source_file, {"version": version, "mgread": {**meta, "packageMode": "single-file"}}))
+    return sorted(found, key=lambda item: item[0].name)
+
+
+def validate_catalog_metadata(meta: dict, version: object, path: Path) -> None:
+    plugin_id, name = meta.get("id"), meta.get("displayName")
+    if not isinstance(plugin_id, str) or not SAFE_ID.fullmatch(plugin_id):
+        raise ValueError(f"Unsafe or missing mgread.id in {path}")
+    if not isinstance(name, str) or not name.strip() or len(name) > 200:
+        raise ValueError(f"Missing mgread.displayName in {path}")
+    if not isinstance(version, str) or not SAFE_VERSION.fullmatch(version):
+        raise ValueError(f"Unsafe or missing package.version in {path}")
+    kinds = meta.get("contentKinds")
+    if (not isinstance(kinds, list) or not kinds
+            or any(not isinstance(kind, str) or kind not in ("novel", "manga", "video", "audio") for kind in kinds)
+            or len(set(kinds)) != len(kinds)):
+        raise ValueError(f"Invalid mgread.contentKinds in {path}")
+    if not isinstance(meta.get("r18", False), bool):
+        raise ValueError(f"Invalid mgread.r18 in {path}")
+
+
+def resolve_source_artifact(project: Path, filename: str, artifact_root: Path | None) -> Path:
+    if project.is_file():
+        artifact_dir, artifact = project.parent, project
+    else:
+        artifact_dir = (artifact_root / project.name / "artifacts") if artifact_root else (project / "artifacts")
+        artifact = artifact_dir / filename
+    if artifact.is_symlink() or not artifact.is_file():
+        raise ValueError(f"Missing regular artifact file: {artifact}")
+    if artifact_dir.resolve() not in artifact.resolve().parents:
+        raise ValueError(f"Artifact path escapes its source directory: {artifact}")
+    return artifact
 
 
 def select_packages(packages: list[tuple[Path, dict]], include_names: set[str] | None) -> list[tuple[Path, dict]]:
@@ -110,14 +144,7 @@ def build_collection(sources: Path, output: Path, artifact_root: Path | None = N
         if filename in filenames:
             raise ValueError(f"Duplicate artifact filename: {filename}")
         filenames.add(filename)
-        artifact_dir = (artifact_root / project.name / "artifacts") if artifact_root else (project / "artifacts")
-        artifact = artifact_dir / filename
-        # Reject symlinks and path escapes even when using caller-provided files.
-        if artifact.is_symlink() or not artifact.is_file():
-            raise ValueError(f"Missing regular artifact file: {artifact}")
-        resolved_dir, resolved_artifact = artifact_dir.resolve(), artifact.resolve()
-        if resolved_dir not in resolved_artifact.parents:
-            raise ValueError(f"Artifact path escapes its source directory: {artifact}")
+        artifact = resolve_source_artifact(project, filename, artifact_root)
         size = artifact.stat().st_size
         if size <= 0:
             raise ValueError(f"Artifact is empty: {artifact}")
@@ -183,12 +210,7 @@ def build_online_catalog(sources: Path, output_dir: Path, release_base_url: str,
             # available through the existing offline collection download.
             continue
         filename = f"{plugin_id}.mgplugin.js"
-        artifact_dir = (artifact_root / project.name / "artifacts") if artifact_root else (project / "artifacts")
-        artifact = artifact_dir / f"{plugin_id}-{version}.mgplugin.js"
-        if artifact.is_symlink() or not artifact.is_file():
-            raise ValueError(f"Missing regular artifact file: {artifact}")
-        if artifact_dir.resolve() not in artifact.resolve().parents:
-            raise ValueError(f"Artifact path escapes its source directory: {artifact}")
+        artifact = resolve_source_artifact(project, f"{plugin_id}-{version}.mgplugin.js", artifact_root)
         data = artifact.read_bytes()
         if not data.startswith(SINGLE_FILE_PREFIXES):
             raise ValueError(f"Artifact is missing the MgRead online plugin tag: {artifact}")

@@ -53,8 +53,17 @@ jobs:
           printf '%s\0' "${packages[@]}" |
             xargs -0 -n 1 -P 3 bash -euo pipefail -c '
               package="$1"
-              echo "Packing ${package}"
               name="${package##*/}"
+              if [[ -f "${package}" && "${package}" == *.mgplugin.js ]]; then
+                echo "Using standalone source ${package}"
+                if node --check "${package}"; then
+                  touch "dist/package-success/${name}"
+                else
+                  touch "dist/package-failed/${name}"
+                fi
+                exit 0
+              fi
+              echo "Packing ${package}"
               if npm ci --prefer-offline --no-audit --no-fund --prefix "${package}" &&
                  npm run pack:plugin --prefix "${package}"; then
                 touch "dist/package-success/${name}"
@@ -170,7 +179,7 @@ jobs:
 
           catalog_tag="source-catalog"
           catalog_title="MgRead online plugin catalog"
-          catalog_notes="Static Node plugin repository. The catalog-v2.json and catalog.json files use different catalog schemas. Newly packed .mgplugin.js assets require a Runtime that supports the readable plugin-v2 file format."
+          catalog_notes="Static Node plugin repository. The catalog-v2.json and catalog.json files use different catalog schemas. Readable bundle and direct-source .mgplugin.js files require Runtime support for their format."
           catalog_assets=(release/catalog.json release/catalog-v2.json release/plugins/*.mgplugin.js)
           if gh release view "$catalog_tag" --repo "$REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$catalog_tag" "${catalog_assets[@]}" \

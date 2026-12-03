@@ -228,6 +228,53 @@ test("a retained v1 plugin upgrades to v2, exports the new bytes, and uninstalls
   }
 });
 
+test("an editable JS source installs and upgrades directly and retains its original file bytes", async (t) => {
+  const root = await temporaryDirectory(t, "mgread-editable-source-");
+  const { code } = await createSingleFileProject(join(root, "fixture"));
+  const id = "org.mgread.editable-source";
+  const icon = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  const artifact = join(root, "editable.mgplugin.js");
+  const writeSource = async (version, title, footer) => {
+    const metadata = {
+      id, version, displayName: title, sourceUrl: "https://fixture.example/", pluginApi: 1,
+      contentKinds: ["novel"], r18: true, icon: { mediaType: "image/png", encoding: "base64" },
+    };
+    const file = ["/* @mgread-source-v1", JSON.stringify(metadata, null, 2), "*/", code,
+      "/* @mgread-source-icon", footer, "*/", ""].join("\n").replaceAll("\n", "\r\n");
+    await writeFile(artifact, file);
+    return Buffer.from(file);
+  };
+  await writeSource("1.0.0", "Single file", Buffer.from("invalid icon").toString("base64"));
+  await assert.rejects(parsePluginSingleFile(artifact), PluginSingleFileError);
+  const previous = await writeSource("1.0.0", "Single file", icon.toString("base64"));
+  const parsed = await parsePluginSingleFile(artifact);
+  assert.equal(parsed.envelope.formatVersion, "source-v1");
+  assert.equal(parsed.descriptor.mgread.r18, true);
+  assert.deepEqual(parsed.icon.bytes, icon);
+  const dataRoot = join(root, "runtime-data");
+  const installer = new PluginInstaller(dataRoot);
+  await installer.installArtifact(artifact);
+
+  let manager = new PluginManager(dataRoot);
+  try {
+    await manager.initialize();
+    assert.equal((await manager.listInstalled())[0].activeVersion, "1.0.0");
+    assert.equal((await manager.listExportableArtifacts())[0].checksum, crc32(previous));
+    const current = await writeSource("1.0.1", "Edited single file", icon.toString("base64"));
+    await installer.installArtifact(artifact);
+    await manager.close();
+    manager = new PluginManager(dataRoot);
+    await manager.initialize();
+    assert.equal((await manager.listInstalled())[0].activeVersion, "1.0.1");
+    const retained = join(dataRoot, "plugin-archives", id, "1.0.1.mgplugin.js");
+    assert.deepEqual(await readFile(retained), current);
+    await manager.uninstall(id);
+    await assert.rejects(access(retained));
+  } finally {
+    await manager.close();
+  }
+});
+
 test("artifact transfer v2 lists both retained formats and rejects v1-shaped items", async (t) => {
   const root = await temporaryDirectory(t, "mgread-artifact-transfer-");
   const archive = Buffer.from("legacy archive bytes");

@@ -1,13 +1,15 @@
 /**
  * 数据源项目的纯 Node.js 单源/全源驱动。
  *
- * 职责：发现标准来源项目、使用当前 Node 工具链构建、加载 dist 并执行有界 live 链路，最后写紧凑报告。
+ * 职责：发现工程和直接导入的单文件来源，加载执行入口并运行有界 live 链路。
  */
 import { spawn } from 'node:child_process';
-import { access, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
-import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
+import { access, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { splitPluginSourceFile } from '../../mg_read_node_runtime/src/plugin-single-file-layout.ts';
 import { assertStandardSourceContract, loadSourcePackage } from './contract.js';
 import { SourceTestFailure, failureFromCause } from './diagnostics.js';
 import {
@@ -34,6 +36,8 @@ const testkitWebViewCapabilities = new Map([
 export function parseSourceTestArguments(arguments_, { cwd = process.cwd() } = {}) {
   let all = false;
   let source = null;
+  let sourceFile = null;
+  let searchQuery = null;
   let reportPath = null;
   let skipBuild = false;
   let repositoryRoot = resolve(cwd);
@@ -47,6 +51,10 @@ export function parseSourceTestArguments(arguments_, { cwd = process.cwd() } = {
       source = requireValue(arguments_, ++index, '--source');
     } else if (argument.startsWith('--source=')) {
       source = requireInlineValue(argument, '--source');
+    } else if (argument === '--source-file') {
+      sourceFile = resolve(cwd, requireValue(arguments_, ++index, '--source-file'));
+    } else if (argument === '--search-query') {
+      searchQuery = requireValue(arguments_, ++index, '--search-query');
     } else if (argument === '--report') {
       reportPath = resolve(cwd, requireValue(arguments_, ++index, '--report'));
     } else if (argument.startsWith('--report=')) {
@@ -59,13 +67,17 @@ export function parseSourceTestArguments(arguments_, { cwd = process.cwd() } = {
       throw new SourceTestFailure('source_cli_argument_unknown', 'cli.arguments', {});
     }
   }
-  if (all === (source !== null)) {
+  const selectors = [all, source !== null, sourceFile !== null].filter(Boolean);
+  if (selectors.length !== 1 || (searchQuery !== null && sourceFile === null)) {
     throw new SourceTestFailure('source_cli_selection_invalid', 'cli.arguments', {
       all,
       hasSource: source !== null,
     });
   }
-  return Object.freeze({ all, source, repositoryRoot, reportPath, skipBuild });
+  return Object.freeze({ all, source, repositoryRoot, reportPath, skipBuild,
+    ...(sourceFile === null ? {} : { sourceFile }),
+    ...(searchQuery === null ? {} : { searchQuery }),
+  });
 }
 
 export async function discoverSourceProjects(repositoryRoot) {
@@ -77,8 +89,14 @@ export async function discoverSourceProjects(repositoryRoot) {
     throw failureFromCause('source_projects_unavailable', 'projects.discover', error);
   }
   const projects = [];
-  for (const entry of entries.filter((item) => item.isDirectory()).sort((left, right) => left.name.localeCompare(right.name))) {
+  for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
     const root = join(sourcesRoot, entry.name);
+    if (entry.isFile() && entry.name.endsWith('.mgplugin.js')) {
+      const source = await readDirectSource(root).catch(() => null);
+      projects.push(directProject(root, source?.packageJson));
+      continue;
+    }
+    if (!entry.isDirectory()) continue;
     const packagePath = join(root, 'package.json');
     try {
       await access(packagePath);
@@ -99,8 +117,8 @@ export async function discoverSourceProjects(repositoryRoot) {
 
 export async function runSourceProjects(options) {
   const startedAt = new Date();
-  const available = await discoverSourceProjects(options.repositoryRoot);
-  const selected = options.all
+  const available = options.sourceFile === undefined ? await discoverSourceProjects(options.repositoryRoot) : [directProject(options.sourceFile)];
+  const selected = options.all || options.sourceFile !== undefined
     ? available
     : available.filter((project) =>
         project.directory === options.source
@@ -129,11 +147,40 @@ export async function runSourceProjects(options) {
   return report;
 }
 
+function directProject(file, packageJson = {}) {
+  return Object.freeze({
+    directory: basename(file, '.mgplugin.js'),
+    pluginId: packageJson.mgread?.id ?? null,
+    sourceFile: file,
+    packageJson,
+  });
+}
+
+async function readDirectSource(file) {
+  if (!file.endsWith('.mgplugin.js')) {
+    throw new SourceTestFailure('source_file_extension_invalid', 'projects.discover', {});
+  }
+  try {
+    return splitPluginSourceFile(await readFile(file));
+  } catch (error) {
+    throw failureFromCause('source_file_invalid', 'projects.discover', error);
+  }
+}
+
 async function runProject(project, options) {
   const started = Date.now();
   let harness;
+  let temporaryRoot;
+  const temporaryParent = resolve(tmpdir());
   try {
-    if (!options.skipBuild) await runBuild(project);
+    if (project.sourceFile !== undefined) {
+      const { packageJson, code } = await readDirectSource(project.sourceFile);
+      temporaryRoot = await mkdtemp(join(temporaryParent, 'mgread-source-file-'));
+      const main = join(temporaryRoot, packageJson.main);
+      await mkdir(dirname(main), { recursive: true });
+      await writeFile(main, code);
+      project = { ...directProject(project.sourceFile, packageJson), root: temporaryRoot };
+    } else if (!options.skipBuild) await runBuild(project);
     const mainPath = resolve(project.root, project.packageJson.main);
     await access(mainPath);
     const plugin = await import(`${pathToFileURL(mainPath).href}?source-test=${Date.now()}`);
@@ -214,7 +261,7 @@ async function runProject(project, options) {
     const searchQueries = buildSearchQueries({
       title: discoveryCandidate?.title,
       suggestionItems,
-      fallback: acceptance.searchQuery,
+      fallback: options.searchQuery ?? acceptance.searchQuery,
     });
     if (searchQueries.length === 0) throw new SourceTestFailure('source_search_query_missing', 'search', {});
     const flow = await withTimeout(
@@ -290,6 +337,9 @@ async function runProject(project, options) {
     });
   } finally {
     await harness?.cleanup().catch(() => {});
+    if (temporaryRoot !== undefined && dirname(resolve(temporaryRoot)) === temporaryParent) {
+      await rm(temporaryRoot, { recursive: true, force: true });
+    }
   }
 }
 

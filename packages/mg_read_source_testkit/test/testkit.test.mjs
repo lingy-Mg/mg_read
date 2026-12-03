@@ -189,6 +189,35 @@ test('reports a temporary WebView capability boundary as partial', async (t) => 
   assert.equal('failure' in report.sources[0], false);
 });
 
+test('checks a standalone JS source without a project or build script', async (t) => {
+  const repositoryRoot = await mkdtemp(join(tmpdir(), 'mgread-direct-source-cli-'));
+  t.after(() => rm(repositoryRoot, { force: true, recursive: true }));
+  const sourcesRoot = join(repositoryRoot, 'plugins', 'sources');
+  await mkdir(sourcesRoot, { recursive: true });
+  const file = join(sourcesRoot, 'fixture.mgplugin.js');
+  const metadata = { id: 'org.mgread.direct-fixture', version: '1.0.0', displayName: 'Fixture', pluginApi: 1,
+    sourceUrl: 'https://fixture.example/', contentKinds: ['novel'] };
+  await writeFile(file, `/* @mgread-source-v1\n${JSON.stringify(metadata)}\n*/\n
+    export function activate() {}
+    export function discover() {
+      const input = { type: 'searchInput', id: 'link', label: '链接', placeholder: 'URL', submitLabel: '读取' };
+      return { kind: 'document', document: { components: [{ type: 'section', children: [input] }] } };
+    }
+    export function search({ query }) { return { items: query === 'fixture' ? [{ id: 'novel:1' }] : [] }; }
+    export function getDetail({ id }) { return { id, title: 'fixture', contentKind: 'novel' }; }
+    export function getChapters() { return { items: [{ id: 'chapter:1' }] }; }
+    export function getContent({ chapterId }) { return { chapterId, contentKind: 'novel', text: 'fixture', pages: [] }; }
+  `);
+  const report = await runSourceProjects(parseSourceTestArguments(['--source-file', file, '--search-query', 'fixture'], {
+    cwd: repositoryRoot,
+  }));
+  assert.equal(report.sources[0].pluginId, metadata.id);
+  assert.equal(report.sources[0].summary?.chapterItems, 1);
+  const all = await runSourceProjects(parseSourceTestArguments(['--all'], { cwd: repositoryRoot }));
+  assert.equal(all.sources[0].pluginId, metadata.id);
+  assert.equal(all.sources[0].failure?.code, 'source_search_query_missing');
+});
+
 test('runtime-like fetch routes direct requests outside the configured fetch', async () => {
   const calls = [];
   const runtimeFetch = createRuntimeLikeFetch(

@@ -110,6 +110,8 @@ export declare function runReadingSourceFlow(options: {
 export interface SourceTestCliOptions {
   readonly all: boolean;
   readonly source: string | null;
+  readonly sourceFile?: string;
+  readonly searchQuery?: string;
   readonly repositoryRoot: string;
   readonly reportPath: string | null;
   readonly skipBuild: boolean;

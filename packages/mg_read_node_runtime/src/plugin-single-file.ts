@@ -2,7 +2,7 @@
  * `.mgplugin.js` 单文件 artifact 编解码器。
  *
  * 职责：
- * - 生成可读的 v2 单文件 ESM artifact，安装时也接受既有 v1。
+ * - 生成可读的 v2 单文件 ESM artifact，安装时也接受既有 v1 和可直接编辑的来源文件。
  * - 校验 artifact 容器、图标、摘要与大小边界，但绝不分析或执行插件代码。
  * - 将已验证 artifact 合成为标准无依赖 Node 项目输入。
  *
@@ -26,12 +26,15 @@ import {
   resolveInside,
 } from "./plugin-package.js";
 import {
+  assertPluginIconSignature,
   encodePluginSingleFileV2,
   MAX_PLUGIN_ICON_BYTES,
   MAX_PLUGIN_SINGLE_FILE_HEADER_BYTES,
   PLUGIN_SINGLE_FILE_PREFIX,
+  PLUGIN_SOURCE_FILE_MARKER,
   PluginSingleFileError,
   splitPluginSingleFileV2,
+  splitPluginSourceFile,
 } from "./plugin-single-file-layout.js";
 import { supportedPluginNodeRange } from "./runtime-version.js";
 
@@ -52,6 +55,7 @@ export interface SingleFilePluginDescriptor {
     readonly id: string;
     readonly packageMode: "single-file";
     readonly pluginApi: typeof pluginApiVersion;
+    readonly r18?: boolean;
     readonly schemaVersion: typeof pluginPackageSchemaVersion;
     readonly sourceUrl?: string;
     readonly sourceState?: PluginPackageDescriptor["sourceState"];
@@ -73,7 +77,7 @@ export interface SingleFilePluginEnvelope {
   readonly codeBytes: number;
   readonly codeSha256: string;
   readonly descriptor: SingleFilePluginDescriptor;
-  readonly formatVersion: 1 | 2;
+  readonly formatVersion: 1 | 2 | "source-v1";
   readonly icon?: SingleFilePluginIcon;
 }
 
@@ -113,7 +117,37 @@ export async function createPluginSingleFile(
   await writeFile(targetFile, artifact, { flag: "wx", mode: 0o444 });
 }
 
-/** Parses and authenticates a `.mgplugin.js` without importing or evaluating it. */
+function parseSourceFile(artifact: Buffer): ParsedSingleFilePlugin {
+  const { packageJson, code, icon } = splitPluginSourceFile(artifact);
+  let project: PluginPackageDescriptor;
+  try {
+    project = parsePluginPackageDescriptor(packageJson, ".");
+  } catch {
+    throw new PluginSingleFileError("plugin_artifact_invalid");
+  }
+  const standard = descriptorForEnvelope(project, project.version);
+  const descriptor = project.r18 === undefined ? standard : Object.freeze({
+    ...standard,
+    mgread: Object.freeze({ ...standard.mgread, r18: project.r18 }),
+  });
+  const envelope: SingleFilePluginEnvelope = Object.freeze({
+    formatVersion: "source-v1",
+    descriptor,
+    codeBytes: code.byteLength,
+    codeSha256: sha256(code),
+    ...(icon === undefined ? {} : { icon: Object.freeze({
+      bytes: icon.bytes.byteLength,
+      mediaType: icon.mediaType,
+      data: icon.bytes.toString("base64"),
+      sha256: sha256(icon.bytes),
+    }) }),
+  });
+  return Object.freeze({ code: Buffer.from(code), descriptor, envelope,
+    ...(icon === undefined ? {} : { icon: Object.freeze({ bytes: icon.bytes, mediaType: icon.mediaType }) }),
+  });
+}
+
+/** Parses a `.mgplugin.js` and verifies declared hashes without executing it. */
 export async function parsePluginSingleFile(artifactFile: string): Promise<ParsedSingleFilePlugin> {
   const metadata = await stat(artifactFile).catch(() => {
     throw new PluginSingleFileError("plugin_artifact_invalid");
@@ -125,6 +159,9 @@ export async function parsePluginSingleFile(artifactFile: string): Promise<Parse
   const artifact = await readFile(artifactFile);
   if (artifact.byteLength > MAX_PLUGIN_ARTIFACT_BYTES) {
     throw new PluginSingleFileError("plugin_artifact_limit_exceeded");
+  }
+  if (artifact.toString("utf8", 0, PLUGIN_SOURCE_FILE_MARKER.length) === PLUGIN_SOURCE_FILE_MARKER) {
+    return parseSourceFile(artifact);
   }
   const current = artifact.toString("utf8", 0, PLUGIN_SINGLE_FILE_PREFIX.length) === PLUGIN_SINGLE_FILE_PREFIX;
   const { header, code, iconData } = current ? splitPluginSingleFileV2(artifact) : splitLegacyPluginSingleFile(artifact);
@@ -290,7 +327,7 @@ function decodeIcon(icon: SingleFilePluginIcon): ParsedSingleFilePlugin["icon"] 
   if (bytes.toString("base64") !== icon.data || bytes.byteLength !== icon.bytes || sha256(bytes) !== icon.sha256) {
     throw new PluginSingleFileError("plugin_artifact_invalid");
   }
-  assertIconSignature(bytes, icon.mediaType);
+  assertPluginIconSignature(bytes, icon.mediaType);
   return Object.freeze({ bytes, mediaType: icon.mediaType });
 }
 
@@ -300,7 +337,7 @@ async function readIcon(projectRoot: string, relativePath: string): Promise<Sing
     throw new PluginSingleFileError("plugin_artifact_limit_exceeded");
   }
   const mediaType = mediaTypeForIcon(relativePath);
-  assertIconSignature(bytes, mediaType);
+  assertPluginIconSignature(bytes, mediaType);
   return Object.freeze({
     bytes: bytes.byteLength,
     data: bytes.toString("base64"),
@@ -331,16 +368,6 @@ function mediaTypeForIcon(path: string): SingleFilePluginIcon["mediaType"] {
     case ".webp": return "image/webp";
     default: throw new PluginSingleFileError("plugin_artifact_invalid");
   }
-}
-
-function assertIconSignature(bytes: Buffer, mediaType: SingleFilePluginIcon["mediaType"]): void {
-  const valid = mediaType === "image/png"
-    ? bytes.byteLength >= 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
-    : mediaType === "image/jpeg"
-      ? bytes.byteLength >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
-      : bytes.byteLength >= 12 && bytes.subarray(0, 4).toString("ascii") === "RIFF" &&
-        bytes.subarray(8, 12).toString("ascii") === "WEBP";
-  if (!valid) throw new PluginSingleFileError("plugin_artifact_invalid");
 }
 
 function sha256(bytes: Uint8Array): string {

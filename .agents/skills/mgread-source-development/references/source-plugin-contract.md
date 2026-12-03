@@ -3,8 +3,7 @@
 ## 适用范围
 
 用于新建来源、修改单个来源能力，或处理项目结构、缓存、资源代理、artifact、安装和开发加载。先读取
-`plugins/sources/AGENTS.md`、目标来源的 `package.json`、入口、直接测试和一个最接近的真实来源；仓库不维护
-空白官方模板。
+`plugins/sources/AGENTS.md`、目标来源的源码头或 `package.json`、直接测试和一个最接近的真实来源。
 
 事实入口：
 
@@ -17,7 +16,8 @@
 
 ## 实现边界
 
-- Node 来源是兼容固定后端版本的 ESM 项目，`package.json.mgread` 是其唯一 MgRead 元数据。
+- Node 来源使用兼容固定后端版本的 ESM。单文件直接开发时以 `@mgread-source-v1` 文件头为元数据；工程开发时以
+  `package.json.mgread` 和包版本为准。
 - 在 `.ts`/`.mts` 中从 `@mgread/source-api` 使用 `import type`；来源可以声明自己的内容结果类型，但不能复制
   `MgReadPluginContext`、`PluginWebViewPage`、`PluginWebViewApi` 或其字段子集。
 - 模块导入不得访问未注入 Context；`activate(ctx)` 只保存公开上下文，不创建 Worker、子进程、native addon、
@@ -40,9 +40,17 @@
 
 ## Artifact 与开发生命周期
 
-- Node 数据源代码强制构建为单个兼容固定后端版本的 ESM JS。`single-file` 发布 `.mgplugin.js`；`archive` 发布 `.mgplugin`
+- **简单来源**直接创建并维护 `名称.mgplugin.js`，可参考真实实现 `plugins/examples/bilibili-audio.mgplugin.js`。
+  首行写 `/* @mgread-source-v1`，随后写 JSON，单独一行 `*/` 结束元数据，下面是标准 ESM 导出。
+  元数据填写 `id`、`displayName`、插件 `version`、`pluginApi`（当前为 1）、`sourceUrl` 和 `contentKinds`，
+  按需填写 `description`、`r18`、维护状态和 `icon`。图标声明形如 `"icon": { "mediaType": "image/png", "encoding": "base64" }`，
+  数据放在最后的 `/* @mgread-source-icon` 注释里，支持 PNG、JPEG、WebP，解码后最多 256 KiB。
+  文件可直接导入、导出和分享。保持插件 ID 稳定，发布修改时升插件版本。使用 Node 内置模块、公开宿主能力和文件内的逻辑。
+  纳入仓库发布时把单文件放到 `plugins/sources` 根目录，合集和在线目录直接使用该文件。
+- **复杂来源**可用完整 JS 项目拆分模块、管理依赖、组织测试，然后把执行代码构建为一个兼容固定后端版本的 ESM JS。
+  `single-file` 发布 `.mgplugin.js`；`archive` 发布 `.mgplugin`
   压缩包，内部同样是单个 JS 入口及元数据、图标。压缩包没有 npm 依赖恢复语义。
-- 新 `.mgplugin.js` 的 `@mgread-plugin-v2` 注释头使用可读 JSON，随后是 ESM 代码，可选 Base64 图标位于
+- 工程打出的 `.mgplugin.js` 使用 `@mgread-plugin-v2` 可读 JSON 注释头，随后是 ESM 代码，可选 Base64 图标位于
   末尾的 `@mgread-plugin-icon` 注释。Runtime 按文件头选择解析器，仍可读取 v1。格式版本独立于插件版本和 Source API。
   共用布局在 `packages/mg_read_node_runtime/src/plugin-single-file-layout.ts`，不要在来源中复制编码器。
 - 独立原生模式的 C ABI 由 `packages/mg_read_native_runtime/abi` 定义，`engine=native` 归档包含
@@ -53,7 +61,7 @@
 - 产物不得包含源码、lock、本地依赖目录或 `node_modules`；descriptor、图标、大小、SHA-256 和包内容必须可复核。
 - 不新增引用扫描、动态 import 检查、依赖白名单扫描或自定义 loader。打包要求由构建配置落实，
   导入、安装、导出、同步、删除不下载、恢复、管理或统计 npm 依赖。
-- Windows 开发根只在静默窗口后执行来源声明的 `npm run build`，不加载 TypeScript、不启动 watch、也不自动
+- Windows 的工程开发加载在静默窗口后执行来源声明的 `npm run build`，不加载 TypeScript、不启动 watch、也不自动
   安装依赖。generation 只加载打包后的单个 JS，不复制或链接项目依赖目录。候选 build 与 activate
   都成功后才替换 generation；失败保留旧版本。
 - Runtime 启动优先建立已校验元数据快照，来源代码在首次能力调用或传输时单飞加载。诊断来源数量与启动性能时
@@ -65,6 +73,8 @@ wire/Facade/Flutter 宿主中真实受影响的边界、直接测试和一个参
 
 ## 完成条件
 
-使用固定 Node/npm 运行来源声明的 typecheck、fixture/离线测试和 `verify`；请求、选择器、分页或解析变化才加
-`test:live`。构建声明的 artifact 并验证确定性和包内容；安装语义变化时使用临时 Runtime 数据根做冷安装与
-激活。最后按 [source-testing-workflow.md](source-testing-workflow.md)执行适用的 Node/App CLI 验收。
+- 单文件直接开发用固定 Node 执行 `node --check <名称.mgplugin.js>`，按需运行直接测试，再用同一个文件导入。
+  快速检查使用 `mgread-source-test.mjs --source-file <名称.mgplugin.js>`，可加 `--search-query <真实可搜的关键词>`。
+- 完整项目用固定 Node/npm 运行来源声明的 typecheck、fixture/离线测试和 `verify`，构建 artifact 并验证确定性和包内容。
+  请求、选择器、分页或解析变化才加 `test:live`。安装语义变化时使用临时 Runtime 数据根做冷安装与激活。
+- 按 [source-testing-workflow.md](source-testing-workflow.md)执行适用的 Node/App CLI 验收。

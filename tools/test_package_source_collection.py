@@ -61,6 +61,26 @@ class PackageSourceCollectionTests(unittest.TestCase):
                 self.assertEqual(entry["sha256"], hashlib.sha256(data).hexdigest())
                 self.assertEqual(entry["format"], "singleFile")
 
+    def test_direct_source_is_published_verbatim_alongside_a_bundled_project(self):
+        source = self.sources / "small.mgplugin.js"
+        metadata = {"id": "org.mgread.small", "version": "2.0.0", "displayName": "小来源", "pluginApi": 1,
+                    "sourceUrl": "https://fixture.example/", "contentKinds": ["novel"], "r18": True}
+        payload = ("/* @mgread-source-v1\r\n" + json.dumps(metadata, ensure_ascii=False)
+                   + "\r\n*/\r\nexport function activate() {}\r\n").encode("utf-8")
+        source.write_bytes(payload)
+        self.add_plugin("big", "org.mgread.big", payload=b"/* @mgread-plugin-v2\n{}\n*/\n\nexport {};")
+        self.assertEqual([path.name for path, _ in pack.eligible_packages(self.sources)], ["big", source.name])
+        output = self.root / "mixed.mgplugins"
+        pack.build_collection(self.sources, output)
+        with zipfile.ZipFile(output) as archive:
+            self.assertEqual(archive.read("plugins/org.mgread.small-2.0.0.mgplugin.js"), payload)
+        online = self.root / "online"
+        entries = pack.build_online_catalog(self.sources, online, "https://fixture.example/sources",
+                                            include_names={source.name})
+        self.assertEqual([entry["id"] for entry in entries], [metadata["id"]])
+        self.assertIs(entries[0]["r18"], True)
+        self.assertEqual((online / "plugins/org.mgread.small.mgplugin.js").read_bytes(), payload)
+
     def test_missing_or_modified_source_artifact_is_rejected_or_rehashed(self):
         project = self.add_plugin("alpha", "org.mgread.alpha")
         artifact = project / "artifacts/org.mgread.alpha-1.2.3.mgplugin.js"
