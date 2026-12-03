@@ -10,6 +10,8 @@
 ///
 library;
 
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -45,6 +47,8 @@ void main() {
     expect(find.byKey(const Key('about-action-privacy')), findsOneWidget);
     expect(find.byKey(const Key('about-action-licenses')), findsOneWidget);
     expect(find.byKey(const Key('about-action-contact')), findsOneWidget);
+    expect(find.byKey(const Key('about-action-app-data')), findsNothing);
+    expect(find.byKey(const Key('about-action-runtime-data')), findsNothing);
     expect(find.text('版本 9.8.7'), findsOneWidget);
     expect(find.text('GitHub 仓库'), findsOneWidget);
     expect(find.text(githubRepositoryUrl), findsOneWidget);
@@ -56,6 +60,43 @@ void main() {
 
     await tester.tap(find.byKey(const Key('about-action-agreement')));
     expect(requestedItems, <String>['agreement']);
+  });
+
+  testWidgets('about opens each available data directory', (WidgetTester tester) async {
+    const launcherChannel = MethodChannel('plugins.flutter.io/url_launcher');
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(launcherChannel, (call) async {
+      calls.add(call);
+      return true;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(launcherChannel, null));
+    await _setViewport(tester);
+    final directory = Directory.fromUri(Directory.systemTemp.uri.resolve('MgRead 示例/'));
+    var runtimeOpens = 0;
+    await tester.pumpWidget(
+      _host(
+        AboutPage(
+          appVersion: '9.8.7',
+          onBackRequested: _noop,
+          onDestinationRequested: (_) {},
+          resolveAppDataDirectory: () async => directory,
+          onOpenRuntimeDataDirectory: () async {
+            runtimeOpens++;
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('打开应用数据目录'));
+    await tester.pumpAndSettle();
+    expect(calls.single.method, 'launch');
+    expect(calls.single.arguments, containsPair('url', directory.uri.toString()));
+
+    await tester.tap(find.text('打开 Runtime 数据目录'));
+    await tester.pumpAndSettle();
+    expect(runtimeOpens, 1);
+    expect(calls, hasLength(1));
   });
 
   for (final outcome in <String>['success', 'unavailable', 'error']) {

@@ -3,6 +3,7 @@
 /// 职责：
 /// - 展示应用信息和可继续进入的关于条目。
 /// - 展示 GitHub 仓库地址，点击后交给系统外部浏览器打开。
+/// - 在宿主提供目录打开能力时，将应用和 Runtime 数据目录交给系统文件管理器。
 /// - 复用设置子页面的固定标题栏与内容宽度。
 ///
 /// 注意：
@@ -10,6 +11,8 @@
 /// - 浏览器调用不持有页面状态；异步返回后先确认页面仍挂载。
 ///
 library;
+
+import 'dart:io';
 
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
@@ -30,6 +33,8 @@ class AboutPage extends StatelessWidget {
     required this.onDestinationRequested,
     required this.appVersion,
     this.onItemRequested,
+    this.resolveAppDataDirectory,
+    this.onOpenRuntimeDataDirectory,
     this.onCheckForUpdate,
     this.onInstallUpdate,
     super.key,
@@ -39,6 +44,8 @@ class AboutPage extends StatelessWidget {
   final ValueChanged<AppNavigationDestination> onDestinationRequested;
   final String appVersion;
   final ValueChanged<String>? onItemRequested;
+  final Future<Directory> Function()? resolveAppDataDirectory;
+  final Future<void> Function()? onOpenRuntimeDataDirectory;
   final Future<UpdateCheckResult<GitHubApkRelease>> Function()? onCheckForUpdate;
   final Future<void> Function(GitHubApkRelease release)? onInstallUpdate;
 
@@ -46,6 +53,7 @@ class AboutPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final AppThemeTokens tokens = AppThemeTokens.of(context);
+    final resolveDirectory = resolveAppDataDirectory;
     return MotionScaffold(
       body: SafeArea(
         bottom: false,
@@ -99,6 +107,8 @@ class AboutPage extends StatelessWidget {
                       child: _AboutSettingsCard(
                         onCheckForUpdate: onCheckForUpdate,
                         onInstallUpdate: onInstallUpdate,
+                        onOpenAppDataDirectory: resolveDirectory == null ? null : () => _openAppDataDirectory(resolveDirectory),
+                        onOpenRuntimeDataDirectory: onOpenRuntimeDataDirectory,
                         onItemPressed: (String itemId) {
                           final callback = onItemRequested;
                           if (callback != null) {
@@ -162,6 +172,13 @@ class AboutPage extends StatelessWidget {
     );
   }
 
+  Future<void> _openAppDataDirectory(Future<Directory> Function() resolveDirectory) async {
+    final directory = await resolveDirectory();
+    if (!await launchUrl(directory.uri, mode: LaunchMode.externalApplication)) {
+      throw StateError('Application data directory could not be opened.');
+    }
+  }
+
   void _showUnavailable(BuildContext context) {
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     messenger
@@ -218,11 +235,19 @@ class _AboutAppIcon extends StatelessWidget {
 }
 
 class _AboutSettingsCard extends StatefulWidget {
-  const _AboutSettingsCard({required this.onItemPressed, this.onCheckForUpdate, this.onInstallUpdate});
+  const _AboutSettingsCard({
+    required this.onItemPressed,
+    this.onCheckForUpdate,
+    this.onInstallUpdate,
+    this.onOpenAppDataDirectory,
+    this.onOpenRuntimeDataDirectory,
+  });
 
   final ValueChanged<String> onItemPressed;
   final Future<UpdateCheckResult<GitHubApkRelease>> Function()? onCheckForUpdate;
   final Future<void> Function(GitHubApkRelease release)? onInstallUpdate;
+  final Future<void> Function()? onOpenAppDataDirectory;
+  final Future<void> Function()? onOpenRuntimeDataDirectory;
 
   @override
   State<_AboutSettingsCard> createState() => _AboutSettingsCardState();
@@ -270,11 +295,22 @@ class _AboutSettingsCardState extends State<_AboutSettingsCard> {
       ..showMotionSnackBar(context, SnackBar(content: Text(message)));
   }
 
+  Future<void> _openDirectory(Future<void> Function()? open, String failureMessage) async {
+    try {
+      await open?.call();
+    } on Object {
+      if (mounted) _showMessage(failureMessage);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final AppThemeTokens tokens = AppThemeTokens.of(context);
     final List<_AboutItem> items = <_AboutItem>[
       const _AboutItem(id: 'update', title: '检查更新', icon: Icons.system_update_alt_rounded),
+      if (widget.onOpenAppDataDirectory != null) const _AboutItem(id: 'app-data', title: '打开应用数据目录', icon: Icons.folder_open_outlined),
+      if (widget.onOpenRuntimeDataDirectory != null)
+        const _AboutItem(id: 'runtime-data', title: '打开 Runtime 数据目录', icon: Icons.folder_open_outlined),
       const _AboutItem(id: 'agreement', title: '用户协议', icon: Icons.description_outlined),
       const _AboutItem(id: 'privacy', title: '隐私政策', icon: Icons.shield_outlined),
       const _AboutItem(id: 'licenses', title: '开源许可', icon: Icons.code_rounded),
@@ -294,13 +330,17 @@ class _AboutSettingsCardState extends State<_AboutSettingsCard> {
           borderRadius: AppRadii.detailCard,
           child: Column(
             children: List<Widget>.generate(items.length, (int index) {
+              final item = items[index];
               return _AboutSettingsRow(
-                item: items[index],
+                item: item,
                 showDivider: index < items.length - 1,
-                onPressed: items[index].id == 'update'
-                    ? (_checkingForUpdate ? null : _checkForUpdate)
-                    : () => widget.onItemPressed(items[index].id),
-                trailing: items[index].id == 'update' && _checkingForUpdate
+                onPressed: switch (item.id) {
+                  'update' => _checkingForUpdate ? null : _checkForUpdate,
+                  'app-data' => () => _openDirectory(widget.onOpenAppDataDirectory, '无法打开应用数据目录。'),
+                  'runtime-data' => () => _openDirectory(widget.onOpenRuntimeDataDirectory, '无法打开 Runtime 数据目录。'),
+                  _ => () => widget.onItemPressed(item.id),
+                },
+                trailing: item.id == 'update' && _checkingForUpdate
                     ? const SizedBox(width: 18, height: 18, child: MotionCircularProgressIndicator(strokeWidth: 2))
                     : null,
               );

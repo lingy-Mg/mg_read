@@ -131,7 +131,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(AboutPage), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('about-action-privacy')));
+    final privacy = find.byKey(const Key('about-action-privacy'));
+    await tester.ensureVisible(privacy);
+    await tester.pumpAndSettle();
+    await tester.tap(privacy);
     await tester.pumpAndSettle();
     expect(find.byType(AboutDocumentPage), findsOneWidget);
     expect(find.text('隐私政策'), findsOneWidget);
@@ -139,7 +142,10 @@ void main() {
 
     await tester.tap(find.byKey(const Key('profile-detail-back')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('about-action-licenses')));
+    final licenses = find.byKey(const Key('about-action-licenses'));
+    await tester.ensureVisible(licenses);
+    await tester.pumpAndSettle();
+    await tester.tap(licenses);
     await tester.pumpAndSettle();
     expect(find.byType(OpenSourceLicensesPage), findsOneWidget);
     expect(find.text('功能建设中'), findsNothing);

@@ -15,11 +15,13 @@ import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:mg_read/features/local_import/presentation/local_import_page.dart';
 import 'package:mg_read/features/local_import/presentation/local_document_detail_page.dart';
 import 'dart:async';
+import 'dart:io';
 import 'app_navigation_activity.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:path_provider/path_provider.dart';
 
 import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/app/app_source_launch_callbacks.dart';
@@ -45,6 +47,7 @@ import 'package:mg_read/features/lan_sync/presentation/lan_sync_page.dart';
 import 'package:mg_read/features/tv_companion/presentation/companion_page.dart';
 
 import 'package:mg_read/features/plugins/presentation/plugin_runtime_status_page.dart';
+import 'package:mg_read/features/plugins/application/plugin_runtime_connection.dart';
 import 'package:mg_read/features/plugins/presentation/plugin_runtime_health_page.dart';
 import 'package:mg_read/features/plugins/presentation/plugin_runtime_source_detail_page.dart';
 import 'package:mg_read/features/plugins/presentation/source_verification_page.dart';
@@ -411,6 +414,7 @@ class AboutRoute extends GoRouteData with $AboutRoute {
 
   @override
   Widget build(BuildContext context, GoRouterState state) {
+    final canOpenDataDirectories = Platform.isWindows || Platform.isMacOS;
     return Consumer(
       builder: (BuildContext context, WidgetRef ref, Widget? child) => AboutPage(
         appVersion: ref.watch(appVersionProvider).asData?.value ?? unavailableAppVersion,
@@ -421,6 +425,8 @@ class AboutRoute extends GoRouteData with $AboutRoute {
         onItemRequested: (String itemId) {
           AboutItemRoute(itemId: itemId).push(context);
         },
+        resolveAppDataDirectory: canOpenDataDirectories ? getApplicationSupportDirectory : null,
+        onOpenRuntimeDataDirectory: canOpenDataDirectories ? () => ref.read(pluginRuntimePrivateDirectoryProvider.notifier).open() : null,
         onCheckForUpdate: () => ref.read(githubApkUpdateCoordinatorProvider).checkForUpdate(force: true),
         onInstallUpdate: (GitHubApkRelease release) => showGitHubApkUpdateInstallProgress(
           context,
