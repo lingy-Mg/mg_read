@@ -1,4 +1,5 @@
 /** Deterministic single-file artifact smoke; no network access. */
+import { splitPluginSingleFileV2 } from '../../../../packages/mg_read_node_runtime/src/plugin-single-file-layout.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -13,12 +14,7 @@ test('builds a deterministic, hashed, self-contained single-file artifact', asyn
   assert.equal(first.format, 'singleFile');
   assert.equal(first.fileName, `${packageJson.mgread.id}-${packageJson.version}.mgplugin.js`);
   assert.deepEqual(first.bytes, second.bytes);
-  const newline = first.bytes.indexOf(10);
-  const prefix = '// @mgread-plugin-v1 ';
-  const line = first.bytes.subarray(0, newline).toString('utf8');
-  assert.ok(line.startsWith(prefix));
-  const envelope = JSON.parse(Buffer.from(line.slice(prefix.length), 'base64url').toString('utf8'));
-  const code = first.bytes.subarray(newline + 1);
+  const { header: envelope, code } = splitPluginSingleFileV2(first.bytes);
   assert.equal(envelope.descriptor.mgread.id, 'org.mgread.elkoparts-net');
   assert.equal(envelope.descriptor.mgread.packageMode, 'single-file');
   assert.equal(envelope.codeBytes, code.length);

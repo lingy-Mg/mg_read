@@ -26,6 +26,7 @@ MAX_TOTAL_BYTES = 512 * 1024 * 1024
 MAX_ARCHIVE_BYTES = 512 * 1024 * 1024
 MAX_MANIFEST_BYTES = 1024 * 1024
 MAX_PLUGINS = 256
+SINGLE_FILE_PREFIXES = (b"/* @mgread-plugin-v2\n", b"// @mgread-plugin-v1 ")
 ZIP_TIME = (2020, 1, 1, 0, 0, 0)
 SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 SAFE_VERSION = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
@@ -189,7 +190,7 @@ def build_online_catalog(sources: Path, output_dir: Path, release_base_url: str,
         if artifact_dir.resolve() not in artifact.resolve().parents:
             raise ValueError(f"Artifact path escapes its source directory: {artifact}")
         data = artifact.read_bytes()
-        if not data.startswith(b"// @mgread-plugin-v1 "):
+        if not data.startswith(SINGLE_FILE_PREFIXES):
             raise ValueError(f"Artifact is missing the MgRead online plugin tag: {artifact}")
         if not data or len(data) > MAX_PLUGIN_BYTES:
             raise ValueError(f"Artifact is empty or exceeds 32 MiB: {artifact}")

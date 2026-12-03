@@ -2,13 +2,13 @@
  * `.mgplugin.js` 单文件 artifact 编解码器。
  *
  * 职责：
- * - 生成和解析带规范化元数据头的单文件 ESM artifact。
+ * - 生成可读的 v2 单文件 ESM artifact，安装时也接受既有 v1。
  * - 校验 artifact 容器、图标、摘要与大小边界，但绝不分析或执行插件代码。
  * - 将已验证 artifact 合成为标准无依赖 Node 项目输入。
  *
  * 注意：
  * - 单文件代码的运行时依赖由实际 Node 启动处理，不在安装阶段静态扫描。
- * - canonical JSON 的键递归排序，header 必须逐字节匹配该规范形式。
+ * - v1 头保留原有的 canonical JSON 校验，v2 以 UTF-8 JSON 及独立图标注释承载元数据。
  *
  */
 import { contentLimits } from './content-limits.js';
@@ -25,25 +25,21 @@ import {
   readPluginProject,
   resolveInside,
 } from "./plugin-package.js";
+import {
+  encodePluginSingleFileV2,
+  MAX_PLUGIN_ICON_BYTES,
+  MAX_PLUGIN_SINGLE_FILE_HEADER_BYTES,
+  PLUGIN_SINGLE_FILE_PREFIX,
+  PluginSingleFileError,
+  splitPluginSingleFileV2,
+} from "./plugin-single-file-layout.js";
 import { supportedPluginNodeRange } from "./runtime-version.js";
 
 export const MAX_PLUGIN_ARTIFACT_BYTES = contentLimits.pluginArtifactBytes;
-export const MAX_PLUGIN_SINGLE_FILE_HEADER_BYTES = 512 * 1024;
-export const MAX_PLUGIN_ICON_BYTES = 256 * 1024;
-export const PLUGIN_SINGLE_FILE_PREFIX = "// @mgread-plugin-v1 ";
+export { MAX_PLUGIN_ICON_BYTES, MAX_PLUGIN_SINGLE_FILE_HEADER_BYTES, PLUGIN_SINGLE_FILE_PREFIX, PluginSingleFileError };
+const legacyPrefix = "// @mgread-plugin-v1 ";
 
 export type PluginArtifactFormat = "archive" | "singleFile";
-
-export class PluginSingleFileError extends Error {
-  constructor(
-    readonly code:
-      | "plugin_artifact_invalid"
-      | "plugin_artifact_limit_exceeded",
-  ) {
-    super("The MgRead single-file plugin artifact is invalid or unsupported.");
-    this.name = "PluginSingleFileError";
-  }
-}
 
 export interface SingleFilePluginDescriptor {
   readonly engines: { readonly node: string };
@@ -77,7 +73,7 @@ export interface SingleFilePluginEnvelope {
   readonly codeBytes: number;
   readonly codeSha256: string;
   readonly descriptor: SingleFilePluginDescriptor;
-  readonly formatVersion: 1;
+  readonly formatVersion: 1 | 2;
   readonly icon?: SingleFilePluginIcon;
 }
 
@@ -109,24 +105,12 @@ export async function createPluginSingleFile(
   const icon = project.descriptor.icon === undefined
     ? undefined
     : await readIcon(projectRoot, project.descriptor.icon);
-  const envelope = Object.freeze({
-    codeBytes: code.byteLength,
-    codeSha256: sha256(code),
-    descriptor,
-    formatVersion: 1,
-    ...(icon === undefined ? {} : { icon: icon.envelope }),
-  } satisfies SingleFilePluginEnvelope);
-  const headerJson = canonicalJson(envelope);
-  const header = Buffer.from(
-    `${PLUGIN_SINGLE_FILE_PREFIX}${Buffer.from(headerJson, "utf8").toString("base64url")}\n`,
-    "utf8",
-  );
-  if (header.byteLength > MAX_PLUGIN_SINGLE_FILE_HEADER_BYTES ||
-      header.byteLength + code.byteLength > MAX_PLUGIN_ARTIFACT_BYTES) {
+  const artifact = encodePluginSingleFileV2(code, descriptor, icon);
+  if (artifact.byteLength > MAX_PLUGIN_ARTIFACT_BYTES) {
     throw new PluginSingleFileError("plugin_artifact_limit_exceeded");
   }
   await mkdir(dirname(resolve(targetFile)), { recursive: true });
-  await writeFile(targetFile, Buffer.concat([header, code]), { flag: "wx", mode: 0o444 });
+  await writeFile(targetFile, artifact, { flag: "wx", mode: 0o444 });
 }
 
 /** Parses and authenticates a `.mgplugin.js` without importing or evaluating it. */
@@ -135,31 +119,16 @@ export async function parsePluginSingleFile(artifactFile: string): Promise<Parse
     throw new PluginSingleFileError("plugin_artifact_invalid");
   });
   if (!metadata.isFile()) throw new PluginSingleFileError("plugin_artifact_invalid");
-  if (metadata.size <= PLUGIN_SINGLE_FILE_PREFIX.length || metadata.size > MAX_PLUGIN_ARTIFACT_BYTES) {
+  if (metadata.size <= legacyPrefix.length || metadata.size > MAX_PLUGIN_ARTIFACT_BYTES) {
     throw new PluginSingleFileError("plugin_artifact_limit_exceeded");
   }
   const artifact = await readFile(artifactFile);
-  const newline = artifact.indexOf(0x0a);
-  if (newline < 0 || newline + 1 > MAX_PLUGIN_SINGLE_FILE_HEADER_BYTES) {
+  if (artifact.byteLength > MAX_PLUGIN_ARTIFACT_BYTES) {
     throw new PluginSingleFileError("plugin_artifact_limit_exceeded");
   }
-  const header = artifact.subarray(0, newline + 1).toString("utf8");
-  if (!header.startsWith(PLUGIN_SINGLE_FILE_PREFIX) || header.endsWith("\r\n")) {
-    throw new PluginSingleFileError("plugin_artifact_invalid");
-  }
-  const encoded = header.slice(PLUGIN_SINGLE_FILE_PREFIX.length, -1);
-  if (!/^[A-Za-z0-9_-]+$/.test(encoded)) throw new PluginSingleFileError("plugin_artifact_invalid");
-  let raw: unknown;
-  try {
-    const jsonBytes = Buffer.from(encoded, "base64url");
-    if (jsonBytes.toString("base64url") !== encoded) throw new Error("non-canonical base64url");
-    raw = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(jsonBytes)) as unknown;
-    if (canonicalJson(raw) !== jsonBytes.toString("utf8")) throw new Error("non-canonical JSON");
-  } catch {
-    throw new PluginSingleFileError("plugin_artifact_invalid");
-  }
-  const envelope = parseEnvelope(raw);
-  const code = artifact.subarray(newline + 1);
+  const current = artifact.toString("utf8", 0, PLUGIN_SINGLE_FILE_PREFIX.length) === PLUGIN_SINGLE_FILE_PREFIX;
+  const { header, code, iconData } = current ? splitPluginSingleFileV2(artifact) : splitLegacyPluginSingleFile(artifact);
+  const envelope = parseEnvelope(header, current ? 2 : 1, iconData);
   if (code.byteLength !== envelope.codeBytes || sha256(code) !== envelope.codeSha256) {
     throw new PluginSingleFileError("plugin_artifact_invalid");
   }
@@ -170,6 +139,33 @@ export async function parsePluginSingleFile(artifactFile: string): Promise<Parse
     envelope,
     ...(icon === undefined ? {} : { icon }),
   });
+}
+
+function splitLegacyPluginSingleFile(artifact: Buffer): {
+  readonly header: unknown;
+  readonly code: Buffer;
+  readonly iconData?: never;
+} {
+  const newline = artifact.indexOf(0x0a);
+  if (newline < 0 || newline + 1 > MAX_PLUGIN_SINGLE_FILE_HEADER_BYTES) {
+    throw new PluginSingleFileError("plugin_artifact_limit_exceeded");
+  }
+  const header = artifact.subarray(0, newline + 1).toString("utf8");
+  if (!header.startsWith(legacyPrefix) || header.endsWith("\r\n")) {
+    throw new PluginSingleFileError("plugin_artifact_invalid");
+  }
+  const encoded = header.slice(legacyPrefix.length, -1);
+  if (!/^[A-Za-z0-9_-]+$/.test(encoded)) throw new PluginSingleFileError("plugin_artifact_invalid");
+  let raw: unknown;
+  try {
+    const jsonBytes = Buffer.from(encoded, "base64url");
+    if (jsonBytes.toString("base64url") !== encoded) throw new Error("non-canonical base64url");
+    raw = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(jsonBytes)) as unknown;
+    if (canonicalJson(raw) !== jsonBytes.toString("utf8")) throw new Error("non-canonical JSON");
+  } catch {
+    throw new PluginSingleFileError("plugin_artifact_invalid");
+  }
+  return { header: raw, code: artifact.subarray(newline + 1) };
 }
 
 /** Writes a verified single-file artifact as the standard installed project tree. */
@@ -218,14 +214,14 @@ function descriptorForEnvelope(
   });
 }
 
-function parseEnvelope(value: unknown): SingleFilePluginEnvelope {
-  if (!isRecord(value) || value.formatVersion !== 1 ||
+function parseEnvelope(value: unknown, formatVersion: 1 | 2, iconData?: string): SingleFilePluginEnvelope {
+  if (!isRecord(value) || value.formatVersion !== formatVersion ||
       !isPositiveBoundedInteger(value.codeBytes, MAX_PLUGIN_ARTIFACT_BYTES) ||
       !isSha256(value.codeSha256) || !isRecord(value.descriptor)) {
     throw new PluginSingleFileError("plugin_artifact_invalid");
   }
-  const descriptor = parseEnvelopeDescriptor(value.descriptor);
-  const icon = value.icon === undefined ? undefined : parseIconEnvelope(value.icon);
+  const descriptor = parseEnvelopeDescriptor(value.descriptor, formatVersion);
+  const icon = value.icon === undefined ? undefined : parseIconEnvelope(value.icon, iconData);
   if ((descriptor.mgread.icon === undefined) !== (icon === undefined)) {
     throw new PluginSingleFileError("plugin_artifact_invalid");
   }
@@ -241,15 +237,16 @@ function parseEnvelope(value: unknown): SingleFilePluginEnvelope {
     codeBytes: value.codeBytes,
     codeSha256: value.codeSha256,
     descriptor,
-    formatVersion: 1,
+    formatVersion,
     ...(icon === undefined ? {} : { icon }),
   });
 }
 
-function parseEnvelopeDescriptor(value: Record<string, unknown>): SingleFilePluginDescriptor {
+function parseEnvelopeDescriptor(value: Record<string, unknown>, formatVersion: 1 | 2): SingleFilePluginDescriptor {
   const allowed = new Set(["engines", "main", "mgread", "name", "type", "version"]);
+  const hasExpectedEntry = formatVersion === 1 ? value.main === "dist/index.mjs" : !Object.hasOwn(value, "main");
   if (Object.keys(value).some((key) => !allowed.has(key)) || value.type !== "module" ||
-      value.main !== "dist/index.mjs" || !isRecord(value.engines) ||
+      !hasExpectedEntry || !isRecord(value.engines) ||
       Object.keys(value.engines).length !== 1 ||
       typeof value.engines.node !== "string" ||
       !isRecord(value.mgread)) {
@@ -267,22 +264,25 @@ function parseEnvelopeDescriptor(value: Record<string, unknown>): SingleFilePlug
   }
   let normalized: PluginPackageDescriptor;
   try {
-    normalized = parsePluginPackageDescriptor(value, ".");
+    normalized = parsePluginPackageDescriptor({ ...value, main: "dist/index.mjs" }, ".");
   } catch {
     throw new PluginSingleFileError("plugin_artifact_invalid");
   }
   return descriptorForEnvelope(normalized, normalized.version);
 }
 
-function parseIconEnvelope(value: unknown): SingleFilePluginIcon {
-  if (!isRecord(value) || Object.keys(value).length !== 4 ||
+function parseIconEnvelope(value: unknown, footer?: string): SingleFilePluginIcon {
+  if (!isRecord(value) || Object.keys(value).length !== (footer === undefined ? 4 : 3) ||
       !isPositiveBoundedInteger(value.bytes, MAX_PLUGIN_ICON_BYTES) ||
       (value.mediaType !== "image/png" && value.mediaType !== "image/jpeg" && value.mediaType !== "image/webp") ||
-      typeof value.data !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(value.data) ||
       !isSha256(value.sha256)) {
     throw new PluginSingleFileError("plugin_artifact_invalid");
   }
-  return Object.freeze({ bytes: value.bytes, data: value.data, mediaType: value.mediaType, sha256: value.sha256 });
+  const data = footer ?? value.data;
+  if (typeof data !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(data)) {
+    throw new PluginSingleFileError("plugin_artifact_invalid");
+  }
+  return Object.freeze({ bytes: value.bytes, data, mediaType: value.mediaType, sha256: value.sha256 });
 }
 
 function decodeIcon(icon: SingleFilePluginIcon): ParsedSingleFilePlugin["icon"] {
@@ -294,10 +294,7 @@ function decodeIcon(icon: SingleFilePluginIcon): ParsedSingleFilePlugin["icon"] 
   return Object.freeze({ bytes, mediaType: icon.mediaType });
 }
 
-async function readIcon(projectRoot: string, relativePath: string): Promise<{
-  readonly bytes: Buffer;
-  readonly envelope: SingleFilePluginIcon;
-}> {
+async function readIcon(projectRoot: string, relativePath: string): Promise<SingleFilePluginIcon> {
   const bytes = await readFile(resolveInside(projectRoot, relativePath));
   if (bytes.byteLength === 0 || bytes.byteLength > MAX_PLUGIN_ICON_BYTES) {
     throw new PluginSingleFileError("plugin_artifact_limit_exceeded");
@@ -305,13 +302,10 @@ async function readIcon(projectRoot: string, relativePath: string): Promise<{
   const mediaType = mediaTypeForIcon(relativePath);
   assertIconSignature(bytes, mediaType);
   return Object.freeze({
-    bytes,
-    envelope: Object.freeze({
-      bytes: bytes.byteLength,
-      data: bytes.toString("base64"),
-      mediaType,
-      sha256: sha256(bytes),
-    }),
+    bytes: bytes.byteLength,
+    data: bytes.toString("base64"),
+    mediaType,
+    sha256: sha256(bytes),
   });
 }
 

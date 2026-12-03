@@ -8,6 +8,7 @@ on:
       - "plugins/sources/**"
       - "packages/mg_read_source_api/**"
       - "packages/mg_read_plugin_cache/**"
+      - "packages/mg_read_node_runtime/src/plugin-single-file-layout.ts"
       - "tools/package_source_collection.py"
       - "tools/test_package_source_collection.py"
       - ".github/workflows/source-collection.yml"
@@ -169,7 +170,7 @@ jobs:
 
           catalog_tag="source-catalog"
           catalog_title="MgRead online plugin catalog"
-          catalog_notes="Static Node plugin repository. New clients download classified catalog-v2.json; catalog.json is retained for older clients. Standalone .mgplugin.js assets are verified by the app; no application server is required."
+          catalog_notes="Static Node plugin repository. The catalog-v2.json and catalog.json files use different catalog schemas. Newly packed .mgplugin.js assets require a Runtime that supports the readable plugin-v2 file format."
           catalog_assets=(release/catalog.json release/catalog-v2.json release/plugins/*.mgplugin.js)
           if gh release view "$catalog_tag" --repo "$REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$catalog_tag" "${catalog_assets[@]}" \

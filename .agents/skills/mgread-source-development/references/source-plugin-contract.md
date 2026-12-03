@@ -42,6 +42,9 @@
 
 - Node 数据源代码强制构建为单个兼容固定后端版本的 ESM JS。`single-file` 发布 `.mgplugin.js`；`archive` 发布 `.mgplugin`
   压缩包，内部同样是单个 JS 入口及元数据、图标。压缩包没有 npm 依赖恢复语义。
+- 新 `.mgplugin.js` 的 `@mgread-plugin-v2` 注释头使用可读 JSON，随后是 ESM 代码，可选 Base64 图标位于
+  末尾的 `@mgread-plugin-icon` 注释。Runtime 按文件头选择解析器，仍可读取 v1。格式版本独立于插件版本和 Source API。
+  共用布局在 `packages/mg_read_node_runtime/src/plugin-single-file-layout.ts`，不要在来源中复制编码器。
 - 独立原生模式的 C ABI 由 `packages/mg_read_native_runtime/abi` 定义，`engine=native` 归档包含
   初始化 ABI v3 manifest 与预编译 DLL/SO；来源 SDK 拥有 HTTP 内容/资源调用及断连取消，Rust 宿主拥有安装与共享 worker 生命周期。参考
   `aisishuwu-native`，使用 Cargo 构建及真实 native-only App 验收，既有单 JS 打包要求只适用于 Node 引擎。

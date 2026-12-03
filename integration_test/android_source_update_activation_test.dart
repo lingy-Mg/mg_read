@@ -3,14 +3,12 @@
 /// Verifies activation and rollback state without depending on upstream sites.
 library;
 
-import 'dart:convert';
-import 'dart:io';
-
-import 'package:archive/archive.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
+
+import 'support/source_update_artifact.dart';
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -26,23 +24,10 @@ void main() {
       const String.fromEnvironment('MGREAD_TEST_ARTIFACT_PATH'),
     ]) {
       expect(path, isNotEmpty);
-      final bytes = await File(path).readAsBytes();
-      final header = utf8.decode(bytes).split('\n').first.substring('// @mgread-plugin-v1 '.length);
-      final metadata = jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(header)))) as Map<String, dynamic>;
-      final descriptor = metadata['descriptor'] as Map<String, dynamic>;
-      final id = (descriptor['mgread'] as Map<String, dynamic>)['id'] as String;
-      final version = descriptor['version'] as String;
-      final artifact = PluginTransferArtifact(
-        bytes: bytes.length,
-        checksum: getCrc32(bytes).toRadixString(16).padLeft(8, '0'),
-        pluginId: id,
-        version: version,
-        format: PluginArtifactFormat.singleFile,
-        provenance: PluginArtifactProvenance.installed,
-        developmentFingerprint: null,
-        developmentRevision: null,
-      );
-      final result = await runtime.importPluginArtifacts([(artifact: artifact, bytes: Stream.value(bytes))], forceUpgradePluginIds: {id});
+      final input = await readSourceUpdateArtifact(path);
+      final id = input.artifact.pluginId;
+      final version = input.artifact.version;
+      final result = await runtime.importPluginArtifacts([input], forceUpgradePluginIds: {id});
       final installed = (await runtime.invoke(const InstalledPluginsInvocation())).singleWhere((plugin) => plugin.id == id);
       // ignore: avoid_print
       print(

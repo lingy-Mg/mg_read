@@ -9,5 +9,5 @@ test('exports Plugin API v1 and produces a deterministic single-file artifact', 
   const descriptor = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
   assert.equal(descriptor.mgread.id, 'org.mgread.66manhua-cc');
   const first = await buildPluginArtifact(); const second = await buildPluginArtifact();
-  assert.equal(first.format, 'singleFile'); assert.deepEqual(first.bytes, second.bytes); assert.ok(first.bytes.subarray(0, 24).toString().startsWith('// @mgread-plugin-v1 '));
+  assert.equal(first.format, 'singleFile'); assert.deepEqual(first.bytes, second.bytes); assert.ok(first.bytes.subarray(0, 24).toString().startsWith('/* @mgread-plugin-v2\n'));
 });

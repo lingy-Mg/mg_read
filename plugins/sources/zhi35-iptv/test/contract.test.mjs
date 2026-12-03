@@ -1,4 +1,5 @@
 /** 公开导出、Runtime 校验与可独立加载的确定性 artifact；不修改宿主或 Runtime。 */
+import { splitPluginSingleFileV2 } from '../../../../packages/mg_read_node_runtime/src/plugin-single-file-layout.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -21,16 +22,12 @@ test('standard exports and deterministic artifact with verifiable code/icon hash
   assert.deepEqual(first.bytes, second.bytes);
   assert.equal(first.format, 'singleFile');
   assert.equal(first.fileName, `${pluginId}-${packageJson.version}.mgplugin.js`);
-  const newline = first.bytes.indexOf(10);
-  const header = first.bytes.subarray(0, newline).toString('utf8');
-  assert.ok(header.startsWith('// @mgread-plugin-v1 '));
-  const envelope = JSON.parse(Buffer.from(header.slice('// @mgread-plugin-v1 '.length), 'base64url').toString('utf8'));
-  const code = first.bytes.subarray(newline + 1);
+  const { header: envelope, code, iconData } = splitPluginSingleFileV2(first.bytes);
   const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
   assert.equal(envelope.codeBytes, code.length);
   assert.equal(envelope.codeSha256, sha(code));
   assert.ok(code.toString('utf8').includes('Copyright (c) 2024 Amazing Watermelon'));
-  assert.equal(envelope.icon.sha256, sha(Buffer.from(envelope.icon.data, 'base64')));
+  assert.equal(envelope.icon.sha256, sha(Buffer.from(iconData, 'base64')));
   assert.equal(envelope.descriptor.mgread.sourceUrl, 'https://github.com/zhi35/iptv');
   assert.equal(envelope.descriptor.dependencies, undefined);
   assert.equal(envelope.descriptor.devDependencies, undefined);

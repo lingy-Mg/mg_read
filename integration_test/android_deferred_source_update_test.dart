@@ -8,11 +8,12 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:archive/archive.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
+
+import 'support/source_update_artifact.dart';
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -20,8 +21,12 @@ void main() {
     await const MethodChannel('mgread_plugin_runtime/android_backend').invokeMethod<void>('select', {'backend': 'javet'});
     await AndroidNodeRuntimeSettings.instance.initialize();
     final runtime = PluginRuntime();
-    final previous = await _input(const String.fromEnvironment('MGREAD_TEST_PREVIOUS_ARTIFACT_PATH'));
-    final next = await _input(const String.fromEnvironment('MGREAD_TEST_ARTIFACT_PATH'));
+    const previousPath = String.fromEnvironment('MGREAD_TEST_PREVIOUS_ARTIFACT_PATH');
+    const nextPath = String.fromEnvironment('MGREAD_TEST_ARTIFACT_PATH');
+    expect(previousPath, isNotEmpty);
+    expect(nextPath, isNotEmpty);
+    final previous = await readSourceUpdateArtifact(previousPath);
+    final next = await readSourceUpdateArtifact(nextPath);
     final inputDirectory = File(const String.fromEnvironment('MGREAD_TEST_ARTIFACT_PATH')).parent;
     final marker = File('${inputDirectory.path}/mgread-deferred-source-update.json');
     Future<InstalledPlugin> installed() async =>
@@ -42,7 +47,7 @@ void main() {
     await runtime.stagePluginUpdates([next]);
     expect((await installed()).activeVersion, previous.artifact.version);
     await runtime.importPluginArtifacts(
-      [await _input(const String.fromEnvironment('MGREAD_TEST_PREVIOUS_ARTIFACT_PATH'))],
+      [await readSourceUpdateArtifact(previousPath)],
       forceUpgradePluginIds: {previous.artifact.pluginId},
     );
     expect((await installed()).activeVersion, previous.artifact.version);
@@ -51,25 +56,4 @@ void main() {
     // ignore: avoid_print
     print('DEFERRED_SOURCE_UPDATE_STAGED_PASS active=${previous.artifact.version} staged=${next.artifact.version}');
   }, timeout: const Timeout(Duration(minutes: 3)));
-}
-
-Future<({PluginTransferArtifact artifact, Stream<List<int>> bytes})> _input(String path) async {
-  expect(path, isNotEmpty);
-  final bytes = await File(path).readAsBytes();
-  final header = utf8.decode(bytes).split('\n').first.substring('// @mgread-plugin-v1 '.length);
-  final metadata = jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(header)))) as Map<String, dynamic>;
-  final descriptor = metadata['descriptor'] as Map<String, dynamic>;
-  return (
-    artifact: PluginTransferArtifact(
-      bytes: bytes.length,
-      checksum: getCrc32(bytes).toRadixString(16).padLeft(8, '0'),
-      pluginId: (descriptor['mgread'] as Map<String, dynamic>)['id'] as String,
-      version: descriptor['version'] as String,
-      format: PluginArtifactFormat.singleFile,
-      provenance: PluginArtifactProvenance.installed,
-      developmentFingerprint: null,
-      developmentRevision: null,
-    ),
-    bytes: Stream.value(bytes),
-  );
 }

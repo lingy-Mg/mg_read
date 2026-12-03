@@ -14,5 +14,5 @@ test('exports Plugin API v1 and builds a deterministic self-contained artifact',
   const first = await buildPluginArtifact();
   const second = await buildPluginArtifact();
   assert.deepEqual(first.bytes, second.bytes);
-  assert.ok(first.bytes.subarray(0, 24).toString().startsWith('// @mgread-plugin-v1 '));
+  assert.ok(first.bytes.subarray(0, 24).toString().startsWith('/* @mgread-plugin-v2\n'));
 });

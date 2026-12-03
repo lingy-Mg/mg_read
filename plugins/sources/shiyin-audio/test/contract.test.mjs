@@ -1,4 +1,5 @@
 /** Offline public exports and deterministic self-contained artifact evidence. */
+import { splitPluginSingleFileV2 } from '../../../../packages/mg_read_node_runtime/src/plugin-single-file-layout.ts';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFile, writeFile} from 'node:fs/promises';
@@ -14,11 +15,8 @@ test('public source contract and deterministic self-contained artifact', async t
   const first = await buildPluginArtifact(), second = await buildPluginArtifact();
   assert.deepEqual(first.bytes, second.bytes);
   assert.match(first.fileName, /\.mgplugin\.js$/u);
-  const line = Buffer.from(first.bytes).toString('utf8').split('\n')[0];
-  assert.ok(line.startsWith('// @mgread-plugin-v1 '));
-  const envelope = JSON.parse(Buffer.from(line.slice('// @mgread-plugin-v1 '.length), 'base64url').toString('utf8'));
+  const { header: envelope, code } = splitPluginSingleFileV2(first.bytes);
   assert.equal(envelope.descriptor.mgread.id, packageJson.mgread.id);
-  const code = Buffer.from(first.bytes).subarray(Buffer.from(first.bytes).indexOf(10) + 1);
   assert.equal(envelope.codeBytes, code.length);
   assert.equal(envelope.codeSha256, createHash('sha256').update(code).digest('hex'));
   const host = await createSourceTestHarness({plugin, pluginId: packageJson.mgread.id, version: packageJson.version});

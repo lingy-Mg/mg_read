@@ -105,7 +105,7 @@ class PackageSourceCollectionTests(unittest.TestCase):
             self.assertEqual(manifest["plugins"][0]["path"], "plugins/org.mgread.archive-1.2.3.mgplugin")
 
     def test_online_catalog_publishes_tagged_standalone_plugins_with_integrity_metadata(self):
-        payload = b"// @mgread-plugin-v1 eyJ2ZXJzaW9uIjoiMS4yLjMifQ==\nexport default {};"
+        payload = b'/* @mgread-plugin-v2\n{\n  "formatVersion": 2\n}\n*/\n\nexport default {};'
         self.add_plugin("alpha", "org.mgread.alpha", payload=payload)
         self.add_plugin("archived", "org.mgread.archived", mode="archive", payload=b"archive")
         output = self.root / "online"

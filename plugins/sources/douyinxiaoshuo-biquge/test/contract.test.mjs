@@ -1,4 +1,5 @@
 /** Contract and deterministic single-file packaging checks. */
+import { splitPluginSingleFileV2 } from '../../../../packages/mg_read_node_runtime/src/plugin-single-file-layout.ts';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -36,18 +37,11 @@ test('exports Plugin API v1 and builds a deterministic single-file artifact', as
   const second = await buildPluginArtifact();
   assert.equal(first.format, 'singleFile');
   assert.deepEqual(first.bytes, second.bytes);
-  const headerPrefix = Buffer.from('// @mgread-plugin-v1 ');
-  const headerEnd = first.bytes.indexOf(10);
-  const envelope = JSON.parse(
-    Buffer.from(
-      first.bytes.subarray(headerPrefix.length, headerEnd).toString('utf8'),
-      'base64url',
-    ).toString('utf8'),
-  );
+  const { header: envelope, iconData } = splitPluginSingleFileV2(first.bytes);
   const icon = await readFile(new URL('../assets/icon.png', import.meta.url));
   assert.equal(envelope.descriptor.mgread.icon, 'assets/icon.png');
   assert.equal(envelope.icon.mediaType, 'image/png');
-  assert.deepEqual(Buffer.from(envelope.icon.data, 'base64'), icon);
+  assert.deepEqual(Buffer.from(iconData, 'base64'), icon);
 });
 
 test('source-local cache persists a bounded public text response', async (t) => {

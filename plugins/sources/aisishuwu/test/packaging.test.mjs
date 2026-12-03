@@ -9,6 +9,7 @@
  * - 临时 fixture 只使用本地文件，不访问网络或修改插件工作区。
  */
 
+import { splitPluginSingleFileV2 } from '../../../../packages/mg_read_node_runtime/src/plugin-single-file-layout.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -29,17 +30,17 @@ test('single-file artifact is canonical, deterministic, hashed, and self-contain
   assert.equal(first.fileName, `${packageJson.mgread.id}-${packageJson.version}.mgplugin.js`);
   assert.deepEqual(first.bytes, second.bytes);
 
-  const { envelope, canonicalEnvelope, code } = decodeSingleFile(first.bytes);
-  assert.equal(canonicalEnvelope, canonicalJson(envelope));
-  assert.equal(envelope.formatVersion, 1);
+  const { header: envelope, code, iconData } = splitPluginSingleFileV2(first.bytes);
+  assert.match(first.bytes.toString('utf8', 0, 64), /^\/\* @mgread-plugin-v2\n\{\n  "formatVersion": 2,/u);
+  assert.equal(envelope.formatVersion, 2);
   assert.equal(envelope.descriptor.name, packageJson.name);
   assert.equal(envelope.descriptor.version, packageJson.version);
   assert.equal(envelope.descriptor.type, 'module');
-  assert.equal(envelope.descriptor.main, 'dist/index.mjs');
+  assert.equal(envelope.descriptor.main, undefined);
   assert.equal(envelope.descriptor.mgread.packageMode, 'single-file');
   assert.equal(envelope.codeBytes, code.length);
   assert.equal(envelope.codeSha256, sha256(code));
-  assert.equal(first.bytes.subarray(0, 2).toString(), '//');
+  assert.equal(first.bytes.subarray(0, 2).toString(), '/*');
   assert.notEqual(first.bytes.subarray(0, 2).toString(), 'PK');
   assert.equal(code.includes(Buffer.from('sourceMappingURL=')), false);
 
@@ -49,14 +50,15 @@ test('single-file artifact is canonical, deterministic, hashed, and self-contain
     assert.equal(envelope.icon.mediaType, 'image/png');
     assert.equal(envelope.icon.bytes, icon.length);
     assert.equal(envelope.icon.sha256, sha256(icon));
-    assert.deepEqual(Buffer.from(envelope.icon.data, 'base64'), icon);
+    assert.equal(envelope.icon.data, undefined);
+    assert.deepEqual(Buffer.from(iconData, 'base64'), icon);
   } else {
     assert.equal(envelope.icon, undefined);
   }
 
   const overridden = await tool.buildPluginArtifact({ versionOverride: '9.8.7-devsync.1' });
   assert.equal(overridden.fileName, `${packageJson.mgread.id}-9.8.7-devsync.1.mgplugin.js`);
-  assert.equal(decodeSingleFile(overridden.bytes).envelope.descriptor.version, '9.8.7-devsync.1');
+  assert.equal(splitPluginSingleFileV2(overridden.bytes).header.descriptor.version, '9.8.7-devsync.1');
 });
 
 test('packageMode defaults to single-file and archive remains explicit', async (t) => {
@@ -94,13 +96,13 @@ test('single-file rejects sidecars and oversized icons, while preserving unresol
   const externalCode = "export { value } from 'missing-package';\n";
   await writeFile(resolve(externalRoot, 'dist/index.mjs'), externalCode);
   const externalArtifact = await tool.buildPluginArtifactForProject(externalRoot);
-  assert.equal(decodeSingleFile(externalArtifact.bytes).code.toString(), externalCode);
+  assert.equal(splitPluginSingleFileV2(externalArtifact.bytes).code.toString(), externalCode);
 
   const dynamicRoot = await createFixture(t, {});
   const dynamicCode = 'export const load = (name) => import(name);\n';
   await writeFile(resolve(dynamicRoot, 'dist/index.mjs'), dynamicCode);
   const dynamicArtifact = await tool.buildPluginArtifactForProject(dynamicRoot);
-  assert.equal(decodeSingleFile(dynamicArtifact.bytes).code.toString(), dynamicCode);
+  assert.equal(splitPluginSingleFileV2(dynamicArtifact.bytes).code.toString(), dynamicCode);
 
   const iconRoot = await createFixture(t, { icon: 'assets/icon.png' });
   await mkdir(resolve(iconRoot, 'assets'));
@@ -142,27 +144,6 @@ async function createFixture(t, mgreadOverrides) {
   return fixtureRoot;
 }
 
-function decodeSingleFile(bytes) {
-  const newline = bytes.indexOf(10);
-  assert.ok(newline > 0 && newline < 512 * 1024);
-  const line = bytes.subarray(0, newline).toString('utf8');
-  const prefix = '// @mgread-plugin-v1 ';
-  assert.ok(line.startsWith(prefix));
-  const canonicalEnvelope = Buffer.from(line.slice(prefix.length), 'base64url').toString('utf8');
-  return {
-    envelope: JSON.parse(canonicalEnvelope),
-    canonicalEnvelope,
-    code: bytes.subarray(newline + 1),
-  };
-}
-
-function canonicalJson(value) {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
-  if (value !== null && typeof value === 'object') {
-    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`;
-  }
-  return JSON.stringify(value);
-}
 
 function sha256(bytes) {
   return createHash('sha256').update(bytes).digest('hex');

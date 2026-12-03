@@ -19,11 +19,9 @@ import { builtinModules, createRequire } from 'node:module';
 import { dirname, extname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deflateRawSync } from 'node:zlib';
+import { encodePluginSingleFileV2, MAX_PLUGIN_ICON_BYTES } from '../../../../packages/mg_read_node_runtime/src/plugin-single-file-layout.ts';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const HEADER_PREFIX = '// @mgread-plugin-v1 ';
-const HEADER_LIMIT = 512 * 1024;
-const ICON_LIMIT = 256 * 1024;
 const ARTIFACT_LIMIT = 32 * 1024 * 1024;
 const NODE_BUILTINS = new Set(
   builtinModules.flatMap((name) => [name, name.startsWith('node:') ? name.slice(5) : `node:${name}`]),
@@ -100,17 +98,8 @@ async function buildSingleFile(root, packageJson) {
   await validateSingleFileAssets(root, packageJson.mgread.icon);
   const code = await readFile(resolve(root, packageJson.main));
   const descriptor = createDescriptor(packageJson);
-  const envelope = {
-    formatVersion: 1,
-    descriptor,
-    codeBytes: code.length,
-    codeSha256: sha256(code),
-  };
-  if (descriptor.mgread.icon !== undefined) envelope.icon = await readIcon(root, descriptor.mgread.icon);
-  const encoded = Buffer.from(canonicalJson(envelope)).toString('base64url');
-  const header = Buffer.from(`${HEADER_PREFIX}${encoded}\n`);
-  if (header.length > HEADER_LIMIT) throw new Error(`Single-file header exceeds ${HEADER_LIMIT} bytes.`);
-  return Buffer.concat([header, code]);
+  const icon = descriptor.mgread.icon === undefined ? undefined : await readIcon(root, descriptor.mgread.icon);
+  return encodePluginSingleFileV2(code, descriptor, icon);
 }
 
 async function buildBundledCode(root, toolingRoot, entry) {
@@ -192,7 +181,7 @@ async function readIcon(root, iconPath) {
   const details = await lstat(absolute);
   if (!details.isFile() || details.isSymbolicLink()) throw new Error('mgread.icon must name a regular file.');
   const bytes = await readFile(absolute);
-  if (bytes.length > ICON_LIMIT) throw new Error(`Plugin icon exceeds ${ICON_LIMIT} bytes.`);
+  if (bytes.length > MAX_PLUGIN_ICON_BYTES) throw new Error(`Plugin icon exceeds ${MAX_PLUGIN_ICON_BYTES} bytes.`);
   if (!bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
     throw new Error('mgread.icon is not a valid PNG file.');
   }
@@ -277,14 +266,6 @@ function validatePackage(value, mode, versionOverride) {
   ) {
     throw new Error('package.json is not a supported MgRead standard plugin project.');
   }
-}
-
-function canonicalJson(value) {
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
-  if (value !== null && typeof value === 'object') {
-    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`;
-  }
-  return JSON.stringify(value);
 }
 
 function createZip(files) {

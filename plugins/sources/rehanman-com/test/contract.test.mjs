@@ -10,5 +10,5 @@ test('exports Plugin API v1 and creates a deterministic single-file artifact', a
   assert.equal(descriptor.mgread.id, 'org.mgread.rehanman');
   const first = await buildPluginArtifact(); const second = await buildPluginArtifact();
   assert.equal(first.format, 'singleFile'); assert.deepEqual(first.bytes, second.bytes);
-  assert.ok(first.bytes.subarray(0, 24).toString().startsWith('// @mgread-plugin-v1 '));
+  assert.ok(first.bytes.subarray(0, 24).toString().startsWith('/* @mgread-plugin-v2\n'));
 });
