@@ -22,44 +22,58 @@ extension _DesktopRuntimeSupervisorHttp on _DesktopRuntimeSupervisor {
       port: ready.port,
       path: '/health/ready',
     );
+    var failure = 'startup deadline expired before the probe could connect';
     while (true) {
       final remaining = _startupRemaining(deadline);
       if (remaining == null) break;
 
-      final client = HttpClient();
+      // This is a private loopback service. The app's upstream proxy applies
+      // to source requests, while the readiness check stays on this machine.
+      final client = HttpClient()..findProxy = (_) => 'DIRECT';
       HttpClientRequest? request;
-      var responseStarted = false;
-      var connectedAttempt = false;
+      var phase = 'connecting';
       try {
         request = await client.getUrl(uri).timeout(remaining);
-        connectedAttempt = true;
+        request.followRedirects = false;
+        phase = 'waiting for headers';
         final response = await request.close().timeout(
           _startupRemaining(deadline) ?? Duration.zero,
         );
-        responseStarted = true;
+        if (response.statusCode != HttpStatus.ok) {
+          failure = 'HTTP ${response.statusCode}';
+          break;
+        }
+
+        phase = 'reading the response body';
         final body = await _readHttpResponseBody(
           response,
           _startupRemaining(deadline) ?? Duration.zero,
         );
-        if (response.statusCode == HttpStatus.ok) {
-          final decoded = _jsonObject(
-            jsonDecode(body),
-            'Runtime health response',
-          );
-          if (decoded['status'] == 'ready' &&
-              decoded['bootId'] == ready.bootId &&
-              decoded['nodeVersion'] == ready.nodeVersion &&
-              decoded['bunVersion'] == ready.bunVersion &&
-              decoded['protocolVersion'] == _protocolVersion) {
-            return;
-          }
+        phase = 'decoding the response body';
+        final decoded = _jsonObject(
+          jsonDecode(body),
+          'Runtime health response',
+        );
+        if (decoded['status'] == 'ready' &&
+            decoded['bootId'] == ready.bootId &&
+            decoded['nodeVersion'] == ready.nodeVersion &&
+            decoded['bunVersion'] == ready.bunVersion &&
+            decoded['protocolVersion'] == _protocolVersion) {
+          return;
         }
+        failure = 'response did not match the ready signal';
+        break;
       } on TimeoutException {
-        // A connected request that cannot produce headers/body must not be
-        // retried while its socket remains open.
-        if (connectedAttempt || responseStarted) break;
+        failure = 'timed out while $phase';
+        break;
+      } on SocketException catch (error) {
+        final osCode = error.osError?.errorCode;
+        final detail = osCode == null ? '' : ' (OS error $osCode)';
+        failure = 'socket error while $phase$detail';
+        if (request != null) break;
       } on Object {
-        // Connection refusal is the only expected retryable startup race.
+        failure = 'failed while $phase';
+        break;
       } finally {
         try {
           request?.abort();
@@ -78,17 +92,16 @@ extension _DesktopRuntimeSupervisorHttp on _DesktopRuntimeSupervisor {
       );
     }
 
+    final message =
+        'The desktop Runtime did not pass its HTTP readiness check ($failure).';
     _recordDiagnostic(
-      const RuntimeDiagnostic(
+      RuntimeDiagnostic(
         code: 'runtime_http_readiness_failed',
         level: RuntimeDiagnosticLevel.error,
-        message: 'The desktop Runtime did not pass its HTTP readiness check.',
+        message: message,
       ),
     );
-    throw _failure(
-      'runtime_not_ready',
-      'The desktop Runtime did not pass its readiness check.',
-    );
+    throw _failure('runtime_not_ready', message);
   }
 
   /// Reads the response while retaining a subscription that can be cancelled

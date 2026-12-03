@@ -199,8 +199,10 @@ void _registerDesktopRuntimeLifecycleTests() {
 
       expect(error.code, 'runtime_not_ready');
       expect(
-        error.diagnostics.map((diagnostic) => diagnostic.code),
-        contains('runtime_http_readiness_failed'),
+        error.diagnostics
+            .singleWhere((item) => item.code == 'runtime_http_readiness_failed')
+            .message,
+        contains('timed out while reading the response body'),
       );
       expect(stopwatch.elapsed, lessThan(const Duration(seconds: 25)));
       expect(runtime.debugDesktopProcessStartCount, 1);

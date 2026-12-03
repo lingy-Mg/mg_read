@@ -78,15 +78,23 @@ final class _WireConnection {
     required void Function(DevelopmentPluginChangeBatch) onDevelopmentChange,
     RuntimeBrowserSessionHost? browserSessionHost,
   }) async {
-    final socket = await WebSocket.connect(
-      Uri(
-        scheme: 'ws',
-        host: ready.host,
-        port: ready.port,
-        path: '/v1/rpc',
-      ).toString(),
-      compression: CompressionOptions.compressionOff,
-    ).timeout(_controlTimeout);
+    final client = HttpClient()..findProxy = (_) => 'DIRECT';
+    final WebSocket socket;
+    try {
+      socket = await WebSocket.connect(
+        Uri(
+          scheme: 'ws',
+          host: ready.host,
+          port: ready.port,
+          path: '/v1/rpc',
+        ).toString(),
+        compression: CompressionOptions.compressionOff,
+        customClient: client,
+      ).timeout(_controlTimeout);
+    } finally {
+      // The upgrade detaches its socket. Only pending HTTP work belongs here.
+      client.close(force: true);
+    }
     return _WireConnection._(
       ready,
       socket,

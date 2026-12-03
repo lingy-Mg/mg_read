@@ -45,6 +45,7 @@ test(
   async (t) => {
     const dataRoot = await mkdtemp(join(tmpdir(), "mgread-staged-runtime-basic-"));
     const child = spawn(stagedNode, [
+      "--use-env-proxy",
       stagedCli,
       `--data-root=${dataRoot}`,
       "--debug-http-enabled=1",
@@ -57,6 +58,18 @@ test(
     const ready = await waitForRecord(child, "stdout", (record) => record.type === "ready");
     assert.equal(ready.type, "ready");
     assert.equal(ready.nodeVersion, "26.10.0");
+    assert.equal(ready.host, "127.0.0.1");
+    const response = await fetch(`http://${ready.host}:${ready.port}/health/ready`, {
+      redirect: "error",
+      signal: AbortSignal.timeout(5000),
+    });
+    assert.equal(response.status, 200);
+    const health = await response.json();
+    assert.equal(health.status, "ready");
+    assert.equal(health.bootId, ready.bootId);
+    assert.equal(health.nodeVersion, ready.nodeVersion);
+    assert.equal(health.bunVersion, undefined);
+    assert.equal(health.protocolVersion, ready.protocolVersion);
   },
 );
 

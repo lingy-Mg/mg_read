@@ -17,6 +17,17 @@ void main() {
   _registerDesktopRuntimeLifecycleTests();
 }
 
+final class _ProxyHttpOverrides extends HttpOverrides {
+  _ProxyHttpOverrides(this.port);
+
+  final int port;
+
+  @override
+  HttpClient createHttpClient(SecurityContext? context) =>
+      super.createHttpClient(context)
+        ..findProxy = (_) => 'PROXY 127.0.0.1:$port';
+}
+
 Future<PluginRuntimeException> _captureRuntimeFailure(
   Future<Object?> future,
 ) async {
