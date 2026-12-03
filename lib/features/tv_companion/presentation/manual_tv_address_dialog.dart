@@ -25,12 +25,20 @@ final class _ManualTvAddressDialog extends StatefulWidget {
 
 final class _ManualTvAddressDialogState extends State<_ManualTvAddressDialog> {
   final TextEditingController _address = TextEditingController();
-  final TextEditingController _port = TextEditingController();
+  final TextEditingController _port = TextEditingController(text: '$lanPeerDefaultPort');
   final _form = GlobalKey<FormState>();
+
+  bool _combined = false;
+
+  bool _validPort(String value) {
+    final port = int.tryParse(value.trim());
+    return port != null && port > 0 && port <= 65535;
+  }
 
   void _submit() {
     if (_form.currentState?.validate() != true) return;
-    Navigator.pop(context, (address: _address.text.trim(), port: int.parse(_port.text.trim())));
+    final parts = _address.text.trim().split(':');
+    Navigator.pop(context, (address: parts.first, port: int.parse(_combined ? parts.last : _port.text.trim())));
   }
 
   @override
@@ -50,11 +58,15 @@ final class _ManualTvAddressDialogState extends State<_ManualTvAddressDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('在电视上打开“局域网 TV 播放”，将页面显示的地址和端口填在下方。'),
+          const Text('在电视上打开“手机辅助 TV”，输入电视的 IP，或粘贴完整地址。如果电视显示其他端口，请一并修改。'),
           const SizedBox(height: AppSpacing.section),
           MotionTextFormField(
             key: const Key('companion-manual-address'),
             controller: _address,
+            onChanged: (value) {
+              final combined = value.contains(':');
+              if (combined != _combined) setState(() => _combined = combined);
+            },
             decoration: const InputDecoration(
               labelText: 'TV 的局域网地址',
               hintText: '例如 192.168.1.20',
@@ -62,28 +74,32 @@ final class _ManualTvAddressDialogState extends State<_ManualTvAddressDialog> {
               errorMaxLines: 3,
             ),
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            textInputAction: TextInputAction.next,
+            textInputAction: _combined ? TextInputAction.done : TextInputAction.next,
+            onFieldSubmitted: _combined ? (_) => _submit() : null,
             autocorrect: false,
-            validator: (value) => isLanSyncPrivateIpv4((value ?? '').trim()) ? null : '请输入有效的局域网 IPv4 地址',
-          ),
-          const SizedBox(height: AppSpacing.comfortable),
-          MotionTextFormField(
-            key: const Key('companion-manual-port'),
-            controller: _port,
-            decoration: const InputDecoration(
-              labelText: '端口',
-              hintText: '填写 TV 上显示的端口',
-              prefixIcon: Icon(Icons.lan_outlined),
-              errorMaxLines: 3,
-            ),
-            keyboardType: TextInputType.number,
-            textInputAction: TextInputAction.done,
-            onFieldSubmitted: (_) => _submit(),
             validator: (value) {
-              final port = int.tryParse((value ?? '').trim());
-              return port != null && port > 0 && port <= 65535 ? null : '请输入 1–65535 之间的端口';
+              final parts = (value ?? '').trim().split(':');
+              if (!isLanSyncPrivateIpv4(parts.first)) return '请输入有效的局域网 IPv4 地址';
+              if (parts.length > 1 && (parts.length != 2 || !_validPort(parts.last))) return '请输入 1–65535 之间的端口';
+              return null;
             },
           ),
+          const SizedBox(height: AppSpacing.comfortable),
+          if (!_combined)
+            MotionTextFormField(
+              key: const Key('companion-manual-port'),
+              controller: _port,
+              decoration: const InputDecoration(
+                labelText: '端口',
+                hintText: '填写 TV 上显示的端口',
+                prefixIcon: Icon(Icons.lan_outlined),
+                errorMaxLines: 3,
+              ),
+              keyboardType: TextInputType.number,
+              textInputAction: TextInputAction.done,
+              onFieldSubmitted: (_) => _submit(),
+              validator: (value) => _validPort(value ?? '') ? null : '请输入 1–65535 之间的端口',
+            ),
         ],
       ),
     ),

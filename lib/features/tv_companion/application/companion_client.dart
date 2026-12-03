@@ -64,6 +64,7 @@ extension CompanionClient on CompanionController {
   Future<void> _prepareClientConnect(int generation, {required bool automatic}) async {
     await initialize();
     if (_disposed || generation != _connectionGeneration) return;
+    if (!initialized) throw const CompanionFailure('companion_start_failed');
     if (!automatic && !await _network.ensurePermission()) throw const CompanionFailure('local_network_permission_required');
     if (_disposed || generation != _connectionGeneration) return;
     if (!await _network.available()) throw const CompanionFailure('local_network_unavailable');
@@ -73,10 +74,14 @@ extension CompanionClient on CompanionController {
     if (_disposed || generation != _connectionGeneration) return;
     await _detachClient(generation, rememberSelection: true);
     if (_disposed || generation != _connectionGeneration) return;
+    try {
+      await _repository.setSelectedDevice(endpoint.deviceId);
+    } on Object {
+      throw const CompanionFailure('device_selection_save_failed');
+    }
+    if (_disposed || generation != _connectionGeneration) return;
     _selectedId = endpoint.deviceId;
     endpoints[endpoint.deviceId] = endpoint;
-    await _repository.setSelectedDevice(endpoint.deviceId);
-    if (_disposed || generation != _connectionGeneration) return;
     _knownLabels[endpoint.deviceId] = endpoint.label;
     connectionStatus = automatic ? CompanionConnectionStatus.reconnecting : CompanionConnectionStatus.connecting;
     errorCode = null;
@@ -120,14 +125,15 @@ extension CompanionClient on CompanionController {
       connectionStatus = CompanionConnectionStatus.connected;
       _reconnectAttempts = 0;
       _notify();
-    } on Object {
+    } on Object catch (error) {
       if (generation != _connectionGeneration || _disposed) return;
-      errorCode = 'connection_or_authorization_failed';
+      final failure = error is TimeoutException ? 'tv_state_timeout' : 'connection_or_authorization_failed';
+      errorCode = failure;
       connectionStatus = CompanionConnectionStatus.unauthorized;
       _notify();
       await _detachClient(generation, rememberSelection: true);
       if (automatic) _scheduleReconnect();
-      rethrow;
+      throw CompanionFailure(failure);
     }
   }
 
@@ -167,6 +173,7 @@ extension CompanionClient on CompanionController {
       final request = await client
           .getUrl(Uri(scheme: 'http', host: address, port: port, path: '/companion/v1/identity'))
           .timeout(const Duration(seconds: 5));
+      request.followRedirects = false;
       final response = await request.close().timeout(const Duration(seconds: 5));
       if (response.statusCode != HttpStatus.ok) throw const CompanionFailure('remote_identity_unavailable');
       final bytes = await (() async {
@@ -185,6 +192,14 @@ extension CompanionClient on CompanionController {
       final remoteLabel = decoded['label'] as String;
       if (remoteId.isEmpty || remoteId.length > 128 || remoteLabel.length > 128) throw const CompanionFailure('invalid_remote_identity');
       return (deviceId: remoteId, label: remoteLabel.isEmpty ? 'TV' : remoteLabel);
+    } on TimeoutException {
+      throw const CompanionFailure('tv_address_timeout');
+    } on SocketException {
+      throw const CompanionFailure('tv_address_unreachable');
+    } on HttpException {
+      throw const CompanionFailure('remote_identity_unavailable');
+    } on FormatException {
+      throw const CompanionFailure('invalid_remote_identity');
     } finally {
       client.close(force: true);
     }
@@ -232,6 +247,11 @@ extension CompanionClient on CompanionController {
 
   Future<void> _lostConnection(String code) async {
     if (_client == null) return;
+    final pending = _authoritativeStateReady;
+    if (pending != null && !pending.isCompleted) {
+      pending.completeError(CompanionFailure(code));
+      return;
+    }
     final generation = ++_connectionGeneration;
     await _detachClient(generation, rememberSelection: true);
     if (_disposed || generation != _connectionGeneration) return;

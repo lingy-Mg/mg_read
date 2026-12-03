@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -12,6 +13,8 @@ import 'package:mg_read/features/lan_sync/application/lan_sync_gateway.dart';
 import 'package:mg_read/features/lan_sync/application/lan_sync_network_environment.dart';
 import 'package:mg_read/features/lan_sync/application/paired_device_repository.dart';
 import 'package:mg_read/features/lan_sync/domain/app_update_models.dart';
+import 'package:mg_read/features/lan_sync/domain/lan_pairing_payload.dart';
+import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/features/lan_sync/domain/lan_sync_models.dart';
 import 'package:mg_read/features/lan_sync/domain/paired_device_models.dart';
 import 'package:mg_read/features/lan_sync/presentation/lan_sync_page.dart';
@@ -19,6 +22,43 @@ import 'package:mg_read/features/lan_sync/presentation/lan_sync_page.dart';
 void main() {
   const deviceId = 'desktop_device_123456';
   const localVersion = AppVersionInfo(platform: AppUpdatePlatform.windows, version: '2.0.0', buildNumber: 20);
+
+  testWidgets('TV pairing displays its full QR and closes by remote on a short screen', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(800, 360));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final container = await _pumpPage(
+      tester,
+      DeviceSyncState(
+        localAppVersion: localVersion,
+        pairingPhase: DevicePairingPhase.showingOffer,
+        pairingOffer: LanPairingOffer(
+          addresses: ['192.168.1.20'],
+          deviceId: deviceId,
+          label: '客厅电视',
+          port: 43521,
+          secret: List.filled(32, 1),
+          sessionId: 'tv_pairing_test_01',
+        ),
+      ),
+      tv: true,
+    );
+    final addLabel = find.descendant(of: find.byKey(const Key('device-sync-add-device')), matching: find.text('添加设备'));
+    for (var step = 0; step < 6 && !Focus.of(tester.element(addLabel)).hasFocus; step++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+    }
+    expect(Focus.of(tester.element(addLabel)).hasFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    final dialog = tester.getRect(find.byType(Dialog));
+    final qr = tester.getRect(find.byKey(const Key('device-sync-pairing-qr')));
+    expect(dialog.contains(qr.topLeft) && dialog.contains(qr.bottomRight), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+    expect(container.read(deviceSyncControllerProvider).pairingBusy, isFalse);
+    await _disposePage(tester, container);
+  });
 
   testWidgets('LanSyncPage dispatches manual paired-device pull and exposes push', (tester) async {
     final container = await _pumpPage(
@@ -123,7 +163,7 @@ void main() {
   });
 }
 
-Future<ProviderContainer> _pumpPage(WidgetTester tester, DeviceSyncState initialState) async {
+Future<ProviderContainer> _pumpPage(WidgetTester tester, DeviceSyncState initialState, {bool tv = false}) async {
   final localVersion = initialState.localAppVersion!;
   final container = ProviderContainer(
     overrides: [
@@ -144,6 +184,7 @@ Future<ProviderContainer> _pumpPage(WidgetTester tester, DeviceSyncState initial
       container: container,
       child: MaterialApp(
         theme: AppTheme.light(),
+        builder: (context, child) => TvModeScope(enabled: tv, onChanged: (_) {}, child: child!),
         home: LanSyncPage(onBackRequested: () {}, onDestinationRequested: (_) {}),
       ),
     ),

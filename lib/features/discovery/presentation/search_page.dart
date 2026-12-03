@@ -446,7 +446,14 @@ class _SearchTopBar extends StatelessWidget {
                   },
                   decoration: InputDecoration(
                     hintText: TvModeScope.isEnabled(context) ? '影片、演员或关键词' : '书名、作者或关键词',
-                    prefixIcon: const Icon(Icons.search_rounded),
+                    prefixIcon: TvModeScope.isEnabled(context)
+                        ? IconButton(
+                            key: const Key('tv-search-keyboard'),
+                            tooltip: '遥控键盘',
+                            onPressed: isSearching ? null : () => _openTvKeyboard(context),
+                            icon: const Icon(Icons.keyboard_rounded),
+                          )
+                        : const Icon(Icons.search_rounded),
                     suffixIcon: AnimatedSwitcher(
                       duration: AppMotion.effectiveDuration(context, AppMotion.navigationSelection),
                       switchInCurve: AppMotion.navigationCurve,
@@ -490,7 +497,11 @@ class _SearchTopBar extends StatelessWidget {
               key: const Key('source-search-submit'),
               focusNode: submitFocusNode,
               autofocus: true,
-              onPressed: isSearching ? onCancel : onSearch,
+              onPressed: isSearching
+                  ? onCancel
+                  : queryController.text.trim().isEmpty
+                  ? () => _openTvKeyboard(context)
+                  : onSearch,
               child: Text(isSearching ? '取消搜索' : '搜索'),
             )
           else

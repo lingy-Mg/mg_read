@@ -58,10 +58,9 @@ abstract base class _DeviceSyncNetworkBase extends Notifier<DeviceSyncState> {
   }
 
   Future<bool> _readNetworkAvailability() async {
-    if (_syncEnabled && await ref.read(lanSyncNetworkEnvironmentProvider).isLocalNetworkAvailable()) return true;
-    if (_disposed) return false;
     final service = ref.read(lanPeerServiceProvider);
-    return service != null && service.requiresHost && await service.canUseNetwork();
+    if (service != null && service.requiresHost && await service.canUseNetwork()) return true;
+    return !_disposed && _syncEnabled && await ref.read(lanSyncNetworkEnvironmentProvider).isLocalNetworkAvailable();
   }
 
   Future<bool> _refreshNetworkAvailability() {

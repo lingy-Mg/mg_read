@@ -19,6 +19,7 @@ import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.net.Inet4Address
 
 /**
  * Hosts app-level Android channels that do not belong to reusable Flutter packages.
@@ -34,7 +35,7 @@ import java.io.File
  * saving a mode never reconfigures the engine already attached to this Activity.
  */
 class MainActivity : AudioServiceActivity() {
-    private var localNetworkPermissionResult: MethodChannel.Result? = null
+    private val localNetworkPermissionResults = mutableListOf<MethodChannel.Result>()
 
     private fun hasLocalNetworkPermission(): Boolean =
         Build.VERSION.SDK_INT < 37 || applicationInfo.targetSdkVersion < 37 ||
@@ -43,16 +44,17 @@ class MainActivity : AudioServiceActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == LOCAL_NETWORK_PERMISSION_REQUEST) {
-            val pending = localNetworkPermissionResult
-            localNetworkPermissionResult = null
-            pending?.success(hasLocalNetworkPermission())
+            val granted = hasLocalNetworkPermission()
+            val pending = localNetworkPermissionResults.toList()
+            localNetworkPermissionResults.clear()
+            pending.forEach { it.success(granted) }
         }
     }
 
     override fun onDestroy() {
         LocalImportBridge.shutdown(this)
-        localNetworkPermissionResult?.error("activity_closed", "Activity closed during permission request", null)
-        localNetworkPermissionResult = null
+        localNetworkPermissionResults.forEach { it.success(false) }
+        localNetworkPermissionResults.clear()
         super.onDestroy()
     }
     override fun onNewIntent(intent: Intent) {
@@ -142,22 +144,25 @@ class MainActivity : AudioServiceActivity() {
         ).setMethodCallHandler { call, result ->
             when (call.method) {
                 "isWifiConnected" -> result.success(isWifiConnected())
-                "isLanConnected" -> {
+                "lanAddresses" -> {
                     val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-                    val available = connectivity.allNetworks.any { network ->
+                    val addresses = connectivity.allNetworks.filter { network ->
                         val capabilities = connectivity.getNetworkCapabilities(network)
                         capabilities != null && !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
                             (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
                                 capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
-                    }
-                    result.success(available && hasLocalNetworkPermission())
+                    }.flatMap { network -> connectivity.getLinkProperties(network)?.linkAddresses.orEmpty() }
+                        .map { it.address }.filterIsInstance<Inet4Address>().filter { it.isSiteLocalAddress }
+                        .mapNotNull { it.hostAddress }.distinct()
+                    result.success(if (hasLocalNetworkPermission()) addresses else emptyList<String>())
                 }
                 "requestLocalNetworkPermission" -> {
                     if (hasLocalNetworkPermission()) result.success(true)
-                    else if (localNetworkPermissionResult != null) result.error("permission_busy", "Permission request is active", null)
                     else {
-                        localNetworkPermissionResult = result
-                        requestPermissions(arrayOf("android.permission.ACCESS_LOCAL_NETWORK"), LOCAL_NETWORK_PERMISSION_REQUEST)
+                        localNetworkPermissionResults.add(result)
+                        if (localNetworkPermissionResults.size == 1) {
+                            requestPermissions(arrayOf("android.permission.ACCESS_LOCAL_NETWORK"), LOCAL_NETWORK_PERMISSION_REQUEST)
+                        }
                     }
                 }
                 else -> result.notImplemented()

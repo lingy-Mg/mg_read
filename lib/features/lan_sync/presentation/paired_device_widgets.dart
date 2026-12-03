@@ -12,6 +12,8 @@ import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/features/lan_sync/application/device_sync_controller.dart';
 import 'package:mg_read/features/lan_sync/domain/lan_pairing_payload.dart';
 import 'package:mg_read/features/lan_sync/domain/paired_device_models.dart';
+import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
+import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 
 import 'lan_sync_sheet_widgets.dart';
 import 'lan_sync_qr_code.dart';
@@ -37,28 +39,67 @@ class DevicePairingSheet extends StatelessWidget {
   final VoidCallback onCancelPairing;
 
   @override
-  Widget build(BuildContext context) => LanSyncSheetFrame(
-    title: '添加设备',
-    description: '让另一台设备扫描本机配对码，确认后会建立长期同步关系。',
-    onClose: onCancelPairing,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        if (state.pairingPhase == DevicePairingPhase.idle)
-          const Center(
-            child: Padding(padding: EdgeInsets.all(AppSpacing.regular), child: MotionCircularProgressIndicator()),
-          )
-        else
-          _PairingPanel(state: state, onApprove: onApprovePairing, onReject: onRejectPairing, onRetry: onBeginPairing),
-        const SizedBox(height: AppSpacing.regular),
-        Text(
-          '若要连接另一台设备显示的配对码，请使用页面顶部的“扫码连接 / 接收”。',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppThemeTokens.of(context).mutedText),
-        ),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final offer = state.pairingOffer;
+    if (TvModeScope.isEnabled(context) && state.pairingPhase == DevicePairingPhase.showingOffer && offer != null) {
+      return LayoutBuilder(
+        builder: (context, constraints) {
+          final size = constraints.maxWidth * .43;
+          return SingleChildScrollView(
+            child: Row(
+              children: [
+                SizedBox(
+                  width: size,
+                  child: Center(
+                    child: LanSyncQrCode(
+                      qrKey: const Key('device-sync-pairing-qr'),
+                      data: LanPairingQrPayload.encode(offer),
+                      semanticsLabel: 'MgRead 设备配对二维码',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 20),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('添加设备', style: Theme.of(context).textTheme.titleLarge),
+                      const SizedBox(height: 12),
+                      const Text('在手机的“局域网同步”页选择“扫码”。请在十分钟内扫描，再核对两台设备显示的验证码。'),
+                      const SizedBox(height: 16),
+                      TvFocusable(autofocus: true, onPressed: onCancelPairing, child: const Text('关闭')),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      );
+    }
+    return LanSyncSheetFrame(
+      title: '添加设备',
+      description: '让另一台设备扫描本机配对码，确认后会建立长期同步关系。',
+      onClose: onCancelPairing,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          if (state.pairingPhase == DevicePairingPhase.idle)
+            const Center(
+              child: Padding(padding: EdgeInsets.all(AppSpacing.regular), child: MotionCircularProgressIndicator()),
+            )
+          else
+            _PairingPanel(state: state, onApprove: onApprovePairing, onReject: onRejectPairing, onRetry: onBeginPairing),
+          const SizedBox(height: AppSpacing.regular),
+          Text(
+            '若要连接另一台设备显示的配对码，请使用页面顶部的“扫码连接 / 接收”。',
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppThemeTokens.of(context).mutedText),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _PairingPanel extends StatelessWidget {

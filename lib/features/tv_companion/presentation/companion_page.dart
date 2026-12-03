@@ -13,6 +13,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/features/lan_sync/application/device_sync_controller.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
+import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
+import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 
 import '../application/companion_controller.dart';
 import '../domain/companion_models.dart';
@@ -34,7 +36,9 @@ Future<void> openCompanionPage(BuildContext context) => Navigator.of(context).pu
 );
 
 final class CompanionPage extends ConsumerStatefulWidget {
-  const CompanionPage({super.key});
+  const CompanionPage({this.onBackRequested, super.key});
+
+  final VoidCallback? onBackRequested;
 
   @override
   ConsumerState<CompanionPage> createState() => _CompanionPageState();
@@ -55,7 +59,9 @@ final class _CompanionPageState extends ConsumerState<CompanionPage> {
     service = ref.read(companionControllerProvider);
     _sync = ref.read(deviceSyncControllerProvider.notifier);
     _guard = ref.read(companionNavigationGuardProvider)..enter(this, isCurrent: () => mounted && (_route?.isCurrent ?? true));
-    unawaited(_start());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_start());
+    });
   }
 
   @override
@@ -71,10 +77,15 @@ final class _CompanionPageState extends ConsumerState<CompanionPage> {
       _notice = null;
     });
     try {
+      if (TvModeScope.isEnabled(context)) {
+        await service.setTvMode(true);
+        if (mounted) await service.ensureDiscoveryHost(_sync.ensurePeerServices);
+        return;
+      }
       if (!_discoveryStarted) {
         _discoveryStarted = await startCompanionDiscovery(
           discover: () => service.discover(true),
-          ensurePeerServices: _sync.ensurePeerServices,
+          ensurePeerServices: () => service.ensureDiscoveryHost(_sync.ensurePeerServices),
           isMounted: () => mounted,
           stopDiscovery: () async {
             await service.discover(false);
@@ -84,7 +95,7 @@ final class _CompanionPageState extends ConsumerState<CompanionPage> {
         );
         if (!mounted || !_discoveryStarted) return;
       } else {
-        await _sync.ensurePeerServices();
+        await service.ensureDiscoveryHost(_sync.ensurePeerServices);
       }
     } on Object catch (error) {
       if (mounted) setState(() => _notice = companionErrorText(error is CompanionFailure ? error.code : 'operation_failed'));
@@ -121,71 +132,84 @@ final class _CompanionPageState extends ConsumerState<CompanionPage> {
     final tv = TvModeScope.isEnabled(context);
     return AnimatedBuilder(
       animation: service,
-      builder: (context, _) => MotionScaffold(
-        appBar: MotionAppBarSurface(
-          child: AppBar(
-            title: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('局域网 TV 播放', maxLines: 1, overflow: TextOverflow.ellipsis),
-                Text(
-                  tv ? '电视接收端' : '手机连接电视，选片与遥控',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-                ),
-              ],
-            ),
-            actions: tv
-                ? [
-                    MotionIconButtonSurface(
-                      child: IconButton(tooltip: '刷新状态', onPressed: _busy ? null : _start, icon: const Icon(Icons.refresh_rounded)),
-                    ),
-                  ]
-                : null,
-          ),
-        ),
-        body: SafeArea(
-          top: false,
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 800),
-              child: Column(
-                children: [
-                  SizedBox(height: 3, child: _busy ? const MotionLinearProgressIndicator() : null),
-                  if (!tv)
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        AppSpacing.compactPagePadding,
-                        AppSpacing.compact,
-                        AppSpacing.compactPagePadding,
-                        0,
+      builder: (context, _) => tv
+          ? MotionScaffold(
+              body: SafeArea(
+                child: AppSecondaryPageContent(
+                  child: Column(
+                    children: [
+                      AppSecondaryPageTopBar(
+                        title: '手机辅助 TV',
+                        onBack: widget.onBackRequested ?? () => Navigator.of(context).maybePop(),
+                        actions: [
+                          TvFocusable(
+                            key: const Key('companion-receiver-refresh'),
+                            onPressed: _busy ? null : _start,
+                            child: Text(_busy ? '刷新中…' : '刷新状态'),
+                          ),
+                        ],
                       ),
-                      child: CompanionPageTabs(selected: _tab, onChanged: (value) => setState(() => _tab = value)),
-                    ),
-                  Expanded(
-                    child: tv
-                        ? _receiverStatus()
-                        : _tab != 0 && service.connectionStatus != CompanionConnectionStatus.connected
-                        ? CompanionConnectionRequired(
-                            catalog: _tab == 2,
-                            reconnecting:
-                                service.connectionStatus == CompanionConnectionStatus.reconnecting ||
-                                service.connectionStatus == CompanionConnectionStatus.connecting,
-                            onDevices: () => setState(() => _tab = 0),
-                          )
-                        : _tab == 1
-                        ? CompanionRemote(service: service)
-                        : _tab == 2
-                        ? CompanionCatalogPage(key: ValueKey(service.selectedDeviceId), service: service, embedded: true)
-                        : _devicePicker(),
+                      Expanded(child: _receiverStatus()),
+                    ],
                   ),
-                ],
+                ),
+              ),
+            )
+          : MotionScaffold(
+              appBar: MotionAppBarSurface(
+                child: AppBar(
+                  title: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('局域网 TV 播放', maxLines: 1, overflow: TextOverflow.ellipsis),
+                      Text(
+                        '手机连接电视，选片与遥控',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              body: SafeArea(
+                top: false,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 800),
+                    child: Column(
+                      children: [
+                        SizedBox(height: 3, child: _busy ? const MotionLinearProgressIndicator() : null),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                            AppSpacing.compactPagePadding,
+                            AppSpacing.compact,
+                            AppSpacing.compactPagePadding,
+                            0,
+                          ),
+                          child: CompanionPageTabs(selected: _tab, onChanged: (value) => setState(() => _tab = value)),
+                        ),
+                        Expanded(
+                          child: _tab != 0 && service.connectionStatus != CompanionConnectionStatus.connected
+                              ? CompanionConnectionRequired(
+                                  catalog: _tab == 2,
+                                  reconnecting:
+                                      service.connectionStatus == CompanionConnectionStatus.reconnecting ||
+                                      service.connectionStatus == CompanionConnectionStatus.connecting,
+                                  onDevices: () => setState(() => _tab = 0),
+                                )
+                              : _tab == 1
+                              ? CompanionRemote(service: service)
+                              : _tab == 2
+                              ? CompanionCatalogPage(key: ValueKey(service.selectedDeviceId), service: service, embedded: true)
+                              : _devicePicker(),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
-          ),
-        ),
-      ),
     );
   }
 

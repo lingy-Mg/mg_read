@@ -127,7 +127,8 @@ class _MgReadAppState extends ConsumerState<MgReadApp> with WidgetsBindingObserv
       if (mounted && (lifecycle == null || lifecycle == AppLifecycleState.resumed)) {
         await ref.read(companionControllerProvider).initialize();
         if (!mounted) return;
-        await ref.read(companionControllerProvider).setTvMode(_tvMode);
+        // An earlier foreground start may have completed before the TV role was known.
+        await _updateCompanionRole(_tvMode);
         if (!mounted) return;
         await ref.read(deviceSyncControllerProvider.notifier).start();
         if (!mounted) return;

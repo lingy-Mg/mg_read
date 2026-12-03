@@ -38,6 +38,8 @@ void main() {
     '/profile',
     '/profile/settings/theme-appearance',
     '/profile/settings/reading-settings',
+    '/profile/settings/data-backup',
+    '/profile/settings/tv-companion',
     '/profile/settings/network-proxy',
     '/profile/edit',
     '/profile/about',
@@ -123,5 +125,28 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pumpAndSettle();
     expect(query.focusNode!.hasFocus, isFalse);
+  });
+
+  testWidgets('TV remote can enter and submit a keyword without opening the system IME', (tester) async {
+    final settings = await createTestAppSettings();
+    addTearDown(settings.close);
+    await settings.set(AppSettingKeys.tvMode, true);
+    await settings.set(AppSettingKeys.sourceAutoUpdateCheckEnabled, false);
+    await tester.pumpWidget(testMgReadApp(settings));
+    await tester.pumpAndSettle();
+    ProviderScope.containerOf(tester.element(find.byType(TvLibraryShell))).read(appRouterProvider).go('/search');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tv-search-keyboard')));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byKey(const Key('source-search-query'))).controller!.text, 'AB');
+    await tester.tap(find.descendant(of: find.byType(Dialog), matching: find.text('搜索')));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsNothing);
+    expect(find.byKey(const ValueKey('tv-search-history-AB')), findsOneWidget);
   });
 }

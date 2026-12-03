@@ -5,6 +5,13 @@ library;
 String companionErrorText(String? code) => switch (code) {
   null => '操作完成',
   'not_paired' => '连接记录已失效，请重新选择局域网 TV。',
+  'companion_start_failed' => '无法读取本机设备信息，请重新打开手机辅助 TV 后重试。',
+  'device_selection_save_failed' => '手机无法保存所选电视。请检查本机存储空间后重试。',
+  'receiver_setting_save_failed' => '电视无法保存接收设置。请检查电视存储空间，然后刷新状态。',
+  'peer_host_unavailable' => '局域网发现服务未启动，请检查网络后刷新。手机也可以用电视上显示的地址和端口直连。',
+  'tv_address_unreachable' => '连不到这个地址。请核对电视当前显示的 IP 和端口，并确认两台设备可在同一局域网互访。',
+  'tv_address_timeout' => '电视未在规定时间内回应。请核对 IP 和端口，并检查访客网络、设备隔离或防火墙。',
+  'tv_state_timeout' => '已连接电视，但没有收到播放状态。请刷新电视接收页后重试。',
   'local_network_permission_required' => '需要本地网络权限。请允许后重试，也可以在系统设置中重新授权。',
   'local_network_unavailable' => '未找到可用局域网。请确认手机和 TV 在可以互访的同一网络中。',
   'connection_or_authorization_failed' => '无法连接 TV。请确认接收端已进入 TV 模式，并检查局域网和防火墙。',

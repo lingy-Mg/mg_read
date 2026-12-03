@@ -211,31 +211,34 @@ void main() {
         catalogUrl: null,
       );
       await tester.pumpWidget(
-        _app(
-          Builder(
-            builder: (context) => Scaffold(
-              body: TvFocusable(
-                autofocus: true,
-                onPressed: () => showSourceContentDetailSheet(
-                  context,
-                  gateway: _Gateway(),
-                  pluginId: _source.id,
-                  id: detail.summary.id,
-                  initialDetail: detail,
-                  initialCatalog: tvCatalogFixture,
-                  refreshInitialContent: false,
-                  onShelfAction: kind == PluginContentKind.video ? (_) async {} : null,
-                  onVideoEpisodeRequested: ({required detail, required firstCatalogPage, required chapter}) async => opened = chapter.id,
-                  onTextChapterRequested:
-                      ({required detail, required firstCatalogPage, required chapter, required entryCoverBytes}) async =>
-                          opened = chapter.id,
-                  onComicChapterRequested:
-                      ({required detail, required firstCatalogPage, required chapter, required entryCoverBytes}) async =>
-                          opened = chapter.id,
-                  onAudioChapterRequested: ({required detail, required firstCatalogPage, required chapter, required pluginVersion}) async =>
-                      opened = chapter.id,
+        ProviderScope(
+          child: _app(
+            Builder(
+              builder: (context) => Scaffold(
+                body: TvFocusable(
+                  autofocus: true,
+                  onPressed: () => showSourceContentDetailSheet(
+                    context,
+                    gateway: _Gateway(),
+                    pluginId: _source.id,
+                    id: detail.summary.id,
+                    initialDetail: detail,
+                    initialCatalog: tvCatalogFixture,
+                    refreshInitialContent: false,
+                    onShelfAction: kind == PluginContentKind.video ? (_) async {} : null,
+                    onVideoEpisodeRequested: ({required detail, required firstCatalogPage, required chapter}) async => opened = chapter.id,
+                    onTextChapterRequested:
+                        ({required detail, required firstCatalogPage, required chapter, required entryCoverBytes}) async =>
+                            opened = chapter.id,
+                    onComicChapterRequested:
+                        ({required detail, required firstCatalogPage, required chapter, required entryCoverBytes}) async =>
+                            opened = chapter.id,
+                    onAudioChapterRequested:
+                        ({required detail, required firstCatalogPage, required chapter, required pluginVersion}) async =>
+                            opened = chapter.id,
+                  ),
+                  child: const Text('详情'),
                 ),
-                child: const Text('详情'),
               ),
             ),
           ),

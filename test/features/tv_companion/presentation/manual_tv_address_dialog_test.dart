@@ -44,8 +44,8 @@ void main() {
 
     await tester.tap(find.text('打开手动连接'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('companion-manual-address')), '192.168.50.200');
-    await tester.enterText(find.byKey(const Key('companion-manual-port')), '43521');
+    expect(find.text('47232'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('companion-manual-address')), '192.168.50.200:43521');
     await tester.ensureVisible(find.byKey(const Key('companion-manual-connect')));
     await tester.tap(find.byKey(const Key('companion-manual-connect')));
 

@@ -101,7 +101,7 @@ final class PairedSyncHost {
     AppUpdateService? appUpdates,
     LanPeerService? peerService,
   }) async {
-    final server = await HttpServer.bind(InternetAddress.anyIPv4, 0);
+    final server = await _bindServer(peerService);
     RawDatagramSocket? socket;
     try {
       socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, discoveryPort, reuseAddress: true, reusePort: Platform.isMacOS);
@@ -133,6 +133,17 @@ final class PairedSyncHost {
     }
   }
 
+  static Future<HttpServer> _bindServer(LanPeerService? peerService) async {
+    if (peerService != null) {
+      try {
+        return await HttpServer.bind(InternetAddress.anyIPv4, lanPeerDefaultPort);
+      } on SocketException {
+        // A second local instance can still use the port advertised by discovery.
+      }
+    }
+    return HttpServer.bind(InternetAddress.anyIPv4, 0);
+  }
+
   void _start() {
     _server.listen(_handleHttp, onError: (_) => unawaited(close()));
     _socket.listen(_onDatagram, onError: (_) {});
@@ -154,19 +165,7 @@ final class PairedSyncHost {
         appOffers = const <AppPackageOffer>[];
       }
       if (_closed || offersSync != _offersSync) return;
-      final bytes = utf8.encode(
-        jsonEncode(<String, Object?>{
-          'kind': offersSync ? 'mgread-paired-sync' : 'mgread-lan-peer',
-          'protocolVersion': pairedSyncProtocolVersion,
-          'transport': 'http',
-          'deviceId': identity.deviceId,
-          'label': identity.label,
-          'port': port,
-          'ttlSeconds': _advertisedPeerLifetime.inSeconds,
-          if (offersSync) 'appOffers': <Object?>[for (final offer in appOffers) offer.toJson()],
-          if (_peerService != null) 'services': _peerService.advertisement,
-        }),
-      );
+      final bytes = _announcement(offersSync: offersSync, appOffers: appOffers);
       _socket.send(bytes, InternetAddress('255.255.255.255'), discoveryPort);
     } on Object {
       // A later announcement retries.
@@ -174,6 +173,20 @@ final class PairedSyncHost {
       _announcementInFlight = false;
     }
   }
+
+  List<int> _announcement({required bool offersSync, List<AppPackageOffer> appOffers = const []}) => utf8.encode(
+    jsonEncode(<String, Object?>{
+      'kind': offersSync ? 'mgread-paired-sync' : 'mgread-lan-peer',
+      'protocolVersion': pairedSyncProtocolVersion,
+      'transport': 'http',
+      'deviceId': identity.deviceId,
+      'label': identity.label,
+      'port': port,
+      'ttlSeconds': _advertisedPeerLifetime.inSeconds,
+      if (offersSync) 'appOffers': <Object?>[for (final offer in appOffers) offer.toJson()],
+      if (_peerService != null) 'services': _peerService.advertisement,
+    }),
+  );
 
   void _onDatagram(RawSocketEvent event) {
     if (event != RawSocketEvent.read || _closed) return;
@@ -242,6 +255,12 @@ final class PairedSyncHost {
             lifetime: Duration(seconds: ttl),
             services: Map<String, Object?>.from(services),
           );
+          // Some access points deliver a phone's outgoing broadcast but filter
+          // incoming Wi-Fi broadcasts. Reply directly to its discovery socket.
+          final local = _peerService?.advertisement;
+          if (services['companion'] == 1 && services['receiving'] == false && local?['receiving'] == true) {
+            _socket.send(_announcement(offersSync: false), packet.address, packet.port);
+          }
         }
       } on Object {
         // Discovery data is untrusted.

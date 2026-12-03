@@ -8,52 +8,44 @@ extension _LanSyncAppTransferActions on _LanSyncPageState {
   Future<void> _showAppTransferSheet({AppTransferConnectionOffer? offer}) async {
     final controller = ref.read(appTransferControllerProvider.notifier);
     unawaited(offer == null ? controller.startSending() : controller.connectOffer(offer));
-    await showModalBottomSheet<void>(
-      enableDrag: !motionDisabled(context),
-      context: context,
-      sheetAnimationStyle: AppMotion.overlayStyle(context),
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: motionOverlayBuilder(
-        context,
-        (sheetContext) => Consumer(
-          builder: (context, ref, _) {
-            final appState = ref.watch(appTransferControllerProvider);
-            return LanSyncSheetFrame(
-              title: offer == null ? '发送 App' : '接收 App',
-              description: offer == null ? '生成二维码后，对方使用 MgRead 内的“扫码”即可继续。' : '核对双方版本和确认码后安装，传输进度和安装结果会显示在这里。',
-              closeLabel: appState.active ? '取消 App 传输' : '关闭',
-              onClose: () {
-                if (appState.active) unawaited(ref.read(appTransferControllerProvider.notifier).cancel());
+    await _showPanel(
+      (sheetContext) => Consumer(
+        builder: (context, ref, _) {
+          final appState = ref.watch(appTransferControllerProvider);
+          return LanSyncSheetFrame(
+            title: offer == null ? '发送 App' : '接收 App',
+            description: offer == null ? '生成二维码后，对方使用 MgRead 内的“扫码”即可继续。' : '核对双方版本和确认码后安装，传输进度和安装结果会显示在这里。',
+            closeLabel: appState.active ? '取消 App 传输' : '关闭',
+            onClose: () {
+              if (appState.active) unawaited(ref.read(appTransferControllerProvider.notifier).cancel());
+              Navigator.of(sheetContext).pop();
+            },
+            footer: appState.phase == AppTransferPhase.completed || appState.phase == AppTransferPhase.failed
+                ? FilledButton(
+                    key: const Key('app-transfer-finish'),
+                    onPressed: () {
+                      unawaited(ref.read(appTransferControllerProvider.notifier).reset());
+                      Navigator.of(sheetContext).pop();
+                    },
+                    child: const Text('完成'),
+                  )
+                : null,
+            child: AppTransferPanel(
+              state: appState,
+              showActions: false,
+              onScanQr: null,
+              onInstall: (force) => unawaited(ref.read(appTransferControllerProvider.notifier).install(force: force)),
+              onCancel: () {
+                unawaited(ref.read(appTransferControllerProvider.notifier).cancel());
                 Navigator.of(sheetContext).pop();
               },
-              footer: appState.phase == AppTransferPhase.completed || appState.phase == AppTransferPhase.failed
-                  ? FilledButton(
-                      key: const Key('app-transfer-finish'),
-                      onPressed: () {
-                        unawaited(ref.read(appTransferControllerProvider.notifier).reset());
-                        Navigator.of(sheetContext).pop();
-                      },
-                      child: const Text('完成'),
-                    )
-                  : null,
-              child: AppTransferPanel(
-                state: appState,
-                showActions: false,
-                onScanQr: null,
-                onInstall: (force) => unawaited(ref.read(appTransferControllerProvider.notifier).install(force: force)),
-                onCancel: () {
-                  unawaited(ref.read(appTransferControllerProvider.notifier).cancel());
-                  Navigator.of(sheetContext).pop();
-                },
-                onReset: () {
-                  unawaited(ref.read(appTransferControllerProvider.notifier).reset());
-                  Navigator.of(sheetContext).pop();
-                },
-              ),
-            );
-          },
-        ),
+              onReset: () {
+                unawaited(ref.read(appTransferControllerProvider.notifier).reset());
+                Navigator.of(sheetContext).pop();
+              },
+            ),
+          );
+        },
       ),
     );
     if (mounted) await ref.read(appTransferControllerProvider.notifier).cancel();

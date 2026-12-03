@@ -629,7 +629,7 @@ class ProfileSettingPlaceholderRoute extends GoRouteData with $ProfileSettingPla
         },
       );
     }
-    if (settingId == 'tv-companion') return const CompanionPage();
+    if (settingId == 'tv-companion') return CompanionPage(onBackRequested: () => _returnToProfile(context));
     return ProfileSettingPlaceholderPage(
       settingId: settingId,
       onBackRequested: () => _returnToProfile(context),

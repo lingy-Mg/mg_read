@@ -241,6 +241,28 @@ class _CapabilityCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = AppThemeTokens.of(context);
+    if (TvModeScope.isEnabled(context)) {
+      return TvFocusable(
+        onPressed: onTap,
+        label: actionLabel,
+        backgroundColor: tokens.surface,
+        child: Row(
+          children: [
+            Icon(icon),
+            const SizedBox(width: AppSpacing.regular),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: Theme.of(context).textTheme.titleMedium),
+                  Text(description, style: Theme.of(context).textTheme.bodyMedium),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+    }
     return MotionMaterial(
       color: tokens.surface,
       shape: RoundedRectangleBorder(

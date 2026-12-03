@@ -185,7 +185,7 @@ final class _TvPickerSheetState extends ConsumerState<_TvPickerSheet> {
       if (!_discoveryStarted) {
         _discoveryStarted = await startCompanionDiscovery(
           discover: () => widget.service.discover(true),
-          ensurePeerServices: _sync.ensurePeerServices,
+          ensurePeerServices: () => widget.service.ensureDiscoveryHost(_sync.ensurePeerServices),
           isMounted: () => mounted,
           stopDiscovery: () async {
             await widget.service.discover(false);
@@ -195,7 +195,7 @@ final class _TvPickerSheetState extends ConsumerState<_TvPickerSheet> {
         );
         if (!mounted || !_discoveryStarted) return;
       } else {
-        await _sync.ensurePeerServices();
+        await widget.service.ensureDiscoveryHost(_sync.ensurePeerServices);
       }
       if (mounted) setState(() => _loading = false);
     } on Object catch (error) {

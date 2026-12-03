@@ -160,7 +160,20 @@ final class CompanionController extends ChangeNotifier implements LanPeerService
   @override
   Map<String, Object?> get advertisement => {'companion': 1, 'receiving': receiverEnabled && _foreground};
   @override
-  Future<bool> canUseNetwork() => _network.available();
+  Future<bool> canUseNetwork() async {
+    List<String> addresses;
+    try {
+      addresses = await _network.addresses();
+    } on Object {
+      addresses = const [];
+    }
+    if (!_disposed && !listEquals(localAddresses, addresses)) {
+      localAddresses = addresses;
+      _notify();
+    }
+    return addresses.isNotEmpty;
+  }
+
   @override
   void hostChanged(int? port) {
     hostPort = port;
@@ -217,8 +230,8 @@ final class CompanionController extends ChangeNotifier implements LanPeerService
         _knownLabels[peer.deviceId] = peer.label;
       }
       if (_disposed) return;
-      localAddresses = await _network.addresses();
       initialized = true;
+      if (errorCode == 'companion_start_failed') errorCode = null;
       _timer = Timer.periodic(const Duration(seconds: 1), (_) => unawaited(_tick()));
     } on Object {
       errorCode = 'companion_start_failed';
@@ -237,9 +250,14 @@ final class CompanionController extends ChangeNotifier implements LanPeerService
     final operation = _receiverTail.then((_) async {
       await initialize();
       if (_disposed || intent != _receiverIntent) return;
+      if (!initialized) throw const CompanionFailure('companion_start_failed');
       if (enabled && !await _network.ensurePermission()) throw const CompanionFailure('local_network_permission_required');
       if (_disposed || intent != _receiverIntent) return;
-      await _repository.setReceiverEnabled(enabled);
+      try {
+        await _repository.setReceiverEnabled(enabled);
+      } on Object {
+        throw const CompanionFailure('receiver_setting_save_failed');
+      }
       if (_disposed || intent != _receiverIntent) return;
       receiverEnabled = enabled;
       if (!enabled) _closeReceivers();
@@ -305,9 +323,17 @@ final class CompanionController extends ChangeNotifier implements LanPeerService
 
   Future<void> discover(bool enabled) async {
     await initialize();
+    if (enabled && !initialized) throw const CompanionFailure('companion_start_failed');
     if (enabled && !await _network.ensurePermission()) throw const CompanionFailure('local_network_permission_required');
     _discoveryUsers = enabled ? _discoveryUsers + 1 : (_discoveryUsers - 1).clamp(0, 100);
     notifyListeners();
+  }
+
+  Future<void> ensureDiscoveryHost(Future<void> Function() startHost) async {
+    await startHost();
+    if (_disposed || hostPort != null && localAddresses.isNotEmpty) return;
+    if (!await canUseNetwork()) throw const CompanionFailure('local_network_unavailable');
+    if (hostPort == null) throw const CompanionFailure('peer_host_unavailable');
   }
 
   void setForeground(bool active) {

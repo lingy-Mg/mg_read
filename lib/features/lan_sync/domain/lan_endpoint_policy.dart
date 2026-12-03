@@ -7,6 +7,9 @@ library;
 
 const int lanSyncMaxCandidateAddresses = 16;
 
+/// TCP port preferred by the shared TV host so a phone can connect by IP alone.
+const int lanPeerDefaultPort = 47232;
+
 bool isLanSyncPrivateIpv4(String address) {
   final parts = address.split('.').map(int.tryParse).toList(growable: false);
   if (parts.length != 4 || parts.any((part) => part == null || part < 0 || part > 255)) {

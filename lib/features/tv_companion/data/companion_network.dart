@@ -12,8 +12,7 @@ class CompanionNetwork {
   static const _channel = MethodChannel('mgread/network_environment');
   Future<bool> available() async {
     try {
-      if (Platform.isAndroid && await _channel.invokeMethod<bool>('isLanConnected') != true) return false;
-      return (await eligibleLanSyncAddresses()).isNotEmpty;
+      return (await addresses()).isNotEmpty;
     } on Object {
       return false;
     }
@@ -21,8 +20,15 @@ class CompanionNetwork {
 
   Future<bool> ensurePermission() async {
     if (!Platform.isAndroid) return true;
-    return await _channel.invokeMethod<bool>('requestLocalNetworkPermission') ?? false;
+    try {
+      return await _channel.invokeMethod<bool>('requestLocalNetworkPermission') ?? false;
+    } on PlatformException {
+      return false;
+    }
   }
 
-  Future<List<String>> addresses() => eligibleLanSyncAddresses();
+  Future<List<String>> addresses() async {
+    if (!Platform.isAndroid) return eligibleLanSyncAddresses();
+    return await _channel.invokeListMethod<String>('lanAddresses') ?? const [];
+  }
 }

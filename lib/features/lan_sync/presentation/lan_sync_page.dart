@@ -33,6 +33,10 @@ import 'package:mg_read/features/lan_sync/domain/paired_device_models.dart';
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
 import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
 
+import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
+import 'package:mg_read/shared/presentation/widgets/tv_focus_region.dart';
+import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
+
 import 'lan_sync_qr_scanner_page.dart';
 import 'lan_sync_qr_code.dart';
 import 'lan_sync_overview_widgets.dart';
@@ -86,6 +90,44 @@ class _LanSyncPageState extends ConsumerState<LanSyncPage> {
     final deviceState = ref.watch(deviceSyncControllerProvider);
     final syncEnabled = ref.watch(lanSyncEnabledProvider);
     final tokens = AppThemeTokens.of(context);
+    final devices = <Widget>[
+      LanSyncOverviewCard(enabled: syncEnabled, onChanged: (value) => unawaited(_setSyncEnabled(value))),
+      if (syncEnabled) ...<Widget>[
+        const SizedBox(height: AppSpacing.section),
+        _DeviceSyncCard(
+          state: deviceState,
+          onAddDevice: _showAddDeviceSheet,
+          onManage: _manageDevice,
+          onSync: (deviceId, operation) =>
+              unawaited(ref.read(deviceSyncControllerProvider.notifier).syncNow(deviceId, operation: operation)),
+          onAppUpdate: (deviceId, force) => unawaited(_confirmPairedAppUpdate(deviceId, force)),
+          onShowAll: _showAllDevicesSheet,
+        ),
+      ],
+    ];
+    final transfers = <Widget>[
+      _CapabilityCard(
+        key: const Key('lan-sync-send-app'),
+        icon: Icons.mobile_friendly_rounded,
+        title: '发送 App',
+        description: '将当前 App 安装包发送给局域网中的其他设备',
+        actionLabel: '发送 App',
+        onTap: appState.active ? null : _showAppTransferSheet,
+      ),
+      if (syncEnabled) ...<Widget>[
+        const SizedBox(height: AppSpacing.regular),
+        _CapabilityCard(
+          key: const Key('lan-sync-temporary-transfer'),
+          icon: Icons.send_to_mobile_rounded,
+          title: '临时发送',
+          description: '发送一次书架和插件数据，不建立长期同步关系',
+          actionLabel: '发送数据',
+          onTap: state.busy ? null : _showTemporarySendSheet,
+        ),
+        const SizedBox(height: AppSpacing.section),
+        const LanSyncTipsCard(),
+      ],
+    ];
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, result) {
@@ -119,51 +161,36 @@ class _LanSyncPageState extends ConsumerState<LanSyncPage> {
                     ],
                   ),
                   Expanded(
-                    child: ListView(
-                      key: const Key('lan-sync-content'),
-                      padding: const EdgeInsets.fromLTRB(
-                        AppDetailMetrics.horizontalPadding,
-                        AppSpacing.compact,
-                        AppDetailMetrics.horizontalPadding,
-                        AppSpacing.page,
-                      ),
-                      children: <Widget>[
-                        LanSyncOverviewCard(enabled: syncEnabled, onChanged: (value) => unawaited(_setSyncEnabled(value))),
-                        if (syncEnabled) ...<Widget>[
-                          const SizedBox(height: AppSpacing.section),
-                          _DeviceSyncCard(
-                            state: deviceState,
-                            onAddDevice: _showAddDeviceSheet,
-                            onManage: _manageDevice,
-                            onSync: (deviceId, operation) =>
-                                unawaited(ref.read(deviceSyncControllerProvider.notifier).syncNow(deviceId, operation: operation)),
-                            onAppUpdate: (deviceId, force) => unawaited(_confirmPairedAppUpdate(deviceId, force)),
-                            onShowAll: _showAllDevicesSheet,
+                    child: LayoutBuilder(
+                      builder: (context, constraints) {
+                        final wide =
+                            TvModeScope.isEnabled(context) && constraints.maxWidth >= 760 * MediaQuery.textScalerOf(context).scale(1);
+                        return ListView(
+                          key: const Key('lan-sync-content'),
+                          padding: const EdgeInsets.fromLTRB(
+                            AppDetailMetrics.horizontalPadding,
+                            AppSpacing.compact,
+                            AppDetailMetrics.horizontalPadding,
+                            AppSpacing.page,
                           ),
-                        ],
-                        const SizedBox(height: AppSpacing.section),
-                        _CapabilityCard(
-                          key: const Key('lan-sync-send-app'),
-                          icon: Icons.mobile_friendly_rounded,
-                          title: '发送 App',
-                          description: '将当前 App 安装包发送给局域网中的其他设备',
-                          actionLabel: '发送 App',
-                          onTap: appState.active ? null : _showAppTransferSheet,
-                        ),
-                        if (syncEnabled) ...<Widget>[
-                          const SizedBox(height: AppSpacing.regular),
-                          _CapabilityCard(
-                            key: const Key('lan-sync-temporary-transfer'),
-                            icon: Icons.send_to_mobile_rounded,
-                            title: '临时发送',
-                            description: '发送一次书架和插件数据，不建立长期同步关系',
-                            actionLabel: '发送数据',
-                            onTap: state.busy ? null : _showTemporarySendSheet,
-                          ),
-                          const SizedBox(height: AppSpacing.section),
-                          const LanSyncTipsCard(),
-                        ],
-                      ],
+                          children: <Widget>[
+                            if (wide)
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(flex: 3, child: Column(children: devices)),
+                                  const SizedBox(width: AppSpacing.section),
+                                  Expanded(flex: 2, child: Column(children: transfers)),
+                                ],
+                              )
+                            else ...[
+                              ...devices,
+                              const SizedBox(height: AppSpacing.section),
+                              ...transfers,
+                            ],
+                          ],
+                        );
+                      },
                     ),
                   ),
                 ],
@@ -172,6 +199,35 @@ class _LanSyncPageState extends ConsumerState<LanSyncPage> {
           ),
         ),
       ),
+    );
+  }
+
+  Future<void> _showPanel(WidgetBuilder builder) {
+    if (TvModeScope.isEnabled(context)) {
+      return showDialog<void>(
+        context: context,
+        animationStyle: AppMotion.overlayStyle(context),
+        builder: motionOverlayBuilder(
+          context,
+          (context) => MotionDialog(
+            insetPadding: const EdgeInsets.symmetric(horizontal: 28, vertical: 16),
+            child: TvFocusRegion(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 720),
+                child: Padding(padding: const EdgeInsets.all(16), child: builder(context)),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      enableDrag: !motionDisabled(context),
+      sheetAnimationStyle: AppMotion.overlayStyle(context),
+      builder: motionOverlayBuilder(context, builder),
     );
   }
 
@@ -308,25 +364,17 @@ class _LanSyncPageState extends ConsumerState<LanSyncPage> {
   }
 
   Future<void> _showTemporaryDataSheet({required bool receiving}) async {
-    await showModalBottomSheet<void>(
-      enableDrag: !motionDisabled(context),
-      context: context,
-      sheetAnimationStyle: AppMotion.overlayStyle(context),
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: motionOverlayBuilder(
-        context,
-        (sheetContext) => Consumer(
-          builder: (context, ref, _) => _TemporaryDataSheet(
-            state: ref.watch(lanSyncControllerProvider),
-            receiving: receiving,
-            onCancel: () {
-              unawaited(ref.read(lanSyncControllerProvider.notifier).cancel());
-              Navigator.of(sheetContext).pop();
-            },
-            onReset: () => ref.read(lanSyncControllerProvider.notifier).reset(),
-            phaseContent: _phaseContent,
-          ),
+    await _showPanel(
+      (sheetContext) => Consumer(
+        builder: (context, ref, _) => _TemporaryDataSheet(
+          state: ref.watch(lanSyncControllerProvider),
+          receiving: receiving,
+          onCancel: () {
+            unawaited(ref.read(lanSyncControllerProvider.notifier).cancel());
+            Navigator.of(sheetContext).pop();
+          },
+          onReset: () => ref.read(lanSyncControllerProvider.notifier).reset(),
+          phaseContent: _phaseContent,
         ),
       ),
     );
