@@ -34,29 +34,40 @@ void _registerDesktopRuntimeStartupTests() {
     },
   );
 
-  test('desktop Runtime readiness and RPC bypass the HTTP proxy', () async {
-    final proxy = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    addTearDown(() => proxy.close(force: true));
-    var proxyRequests = 0;
-    proxy.listen((request) async {
-      proxyRequests += 1;
-      request.response.statusCode = HttpStatus.badGateway;
-      await request.response.close();
-    });
+  test(
+    'desktop Runtime readiness, RPC and artifact downloads bypass the HTTP proxy',
+    () async {
+      final proxy = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => proxy.close(force: true));
+      var proxyRequests = 0;
+      proxy.listen((request) async {
+        proxyRequests += 1;
+        request.response.statusCode = HttpStatus.badGateway;
+        await request.response.close();
+      });
 
-    final runtime = PluginRuntime.desktopForTesting(
-      runtimeRepositoryRoot: nodeRuntimeRepositoryRoot,
-    );
-    addTearDown(runtime.debugDispose);
+      final runtimeDataRoot = await _stageInstalledStandardPlugin();
+      addTearDown(() => runtimeDataRoot.delete(recursive: true));
+      final runtime = PluginRuntime.desktopForTesting(
+        runtimeRepositoryRoot: nodeRuntimeRepositoryRoot,
+        runtimeDataRoot: runtimeDataRoot,
+      );
+      addTearDown(runtime.debugDispose);
 
-    final result = await HttpOverrides.runWithHttpOverrides(
-      () => runtime.invoke(const RuntimePingInvocation()),
-      _ProxyHttpOverrides(proxy.port),
-    );
+      final exported = await HttpOverrides.runWithHttpOverrides(() async {
+        final ping = await runtime.invoke(const RuntimePingInvocation());
+        expect(ping.isHealthy, isTrue);
+        final artifacts = await runtime.invoke(
+          const PluginTransferListInvocation(),
+        );
+        final bytes = await runtime.exportPluginArtifact(artifacts.single);
+        return utf8.decoder.bind(bytes).join();
+      }, _ProxyHttpOverrides(proxy.port));
 
-    expect(result.isHealthy, isTrue);
-    expect(proxyRequests, 0);
-  });
+      expect(exported, '/* MgRead test single-file artifact. */\n');
+      expect(proxyRequests, 0);
+    },
+  );
 
   test('Flutter Facade decodes the Runtime status snapshot', () async {
     final repositoryRoot = nodeRuntimeRepositoryRoot;

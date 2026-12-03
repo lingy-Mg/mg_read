@@ -78,7 +78,7 @@ final class _WireConnection {
     required void Function(DevelopmentPluginChangeBatch) onDevelopmentChange,
     RuntimeBrowserSessionHost? browserSessionHost,
   }) async {
-    final client = HttpClient()..findProxy = (_) => 'DIRECT';
+    final client = _runtimeLoopbackTransport.createClient();
     final WebSocket socket;
     try {
       socket = await WebSocket.connect(
@@ -236,24 +236,32 @@ final class _WireConnection {
         'The Runtime transfer resource request is invalid.',
       );
     }
-    final client = HttpClient()..connectionTimeout = _controlTimeout;
-    final request = await client.getUrl(
-      Uri(
-        scheme: 'http',
-        host: _ready.host,
-        port: _ready.port,
-        path: '/v2/plugin-artifact/$token',
-      ),
+    final client = _runtimeLoopbackTransport.createClient(
+      connectionTimeout: _controlTimeout,
     );
-    request.headers.set(HttpHeaders.cacheControlHeader, 'no-cache');
-    final response = await request.close().timeout(_controlTimeout);
-    if (response.statusCode != HttpStatus.ok ||
-        response.contentLength != expectedBytes) {
-      client.close(force: true);
-      throw const PluginRuntimeException(
-        'plugin_transfer_size_mismatch',
-        'The Runtime returned an invalid transfer resource.',
+    final HttpClientResponse response;
+    try {
+      final request = await client.getUrl(
+        Uri(
+          scheme: 'http',
+          host: _ready.host,
+          port: _ready.port,
+          path: '/v2/plugin-artifact/$token',
+        ),
       );
+      request.followRedirects = false;
+      request.headers.set(HttpHeaders.cacheControlHeader, 'no-cache');
+      response = await request.close().timeout(_controlTimeout);
+      if (response.statusCode != HttpStatus.ok ||
+          response.contentLength != expectedBytes) {
+        throw const PluginRuntimeException(
+          'plugin_transfer_size_mismatch',
+          'The Runtime returned an invalid transfer resource.',
+        );
+      }
+    } on Object {
+      client.close(force: true);
+      rethrow;
     }
     var received = 0;
     return response.transform<List<int>>(

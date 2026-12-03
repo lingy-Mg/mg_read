@@ -186,7 +186,9 @@ final class _AndroidNodeProcessSupervisor
   }
 
   Future<void> _probeReady(_RuntimeReady ready) async {
-    final client = HttpClient()..connectionTimeout = _startupTimeout;
+    final client = _runtimeLoopbackTransport.createClient(
+      connectionTimeout: _startupTimeout,
+    );
     try {
       final request = await client
           .getUrl(
@@ -198,6 +200,7 @@ final class _AndroidNodeProcessSupervisor
             ),
           )
           .timeout(_startupTimeout);
+      request.followRedirects = false;
       final response = await request.close().timeout(_startupTimeout);
       final body = await utf8.decoder
           .bind(response)

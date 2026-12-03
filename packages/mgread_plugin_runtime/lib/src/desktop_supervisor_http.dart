@@ -22,14 +22,15 @@ extension _DesktopRuntimeSupervisorHttp on _DesktopRuntimeSupervisor {
       port: ready.port,
       path: '/health/ready',
     );
+    final probeBudget = _startupRemaining(deadline) ?? Duration.zero;
+    final probeElapsed = Stopwatch()..start();
+    int? lastConnectOsError;
     var failure = 'startup deadline expired before the probe could connect';
     while (true) {
       final remaining = _startupRemaining(deadline);
       if (remaining == null) break;
 
-      // This is a private loopback service. The app's upstream proxy applies
-      // to source requests, while the readiness check stays on this machine.
-      final client = HttpClient()..findProxy = (_) => 'DIRECT';
+      final client = _runtimeLoopbackTransport.createClient();
       HttpClientRequest? request;
       var phase = 'connecting';
       try {
@@ -64,13 +65,17 @@ extension _DesktopRuntimeSupervisorHttp on _DesktopRuntimeSupervisor {
         failure = 'response did not match the ready signal';
         break;
       } on TimeoutException {
-        failure = 'timed out while $phase';
+        final earlierError = request == null ? lastConnectOsError : null;
+        failure = earlierError == null
+            ? 'timed out while $phase'
+            : 'timed out while $phase after OS error $earlierError';
         break;
       } on SocketException catch (error) {
         final osCode = error.osError?.errorCode;
         final detail = osCode == null ? '' : ' (OS error $osCode)';
         failure = 'socket error while $phase$detail';
         if (request != null) break;
+        lastConnectOsError = osCode ?? lastConnectOsError;
       } on Object {
         failure = 'failed while $phase';
         break;
@@ -93,7 +98,9 @@ extension _DesktopRuntimeSupervisorHttp on _DesktopRuntimeSupervisor {
     }
 
     final message =
-        'The desktop Runtime did not pass its HTTP readiness check ($failure).';
+        'The desktop Runtime did not pass its HTTP readiness check ($failure, '
+        'probe elapsed ${probeElapsed.elapsedMilliseconds} ms, '
+        'budget at probe start ${probeBudget.inMilliseconds} ms).';
     _recordDiagnostic(
       RuntimeDiagnostic(
         code: 'runtime_http_readiness_failed',

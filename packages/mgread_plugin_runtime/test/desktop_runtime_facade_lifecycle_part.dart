@@ -202,7 +202,10 @@ void _registerDesktopRuntimeLifecycleTests() {
         error.diagnostics
             .singleWhere((item) => item.code == 'runtime_http_readiness_failed')
             .message,
-        contains('timed out while reading the response body'),
+        allOf(
+          contains('timed out while reading the response body'),
+          matches(r'probe elapsed \d+ ms, budget at probe start \d+ ms'),
+        ),
       );
       expect(stopwatch.elapsed, lessThan(const Duration(seconds: 25)));
       expect(runtime.debugDesktopProcessStartCount, 1);

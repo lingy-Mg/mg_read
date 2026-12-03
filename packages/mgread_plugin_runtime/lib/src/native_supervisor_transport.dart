@@ -113,11 +113,10 @@ extension _NativeRuntimeSupervisorTransport on _NativeRuntimeSupervisor {
         'transport_disconnected',
         'The native worker is unavailable.',
       );
-    // A dedicated connection lets abort cancel exactly this request, including
-    // after headers arrive. Native HTTP never passes through the system proxy.
-    final client = HttpClient()
-      ..connectionTimeout = timeout
-      ..findProxy = (_) => 'DIRECT';
+    // A dedicated connection lets abort cancel this request even after headers.
+    final client = _runtimeLoopbackTransport.createClient(
+      connectionTimeout: timeout,
+    );
     final id = 'local-${++_invocationSequence}';
     final pending = _NativeInFlight();
     _inFlight[id] = pending;
@@ -188,6 +187,7 @@ extension _NativeRuntimeSupervisorTransport on _NativeRuntimeSupervisor {
       ),
     );
     pending.request = request;
+    request.followRedirects = false;
     request.persistentConnection = false;
     request.headers
       ..set(
