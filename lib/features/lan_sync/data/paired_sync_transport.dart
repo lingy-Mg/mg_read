@@ -53,6 +53,7 @@ final class PairedSyncHost {
     required this._announcementInterval,
     required this._advertisedPeerLifetime,
     required this._canAnnounce,
+    required this._syncEnabled,
     required this._appUpdates,
     required this._peerService,
   });
@@ -69,6 +70,7 @@ final class PairedSyncHost {
   final Duration _announcementInterval;
   final Duration _advertisedPeerLifetime;
   final Future<bool> Function()? _canAnnounce;
+  final bool Function()? _syncEnabled;
   final AppUpdateService? _appUpdates;
   final LanPeerService? _peerService;
   final StreamController<PairedSyncEndpoint> _endpoints = StreamController<PairedSyncEndpoint>.broadcast();
@@ -82,6 +84,7 @@ final class PairedSyncHost {
 
   Stream<PairedSyncEndpoint> get endpoints => _endpoints.stream;
   int get port => _server.port;
+  bool get _offersSync => _syncEnabled?.call() ?? true;
 
   static Future<PairedSyncHost> start({
     required LocalDeviceIdentity identity,
@@ -93,6 +96,7 @@ final class PairedSyncHost {
     Duration announcementInterval = const Duration(seconds: 2),
     Duration advertisedPeerLifetime = pairedSyncPeerLifetime,
     Future<bool> Function()? canAnnounce,
+    bool Function()? syncEnabled,
     int discoveryPort = pairedSyncDiscoveryPort,
     AppUpdateService? appUpdates,
     LanPeerService? peerService,
@@ -115,6 +119,7 @@ final class PairedSyncHost {
         announcementInterval: announcementInterval,
         advertisedPeerLifetime: advertisedPeerLifetime,
         canAnnounce: canAnnounce,
+        syncEnabled: syncEnabled,
         appUpdates: appUpdates,
         peerService: peerService,
       );
@@ -140,22 +145,25 @@ final class PairedSyncHost {
     _announcementInFlight = true;
     try {
       if (_canAnnounce != null && !await _canAnnounce()) return;
+      final offersSync = _offersSync;
+      if (!offersSync && _peerService?.requiresHost != true) return;
       List<AppPackageOffer> appOffers;
       try {
-        appOffers = await _appUpdates?.availablePackages() ?? const <AppPackageOffer>[];
+        appOffers = (offersSync ? await _appUpdates?.availablePackages() : null) ?? const <AppPackageOffer>[];
       } on Object {
         appOffers = const <AppPackageOffer>[];
       }
+      if (_closed || offersSync != _offersSync) return;
       final bytes = utf8.encode(
         jsonEncode(<String, Object?>{
-          'kind': 'mgread-paired-sync',
+          'kind': offersSync ? 'mgread-paired-sync' : 'mgread-lan-peer',
           'protocolVersion': pairedSyncProtocolVersion,
           'transport': 'http',
           'deviceId': identity.deviceId,
           'label': identity.label,
           'port': port,
           'ttlSeconds': _advertisedPeerLifetime.inSeconds,
-          'appOffers': <Object?>[for (final offer in appOffers) offer.toJson()],
+          if (offersSync) 'appOffers': <Object?>[for (final offer in appOffers) offer.toJson()],
           if (_peerService != null) 'services': _peerService.advertisement,
         }),
       );
@@ -177,11 +185,11 @@ final class PairedSyncHost {
         final raw = jsonDecode(utf8.decode(packet.data));
         if (raw is! Map) continue;
         if (raw['kind'] == 'mgread-paired-sync-wake') {
-          unawaited(_handleWakeRequest(raw, packet.address));
+          if (_offersSync) unawaited(_handleWakeRequest(raw, packet.address));
           continue;
         }
         if (raw['kind'] == 'mgread-paired-sync-wake-failure') {
-          unawaited(_handleWakeFailure(raw, packet.address));
+          if (_offersSync) unawaited(_handleWakeFailure(raw, packet.address));
           continue;
         }
         final deviceId = raw['deviceId'];
@@ -189,7 +197,8 @@ final class PairedSyncHost {
         final advertisedPort = raw['port'];
         final ttl = raw['ttlSeconds'];
         final rawAppOffers = raw['appOffers'] ?? const <Object?>[];
-        if (raw['kind'] != 'mgread-paired-sync' ||
+        final offersSync = raw['kind'] == 'mgread-paired-sync';
+        if ((!offersSync && raw['kind'] != 'mgread-lan-peer') ||
             raw['protocolVersion'] != pairedSyncProtocolVersion ||
             raw['transport'] != 'http' ||
             deviceId is! String ||
@@ -207,20 +216,22 @@ final class PairedSyncHost {
             rawAppOffers.length > 3) {
           continue;
         }
-        final appOffers = <AppPackageOffer>[
-          for (final value in rawAppOffers)
-            AppPackageOffer.fromJson((value as Map).map<String, Object?>((key, value) => MapEntry(key as String, value))),
-        ];
-        _endpoints.add(
-          PairedSyncEndpoint(
-            address: packet.address.address,
-            deviceId: deviceId,
-            expiresAtUtc: DateTime.now().toUtc().add(Duration(seconds: ttl)),
-            label: label,
-            port: advertisedPort,
-            appOffers: List<AppPackageOffer>.unmodifiable(appOffers),
-          ),
-        );
+        if (_offersSync && offersSync) {
+          final appOffers = <AppPackageOffer>[
+            for (final value in rawAppOffers)
+              AppPackageOffer.fromJson((value as Map).map<String, Object?>((key, value) => MapEntry(key as String, value))),
+          ];
+          _endpoints.add(
+            PairedSyncEndpoint(
+              address: packet.address.address,
+              deviceId: deviceId,
+              expiresAtUtc: DateTime.now().toUtc().add(Duration(seconds: ttl)),
+              label: label,
+              port: advertisedPort,
+              appOffers: List<AppPackageOffer>.unmodifiable(appOffers),
+            ),
+          );
+        }
         final services = raw['services'];
         if (services is Map && services.length <= 8) {
           _peerService?.discovered(
@@ -244,6 +255,12 @@ final class PairedSyncHost {
         return await _respond(request.response, HttpStatus.forbidden, <String, Object?>{'error': 'not_private'});
       }
       if (_peerService != null && await _peerService.handleRequest(request)) return;
+      final segments = request.uri.pathSegments;
+      final existingSession =
+          segments.length >= 3 && segments[0] == 'v4' && segments[1] == 'sessions' && _sessions.containsKey(segments[2]);
+      if (!_offersSync && !existingSession) {
+        return await _respond(request.response, HttpStatus.serviceUnavailable, <String, Object?>{'error': 'lan_sync_disabled'});
+      }
       final deviceId = request.headers.value(LanSyncHttpAuthentication.deviceHeader);
       final peer = deviceId == null ? null : await _devices.read(deviceId);
       final secret = deviceId == null ? null : await _identityStore.readPeerSecret(deviceId);
@@ -259,7 +276,6 @@ final class PairedSyncHost {
           'label': identity.label,
         });
       }
-      final segments = request.uri.pathSegments;
       if (await _handleAppPackageRequest(request, peer, segments)) return;
       if (request.method == 'POST' && request.uri.path == '/v4/sessions') {
         if (_closed) {
@@ -269,6 +285,11 @@ final class PairedSyncHost {
           return await _respond(request.response, HttpStatus.serviceUnavailable, <String, Object?>{'error': 'busy'});
         }
         final body = await _readAuthenticatedJson(request);
+        if (_closed || !_offersSync) {
+          return await _respond(request.response, HttpStatus.serviceUnavailable, <String, Object?>{
+            'error': _closed ? 'host_stopping' : 'lan_sync_disabled',
+          });
+        }
         final remoteLabel = _validDeviceLabel(body['deviceLabel']);
         final exchange = _HttpExchange(
           id: _randomToken(18),

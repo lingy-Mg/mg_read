@@ -11,55 +11,28 @@ import 'package:mg_read/app/app_theme.dart';
 const String _transferTipsAsset = 'assets/illustrations/page_backdrops/lan_sync_transfer_tips.png';
 
 class LanSyncOverviewCard extends StatelessWidget {
-  const LanSyncOverviewCard({this.networkReady = false, super.key});
+  const LanSyncOverviewCard({required this.enabled, required this.onChanged, super.key});
 
-  final bool networkReady;
+  final bool enabled;
+  final ValueChanged<bool> onChanged;
 
   @override
   Widget build(BuildContext context) {
     final AppThemeTokens tokens = AppThemeTokens.of(context);
-    final statusColor = networkReady ? tokens.success : tokens.mutedText;
-    return DecoratedBox(
+    return Material(
       key: const Key('lan-sync-overview'),
-      decoration: BoxDecoration(
-        color: tokens.featureSurface,
+      color: tokens.featureSurface,
+      shape: RoundedRectangleBorder(
         borderRadius: AppRadii.card,
-        border: Border.all(color: tokens.accent.withValues(alpha: 0.18)),
+        side: BorderSide(color: tokens.accent.withValues(alpha: 0.18)),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.regular),
-        child: Row(
-          children: <Widget>[
-            DecoratedBox(
-              decoration: BoxDecoration(color: tokens.surface, borderRadius: AppRadii.detailControl),
-              child: SizedBox.square(dimension: 42, child: Icon(Icons.wifi_rounded, color: statusColor)),
-            ),
-            const SizedBox(width: AppSpacing.regular),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    networkReady ? '已连接局域网' : '正在检测局域网',
-                    style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: AppSpacing.unit),
-                  Text(
-                    networkReady ? '附近的已配对设备可自动发现' : '打开后会检测本地网络和可信设备',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.mutedText),
-                  ),
-                ],
-              ),
-            ),
-            DecoratedBox(
-              decoration: BoxDecoration(color: statusColor.withValues(alpha: 0.12), borderRadius: AppRadii.pill),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.compact, vertical: AppSpacing.unit),
-                child: Text(networkReady ? '可发现' : '检测中', style: Theme.of(context).textTheme.labelSmall?.copyWith(color: statusColor)),
-              ),
-            ),
-          ],
-        ),
+      child: MotionSwitchListTile.adaptive(
+        key: const Key('lan-sync-enabled'),
+        secondary: Icon(enabled ? Icons.wifi_rounded : Icons.wifi_off_rounded, color: enabled ? tokens.success : tokens.mutedText),
+        title: const Text('启用局域网同步'),
+        subtitle: const Text('关闭后停止接收同步和发送同步广播，以节省电量'),
+        value: enabled,
+        onChanged: onChanged,
       ),
     );
   }

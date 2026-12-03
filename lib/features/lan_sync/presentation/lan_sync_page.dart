@@ -23,6 +23,7 @@ import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/features/lan_sync/application/app_transfer_controller.dart';
 import 'package:mg_read/features/lan_sync/application/device_sync_controller.dart';
 import 'package:mg_read/features/lan_sync/application/lan_sync_controller.dart';
+import 'package:mg_read/features/lan_sync/application/lan_sync_preference.dart';
 import 'package:mg_read/features/lan_sync/domain/app_update_models.dart';
 import 'package:mg_read/features/lan_sync/domain/lan_sync_models.dart';
 import 'package:mg_read/features/lan_sync/domain/app_transfer_qr_payload.dart';
@@ -70,11 +71,20 @@ class _LanSyncPageState extends ConsumerState<LanSyncPage> {
     if (mounted) widget.onBackRequested();
   }
 
+  Future<void> _setSyncEnabled(bool enabled) async {
+    try {
+      await ref.read(lanSyncEnabledProvider.notifier).setEnabled(enabled);
+    } on Exception {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('无法保存局域网同步设置')));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final state = ref.watch(lanSyncControllerProvider);
     final appState = ref.watch(appTransferControllerProvider);
     final deviceState = ref.watch(deviceSyncControllerProvider);
+    final syncEnabled = ref.watch(lanSyncEnabledProvider);
     final tokens = AppThemeTokens.of(context);
     return PopScope(
       canPop: false,
@@ -118,17 +128,19 @@ class _LanSyncPageState extends ConsumerState<LanSyncPage> {
                         AppSpacing.page,
                       ),
                       children: <Widget>[
-                        LanSyncOverviewCard(networkReady: deviceState.started),
-                        const SizedBox(height: AppSpacing.section),
-                        _DeviceSyncCard(
-                          state: deviceState,
-                          onAddDevice: _showAddDeviceSheet,
-                          onManage: _manageDevice,
-                          onSync: (deviceId, operation) =>
-                              unawaited(ref.read(deviceSyncControllerProvider.notifier).syncNow(deviceId, operation: operation)),
-                          onAppUpdate: (deviceId, force) => unawaited(_confirmPairedAppUpdate(deviceId, force)),
-                          onShowAll: _showAllDevicesSheet,
-                        ),
+                        LanSyncOverviewCard(enabled: syncEnabled, onChanged: (value) => unawaited(_setSyncEnabled(value))),
+                        if (syncEnabled) ...<Widget>[
+                          const SizedBox(height: AppSpacing.section),
+                          _DeviceSyncCard(
+                            state: deviceState,
+                            onAddDevice: _showAddDeviceSheet,
+                            onManage: _manageDevice,
+                            onSync: (deviceId, operation) =>
+                                unawaited(ref.read(deviceSyncControllerProvider.notifier).syncNow(deviceId, operation: operation)),
+                            onAppUpdate: (deviceId, force) => unawaited(_confirmPairedAppUpdate(deviceId, force)),
+                            onShowAll: _showAllDevicesSheet,
+                          ),
+                        ],
                         const SizedBox(height: AppSpacing.section),
                         _CapabilityCard(
                           key: const Key('lan-sync-send-app'),
@@ -138,17 +150,19 @@ class _LanSyncPageState extends ConsumerState<LanSyncPage> {
                           actionLabel: '发送 App',
                           onTap: appState.active ? null : _showAppTransferSheet,
                         ),
-                        const SizedBox(height: AppSpacing.regular),
-                        _CapabilityCard(
-                          key: const Key('lan-sync-temporary-transfer'),
-                          icon: Icons.send_to_mobile_rounded,
-                          title: '临时发送',
-                          description: '发送一次书架和插件数据，不建立长期同步关系',
-                          actionLabel: '发送数据',
-                          onTap: state.busy ? null : _showTemporarySendSheet,
-                        ),
-                        const SizedBox(height: AppSpacing.section),
-                        const LanSyncTipsCard(),
+                        if (syncEnabled) ...<Widget>[
+                          const SizedBox(height: AppSpacing.regular),
+                          _CapabilityCard(
+                            key: const Key('lan-sync-temporary-transfer'),
+                            icon: Icons.send_to_mobile_rounded,
+                            title: '临时发送',
+                            description: '发送一次书架和插件数据，不建立长期同步关系',
+                            actionLabel: '发送数据',
+                            onTap: state.busy ? null : _showTemporarySendSheet,
+                          ),
+                          const SizedBox(height: AppSpacing.section),
+                          const LanSyncTipsCard(),
+                        ],
                       ],
                     ),
                   ),
@@ -267,13 +281,17 @@ class _LanSyncPageState extends ConsumerState<LanSyncPage> {
     if (!mounted || payload == null) return;
 
     final pairingOffer = LanPairingQrPayload.decode(payload);
+    final syncOffer = LanSyncQrPayload.decode(payload);
+    if ((pairingOffer != null || syncOffer != null) && !ref.read(lanSyncEnabledProvider)) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('请先开启局域网同步')));
+      return;
+    }
     if (pairingOffer != null) {
       unawaited(ref.read(deviceSyncControllerProvider.notifier).joinPairing(payload));
       if (mounted) await _showAddDeviceSheet(beginPairing: false);
       return;
     }
 
-    final syncOffer = LanSyncQrPayload.decode(payload);
     if (syncOffer != null) {
       unawaited(_receiveScannedData(syncOffer));
       if (mounted) await _showTemporaryDataSheet(receiving: true);

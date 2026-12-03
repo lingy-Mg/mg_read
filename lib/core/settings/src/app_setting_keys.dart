@@ -337,6 +337,15 @@ final class AppSettingKeys {
     validator: _validateReaderPreferences,
   );
 
+  static const lanSyncDocument = SettingsDocumentDefinition(id: 'app-settings:settings.lanSync', kind: 'settings.lanSync');
+  static const lanSyncEnabled = SettingKey<bool>(
+    id: 'lanSync.enabled',
+    documentKind: 'settings.lanSync',
+    defaultValue: true,
+    codec: SettingCodec<bool>(_boolEncode, _boolDecode),
+    validator: _validateBool,
+  );
+
   static const all = <SettingKey<dynamic>>[
     tvMode,
     sourceAutoUpdateCheckEnabled,
@@ -371,6 +380,7 @@ final class AppSettingKeys {
     videoDecoderMode,
     videoAndroidOutputMode,
     videoAdFilterEnabled,
+    lanSyncEnabled,
   ];
 
   static final registry = SettingsRegistry(
@@ -386,6 +396,7 @@ final class AppSettingKeys {
       networkProxyDocument,
       readerPreferencesDocument,
       mediaPlaybackDocument,
+      lanSyncDocument,
     ],
   );
 }

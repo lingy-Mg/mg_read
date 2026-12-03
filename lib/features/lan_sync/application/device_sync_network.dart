@@ -16,11 +16,12 @@ abstract base class _DeviceSyncNetworkBase extends Notifier<DeviceSyncState> {
   Future<bool>? get _networkRefreshFuture;
   set _networkRefreshFuture(Future<bool>? value);
   bool get _disposed;
+  bool get _syncEnabled;
   bool get _foregroundDesired;
+  bool get _hostDesired;
   bool get _networkAvailable;
   set _networkAvailable(bool value);
-  bool get _hostDesired =>
-      _foregroundDesired || ((Platform.isWindows || Platform.isMacOS) && (ref.read(lanPeerServiceProvider)?.requiresHost ?? false));
+  bool get _needsHost => (_syncEnabled && state.devices.isNotEmpty) || (ref.read(lanPeerServiceProvider)?.requiresHost ?? false);
 
   Future<void> _ensureHost();
   Future<void> _closeHost();
@@ -43,7 +44,7 @@ abstract base class _DeviceSyncNetworkBase extends Notifier<DeviceSyncState> {
   Duration get _reconciliationInterval => Platform.isAndroid ? const Duration(minutes: 15) : const Duration(minutes: 5);
 
   void _startNetworkMonitor() {
-    if (_networkProbeTimer != null || (state.devices.isEmpty && !(ref.read(lanPeerServiceProvider)?.requiresHost ?? false))) return;
+    if (_networkProbeTimer != null || !_hostDesired || !_needsHost) return;
     _networkProbeTimer = Timer.periodic(_networkProbeInterval, (_) {
       if (!_disposed && _hostDesired) unawaited(_refreshNetworkAvailability());
     });
@@ -57,7 +58,8 @@ abstract base class _DeviceSyncNetworkBase extends Notifier<DeviceSyncState> {
   }
 
   Future<bool> _readNetworkAvailability() async {
-    if (await ref.read(lanSyncNetworkEnvironmentProvider).isLocalNetworkAvailable()) return true;
+    if (_syncEnabled && await ref.read(lanSyncNetworkEnvironmentProvider).isLocalNetworkAvailable()) return true;
+    if (_disposed) return false;
     final service = ref.read(lanPeerServiceProvider);
     return service != null && service.requiresHost && await service.canUseNetwork();
   }
@@ -81,14 +83,16 @@ abstract base class _DeviceSyncNetworkBase extends Notifier<DeviceSyncState> {
   }
 
   Future<bool> _refreshNetworkAvailabilityOnce() async {
+    if (_disposed || !_hostDesired || !_needsHost) return false;
     final available = await _readNetworkAvailability();
-    if (_disposed || !_hostDesired) return false;
+    if (_disposed || !_hostDesired || !_needsHost) return false;
     final changed = available != _networkAvailable;
     _networkAvailable = available;
     if (!available) {
       if (_host != null) await _closeHost();
+      if (_disposed) return false;
       _endpoints.clear();
-      if (changed) {
+      if (changed && _syncEnabled) {
         state = state.copyWith(
           onlineDeviceIds: const <String>{},
           lastErrorCode: null,
@@ -99,10 +103,11 @@ abstract base class _DeviceSyncNetworkBase extends Notifier<DeviceSyncState> {
       }
       return false;
     }
-    if (_host == null && (state.devices.isNotEmpty || (ref.read(lanPeerServiceProvider)?.requiresHost ?? false))) {
+    if (_host == null) {
       try {
         await _ensureHost();
       } on Object catch (error, stackTrace) {
+        if (_disposed) return false;
         final failure = PairedSyncFailure.fromException(
           stage: 'host_start',
           error: error,
@@ -117,19 +122,24 @@ abstract base class _DeviceSyncNetworkBase extends Notifier<DeviceSyncState> {
           peerPlatform: PairedDevicePlatform.unknown,
         )..stage('host_start');
         diagnostics.fail(failure);
-        state = state.copyWith(lastErrorCode: failure.code, lastErrorDetails: failure.uiDetails, lastMessage: '局域网已恢复，但同步服务启动失败');
+        if (_syncEnabled) {
+          state = state.copyWith(lastErrorCode: failure.code, lastErrorDetails: failure.uiDetails, lastMessage: '局域网已恢复，但同步服务启动失败');
+        }
         return false;
       }
     }
-    if (changed) {
+    if (changed && !_disposed && _foregroundDesired) {
       state = state.copyWith(lastErrorCode: null, lastMessage: Platform.isAndroid ? 'Wi-Fi 已连接，正在发现已配对设备' : '局域网已连接，正在发现已配对设备');
     }
     return true;
   }
 
   Future<bool> _ensureNetworkForOperation(PairedDevice device, {required PairedSyncOperation operation, required bool automatic}) async {
-    if (await ref.read(lanSyncNetworkEnvironmentProvider).isLocalNetworkAvailable() && await _refreshNetworkAvailability()) return true;
-    if (automatic || _disposed) return false;
+    if (!_foregroundDesired) return false;
+    if (await ref.read(lanSyncNetworkEnvironmentProvider).isLocalNetworkAvailable() && await _refreshNetworkAvailability()) {
+      return !_disposed && _foregroundDesired;
+    }
+    if (automatic || _disposed || !_foregroundDesired) return false;
     final code = Platform.isAndroid ? 'lan_sync_wifi_required' : 'lan_sync_local_network_unavailable';
     final failure = PairedSyncFailure.fromException(stage: 'network', error: StateError(code), stackTrace: StackTrace.current, code: code);
     final diagnostics = _startPairedDiagnostics(device, operation: operation, automatic: false, role: 'paired_initiator');
@@ -139,6 +149,7 @@ abstract base class _DeviceSyncNetworkBase extends Notifier<DeviceSyncState> {
   }
 
   Future<bool> _canAnnounce() async {
+    if (_disposed || !_hostDesired) return false;
     if (!Platform.isAndroid) return _networkAvailable;
     return _readNetworkAvailability();
   }

@@ -22,12 +22,15 @@ abstract base class _DeviceSyncPairingBase extends _DeviceSyncNetworkBase {
   void _pairingFailed(String code, {String? details});
 
   Future<void> beginPairing({bool companionOnly = false}) async {
+    if (!_syncEnabled) return;
     if (!await _readNetworkAvailability()) {
       _failPairingWithoutLocalNetwork();
       return;
     }
+    if (!_syncEnabled || _disposed) return;
     final generation = ++_pairingGeneration;
     await _closePairingResources();
+    if (generation != _pairingGeneration || !_syncEnabled) return;
     state = state.copyWith(
       pairingPhase: DevicePairingPhase.creatingOffer,
       pairingOffer: null,
@@ -134,6 +137,7 @@ abstract base class _DeviceSyncPairingBase extends _DeviceSyncNetworkBase {
   }
 
   Future<void> joinPairing(String payload) async {
+    if (!_syncEnabled) return;
     if (!await _readNetworkAvailability()) {
       _failPairingWithoutLocalNetwork();
       return;
@@ -147,10 +151,12 @@ abstract base class _DeviceSyncPairingBase extends _DeviceSyncNetworkBase {
   }
 
   Future<void> joinManualPairing({required String address, required int port, required String code}) async {
+    if (!_syncEnabled) return;
     if (!await _readNetworkAvailability()) {
       _failPairingWithoutLocalNetwork();
       return;
     }
+    if (!_syncEnabled || _disposed) return;
     try {
       final offer = await LanPairingClientConnection.fetchManualOffer(address: address, port: port, code: code);
       await _joinPairingOffer(offer);
@@ -160,12 +166,14 @@ abstract base class _DeviceSyncPairingBase extends _DeviceSyncNetworkBase {
   }
 
   Future<void> _joinPairingOffer(LanPairingOffer offer) async {
+    if (!_syncEnabled || _disposed) return;
     if (offer.companionOnly && state.devices.any((device) => device.deviceId == offer.deviceId)) {
       _pairingFailed('device_pairing_already_exists');
       return;
     }
     final generation = ++_pairingGeneration;
     await _closePairingResources();
+    if (generation != _pairingGeneration || !_syncEnabled) return;
     state = state.copyWith(
       pairingPhase: DevicePairingPhase.joining,
       pairingOffer: null,

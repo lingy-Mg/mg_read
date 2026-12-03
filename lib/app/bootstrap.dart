@@ -42,6 +42,7 @@ import 'package:mg_read/features/library/application/library_book_detail_launche
 import 'package:mg_read/features/library/application/library_book_refresher.dart';
 import 'package:mg_read/features/lan_sync/application/lan_sync_gateway.dart';
 import 'package:mg_read/features/lan_sync/application/lan_sync_network_environment.dart';
+import 'package:mg_read/features/lan_sync/application/lan_sync_preference.dart';
 import 'package:mg_read/features/lan_sync/application/device_identity_store.dart';
 import 'package:mg_read/features/lan_sync/application/paired_device_repository.dart';
 import 'package:mg_read/features/lan_sync/data/deferred_lan_sync_gateway.dart';
@@ -302,6 +303,7 @@ Future<void> bootstrapMgReadApp({
         fatalErrorReporterProvider.overrideWithValue(fatalErrorReporter),
         deviceIdentityStoreProvider.overrideWithValue(DeferredPersistentDeviceIdentityStore(getPersistence)),
         lanSyncNetworkEnvironmentProvider.overrideWithValue(PlatformLanSyncNetworkEnvironment()),
+        lanSyncSettingsProvider.overrideWithValue(resolvedManager),
         pairedDeviceRepositoryProvider.overrideWithValue(DeferredPairedDeviceRepository(getPersistence)),
         companionRepositoryProvider.overrideWithValue(PersistentCompanionRepository(() async => (await getPersistence()).metadataRecords)),
         companionLibraryProvider.overrideWithValue(getLibrary),

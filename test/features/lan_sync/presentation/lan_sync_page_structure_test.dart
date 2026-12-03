@@ -6,20 +6,27 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/lan_sync/application/app_update_service.dart';
 import 'package:mg_read/features/lan_sync/application/lan_sync_gateway.dart';
+import 'package:mg_read/features/lan_sync/application/lan_sync_preference.dart';
 import 'package:mg_read/features/lan_sync/domain/app_update_models.dart';
 import 'package:mg_read/features/lan_sync/domain/lan_sync_models.dart';
 import 'package:mg_read/features/lan_sync/presentation/lan_sync_page.dart';
 
 import '../../../support/visual_evidence.dart';
+import '../../../core/settings/settings_testkit.dart';
 
 part 'lan_sync_visual_golden_part.dart';
 
 void main() {
   testWidgets('main page keeps receiving in the unified scan flow and sends in sheets', (WidgetTester tester) async {
+    final settings = AppSettingsManager(store: FakeSettingsStore(), registry: AppSettingKeys.registry);
+    await settings.initialize();
+    addTearDown(settings.close);
     final container = ProviderContainer(
       overrides: [
+        lanSyncSettingsProvider.overrideWithValue(settings),
         lanSyncGatewayProvider.overrideWithValue(const _Gateway()),
         appUpdateServiceProvider.overrideWithValue(const _AppUpdateService()),
       ],
@@ -45,6 +52,16 @@ void main() {
     expect(find.text('获取 App'), findsNothing);
     expect(find.text('接收数据'), findsNothing);
 
+    final syncSwitch = find.byKey(const Key('lan-sync-enabled'));
+    await tester.tap(syncSwitch);
+    await tester.pumpAndSettle();
+    expect(settings.get(AppSettingKeys.lanSyncEnabled), isFalse);
+    expect(find.text('设备同步'), findsNothing);
+    expect(find.text('临时发送'), findsNothing);
+    await tester.tap(syncSwitch);
+    await tester.pumpAndSettle();
+    expect(settings.get(AppSettingKeys.lanSyncEnabled), isTrue);
+
     await tester.tap(find.byKey(const Key('device-sync-add-device')));
     await tester.pumpAndSettle();
     expect(find.text('添加设备'), findsAtLeastNWidgets(2));
@@ -61,6 +78,7 @@ void main() {
     expect(find.text('临时发送数据'), findsOneWidget);
     expect(find.byKey(const Key('lan-sync-sheet-scroll')), findsOneWidget);
     expect(find.byKey(const Key('lan-sync-generate-transfer-code')), findsNothing);
+    await settings.flush();
   });
   _registerLanSyncVisualGoldens();
 }

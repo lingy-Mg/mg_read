@@ -37,6 +37,7 @@ import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
 import 'app_background_tasks.dart';
 import 'package:mg_read/features/lan_sync/application/device_sync_controller.dart';
+import 'package:mg_read/features/lan_sync/application/lan_sync_preference.dart';
 import 'package:mg_read/features/plugins/application/plugin_runtime_connection.dart';
 import 'package:mg_read/features/media/presentation/source_audio_playback_host.dart';
 import 'package:mg_read/features/media/application/source_media_system_ui_controller.dart';
@@ -129,7 +130,12 @@ class _MgReadAppState extends ConsumerState<MgReadApp> with WidgetsBindingObserv
         await ref.read(companionControllerProvider).setTvMode(_tvMode);
         if (!mounted) return;
         await ref.read(deviceSyncControllerProvider.notifier).start();
-        startup.recordStage('deviceSyncReady', resultState: ref.read(deviceSyncControllerProvider).started ? 'ready' : 'failure');
+        if (!mounted) return;
+        final syncEnabled = ref.read(lanSyncEnabledProvider);
+        startup.recordStage(
+          'deviceSyncReady',
+          resultState: syncEnabled ? (ref.read(deviceSyncControllerProvider).started ? 'ready' : 'failure') : 'skipped',
+        );
       }
     } finally {
       // Retention is maintenance, not startup; it must follow Runtime warmup.

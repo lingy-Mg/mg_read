@@ -21,6 +21,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read/core/diagnostics/diagnostics.dart';
 import 'package:mg_read/features/lan_sync/application/lan_sync_gateway.dart';
+import 'package:mg_read/features/lan_sync/application/lan_sync_preference.dart';
 import 'package:mg_read/features/lan_sync/application/lan_sync_session.dart';
 import 'package:mg_read/features/lan_sync/application/lan_sync_screen_awake.dart';
 import 'package:mg_read/features/lan_sync/application/lan_sync_network_environment.dart';
@@ -84,6 +85,9 @@ final class LanSyncController extends Notifier<LanSyncViewState> {
 
   @override
   LanSyncViewState build() {
+    ref.listen(lanSyncEnabledProvider, (_, enabled) {
+      if (!enabled) reset();
+    });
     ref.onDispose(() {
       _generation++;
       unawaited(_disposeResources());
@@ -94,7 +98,7 @@ final class LanSyncController extends Notifier<LanSyncViewState> {
   Future<void> startSending() => LanSyncScreenAwake.run(_startSending);
 
   Future<void> _startSending() async {
-    if (state.busy) return;
+    if (!ref.read(lanSyncEnabledProvider) || state.busy) return;
     final generation = ++_generation;
     await _disposeResources(completeSpan: true);
     if (!_isCurrent(generation)) return;
@@ -163,7 +167,7 @@ final class LanSyncController extends Notifier<LanSyncViewState> {
   Future<void> startReceiving() => LanSyncScreenAwake.run(_startReceiving);
 
   Future<void> _startReceiving() async {
-    if (state.busy) return;
+    if (!ref.read(lanSyncEnabledProvider) || state.busy) return;
     final generation = ++_generation;
     await _disposeResources(completeSpan: true);
     if (!_isCurrent(generation)) return;

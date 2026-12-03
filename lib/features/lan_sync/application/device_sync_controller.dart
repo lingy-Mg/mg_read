@@ -24,6 +24,7 @@ import 'package:mg_read/features/lan_sync/application/app_update_service.dart';
 import 'package:mg_read/features/lan_sync/application/device_identity_store.dart';
 import 'package:mg_read/features/lan_sync/application/lan_peer_service.dart';
 import 'package:mg_read/features/lan_sync/application/lan_sync_gateway.dart';
+import 'package:mg_read/features/lan_sync/application/lan_sync_preference.dart';
 import 'package:mg_read/features/lan_sync/application/lan_sync_session.dart';
 import 'package:mg_read/features/lan_sync/application/lan_sync_screen_awake.dart';
 import 'package:mg_read/features/lan_sync/application/paired_sync_completion.dart';
@@ -58,7 +59,9 @@ final class DeviceSyncController extends _DeviceSyncOperationsBase {
   final Map<String, _PendingWakeRequest> _pendingWakeRequests = <String, _PendingWakeRequest>{};
   Future<void> _repositoryMutation = Future<void>.value();
   Future<void>? _startFuture;
+  int _startGeneration = 0;
   Future<void>? _hostStartFuture;
+  Future<void>? _hostCloseFuture;
   @override
   LocalDeviceIdentity? _identity;
   @override
@@ -88,12 +91,23 @@ final class DeviceSyncController extends _DeviceSyncOperationsBase {
   bool _disposed = false;
   @override
   bool _networkAvailable = false;
+  bool _foregroundRequested = false;
   @override
-  bool _foregroundDesired = false;
+  bool _syncEnabled = true;
+
+  @override
+  bool get _foregroundDesired => _foregroundRequested && _syncEnabled;
+
+  @override
+  bool get _hostDesired =>
+      _foregroundDesired ||
+      ((_foregroundRequested || Platform.isWindows || Platform.isMacOS) && (ref.read(lanPeerServiceProvider)?.requiresHost ?? false));
 
   @override
   DeviceSyncState build() {
     _disposed = false;
+    _syncEnabled = ref.read(lanSyncEnabledProvider);
+    ref.listen(lanSyncEnabledProvider, (_, enabled) => _applySyncPreference(enabled));
     ref.onDispose(() {
       _disposed = true;
       _pairingGeneration++;
@@ -103,16 +117,47 @@ final class DeviceSyncController extends _DeviceSyncOperationsBase {
   }
 
   Future<void> start() {
-    _foregroundDesired = true;
-    return _startFuture ??= _start();
+    _foregroundRequested = true;
+    return _startFuture ??= _start(_startGeneration);
   }
 
-  Future<void> _start() async {
-    if (_host != null) {
+  void _applySyncPreference(bool enabled) {
+    _syncEnabled = enabled;
+    _invalidateStart();
+    if (enabled) {
+      if (_foregroundRequested) unawaited(start());
+      return;
+    }
+    _stopSyncWork();
+    _endpoints.clear();
+    if (_hostDesired) {
       _startNetworkMonitor();
-      _reconciliationTimer ??= Timer.periodic(_reconciliationInterval, (_) {
-        if (!_disposed && _foregroundDesired) unawaited(syncAvailablePeers());
-      });
+      unawaited(_refreshNetworkAvailability());
+    } else {
+      _stopNetworkMonitor();
+      unawaited(_closeHost());
+    }
+    if (state.pairingBusy) unawaited(cancelPairing());
+    state = state.copyWith(
+      started: false,
+      onlineDeviceIds: const <String>{},
+      appOffersByDeviceId: const <String, AppPackageOffer>{},
+      lastMessage: null,
+      lastErrorCode: null,
+    );
+  }
+
+  void _invalidateStart() {
+    _startGeneration++;
+    _startFuture = null;
+  }
+
+  Future<void> _start(int generation) async {
+    if (!_syncEnabled) {
+      if (_hostDesired) {
+        _startNetworkMonitor();
+        await _refreshNetworkAvailability();
+      }
       return;
     }
     try {
@@ -127,18 +172,17 @@ final class DeviceSyncController extends _DeviceSyncOperationsBase {
         // App 版本探测失败不能阻断既有的数据同步宿主。
       }
       _identity = identity;
-      if (!_foregroundDesired || _disposed) return;
+      if (_disposed || generation != _startGeneration) return;
       state = state.copyWith(devices: saved, localAppVersion: localAppVersion);
-      final needsHost = saved.isNotEmpty || (ref.read(lanPeerServiceProvider)?.requiresHost ?? false);
-      if (needsHost) _startNetworkMonitor();
-      if (needsHost) {
-        _networkAvailable = await _readNetworkAvailability();
+      if (_needsHost) {
+        _startNetworkMonitor();
+        final available = await _readNetworkAvailability();
+        if (_disposed || generation != _startGeneration) return;
+        _networkAvailable = available;
         if (_networkAvailable) await _ensureHost();
       }
-      if (_disposed || !_foregroundDesired) {
-        await _closeHost();
-        return;
-      }
+      if (_disposed || generation != _startGeneration) return;
+      _startSyncTimers();
       state = state.copyWith(
         devices: saved,
         started: true,
@@ -150,8 +194,8 @@ final class DeviceSyncController extends _DeviceSyncOperationsBase {
             : null,
       );
     } on Object catch (error, stackTrace) {
-      _startFuture = null;
-      if (!_disposed) {
+      if (!_disposed && generation == _startGeneration) {
+        _startFuture = null;
         final failure = PairedSyncFailure.fromException(
           stage: 'host_start',
           error: error,
@@ -177,8 +221,8 @@ final class DeviceSyncController extends _DeviceSyncOperationsBase {
   }
 
   Future<void> stop() async {
-    _foregroundDesired = false;
-    _startFuture = null;
+    _foregroundRequested = false;
+    _invalidateStart();
     _stopNetworkMonitor();
     await _closeHost();
     _endpoints.clear();
@@ -188,8 +232,8 @@ final class DeviceSyncController extends _DeviceSyncOperationsBase {
   /// Desktop companion reception may stay available while minimized; sync
   /// admission and automatic work remain foreground-only.
   void pauseSyncKeepingPeerServices() {
-    _foregroundDesired = false;
-    _startFuture = null;
+    _foregroundRequested = false;
+    _invalidateStart();
     _reconciliationTimer?.cancel();
     _reconciliationTimer = null;
     for (final timer in _retryTimers.values) {
@@ -199,7 +243,9 @@ final class DeviceSyncController extends _DeviceSyncOperationsBase {
   }
 
   @override
-  Future<void> _closeHost() async {
+  Future<void> _closeHost() => _hostCloseFuture ??= _closeHostOnce().whenComplete(() => _hostCloseFuture = null);
+
+  Future<void> _closeHostOnce() async {
     final starting = _hostStartFuture;
     if (starting != null) {
       try {
@@ -208,10 +254,22 @@ final class DeviceSyncController extends _DeviceSyncOperationsBase {
         // The start caller reports the stable failure state.
       }
     }
+    _stopSyncWork();
+    final subscription = _endpointSubscription;
+    _endpointSubscription = null;
+    await subscription?.cancel();
+    final host = _host;
+    _host = null;
+    await host?.close();
+  }
+
+  void _stopSyncWork() {
     _endpointExpiryTimer?.cancel();
     _endpointExpiryTimer = null;
     _reconciliationTimer?.cancel();
     _reconciliationTimer = null;
+    _mobileDevelopmentSyncTimer?.cancel();
+    _mobileDevelopmentSyncTimer = null;
     for (final timer in _retryTimers.values) {
       timer.cancel();
     }
@@ -230,19 +288,14 @@ final class DeviceSyncController extends _DeviceSyncOperationsBase {
       request.diagnostics.fail(failure);
       if (!request.completion.isCompleted) request.completion.completeError(error, StackTrace.current);
     }
-    final subscription = _endpointSubscription;
-    _endpointSubscription = null;
-    await subscription?.cancel();
-    final host = _host;
-    _host = null;
-    await host?.close();
   }
 
   @override
   Future<void> reloadDevices() async {
     final devices = await ref.read(pairedDeviceRepositoryProvider).list();
+    if (_disposed) return;
     state = state.copyWith(devices: devices);
-    if (devices.isEmpty && !(ref.read(lanPeerServiceProvider)?.requiresHost ?? false)) {
+    if (!_needsHost) {
       _stopNetworkMonitor();
       await _closeHost();
       _endpoints.clear();
@@ -255,6 +308,8 @@ final class DeviceSyncController extends _DeviceSyncOperationsBase {
 
   @override
   Future<void> _ensureHost() {
+    final closing = _hostCloseFuture;
+    if (closing != null) return closing.then((_) => _ensureHost());
     final existing = _hostStartFuture;
     if (existing != null) return existing;
     final next = _startHost();
@@ -275,6 +330,7 @@ final class DeviceSyncController extends _DeviceSyncOperationsBase {
   Future<void> _startHost() async {
     if (_host != null || _disposed || !_hostDesired || !_networkAvailable) return;
     final identity = _identity ?? await ref.read(deviceIdentityStoreProvider).loadOrCreateIdentity();
+    if (_disposed || !_hostDesired) return;
     _identity = identity;
     final host = await PairedSyncHost.start(
       identity: identity,
@@ -286,6 +342,7 @@ final class DeviceSyncController extends _DeviceSyncOperationsBase {
       announcementInterval: _announcementInterval,
       advertisedPeerLifetime: _advertisedPeerLifetime,
       canAnnounce: _canAnnounce,
+      syncEnabled: () => _syncEnabled,
       appUpdates: ref.read(appUpdateServiceProvider),
       peerService: ref.read(lanPeerServiceProvider),
     );
@@ -295,10 +352,15 @@ final class DeviceSyncController extends _DeviceSyncOperationsBase {
     }
     _host = host;
     _endpointSubscription = host.endpoints.listen(_handleEndpoint);
-    _endpointExpiryTimer = Timer.periodic(_endpointCheckInterval, (_) {
+    _startSyncTimers();
+  }
+
+  void _startSyncTimers() {
+    if (_host == null || !_foregroundDesired) return;
+    _endpointExpiryTimer ??= Timer.periodic(_endpointCheckInterval, (_) {
       if (!_disposed) state = state.copyWith(onlineDeviceIds: _onlineIds());
     });
-    _reconciliationTimer = Timer.periodic(_reconciliationInterval, (_) {
+    _reconciliationTimer ??= Timer.periodic(_reconciliationInterval, (_) {
       if (!_disposed && _foregroundDesired) {
         unawaited(syncAvailablePeers());
       }
@@ -349,7 +411,9 @@ final class DeviceSyncController extends _DeviceSyncOperationsBase {
   }
 
   Future<void> syncNow(String deviceId, {PairedSyncOperation operation = PairedSyncOperation.push}) async {
+    if (!_syncEnabled) return;
     await start();
+    if (!_foregroundDesired) return;
     final device = _device(deviceId);
     if (device == null) return;
     if (!_operationAllowed(device, operation)) {
@@ -390,7 +454,9 @@ final class DeviceSyncController extends _DeviceSyncOperationsBase {
   }
 
   Future<void> installAppFrom(String deviceId, {required bool force}) async {
+    if (!_syncEnabled) return;
     await start();
+    if (!_foregroundDesired) return;
     final device = _device(deviceId);
     final endpoint = _endpoints[deviceId];
     if (device == null || endpoint == null || endpoint.expiresAtUtc.isBefore(DateTime.now().toUtc())) {
@@ -441,7 +507,9 @@ final class DeviceSyncController extends _DeviceSyncOperationsBase {
   }
 
   Future<void> syncAvailablePeers({bool pushChanges = false}) async {
+    if (!_syncEnabled) return;
     await start();
+    if (!_foregroundDesired) return;
     if (pushChanges && Platform.isAndroid) {
       _scheduleMobileDevelopmentSync();
       return;
@@ -464,6 +532,7 @@ final class DeviceSyncController extends _DeviceSyncOperationsBase {
   }
 
   void _handleEndpoint(PairedSyncEndpoint endpoint) {
+    if (!_foregroundDesired) return;
     var device = _device(endpoint.deviceId);
     if (device == null) return;
     if (endpoint.label != device.label) {
