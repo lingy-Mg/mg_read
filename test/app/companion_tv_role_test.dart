@@ -1,6 +1,7 @@
 /// App TV-role changes expose LAN reception without creating paired sync trust.
 library;
 
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,25 +17,25 @@ import 'package:mg_read/features/tv_companion/data/companion_network.dart';
 import 'mg_read_app_test_support.dart';
 
 void main() {
-  testWidgets('TV startup receives directly and leaving TV mode closes reception', (tester) async {
+  testWidgets('TV advertises before Runtime, stays available after Home and stops on role exit', (tester) async {
     final settings = await createTestAppSettings();
     addTearDown(settings.close);
     await settings.set(AppSettingKeys.tvMode, true);
     await settings.set(AppSettingKeys.sourceAutoUpdateCheckEnabled, false);
     final devices = _Devices();
+    final runtime = Completer<PluginRuntimeConnection>();
+    final network = _Network();
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           appSettingsProvider.overrideWithValue(settings),
           pluginRuntimeFacadeProvider.overrideWith(testPluginRuntimeFacade),
           pluginRuntimeGatewayProvider.overrideWithValue(const TestReadyPluginRuntimeGateway()),
-          pluginRuntimeConnectionProvider.overrideWith(
-            (ref) async => PluginRuntimeConnection(isHealthy: true, nodeVersion: 'test', runtimeVersion: 'test', plugins: const []),
-          ),
+          pluginRuntimeConnectionProvider.overrideWith((ref) => runtime.future),
           sourceContentGatewayProvider.overrideWithValue(_Sources()),
           deviceIdentityStoreProvider.overrideWithValue(_Identity()),
           pairedDeviceRepositoryProvider.overrideWithValue(devices),
-          companionNetworkProvider.overrideWithValue(_Network()),
+          companionNetworkProvider.overrideWithValue(network),
         ],
         child: const MgReadApp(),
       ),
@@ -45,10 +46,20 @@ void main() {
     expect(service.initialized, isTrue);
     expect(service.receiverEnabled, isTrue);
     expect(service.requiresHost, isTrue);
+    expect(network.active, isTrue);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    await tester.pump();
+    expect(service.advertisement['receiving'], isTrue);
+    expect(network.active, isTrue);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
     expect(await devices.list(), isEmpty, reason: 'LAN control must not create sync trust');
     await settings.set(AppSettingKeys.tvMode, false);
     await tester.pumpAndSettle();
     expect(service.receiverEnabled, isFalse);
+    expect(network.active, isFalse);
+    runtime.complete(PluginRuntimeConnection(isHealthy: true, nodeVersion: 'test', runtimeVersion: 'test', plugins: const []));
+    await tester.pumpAndSettle();
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }
@@ -76,6 +87,9 @@ final class _Devices implements PairedDeviceRepository {
 }
 
 final class _Network extends CompanionNetwork {
+  bool active = false;
+  @override
+  Future<void> setReceiverServiceActive(bool value) async => active = value;
   @override
   Future<bool> available() async => false;
   @override

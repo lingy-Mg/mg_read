@@ -28,17 +28,18 @@ import 'companion_receiver_view.dart';
 import 'companion_widgets.dart';
 import 'manual_tv_address_dialog.dart';
 
-Future<void> openCompanionPage(BuildContext context) => Navigator.of(context).push<void>(
+Future<void> openCompanionPage(BuildContext context, {bool openRemote = false}) => Navigator.of(context).push<void>(
   MaterialPageRoute<void>(
-    builder: (_) => const CompanionPage(),
+    builder: (_) => CompanionPage(openRemote: openRemote),
     settings: const RouteSettings(name: 'tv-companion'),
   ),
 );
 
 final class CompanionPage extends ConsumerStatefulWidget {
-  const CompanionPage({this.onBackRequested, super.key});
+  const CompanionPage({this.onBackRequested, this.openRemote = false, super.key});
 
   final VoidCallback? onBackRequested;
+  final bool openRemote;
 
   @override
   ConsumerState<CompanionPage> createState() => _CompanionPageState();
@@ -50,6 +51,8 @@ final class _CompanionPageState extends ConsumerState<CompanionPage> {
   late final CompanionNavigationGuard _guard;
   ModalRoute<dynamic>? _route;
   bool _busy = false, _discoveryStarted = false;
+  Timer? _autoConnectTimer;
+  bool _selectionHandled = false;
   int _tab = 0;
   String? _notice;
 
@@ -57,6 +60,8 @@ final class _CompanionPageState extends ConsumerState<CompanionPage> {
   void initState() {
     super.initState();
     service = ref.read(companionControllerProvider);
+    if (widget.openRemote && service.connectionStatus == CompanionConnectionStatus.connected) _tab = 1;
+    service.addListener(_scheduleAutoConnect);
     _sync = ref.read(deviceSyncControllerProvider.notifier);
     _guard = ref.read(companionNavigationGuardProvider)..enter(this, isCurrent: () => mounted && (_route?.isCurrent ?? true));
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -79,7 +84,7 @@ final class _CompanionPageState extends ConsumerState<CompanionPage> {
     try {
       if (TvModeScope.isEnabled(context)) {
         await service.setTvMode(true);
-        if (mounted) await service.ensureDiscoveryHost(_sync.ensurePeerServices);
+        if (mounted) await service.ensureDiscoveryHost(() => _sync.setReceiverHostRequested(true));
         return;
       }
       if (!_discoveryStarted) {
@@ -100,12 +105,55 @@ final class _CompanionPageState extends ConsumerState<CompanionPage> {
     } on Object catch (error) {
       if (mounted) setState(() => _notice = companionErrorText(error is CompanionFailure ? error.code : 'operation_failed'));
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() => _busy = false);
+        _scheduleAutoConnect();
+      }
     }
+  }
+
+  // Give responding TVs a moment to announce together before choosing one.
+  // A remembered TV wins. On a new phone, an ambiguous choice stays with the user.
+  void _scheduleAutoConnect() {
+    if (!_discoveryStarted || _busy || _selectionHandled || !mounted || _autoConnectTimer != null) return;
+    if (service.connectionStatus == CompanionConnectionStatus.connected) {
+      _selectionHandled = true;
+      return;
+    }
+    if (service.connectionStatus != CompanionConnectionStatus.disconnected || _autoTarget == null) return;
+    _autoConnectTimer = Timer(const Duration(seconds: 1), () {
+      _autoConnectTimer = null;
+      if (_busy ||
+          _selectionHandled ||
+          !mounted ||
+          _route?.isCurrent == false ||
+          service.connectionStatus != CompanionConnectionStatus.disconnected) {
+        return;
+      }
+      final target = _autoTarget;
+      if (target != null) unawaited(_connect(target, automatic: true));
+    });
+  }
+
+  CompanionEndpoint? get _autoTarget {
+    final now = DateTime.now();
+    final candidates = service.endpoints.values.where((e) => e.receiving && e.expiresAt.isAfter(now));
+    final selected = service.selectedDeviceId;
+    return selected == null ? candidates.singleOrNull : candidates.where((e) => e.deviceId == selected).firstOrNull;
+  }
+
+  Future<void> _connect(CompanionEndpoint target, {bool automatic = false}) {
+    _selectionHandled = true;
+    return _run(() async {
+      await service.connect(target, automatic: automatic);
+      if (mounted && service.connectionStatus == CompanionConnectionStatus.connected) setState(() => _tab = 1);
+    });
   }
 
   @override
   void dispose() {
+    _autoConnectTimer?.cancel();
+    service.removeListener(_scheduleAutoConnect);
     if (_discoveryStarted) unawaited(service.discover(false).then((_) => _sync.reloadDevices()).catchError((Object _) {}));
     unawaited(service.releaseControl());
     _guard.leave(this);
@@ -156,22 +204,7 @@ final class _CompanionPageState extends ConsumerState<CompanionPage> {
               ),
             )
           : MotionScaffold(
-              appBar: MotionAppBarSurface(
-                child: AppBar(
-                  title: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('局域网 TV 播放', maxLines: 1, overflow: TextOverflow.ellipsis),
-                      Text(
-                        '手机连接电视，选片与遥控',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
+              appBar: MotionAppBarSurface(child: AppBar(title: const Text('电视遥控器'))),
               body: SafeArea(
                 top: false,
                 child: Center(
@@ -180,24 +213,19 @@ final class _CompanionPageState extends ConsumerState<CompanionPage> {
                     child: Column(
                       children: [
                         SizedBox(height: 3, child: _busy ? const MotionLinearProgressIndicator() : null),
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(
-                            AppSpacing.compactPagePadding,
-                            AppSpacing.compact,
-                            AppSpacing.compactPagePadding,
-                            0,
+                        if (service.connectionStatus == CompanionConnectionStatus.connected)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(
+                              AppSpacing.compactPagePadding,
+                              AppSpacing.compact,
+                              AppSpacing.compactPagePadding,
+                              0,
+                            ),
+                            child: CompanionPageTabs(selected: _tab, onChanged: (value) => setState(() => _tab = value)),
                           ),
-                          child: CompanionPageTabs(selected: _tab, onChanged: (value) => setState(() => _tab = value)),
-                        ),
                         Expanded(
-                          child: _tab != 0 && service.connectionStatus != CompanionConnectionStatus.connected
-                              ? CompanionConnectionRequired(
-                                  catalog: _tab == 2,
-                                  reconnecting:
-                                      service.connectionStatus == CompanionConnectionStatus.reconnecting ||
-                                      service.connectionStatus == CompanionConnectionStatus.connecting,
-                                  onDevices: () => setState(() => _tab = 0),
-                                )
+                          child: service.connectionStatus != CompanionConnectionStatus.connected
+                              ? _devicePicker()
                               : _tab == 1
                               ? CompanionRemote(service: service)
                               : _tab == 2
@@ -249,10 +277,7 @@ final class _CompanionPageState extends ConsumerState<CompanionPage> {
       onDisconnect: () => _run(service.disconnect),
       onRemote: () => setState(() => _tab = 1),
       onCatalog: () => setState(() => _tab = 2),
-      onConnect: (endpoint) => _run(() async {
-        await service.connect(endpoint);
-        if (mounted) setState(() => _tab = 1);
-      }),
+      onConnect: _connect,
       tools: _tools(),
     );
   }
@@ -260,6 +285,7 @@ final class _CompanionPageState extends ConsumerState<CompanionPage> {
   Future<void> _manual() async {
     final target = await showManualTvAddressDialog(context);
     if (target == null) return;
+    _selectionHandled = true;
     await _run(() async {
       await service.connectManual(address: target.address, port: target.port);
       if (mounted) setState(() => _tab = 1);

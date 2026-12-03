@@ -61,6 +61,8 @@ extension CompanionReceiver on CompanionController {
       );
       await _sendPeer(peer, {'kind': 'welcome', 'sequenceHighWater': _engine.getPeerSequenceHighWater(peer.id)});
       await _sendPeer(peer, {'kind': 'state', 'state': (await _snapshot()).toJson()});
+      if (!identical(_peers[peer.id], peer)) return true;
+      _receiverConnections.add(peer.id);
       await _pushHistory(peer);
       if (!_disposed) _notify();
     } on Object {

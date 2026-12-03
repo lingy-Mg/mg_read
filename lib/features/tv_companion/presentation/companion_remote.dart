@@ -218,7 +218,7 @@ class _CompanionRemoteState extends State<CompanionRemote> {
                       : service.hasControl
                       ? '实时连接 · 本机正在控制'
                       : state?.controllerId == null
-                      ? '实时连接 · 点击操作取得控制权'
+                      ? '已连接 · 可直接遥控'
                       : '实时连接 · TV 或另一台手机正在操作',
                 ),
                 if (service.remoteStateAt != null) ...[
@@ -398,7 +398,6 @@ class _CompanionRemoteState extends State<CompanionRemote> {
                       icon: const Icon(Icons.keyboard),
                       label: const Text('给 TV 搜索框输入'),
                     ),
-                    if (enabled && !service.hasControl) TextButton(onPressed: () => _takeControl(), child: const Text('请求接管')),
                   ],
                 ),
               ],
@@ -416,15 +415,6 @@ class _CompanionRemoteState extends State<CompanionRemote> {
       );
     },
   );
-  Future<void> _takeControl() async {
-    try {
-      await service.request('requestControl');
-      if (mounted) setState(() => _message = service.hasControl ? '已取得 TV 控制权。' : '已申请接管，请查看最新控制状态。');
-    } on Object {
-      if (mounted) setState(() => _message = '请求未发送，请重试。');
-    }
-  }
-
   Future<void> _exit() async {
     final confirmed = await showDialog<bool>(
       context: context,

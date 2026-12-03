@@ -3,7 +3,7 @@
 /// 职责：
 /// - 顶层只保留设置分类，具体选项在分类与设置子页中逐级展开。
 /// - 概览卡提供局域网同步快捷入口，完整连接工具在分类页中展示。
-/// - 顶部栏提供视频下载列表快捷入口。
+/// - 手机顶部栏在下载入口右侧显示已发现电视的遥控入口。
 /// - 作为设置子页面的顶部节奏基准。
 ///
 /// 注意：
@@ -40,6 +40,7 @@ class ProfilePage extends StatefulWidget {
     this.onPluginCenterRequested,
     this.onPluginCacheRequested,
     this.onVideoDownloadsRequested,
+    this.tvRemoteShortcut,
     this.onImportExportRequested,
     this.onLanSyncRequested,
     this.onPendingSettingRequested,
@@ -61,6 +62,7 @@ class ProfilePage extends StatefulWidget {
   final VoidCallback? onPluginCenterRequested;
   final VoidCallback? onPluginCacheRequested;
   final VoidCallback? onVideoDownloadsRequested;
+  final Widget? tvRemoteShortcut;
   final VoidCallback? onImportExportRequested;
   final VoidCallback? onLanSyncRequested;
   final ValueChanged<String>? onPendingSettingRequested;
@@ -131,7 +133,11 @@ class _ProfilePageState extends State<ProfilePage> {
                           AppSpacing.profileContentBottomSafeDistance + MediaQuery.viewPaddingOf(context).bottom,
                         ),
                         children: <Widget>[
-                          ProfileTopBar(onToggleTheme: widget.onToggleTheme, onVideoDownloadsRequested: widget.onVideoDownloadsRequested),
+                          ProfileTopBar(
+                            onToggleTheme: widget.onToggleTheme,
+                            onVideoDownloadsRequested: widget.onVideoDownloadsRequested,
+                            tvRemoteShortcut: widget.tvRemoteShortcut,
+                          ),
                           const SizedBox(height: AppSpacing.compact + 2),
                           ProfileOverviewCard(
                             data: data,
@@ -243,10 +249,11 @@ class _ProfilePageState extends State<ProfilePage> {
 /// The profile page header with shortcuts for theme and video downloads.
 class ProfileTopBar extends StatelessWidget {
   /// Creates the title and fixed-size top actions.
-  const ProfileTopBar({required this.onToggleTheme, this.onVideoDownloadsRequested, super.key});
+  const ProfileTopBar({required this.onToggleTheme, this.onVideoDownloadsRequested, this.tvRemoteShortcut, super.key});
 
   final VoidCallback? onToggleTheme;
   final VoidCallback? onVideoDownloadsRequested;
+  final Widget? tvRemoteShortcut;
 
   @override
   Widget build(BuildContext context) {
@@ -272,6 +279,7 @@ class ProfileTopBar extends StatelessWidget {
               onPressed: onPressed,
               icon: Icons.download_rounded,
             ),
+          ?tvRemoteShortcut,
         ],
       ),
     );

@@ -6,7 +6,7 @@
 /// - 桌面端/Android 由桌面端自动发起；同平台用稳定设备 ID 选主，避免双向重复同步。
 /// - 开发书源变化由桌面立即推动，Android 合并延迟后再推送，手动操作始终即时执行。
 /// - 在线设备只公布可用 App 版本；App 拉取和安装必须由用户显式触发。
-/// - 独立辅助服务复用宿主；桌面后台可保留接收，但同步会话与唤醒仍只准前台执行。
+/// - TV 辅助接收可在后台保留共享宿主，同步会话与唤醒仍限前台。
 ///
 /// 注意：
 /// - Provider 非 autoDispose；离开设置页只取消未完成的首次配对，不停止前台同步宿主。
@@ -92,6 +92,7 @@ final class DeviceSyncController extends _DeviceSyncOperationsBase {
   @override
   bool _networkAvailable = false;
   bool _foregroundRequested = false;
+  bool _receiverHostRequested = false;
   @override
   bool _syncEnabled = true;
 
@@ -100,8 +101,7 @@ final class DeviceSyncController extends _DeviceSyncOperationsBase {
 
   @override
   bool get _hostDesired =>
-      _foregroundDesired ||
-      ((_foregroundRequested || Platform.isWindows || Platform.isMacOS) && (ref.read(lanPeerServiceProvider)?.requiresHost ?? false));
+      _foregroundDesired || ((_foregroundRequested || _receiverHostRequested) && (ref.read(lanPeerServiceProvider)?.requiresHost ?? false));
 
   @override
   DeviceSyncState build() {
@@ -222,6 +222,7 @@ final class DeviceSyncController extends _DeviceSyncOperationsBase {
 
   Future<void> stop() async {
     _foregroundRequested = false;
+    _receiverHostRequested = false;
     _invalidateStart();
     _stopNetworkMonitor();
     await _closeHost();
@@ -229,17 +230,24 @@ final class DeviceSyncController extends _DeviceSyncOperationsBase {
     if (!_disposed) state = state.copyWith(onlineDeviceIds: const <String>{}, started: false);
   }
 
-  /// Desktop companion reception may stay available while minimized; sync
-  /// admission and automatic work remain foreground-only.
+  /// TV reception keeps its sockets and network monitor when the app is hidden.
   void pauseSyncKeepingPeerServices() {
     _foregroundRequested = false;
     _invalidateStart();
-    _reconciliationTimer?.cancel();
-    _reconciliationTimer = null;
-    for (final timer in _retryTimers.values) {
-      timer.cancel();
+    _stopSyncWork();
+    if (state.started) state = state.copyWith(started: false);
+  }
+
+  /// Starts TV discovery independently of Runtime warmup and file sync.
+  Future<void> setReceiverHostRequested(bool enabled) async {
+    _receiverHostRequested = enabled;
+    if (_hostDesired && _needsHost) {
+      _startNetworkMonitor();
+      await _refreshNetworkAvailability();
+    } else {
+      _stopNetworkMonitor();
+      await _closeHost();
     }
-    _retryTimers.clear();
   }
 
   @override
@@ -342,7 +350,7 @@ final class DeviceSyncController extends _DeviceSyncOperationsBase {
       announcementInterval: _announcementInterval,
       advertisedPeerLifetime: _advertisedPeerLifetime,
       canAnnounce: _canAnnounce,
-      syncEnabled: () => _syncEnabled,
+      syncEnabled: () => _foregroundDesired,
       appUpdates: ref.read(appUpdateServiceProvider),
       peerService: ref.read(lanPeerServiceProvider),
     );

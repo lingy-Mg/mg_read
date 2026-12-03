@@ -5,7 +5,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read/features/lan_sync/data/paired_sync_transport.dart';
 import 'package:mg_read/features/tv_companion/domain/companion_models.dart';
 import 'package:mg_read/features/tv_companion/application/companion_controller.dart';
-import 'package:mg_read/features/tv_companion/domain/companion_command.dart';
 
 import 'companion_controller_testkit.dart';
 
@@ -22,6 +21,9 @@ void main() {
     await fixture.phoneDevices.remove(companionTestTvId);
     await fixture.tvDevices.remove(companionTestPhoneId);
 
+    final notices = <String>[];
+    final subscription = fixture.tv.receiverConnections.listen(notices.add);
+    addTearDown(subscription.cancel);
     await fixture.phone.connectManual(address: privateAddress, port: fixture.tvServer.port, deviceId: companionTestTvId);
 
     expect(fixture.phone.connectionStatus.name, 'connected');
@@ -29,10 +31,10 @@ void main() {
     expect(fixture.phone.stale, isFalse);
     expect(fixture.phone.requiresHost, isTrue);
     expect(fixture.tv.connectedControllerIds, [companionTestPhoneId]);
-    final acquired = await fixture.phone.command(CompanionCommandType.acquireControl, ensureControl: false);
-    expect(acquired.phase, CompanionCommandPhase.applied);
+    await fixture.phone.beginInteraction();
     await fixture.waitFor(() => fixture.phone.hasControl);
     expect(fixture.phone.hasControl, isTrue);
+    expect(notices, [companionTestPhoneId]);
     await fixture.phone.disconnect();
     expect(fixture.phone.requiresHost, isFalse);
   });

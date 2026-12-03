@@ -49,49 +49,7 @@ class CompanionDevicesView extends StatelessWidget {
       key: const PageStorageKey('companion-devices-scroll'),
       padding: const EdgeInsets.all(AppSpacing.compactPagePadding),
       children: [
-        if (connected || pending)
-          _connection(context, connected: connected)
-        else
-          CompanionPanel(
-            tonal: true,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const CompanionStatusBadge(label: '局域网直连', active: true),
-                          const SizedBox(height: AppSpacing.regular),
-                          Text('连接 TV\n大屏继续看', style: theme.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800, height: 1.3)),
-                        ],
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.only(top: AppSpacing.regular),
-                      child: Icon(Icons.connected_tv_rounded, size: 64, color: theme.colorScheme.primary),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.regular),
-                Text('手机选片与遥控，电视独立播放。', style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-                const SizedBox(height: AppSpacing.regular),
-                const Wrap(
-                  spacing: AppSpacing.regular,
-                  runSpacing: AppSpacing.compact,
-                  children: [
-                    _FeatureLabel(Icons.play_circle_outline_rounded, '大屏播放'),
-                    _FeatureLabel(Icons.touch_app_outlined, '手机遥控'),
-                    _FeatureLabel(Icons.search_rounded, 'TV 找片'),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        const SizedBox(height: AppSpacing.section),
+        if (connected || pending) ...[_connection(context, connected: connected), const SizedBox(height: AppSpacing.section)],
         Row(
           children: [
             Expanded(
@@ -108,46 +66,30 @@ class CompanionDevicesView extends StatelessWidget {
             ),
           ],
         ),
-        if (error != null) ...[
-          CompanionPanel(
+        if (error != null)
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.info_outline_rounded, color: theme.colorScheme.error),
+            title: Text(error!, style: theme.textTheme.bodyMedium),
+          )
+        else if (available.isEmpty && !connected && !pending)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 28),
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('连接遇到问题', style: theme.textTheme.titleSmall?.copyWith(color: theme.colorScheme.error)),
+                Icon(Icons.tv_rounded, size: 36, color: theme.colorScheme.onSurfaceVariant),
+                const SizedBox(height: AppSpacing.regular),
+                Text(busy ? '正在寻找局域网中的 TV' : '还没有发现电视', style: theme.textTheme.titleMedium),
                 const SizedBox(height: AppSpacing.compact),
-                Text(error!),
-                TextButton.icon(onPressed: busy ? null : onRefresh, icon: const Icon(Icons.refresh_rounded), label: const Text('重试')),
+                Text(
+                  discovering ? '在同一网络的电视上打开 MgRead TV 模式' : '可刷新搜索，或输入电视地址',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall,
+                ),
               ],
             ),
           ),
-          const SizedBox(height: AppSpacing.regular),
-        ],
-        if (available.isEmpty)
-          CompanionPanel(
-            child: Column(
-              children: [
-                Icon(busy ? Icons.wifi_find_rounded : Icons.tv_rounded, size: 36, color: theme.colorScheme.onSurfaceVariant),
-                const SizedBox(height: AppSpacing.regular),
-                Text(
-                  busy
-                      ? '正在寻找局域网中的 TV'
-                      : connected
-                      ? '暂未发现其他电视'
-                      : '还没有发现电视',
-                  style: theme.textTheme.titleSmall,
-                ),
-                const SizedBox(height: AppSpacing.compact),
-                Text(
-                  busy ? '正在准备发现服务，请稍候' : '请在同一网络的电视上打开 MgRead，并进入 TV 模式。',
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                ),
-                if (discovering && !busy) ...[const SizedBox(height: AppSpacing.regular), const CompanionStatusBadge(label: '自动发现已开启')],
-              ],
-            ),
-          )
-        else
-          for (final endpoint in available) ...[_device(context, endpoint), const SizedBox(height: AppSpacing.compact)],
+        for (final endpoint in available) _device(context, endpoint),
         const SizedBox(height: AppSpacing.regular),
         OutlinedButton.icon(
           key: const Key('companion-manual'),
@@ -159,11 +101,14 @@ class CompanionDevicesView extends StatelessWidget {
           ),
         ),
         const SizedBox(height: AppSpacing.section),
-        _guide(context),
-        const SizedBox(height: AppSpacing.section),
-        Text('更多功能', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-        const SizedBox(height: AppSpacing.regular),
-        tools,
+        ExpansionTile(
+          title: const Text('连接帮助与工具'),
+          tilePadding: EdgeInsets.zero,
+          children: [
+            const ListTile(title: Text('如果找不到电视，请确认两台设备在同一局域网，并关闭访客 Wi-Fi 的设备隔离。')),
+            tools,
+          ],
+        ),
         const SizedBox(height: AppSpacing.compact),
       ],
     );
@@ -233,102 +178,13 @@ class CompanionDevicesView extends StatelessWidget {
     );
   }
 
-  Widget _device(BuildContext context, CompanionEndpoint endpoint) => CompanionPanel(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Icon(Icons.tv_rounded, color: Theme.of(context).colorScheme.primary, size: 30),
-            const SizedBox(width: AppSpacing.regular),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(endpoint.label, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: AppSpacing.unit),
-                  Text('${endpoint.address}:${endpoint.port}', style: Theme.of(context).textTheme.bodySmall),
-                ],
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.regular),
-        FilledButton.tonalIcon(
-          key: Key('companion-connect-${endpoint.deviceId}'),
-          onPressed: busy ? null : () => onConnect(endpoint),
-          icon: const Icon(Icons.cast_connected_rounded),
-          label: const Text('连接电视'),
-        ),
-      ],
-    ),
-  );
-
-  Widget _guide(BuildContext context) => CompanionPanel(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('连接只需三步', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-        const SizedBox(height: AppSpacing.comfortable),
-        for (final step in const [
-          ('同一网络', '手机与电视连接到可以互相访问的局域网。'),
-          ('打开 TV 模式', '在电视上打开 MgRead，切换到 TV 模式。'),
-          ('选择电视', '在上方连接设备，即可遥控、找片和播放。'),
-        ].indexed) ...[
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              CircleAvatar(
-                radius: 12,
-                backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest,
-                child: Text('${step.$1 + 1}', style: Theme.of(context).textTheme.labelSmall),
-              ),
-              const SizedBox(width: AppSpacing.regular),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(step.$2.$1, style: Theme.of(context).textTheme.labelLarge),
-                    const SizedBox(height: AppSpacing.unit),
-                    Text(
-                      step.$2.$2,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.regular),
-        ],
-        const Divider(height: AppSpacing.comfortable),
-        Theme(
-          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-          child: ExpansionTile(
-            key: const PageStorageKey('companion-connection-help'),
-            tilePadding: EdgeInsets.zero,
-            childrenPadding: const EdgeInsets.only(bottom: AppSpacing.compact),
-            title: const Text('还是找不到 TV？'),
-            leading: const Icon(Icons.help_outline_rounded, size: 20),
-            children: const [Text('检查是否使用了访客 Wi-Fi、路由器设备隔离或防火墙。也可在 TV 的“局域网 TV 播放”页查看地址，通过上方入口手动连接。无需扫码配对或在电视端批准。')],
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
-class _FeatureLabel extends StatelessWidget {
-  const _FeatureLabel(this.icon, this.label);
-  final IconData icon;
-  final String label;
-  @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Icon(icon, size: 16, color: Theme.of(context).colorScheme.primary),
-      const SizedBox(width: AppSpacing.unit),
-      Text(label, style: Theme.of(context).textTheme.labelMedium),
-    ],
+  Widget _device(BuildContext context, CompanionEndpoint endpoint) => ListTile(
+    key: Key('companion-connect-${endpoint.deviceId}'),
+    contentPadding: EdgeInsets.zero,
+    leading: const Icon(Icons.tv_rounded),
+    title: Text(endpoint.label),
+    subtitle: Text('${endpoint.address}:${endpoint.port}'),
+    trailing: const Icon(Icons.chevron_right_rounded),
+    onTap: busy ? null : () => onConnect(endpoint),
   );
 }

@@ -78,7 +78,7 @@ void main() {
       await tester.tap(entry);
       await tester.pumpAndSettle();
       expect(find.byType(CompanionPage), findsOneWidget);
-      expect(find.text(tvMode ? '电视接收端' : '手机连接电视，选片与遥控'), findsOneWidget);
+      expect(find.text(tvMode ? '手动连接地址' : '电视遥控器'), findsOneWidget);
       _expectNoFloatingEntry();
       navigator.pop();
       await tester.pumpAndSettle();

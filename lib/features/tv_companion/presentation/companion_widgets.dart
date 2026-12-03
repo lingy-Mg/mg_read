@@ -112,59 +112,6 @@ class CompanionPageTabs extends StatelessWidget {
   }
 }
 
-class CompanionConnectionRequired extends StatelessWidget {
-  const CompanionConnectionRequired({required this.catalog, required this.reconnecting, required this.onDevices, super.key});
-  final bool catalog, reconnecting;
-  final VoidCallback onDevices;
-
-  @override
-  Widget build(BuildContext context) => ListView(
-    padding: const EdgeInsets.all(AppSpacing.compactPagePadding),
-    children: [
-      CompanionPanel(
-        tonal: true,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Align(
-              alignment: Alignment.centerLeft,
-              child: CompanionStatusBadge(label: reconnecting ? '连接恢复中' : '等待连接 TV'),
-            ),
-            const SizedBox(height: AppSpacing.section),
-            Icon(
-              catalog ? Icons.video_library_outlined : Icons.settings_remote_rounded,
-              size: 56,
-              color: Theme.of(context).colorScheme.primary,
-            ),
-            const SizedBox(height: AppSpacing.comfortable),
-            Text(
-              reconnecting
-                  ? '正在恢复与 TV 的连接'
-                  : catalog
-                  ? '用手机找片，在电视上看'
-                  : '把手机变成 TV 遥控器',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: AppSpacing.compact),
-            Text(
-              reconnecting
-                  ? '连接恢复后即可继续操作。也可以返回设备页，选择其他电视。'
-                  : catalog
-                  ? '连接后，搜索 TV 上的影视来源，浏览收藏和观看记录，选好直接播放。'
-                  : '连接后，可调节进度和音量、切换选集，也能用手机输入搜索内容。',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-            ),
-            const SizedBox(height: AppSpacing.section),
-            FilledButton.icon(onPressed: onDevices, icon: const Icon(Icons.tv_rounded), label: Text(reconnecting ? '查看设备' : '去连接 TV')),
-          ],
-        ),
-      ),
-    ],
-  );
-}
-
 class CompanionTools extends StatelessWidget {
   const CompanionTools({required this.onHistory, required this.onSync, super.key});
   final VoidCallback onHistory;

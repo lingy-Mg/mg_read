@@ -70,7 +70,7 @@ String companionToken() {
 }
 
 final class CompanionController extends ChangeNotifier implements LanPeerService {
-  CompanionController(this.ref) {
+  CompanionController(this.ref) : _network = ref.read(companionNetworkProvider) {
     _textInput = ref.read(companionTextInputProvider);
     _engine = CompanionCommandEngine(
       hostEpoch: hostEpoch,
@@ -95,7 +95,7 @@ final class CompanionController extends ChangeNotifier implements LanPeerService
   late final CompanionRepository _repository = ref.read(companionRepositoryProvider);
   late final DeviceIdentityStore _identities = ref.read(deviceIdentityStoreProvider);
   late final PairedDeviceRepository _devices = ref.read(pairedDeviceRepositoryProvider);
-  late final CompanionNetwork _network = ref.read(companionNetworkProvider);
+  final CompanionNetwork _network;
   LocalDeviceIdentity? identity;
   bool initialized = false, receiverEnabled = false, _foreground = true, _disposed = false, _ticking = false;
   int _discoveryUsers = 0, _snapshotSequence = 0, _clientSeq = 0, _pendingHandshakes = 0;
@@ -111,6 +111,8 @@ final class CompanionController extends ChangeNotifier implements LanPeerService
   List<String> localAddresses = [];
   final endpoints = <String, CompanionEndpoint>{};
   final Map<String, _CompanionPeer> _peers = {};
+  final _receiverConnections = StreamController<String>.broadcast();
+  Stream<String> get receiverConnections => _receiverConnections.stream;
   final Set<String> _revokedPeers = {};
   List<String> get connectedControllerIds => List.unmodifiable(_peers.keys);
   final Map<String, PluginInvocationCancellation> _searchCancellations = {};
@@ -251,7 +253,15 @@ final class CompanionController extends ChangeNotifier implements LanPeerService
       await initialize();
       if (_disposed || intent != _receiverIntent) return;
       if (!initialized) throw const CompanionFailure('companion_start_failed');
-      if (enabled && !await _network.ensurePermission()) throw const CompanionFailure('local_network_permission_required');
+      if (enabled && !await _network.ensurePermission()) {
+        if (!_disposed && intent == _receiverIntent) {
+          receiverEnabled = false;
+          _closeReceivers();
+          await _network.setReceiverServiceActive(false);
+          _notify();
+        }
+        throw const CompanionFailure('local_network_permission_required');
+      }
       if (_disposed || intent != _receiverIntent) return;
       try {
         await _repository.setReceiverEnabled(enabled);
@@ -271,6 +281,7 @@ final class CompanionController extends ChangeNotifier implements LanPeerService
   /// Phone mode is the default and does not start a receiver.
   Future<void> setTvMode(bool enabled) async {
     await setReceiverEnabled(enabled);
+    if (!_disposed && receiverEnabled == enabled) await _network.setReceiverServiceActive(enabled && _foreground);
   }
 
   Future<void> setPolicy(String id, CompanionPolicy policy) {
@@ -321,10 +332,13 @@ final class CompanionController extends ChangeNotifier implements LanPeerService
     notifyListeners();
   }
 
-  Future<void> discover(bool enabled) async {
+  Future<void> discover(bool enabled, {bool requestPermission = true}) async {
     await initialize();
     if (enabled && !initialized) throw const CompanionFailure('companion_start_failed');
-    if (enabled && !await _network.ensurePermission()) throw const CompanionFailure('local_network_permission_required');
+    if (enabled && !(await (requestPermission ? _network.ensurePermission() : _network.hasPermission()))) {
+      throw const CompanionFailure('local_network_permission_required');
+    }
+    if (_disposed) return;
     _discoveryUsers = enabled ? _discoveryUsers + 1 : (_discoveryUsers - 1).clamp(0, 100);
     notifyListeners();
   }
@@ -337,8 +351,10 @@ final class CompanionController extends ChangeNotifier implements LanPeerService
   }
 
   void setForeground(bool active) {
+    if (_foreground == active) return;
     _foreground = active;
     if (!active) {
+      if (receiverEnabled) unawaited(_network.setReceiverServiceActive(false));
       _closeReceivers();
       unawaited(disconnect(rememberSelection: true));
     } else {
@@ -450,10 +466,12 @@ final class CompanionController extends ChangeNotifier implements LanPeerService
   @override
   void dispose() {
     _disposed = true;
+    if (receiverEnabled) unawaited(_network.setReceiverServiceActive(false));
     _timer?.cancel();
     _reconnectTimer?.cancel();
     _closeReceivers();
     unawaited(_receiptSubscription.cancel());
+    unawaited(_receiverConnections.close());
     _engine.close();
     _media.removeListener(_mediaChanged);
     unawaited(disconnect(rememberSelection: true));

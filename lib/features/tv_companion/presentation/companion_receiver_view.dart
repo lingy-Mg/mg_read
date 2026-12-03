@@ -38,7 +38,7 @@ class CompanionReceiverView extends StatelessWidget {
           const SizedBox(height: AppSpacing.comfortable),
           Text(label, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
           const SizedBox(height: AppSpacing.regular),
-          const Text('手机连入同一局域网后，在“手机辅助 TV”中选择这台电视，或输入下方地址。'),
+          const Text('TV 模式会持续广播。手机连入同一局域网后，打开“手机辅助 TV”即可连接，也可以输入下方地址。'),
           if (error != null)
             Padding(
               padding: const EdgeInsets.only(top: 12),

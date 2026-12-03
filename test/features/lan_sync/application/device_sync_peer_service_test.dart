@@ -79,7 +79,7 @@ void main() {
     expect(hostObserver.port, isNull);
   });
 
-  test('peer service hosts without sync peers and remains live while desktop sync is paused', () async {
+  test('TV host starts before sync and remains reachable while sync is paused', () async {
     final service = _Service();
     final settings = AppSettingsManager(store: FakeSettingsStore(), registry: AppSettingKeys.registry);
     await settings.initialize();
@@ -97,8 +97,9 @@ void main() {
       container.dispose();
       await settings.close();
     });
-    await controller.start();
+    await controller.setReceiverHostRequested(true);
     expect(service.port, isNotNull);
+    expect(container.read(deviceSyncControllerProvider).started, isFalse);
     expect(container.read(deviceSyncControllerProvider).devices, isEmpty);
     final addresses = await eligibleLanSyncAddresses();
     expect(addresses, isNotEmpty);
@@ -112,6 +113,8 @@ void main() {
     }
 
     expect(await request(), 204);
+    expect(await request('/v4/identity'), HttpStatus.serviceUnavailable);
+    await controller.start();
     final port = service.port;
     await container.read(lanSyncEnabledProvider.notifier).setEnabled(false);
     expect(service.port, port);
@@ -122,12 +125,13 @@ void main() {
     await controller.start();
     expect(await request('/v4/identity'), HttpStatus.unauthorized);
     controller.pauseSyncKeepingPeerServices();
+    expect(await request('/v4/identity'), HttpStatus.serviceUnavailable);
     expect(await request(), 204);
     service.enabled = false;
     await controller.reloadDevices();
     expect(service.port, isNull);
     expect(service.requests, 3);
-  }, skip: !Platform.isWindows && !Platform.isMacOS);
+  });
 }
 
 final class _Service implements LanPeerService {

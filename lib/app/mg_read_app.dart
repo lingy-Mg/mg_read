@@ -8,7 +8,6 @@ library;
 
 import 'package:mg_read/features/local_import/application/local_import_controller.dart';
 import 'dart:async';
-import 'dart:io';
 import 'package:mg_read/features/tv_companion/application/companion_controller.dart';
 
 import 'package:flutter/material.dart';
@@ -45,6 +44,7 @@ import 'package:mg_read/features/reader/presentation/chapter_cache_task_bar.dart
 import 'package:mg_read/shared/presentation/widgets/app_bottom_navigation.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_destination_action.dart';
+import 'package:mg_read/features/tv_companion/presentation/companion_connection_notice.dart';
 
 /// The root widget for the MgRead host application.
 class MgReadApp extends ConsumerStatefulWidget {
@@ -125,11 +125,8 @@ class _MgReadAppState extends ConsumerState<MgReadApp> with WidgetsBindingObserv
       startup.recordStage('runtimeReady', resultState: runtimeReady ? 'ready' : 'failure');
       final lifecycle = WidgetsBinding.instance.lifecycleState;
       if (mounted && (lifecycle == null || lifecycle == AppLifecycleState.resumed)) {
-        await ref.read(companionControllerProvider).initialize();
-        if (!mounted) return;
-        // An earlier foreground start may have completed before the TV role was known.
-        await _updateCompanionRole(_tvMode);
-        if (!mounted) return;
+        if (!_tvMode) await _updateCompanionRole(false);
+        if (!mounted || !_isAppVisible) return;
         await ref.read(deviceSyncControllerProvider.notifier).start();
         if (!mounted) return;
         final syncEnabled = ref.read(lanSyncEnabledProvider);
@@ -211,14 +208,19 @@ class _MgReadAppState extends ConsumerState<MgReadApp> with WidgetsBindingObserv
   void didChangeAppLifecycleState(AppLifecycleState state) {
     switch (state) {
       case AppLifecycleState.resumed:
-        ref.read(companionControllerProvider).setForeground(true);
+        final companion = ref.read(companionControllerProvider);
+        companion.setForeground(true);
+        if (_tvMode && companion.receiverEnabled) {
+          unawaited(ref.read(companionNetworkProvider).setReceiverServiceActive(true));
+          unawaited(ref.read(deviceSyncControllerProvider.notifier).setReceiverHostRequested(true));
+        }
         if (ref.read(appStartupControllerProvider).isInteractive) {
           unawaited(ref.read(deviceSyncControllerProvider.notifier).start());
         }
         break;
       case AppLifecycleState.hidden || AppLifecycleState.paused || AppLifecycleState.detached:
         final companion = ref.read(companionControllerProvider);
-        final keepReceiving = state != AppLifecycleState.detached && (Platform.isWindows || Platform.isMacOS) && companion.receiverEnabled;
+        final keepReceiving = state != AppLifecycleState.detached && _tvMode;
         companion.setForeground(keepReceiving);
         if (keepReceiving) {
           ref.read(deviceSyncControllerProvider.notifier).pauseSyncKeepingPeerServices();
@@ -243,15 +245,19 @@ class _MgReadAppState extends ConsumerState<MgReadApp> with WidgetsBindingObserv
 
   Future<void> _updateCompanionRole(bool tvMode) async {
     final service = ref.read(companionControllerProvider);
-    if (!service.initialized) return;
     try {
       await service.setTvMode(tvMode);
-      if (mounted && _tvMode == tvMode) {
-        await ref.read(deviceSyncControllerProvider.notifier).ensurePeerServices();
+      if (mounted && _tvMode == tvMode && WidgetsBinding.instance.lifecycleState != AppLifecycleState.detached) {
+        await ref.read(deviceSyncControllerProvider.notifier).setReceiverHostRequested(tvMode);
       }
     } on Object {
       // The companion page exposes permission/network failures and retry.
     }
+  }
+
+  bool get _isAppVisible {
+    final state = WidgetsBinding.instance.lifecycleState;
+    return state == null || state == AppLifecycleState.resumed || state == AppLifecycleState.inactive;
   }
 
   @override
@@ -357,6 +363,7 @@ class _MgReadAppState extends ConsumerState<MgReadApp> with WidgetsBindingObserv
                 const AppBackgroundTasks(),
                 const ChapterCacheTaskBar(),
                 SourceAudioPlaybackNavigator(backButtonDispatcher: router.backButtonDispatcher),
+                if (tvMode) CompanionConnectionNotice(connections: ref.watch(companionControllerProvider).receiverConnections),
               ],
             ),
           ),

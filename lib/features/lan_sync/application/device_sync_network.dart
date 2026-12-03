@@ -21,7 +21,7 @@ abstract base class _DeviceSyncNetworkBase extends Notifier<DeviceSyncState> {
   bool get _hostDesired;
   bool get _networkAvailable;
   set _networkAvailable(bool value);
-  bool get _needsHost => (_syncEnabled && state.devices.isNotEmpty) || (ref.read(lanPeerServiceProvider)?.requiresHost ?? false);
+  bool get _needsHost => (_foregroundDesired && state.devices.isNotEmpty) || (ref.read(lanPeerServiceProvider)?.requiresHost ?? false);
 
   Future<void> _ensureHost();
   Future<void> _closeHost();
@@ -60,7 +60,7 @@ abstract base class _DeviceSyncNetworkBase extends Notifier<DeviceSyncState> {
   Future<bool> _readNetworkAvailability() async {
     final service = ref.read(lanPeerServiceProvider);
     if (service != null && service.requiresHost && await service.canUseNetwork()) return true;
-    return !_disposed && _syncEnabled && await ref.read(lanSyncNetworkEnvironmentProvider).isLocalNetworkAvailable();
+    return !_disposed && _foregroundDesired && await ref.read(lanSyncNetworkEnvironmentProvider).isLocalNetworkAvailable();
   }
 
   Future<bool> _refreshNetworkAvailability() {

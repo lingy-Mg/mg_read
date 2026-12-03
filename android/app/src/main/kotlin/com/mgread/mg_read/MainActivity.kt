@@ -14,6 +14,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.view.KeyEvent
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -38,7 +39,7 @@ class MainActivity : AudioServiceActivity() {
     private val localNetworkPermissionResults = mutableListOf<MethodChannel.Result>()
 
     private fun hasLocalNetworkPermission(): Boolean =
-        Build.VERSION.SDK_INT < 37 || applicationInfo.targetSdkVersion < 37 ||
+        Build.VERSION.SDK_INT < 37 ||
             checkSelfPermission("android.permission.ACCESS_LOCAL_NETWORK") == PackageManager.PERMISSION_GRANTED
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -52,6 +53,7 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun onDestroy() {
+        if (isFinishing) stopService(Intent(this, TvCompanionReceiverService::class.java))
         LocalImportBridge.shutdown(this)
         localNetworkPermissionResults.forEach { it.success(false) }
         localNetworkPermissionResults.clear()
@@ -144,6 +146,20 @@ class MainActivity : AudioServiceActivity() {
         ).setMethodCallHandler { call, result ->
             when (call.method) {
                 "isWifiConnected" -> result.success(isWifiConnected())
+                "hasLocalNetworkPermission" -> result.success(hasLocalNetworkPermission())
+                "setTvReceiverActive" -> {
+                    val service = Intent(this, TvCompanionReceiverService::class.java)
+                    try {
+                        if (call.argument<Boolean>("active") == true) {
+                            ContextCompat.startForegroundService(this, service)
+                        } else {
+                            stopService(service)
+                        }
+                        result.success(null)
+                    } catch (error: RuntimeException) {
+                        result.error("tv_receiver_service_unavailable", error.javaClass.simpleName, null)
+                    }
+                }
                 "lanAddresses" -> {
                     val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
                     val addresses = connectivity.allNetworks.filter { network ->
@@ -158,6 +174,9 @@ class MainActivity : AudioServiceActivity() {
                 }
                 "requestLocalNetworkPermission" -> {
                     if (hasLocalNetworkPermission()) result.success(true)
+                    // Legacy targets receive an implicit grant through INTERNET.
+                    // A device with a revoked grant must report it before opening sockets.
+                    else if (applicationInfo.targetSdkVersion < 37) result.success(false)
                     else {
                         localNetworkPermissionResults.add(result)
                         if (localNetworkPermissionResults.size == 1) {

@@ -20,6 +20,8 @@ import 'package:mg_read/features/tv_companion/data/companion_repository.dart';
 import 'package:mg_read/features/tv_companion/domain/companion_models.dart';
 import 'package:mg_read/features/tv_companion/presentation/companion_devices_view.dart';
 import 'package:mg_read/features/tv_companion/presentation/companion_page.dart';
+import 'package:mg_read/features/tv_companion/presentation/companion_remote_shortcut.dart';
+import 'package:mg_read/features/profile/presentation/profile_page.dart';
 import 'package:mg_read/features/tv_companion/presentation/companion_receiver_view.dart';
 import 'package:mg_read/features/tv_companion/presentation/companion_widgets.dart';
 
@@ -44,6 +46,7 @@ void main() {
     final service = container.read(companionControllerProvider);
     for (final target in [
       ('客厅电视', true, const Duration(minutes: 2)),
+      ('卧室电视', true, const Duration(minutes: 2)),
       ('手机', false, const Duration(minutes: 2)),
       ('过期设备', true, const Duration(seconds: -1)),
     ]) {
@@ -61,18 +64,8 @@ void main() {
     expect(find.text('手机'), findsNothing);
     expect(find.text('过期设备'), findsNothing);
 
-    await tester.tap(find.byKey(const Key('companion-tab-1')));
-    await tester.pumpAndSettle();
-    expect(find.text('把手机变成 TV 遥控器'), findsOneWidget);
-    expect(find.byTooltip('播放'), findsNothing);
-    await tester.tap(find.text('去连接 TV'));
-    await tester.pumpAndSettle();
-    expect(find.text('客厅电视'), findsOneWidget);
-
-    await tester.tap(find.byKey(const Key('companion-tab-2')));
-    await tester.pumpAndSettle();
-    expect(find.text('用手机找片，在电视上看'), findsOneWidget);
-    expect(find.byType(TextField), findsNothing);
+    expect(find.byKey(const Key('companion-tab-1')), findsNothing);
+    expect(find.byKey(const Key('companion-tab-2')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -88,9 +81,9 @@ void main() {
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
 
-    await tester.scrollUntilVisible(find.text('还是找不到 TV？'), 160);
+    await tester.scrollUntilVisible(find.text('连接帮助与工具'), 160);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('还是找不到 TV？'));
+    await tester.tap(find.text('连接帮助与工具'));
     await tester.pumpAndSettle();
     expect(find.textContaining('访客 Wi-Fi'), findsOneWidget);
     await tester.scrollUntilVisible(find.byKey(const Key('companion-sync')), 160);
@@ -101,17 +94,82 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final remembered in [false, true]) {
+    testWidgets('automatic TV selection with remembered=$remembered', (tester) async {
+      final attempts = <String>[];
+      final repository = MemoryCompanionRepository();
+      if (remembered) await repository.setSelectedDevice('living-room');
+      final container = await _mount(
+        tester,
+        repository: repository,
+        connector: ({required uri, required localDeviceId, required remoteDeviceId, required sharedSecret}) async {
+          attempts.add(remoteDeviceId);
+          throw const CompanionFailure('connection_lost');
+        },
+      );
+      final service = container.read(companionControllerProvider);
+      void announce(String id, bool receiving) => service.discovered(
+        deviceId: id,
+        label: id,
+        address: '192.168.1.20',
+        port: 47232,
+        lifetime: const Duration(minutes: 1),
+        services: {'companion': 1, 'receiving': receiving},
+      );
+      announce('bedroom', true);
+      announce('living-room', true);
+      await tester.pump(const Duration(seconds: 1));
+      if (!remembered) {
+        expect(attempts, isEmpty);
+        announce('bedroom', false);
+        await tester.pump(const Duration(seconds: 1));
+      }
+      await _settleServices(tester);
+      expect(attempts, ['living-room']);
+      await service.disconnect();
+    });
+  }
+
+  testWidgets('profile shows a remote after downloads only for an available TV', (tester) async {
+    final container = await _mount(
+      tester,
+      home: Scaffold(
+        body: ProfileTopBar(onToggleTheme: null, onVideoDownloadsRequested: () {}, tvRemoteShortcut: const CompanionRemoteShortcut()),
+      ),
+    );
+    final remote = find.byKey(const Key('profile-tv-remote'));
+    final service = container.read(companionControllerProvider);
+    expect(remote, findsNothing);
+    void announce(bool receiving) => service.discovered(
+      deviceId: 'tv',
+      label: 'TV',
+      address: '192.168.50.103',
+      port: 47232,
+      lifetime: const Duration(seconds: 20),
+      services: {'companion': 1, 'receiving': receiving},
+    );
+    announce(true);
+    await tester.pump();
+    expect(tester.getCenter(remote).dx, greaterThan(tester.getCenter(find.byKey(const Key('profile-video-downloads'))).dx));
+    announce(false);
+    await tester.pump();
+    expect(remote, findsNothing);
+    announce(true);
+    await tester.pump();
+    await tester.tap(remote);
+    announce(false);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await _settleServices(tester);
+    expect(tester.widget<CompanionPage>(find.byType(CompanionPage)).openRemote, isTrue);
+  });
+
   for (final dark in [false, true]) {
     testWidgets('empty workspace renders in ${dark ? 'dark' : 'light'} theme at phone width', (tester) async {
       await _mount(tester, dark: dark, size: const Size(400, 892));
       expect(find.text('还没有发现电视'), findsOneWidget);
       await _capture(tester, dark ? 'devices-dark' : 'devices-light');
-      await tester.tap(find.byKey(const Key('companion-tab-1')));
-      await tester.pumpAndSettle();
-      await _capture(tester, dark ? 'remote-offline-dark' : 'remote-offline-light');
-      await tester.tap(find.byKey(const Key('companion-tab-2')));
-      await tester.pumpAndSettle();
-      await _capture(tester, dark ? 'catalog-offline-dark' : 'catalog-offline-light');
+      expect(find.byKey(const Key('companion-tab-1')), findsNothing);
       expect(tester.takeException(), isNull);
     });
   }
@@ -270,6 +328,9 @@ Future<ProviderContainer> _mount(
   bool dark = false,
   Future<void> Function()? onSync,
   ProviderContainer? existingContainer,
+  Widget home = const CompanionPage(),
+  MemoryCompanionRepository? repository,
+  CompanionChannelConnector? connector,
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -280,13 +341,20 @@ Future<ProviderContainer> _mount(
         overrides: [
           deviceIdentityStoreProvider.overrideWithValue(CompanionTestIdentityStore('phone-test', '手机')),
           pairedDeviceRepositoryProvider.overrideWithValue(CompanionTestPairedDevices()),
-          companionRepositoryProvider.overrideWithValue(MemoryCompanionRepository()),
+          companionRepositoryProvider.overrideWithValue(repository ?? MemoryCompanionRepository()),
+          if (connector != null) companionChannelConnectorProvider.overrideWithValue(connector),
           companionNetworkProvider.overrideWithValue(const CompanionTestNetwork()),
           companionOpenDeviceSyncProvider.overrideWithValue(onSync ?? () async {}),
         ],
       );
   await tester.runAsync(() async {
-    await container.read(companionControllerProvider).initialize();
+    final service = container.read(companionControllerProvider);
+    await service.initialize();
+    // Layout tests have no shared host. Supply its ready projection.
+    if (existingContainer == null) {
+      await service.canUseNetwork();
+      service.hostChanged(47232);
+    }
     await container.read(deviceSyncControllerProvider.notifier).start();
   });
   addTearDown(() async {
@@ -305,7 +373,7 @@ Future<ProviderContainer> _mount(
             data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale), padding: const EdgeInsets.only(bottom: 24)),
             child: child!,
           ),
-          home: const CompanionPage(),
+          home: home,
         ),
       ),
     ),

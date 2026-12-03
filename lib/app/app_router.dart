@@ -45,6 +45,7 @@ import 'package:mg_read/features/library/presentation/reading_history_page.dart'
 import 'package:mg_read/features/import_export/presentation/import_export_page.dart';
 import 'package:mg_read/features/lan_sync/presentation/lan_sync_page.dart';
 import 'package:mg_read/features/tv_companion/presentation/companion_page.dart';
+import 'package:mg_read/features/tv_companion/presentation/companion_remote_shortcut.dart';
 
 import 'package:mg_read/features/plugins/presentation/plugin_runtime_status_page.dart';
 import 'package:mg_read/features/plugins/application/plugin_runtime_connection.dart';
@@ -379,6 +380,7 @@ class ProfileRoute extends GoRouteData with $ProfileRoute {
               const PluginCacheRoute().push(context);
             },
             onVideoDownloadsRequested: () => _openVideoDownloads(context),
+            tvRemoteShortcut: Platform.isAndroid || Platform.isIOS ? const CompanionRemoteShortcut() : null,
             onImportExportRequested: () {
               const ImportExportRoute().push(context);
             },
