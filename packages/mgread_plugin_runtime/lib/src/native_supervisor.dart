@@ -1,8 +1,8 @@
 part of mgread_plugin_runtime;
 
-/// Owns the Node-independent Rust host process and its authenticated loopback
-/// control requests. On Windows this object owns the child and Job Object; on
-/// Android the private service owns the process. The host owns plugin state and
+/// Owns the independent Rust host's control calls. On Windows this object owns
+/// the child, control pipes and Job Object; on Android the private service owns
+/// the process and its authenticated control listener. Rust owns plugin state and
 /// installation metadata. Each initialized plugin owns HTTP, cache and resources.
 /// Dart owns control-call lifetimes and confirmed worker restart boundaries.
 final class _NativeRuntimeSupervisor implements _RuntimeSupervisor {
@@ -41,11 +41,12 @@ final class _NativeRuntimeSupervisor implements _RuntimeSupervisor {
   _initializationController =
       StreamController<RuntimeInitializationProgress>.broadcast();
   final List<RuntimeDiagnostic> _diagnostics = <RuntimeDiagnostic>[];
-  final Map<String, _NativeInFlight> _inFlight = <String, _NativeInFlight>{};
+  final Map<int, _NativeInFlight> _inFlight = <int, _NativeInFlight>{};
 
   final _resourceEndpoints = _NativeResourceEndpoints();
   final Map<String, Future<_NativePluginEndpoint>> _pluginInitializations = {};
   bool _stopUnconfirmed = false;
+  bool _androidStartRequested = false;
   _NativeRuntimeReady? _ready;
   Process? _process;
   WindowsJobObject? _jobObject;
@@ -174,11 +175,7 @@ final class _NativeRuntimeSupervisor implements _RuntimeSupervisor {
     _pluginHttpProxy = proxyUri;
     _pluginHttpProxyConfigured = true;
     await _runLifecycleTransition(() async {
-      if (_ready == null) {
-        await _ensureStarted();
-      } else {
-        await _restartAfterManagementChange();
-      }
+      if (_ready != null) await _restartAfterManagementChange();
     });
   }
 
@@ -202,6 +199,14 @@ final class _NativeRuntimeSupervisor implements _RuntimeSupervisor {
       'plugins.cache.clearAll.v1',
     }.contains(invocation._wireMethod)) {
       return await _runLifecycleTransition<T>(() async {
+        if (!await _hasCatalogOrWorker()) {
+          return invocation._decodeResult(
+            _emptyNativeCatalogResult(
+              invocation._wireMethod,
+              invocation._wireParams,
+            ),
+          );
+        }
         final clearCache = invocation._wireMethod.startsWith(
           'plugins.cache.clear',
         );
@@ -215,13 +220,24 @@ final class _NativeRuntimeSupervisor implements _RuntimeSupervisor {
           );
           return invocation._decodeResult(raw);
         } finally {
-          if (!clearCache) await _restartAfterManagementChange();
+          if (!clearCache && _ready != null) {
+            await _restartAfterManagementChange();
+            await _stopIfCatalogEmpty();
+          }
         }
       });
     }
 
     final lease = await _acquireInvocationLease();
     try {
+      if (!await _hasCatalogOrWorker()) {
+        return invocation._decodeResult(
+          _emptyNativeCatalogResult(
+            invocation._wireMethod,
+            invocation._wireParams,
+          ),
+        );
+      }
       final raw = await _invokeRpc(
         method: invocation._wireMethod,
         params: invocation._wireParams,
@@ -253,13 +269,17 @@ final class _NativeRuntimeSupervisor implements _RuntimeSupervisor {
       );
     }
     await _runLifecycleTransition<void>(() async {
-      final raw = await _invokeRpc(
-        method: 'plugins.native.import.v1',
-        params: <String, Object?>{'path': sourcePath},
-        timeout: const Duration(minutes: 2),
-      );
-      _artifactTransfer.validateNativeImportResult(raw);
-      await _restartAfterManagementChange();
+      try {
+        final raw = await _invokeRpc(
+          method: 'plugins.native.import.v1',
+          params: <String, Object?>{'path': sourcePath},
+          timeout: const Duration(minutes: 2),
+        );
+        _artifactTransfer.validateNativeImportResult(raw);
+        await _restartAfterManagementChange();
+      } finally {
+        await _stopIfCatalogEmpty();
+      }
     });
   }
 
@@ -387,6 +407,7 @@ final class _NativeRuntimeSupervisor implements _RuntimeSupervisor {
       final token = _newToken();
       late final _NativeRuntimeReady ready;
       if (_isAndroid) {
+        _androidStartRequested = true;
         final response = await _channel
             .invokeMethod<Object?>('start', <String, Object?>{
               'token': token,
@@ -413,6 +434,7 @@ final class _NativeRuntimeSupervisor implements _RuntimeSupervisor {
             dataRoot.path,
             '--token',
             token,
+            '--stdio',
             if (_testMode) '--test-mode',
           ],
           environment: _nativeChildEnvironment(),
@@ -424,20 +446,27 @@ final class _NativeRuntimeSupervisor implements _RuntimeSupervisor {
         _processStartCount += 1;
         candidateJob?.assignProcess(candidateProcess.pid);
         final readyLine = Completer<String>();
-        _stdoutSubscription = candidateProcess.stdout
-            .transform(utf8.decoder)
-            .transform(const LineSplitter())
+        candidateProcess.stdin.done.ignore();
+        _stdoutSubscription = _nativeControlLines(candidateProcess.stdout)
             .listen(
               (line) {
-                if (!readyLine.isCompleted) readyLine.complete(line);
-              },
-              onError: (Object _) {
                 if (!readyLine.isCompleted) {
-                  readyLine.completeError(
-                    const FormatException('Missing native host ready record.'),
-                  );
+                  readyLine.complete(line);
+                } else {
+                  _handlePipeResponse(line);
                 }
               },
+              onError: (Object _) {
+                const failure = PluginRuntimeException(
+                  'transport_disconnected',
+                  'The native worker control pipe could not be read.',
+                );
+                if (!readyLine.isCompleted) {
+                  readyLine.completeError(failure);
+                }
+                _failNativeInvocations(failure);
+              },
+              cancelOnError: true,
             );
         _stderrSubscription = candidateProcess.stderr.listen((_) {});
         unawaited(
@@ -446,7 +475,11 @@ final class _NativeRuntimeSupervisor implements _RuntimeSupervisor {
           ),
         );
         final line = await readyLine.future.timeout(_startupTimeout);
-        ready = _NativeRuntimeReady.fromJsonLine(line, expectedToken: token);
+        ready = _NativeRuntimeReady.fromMap(
+          jsonDecode(line),
+          expectedToken: token,
+          expectedStdio: true,
+        );
         if (!identical(_process, candidateProcess)) {
           throw const PluginRuntimeException(
             'runtime_process_exited',
@@ -690,41 +723,35 @@ final class _NativeInvocationLease {
 }
 
 final class _NativeInFlight {
-  final Completer<PluginRuntimeException> failure =
-      Completer<PluginRuntimeException>();
+  final failure = Completer<PluginRuntimeException>();
+  final pipeResponse = Completer<Object?>();
   HttpClientRequest? request;
 }
 
 final class _NativeRuntimeReady {
   const _NativeRuntimeReady({required this.port, required this.token});
 
-  final int port;
+  final int? port;
   final String token;
-
-  factory _NativeRuntimeReady.fromJsonLine(
-    String line, {
-    required String expectedToken,
-  }) => _NativeRuntimeReady.fromMap(
-    jsonDecode(line),
-    expectedToken: expectedToken,
-  );
+  bool get usesStdio => port == null;
 
   factory _NativeRuntimeReady.fromMap(
     Object? raw, {
     required String expectedToken,
+    bool expectedStdio = false,
   }) {
     final value = _nativeObject(raw, 'Native Runtime ready record');
     final port = value['port'];
     final token = value['token'];
-    if (port is! int ||
-        port < 1 ||
-        port > 65535 ||
-        token is! String ||
+    final validTransport = expectedStdio
+        ? value['transport'] == 'stdio' && port == null
+        : port is int && port >= 1 && port <= 65535;
+    if (!validTransport ||
         token != expectedToken ||
         value['runtimeKind'] != 'native-rust') {
       throw const FormatException('Invalid native Runtime ready record.');
     }
-    return _NativeRuntimeReady(port: port, token: token);
+    return _NativeRuntimeReady(port: port as int?, token: expectedToken);
   }
 }
 

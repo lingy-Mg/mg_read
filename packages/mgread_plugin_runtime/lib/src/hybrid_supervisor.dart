@@ -87,19 +87,19 @@ final class _HybridRuntimeSupervisor
       ]);
       final node = statuses[0];
       final native = statuses[1];
-      await _list();
+      final plugins = await _list();
       return RuntimeStatusResult(
             arch: node.arch,
             isHealthy: node.isHealthy,
             memory: node.memory,
             nodeVersion: node.nodeVersion,
             platform: node.platform,
-            plugins: <InstalledPlugin>[...node.plugins, ...native.plugins],
+            plugins: plugins,
             runtimeVersion: node.runtimeVersion,
             runtimeKind: node.runtimeKind,
             bunVersion: node.bunVersion,
             uptimeMs: node.uptimeMs,
-            nativeStatus: native,
+            nativeStatus: native.runtimeVersion.isEmpty ? null : native,
           )
           as T;
     }

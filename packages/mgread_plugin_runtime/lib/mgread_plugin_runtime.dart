@@ -16,6 +16,7 @@ import 'dart:convert';
 import 'dart:ffi';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -54,6 +55,7 @@ part 'src/plugin_runtime.dart';
 part 'src/source_resource_url.dart';
 part 'src/source_resource_resolve_invocation.dart';
 part 'src/native_supervisor.dart';
+part 'src/native_supervisor_catalog.dart';
 part 'src/native_supervisor_transport.dart';
 part 'src/runtime_error.dart';
 part 'src/wire_connection.dart';

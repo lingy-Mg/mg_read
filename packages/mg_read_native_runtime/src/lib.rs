@@ -1,5 +1,5 @@
-//! Independent native worker. Owns its private authenticated loopback listener,
-//! immutable catalog and lazy plugin initialization. Plugins own source HTTP,
+//! Independent native worker. Owns its private control channel, immutable
+//! catalog and lazy plugin initialization. Plugins own source HTTP,
 //! caches and resource listeners; management changes retire this whole worker.
 #[cfg(target_os = "android")]
 mod android;
@@ -44,7 +44,7 @@ pub struct Runtime {
     recovered: AtomicUsize,
 }
 impl Runtime {
-    fn open(root: PathBuf, token: String, _port: u16, test_mode: bool) -> Result<Arc<Self>> {
+    fn open(root: PathBuf, token: String, test_mode: bool) -> Result<Arc<Self>> {
         if token.len() < 32 || token.len() > 256 {
             return Err(invalid("Control token must contain at least 32 characters"));
         }
@@ -122,22 +122,26 @@ async fn rpc(
     if !runtime.authorized(&headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
+    let result = tokio::task::spawn_blocking(move || control_envelope(&runtime, request))
+        .await
+        .unwrap_or_else(|_| {
+            Error::new("runtime_error", "Native management task failed").envelope()
+        });
+    Json(result).into_response()
+}
+
+fn control_envelope(runtime: &Arc<Runtime>, request: Rpc) -> Value {
     if !request.params.is_object() {
-        return Json(invalid("Invalid control request").envelope()).into_response();
+        return invalid("Invalid control request").envelope();
     }
-    let result = tokio::task::spawn_blocking(move || {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            dispatch::control(&runtime, &request.method, &request.params)
-        }))
-        .unwrap_or_else(|_| Err(Error::new("runtime_error", "Native management call failed")))
-    })
-    .await
-    .unwrap_or_else(|_| Err(Error::new("runtime_error", "Native management task failed")));
-    Json(match result {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        dispatch::control(runtime, &request.method, &request.params)
+    }))
+    .unwrap_or_else(|_| Err(Error::new("runtime_error", "Native management call failed")))
+    {
         Ok(value) => json!({"ok":true,"result":value}),
         Err(e) => e.envelope(),
-    })
-    .into_response()
+    }
 }
 pub async fn serve(
     root: PathBuf,
@@ -147,7 +151,7 @@ pub async fn serve(
 ) -> Result<()> {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
-    let runtime = Runtime::open(root, token.clone(), port, test_mode)?;
+    let runtime = Runtime::open(root, token.clone(), test_mode)?;
     let router = Router::new()
         .route("/rpc", post(rpc))
         .layer(DefaultBodyLimit::max(
@@ -156,4 +160,67 @@ pub async fn serve(
         .with_state(runtime);
     ready(json!({"port":port,"token":token,"runtimeKind":"native-rust"}));
     axum::serve(listener, router).await.map_err(Into::into)
+}
+
+/// The Windows app supplies private inherited handles and owns termination.
+/// Request IDs correlate concurrent management calls. Plugin content keeps
+/// its own HTTP lifecycle.
+pub async fn serve_stdio(root: PathBuf, token: String, test_mode: bool) -> Result<()> {
+    use std::io::{BufRead, Read, Write};
+
+    #[derive(Deserialize)]
+    struct PipeRequest {
+        id: u64,
+        #[serde(flatten)]
+        rpc: Rpc,
+    }
+
+    const MAX_FRAME: usize = crate::limits::PLUGIN_ARCHIVE_BYTES * 2;
+    let runtime = Runtime::open(root, token.clone(), test_mode)?;
+    tokio::task::spawn_blocking(move || {
+        let write_frame = |value: &Value| -> Result<()> {
+            let mut bytes = serde_json::to_vec(value)?;
+            if bytes.len() > MAX_FRAME {
+                return Err(Error::new(
+                    "response_too_large",
+                    "Native control frame exceeds its size limit",
+                ));
+            }
+            bytes.push(b'\n');
+            let mut stdout = std::io::stdout().lock();
+            stdout.write_all(&bytes)?;
+            stdout.flush()?;
+            Ok(())
+        };
+        write_frame(&json!({"token":token,"runtimeKind":"native-rust","transport":"stdio"}))?;
+        let mut stdin = std::io::stdin().lock();
+        let mut frame = Vec::new();
+        loop {
+            frame.clear();
+            if stdin
+                .by_ref()
+                .take((MAX_FRAME + 1) as u64)
+                .read_until(b'\n', &mut frame)?
+                == 0
+            {
+                return Ok(());
+            }
+            if frame.last() != Some(&b'\n') {
+                return Err(invalid("Invalid native control frame"));
+            }
+            let request: PipeRequest = serde_json::from_slice(&frame)?;
+            let runtime = runtime.clone();
+            tokio::task::spawn_blocking(move || {
+                let response = control_envelope(&runtime, request.rpc);
+                if let Err(error) = write_frame(&json!({"id":request.id,"response":response})) {
+                    if write_frame(&json!({"id":request.id,"response":error.envelope()})).is_err() {
+                        eprintln!("The native control pipe could not be written.");
+                        std::process::exit(1);
+                    }
+                }
+            });
+        }
+    })
+    .await
+    .map_err(|_| Error::new("runtime_error", "Native management pipe failed"))?
 }

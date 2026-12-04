@@ -17,6 +17,9 @@ import android.os.Looper
 import android.os.Message
 import android.os.Messenger
 import android.provider.OpenableColumns
+import android.system.ErrnoException
+import android.system.Os
+import android.system.OsConstants
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
@@ -28,6 +31,8 @@ import java.io.File
 import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.Executors
+
+internal fun nativeRuntimeRoot(context: Context) = File(context.filesDir, "mgread-native")
 
 class NativeRuntimeBackendPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -70,7 +75,7 @@ class NativeRuntimeBackendPlugin : FlutterPlugin, MethodChannel.MethodCallHandle
                 failPendingStart("runtime_unavailable", "The native Runtime plugin was detached.")
                 return
             }
-            val root = File(context.filesDir, "mgread-native")
+            val root = nativeRuntimeRoot(context)
             val data = Bundle().apply {
                 putString(NativeRuntimeMessages.TOKEN, token)
                 putString(NativeRuntimeMessages.ROOT, root.absolutePath)
@@ -128,10 +133,31 @@ class NativeRuntimeBackendPlugin : FlutterPlugin, MethodChannel.MethodCallHandle
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
+            "catalogNeedsWorker" -> catalogNeedsWorker(result)
             "start" -> start(call.argument<String>("token"), result)
             "stop" -> stop(result)
             "pickPlugin" -> pickPlugin(result)
             else -> result.notImplemented()
+        }
+    }
+
+    private fun catalogNeedsWorker(result: MethodChannel.Result) {
+        val context = applicationContext
+        if (context == null) {
+            result.error("runtime_unavailable", "The native Runtime plugin is not attached.", null)
+            return
+        }
+        val catalog = File(nativeRuntimeRoot(context), "catalog.json")
+        ioExecutor.execute {
+            val needsWorker = try {
+                val size = Os.stat(catalog.path).st_size
+                size > 64L || !EMPTY_CATALOG.matches(catalog.readText())
+            } catch (error: ErrnoException) {
+                error.errno != OsConstants.ENOENT
+            } catch (_: IOException) {
+                true
+            }
+            mainHandler.post { result.success(needsWorker) }
         }
     }
 
@@ -349,7 +375,7 @@ class NativeRuntimeBackendPlugin : FlutterPlugin, MethodChannel.MethodCallHandle
     }
 
     private fun copyPluginToPrivateInbox(context: Context, uri: Uri): String {
-        val inbox = File(context.filesDir, "mgread-native/inbox")
+        val inbox = File(nativeRuntimeRoot(context), "inbox")
         if (!inbox.exists() && !inbox.mkdirs()) {
             throw IOException("The native plugin inbox could not be created.")
         }
@@ -516,6 +542,7 @@ class NativeRuntimeBackendPlugin : FlutterPlugin, MethodChannel.MethodCallHandle
 
     private companion object {
         const val CHANNEL = "mgread/native_runtime"
+        val EMPTY_CATALOG = Regex("[ \\t\\r\\n]*\\{[ \\t\\r\\n]*\\}[ \\t\\r\\n]*")
         const val RUNTIME_KIND = "native-rust"
         const val PICKER_REQUEST = 48272
         const val START_TIMEOUT_MS = 30_000L

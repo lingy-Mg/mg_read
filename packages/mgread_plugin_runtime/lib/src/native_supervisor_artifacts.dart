@@ -48,6 +48,12 @@ final class _NativeRuntimeArtifactTransfer {
     final lease = await _supervisor._acquireInvocationLease();
     late final Object? raw;
     try {
+      if (!await _supervisor._hasCatalogOrWorker()) {
+        throw const PluginRuntimeException(
+          'plugin_not_found',
+          'Native plugin is not installed',
+        );
+      }
       raw = await _supervisor._invokeRpc(
         method: 'plugins.native.export.v1',
         params: <String, Object?>{'pluginId': offer.pluginId},
@@ -164,11 +170,16 @@ final class _NativeRuntimeArtifactTransfer {
       List<PluginTransferImportResult>
     >(() async {
       final plan = planInvocation._decodeResult(
-        await _supervisor._invokeRpc(
-          method: planInvocation._wireMethod,
-          params: planInvocation._wireParams,
-          timeout: const Duration(minutes: 2),
-        ),
+        await _supervisor._hasCatalogOrWorker()
+            ? await _supervisor._invokeRpc(
+                method: planInvocation._wireMethod,
+                params: planInvocation._wireParams,
+                timeout: const Duration(minutes: 2),
+              )
+            : _emptyNativeCatalogResult(
+                planInvocation._wireMethod,
+                planInvocation._wireParams,
+              ),
       );
       if (plan.length != artifacts.length ||
           plan.any(
@@ -263,6 +274,8 @@ final class _NativeRuntimeArtifactTransfer {
           }
         }
         Error.throwWithStackTrace(error, stackTrace);
+      } finally {
+        await _supervisor._stopIfCatalogEmpty();
       }
     });
   }

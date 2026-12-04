@@ -113,8 +113,8 @@ class NativeRuntimeService : Service() {
         val requestedRoot = data.getString(NativeRuntimeMessages.ROOT)
         startupExecutor.execute {
             try {
-                val root = java.io.File(requestedRoot ?: java.io.File(filesDir, "mgread-native").path)
-                val expectedRoot = java.io.File(filesDir, "mgread-native").canonicalFile
+                val expectedRoot = nativeRuntimeRoot(this).canonicalFile
+                val root = requestedRoot?.let { java.io.File(it) } ?: expectedRoot
                 if (root.canonicalFile != expectedRoot) {
                     throw IllegalArgumentException("The native Runtime data root is invalid.")
                 }

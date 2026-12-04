@@ -1,5 +1,5 @@
-//! Windows worker entry. stdout is only the private bootstrap descriptor; stderr
-//! receives bounded operational errors. The Flutter supervisor owns its lifetime.
+//! Windows worker entry. The Flutter supervisor owns the stdio control pipe
+//! and child lifetime. Standalone acceptance tools can use authenticated HTTP.
 use std::path::PathBuf;
 #[tokio::main]
 async fn main() {
@@ -18,18 +18,19 @@ async fn main() {
         eprintln!("missing native token");
         std::process::exit(2)
     };
-    if let Err(e) = mgread_native_runtime::serve(
-        PathBuf::from(root),
-        token,
-        args.iter().any(|a| a == "--test-mode"),
-        |ready| {
+    let root = PathBuf::from(root);
+    let test_mode = args.iter().any(|a| a == "--test-mode");
+    let result = if args.iter().any(|a| a == "--stdio") {
+        mgread_native_runtime::serve_stdio(root, token, test_mode).await
+    } else {
+        mgread_native_runtime::serve(root, token, test_mode, |ready| {
             use std::io::Write;
             println!("{ready}");
             let _ = std::io::stdout().flush();
-        },
-    )
-    .await
-    {
+        })
+        .await
+    };
+    if let Err(e) = result {
         eprintln!("{e}");
         std::process::exit(1)
     }

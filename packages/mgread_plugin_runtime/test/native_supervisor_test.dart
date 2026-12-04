@@ -16,6 +16,7 @@ void main() {
   var sourceState = 'available';
   var holdNextPing = false;
   var holdNativeExport = false;
+  int? unreachableContentPort;
 
   setUp(() async {
     requests = <Map<String, Object?>>[];
@@ -24,6 +25,7 @@ void main() {
     releaseExport = Completer<void>();
     uninstallSeen = Completer<void>();
     holdNativeExport = false;
+    unreachableContentPort = null;
     sourceState = 'available';
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
@@ -97,7 +99,7 @@ void main() {
         'plugins.native.initialize.v1' => {
           'pluginId': 'native-test',
           'generation': 'a' * 64,
-          'port': server.port,
+          'port': unreachableContentPort ?? server.port,
           'controlToken': 'b' * 64,
         },
         'plugins.native.export.v1' => <String, Object?>{
@@ -393,6 +395,35 @@ void main() {
           'plugins.native.initialize.v1',
           'source.search.v1',
         ]),
+      );
+      expect(
+        (await runtime.invoke(const RuntimePingInvocation())).isHealthy,
+        isTrue,
+      );
+      expect(runtime.debugDesktopProcessStartCount, 1);
+    },
+  );
+
+  test(
+    'reports an unreachable source endpoint while keeping management available',
+    () async {
+      final runtime = createRuntime();
+      addTearDown(runtime.debugDispose);
+      final unused = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      unreachableContentPort = unused.port;
+      await unused.close();
+
+      await expectLater(
+        runtime.invoke(
+          const SourceSearchInvocation(pluginId: 'native-test', query: 'book'),
+        ),
+        throwsA(
+          isA<PluginRuntimeException>().having(
+            (error) => error.code,
+            'code',
+            'native_loopback_unreachable',
+          ),
+        ),
       );
       expect(
         (await runtime.invoke(const RuntimePingInvocation())).isHealthy,

@@ -30,6 +30,8 @@
   `MGREAD_NATIVE_RUNTIME=true` 只用于原生独立性验收，该包不提供 Node 切换设置。Windows 按该 define
   裁剪 Node Runtime 资产；Android 正常包用 hybrid source set，独立性验收包用 nativeRuntime source set。
   私有 Service 只经 Binder 引导 Rust 服务；控制 HTTP 属于 worker，资源流属于已初始化插件，不能在 Dart 内新增回环代理。
+  Windows App 与 Rust worker 的管理请求走私有标准输入输出管道，来源内容和资源仍使用插件的回环 HTTP。Dart 或
+  Android 主进程仅读取安装目录是否为空，待卸载和损坏目录仍交给 Rust 处理。代理设置在实际启动时应用，卸载最后一项后确认 worker 退出。
   资源归属统一由 `source_resource_url.dart` 解析；原生结果还需验证认证 worker 登记的插件和端口，响应属于当前世代。
   `SourceResourceResolveInvocation` 在获取资源前重建当前端口，原始 payload 跨重启保留。内容直接 HTTP 请求插件，取消关闭本连接。
   原生启停、更新、卸载、清缓存、代理变更共用确认退出后的 worker 冷重启；未启用来源禁止加载。
