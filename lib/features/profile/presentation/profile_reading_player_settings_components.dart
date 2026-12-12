@@ -41,6 +41,18 @@ class _AudioRememberPositionCardState extends State<_AudioRememberPositionCard> 
 
   @override
   Widget build(BuildContext context) {
+    if (TvModeScope.isEnabled(context)) {
+      return TvSettingTile(
+        key: const Key('profile-audio-remember-position'),
+        title: '记住上次播放位置',
+        description: '再次打开书架音频时，从上次的章节和时间点继续播放',
+        selected: _value,
+        toggle: true,
+        onPressed: () {
+          if (!_saving) _change(!_value);
+        },
+      );
+    }
     final tokens = AppThemeTokens.of(context);
     return MotionMaterial(
       color: tokens.surface,
@@ -87,6 +99,36 @@ class _NovelPreloadChapterCountCardState extends State<_NovelPreloadChapterCount
 
   @override
   Widget build(BuildContext context) {
+    if (TvModeScope.isEnabled(context)) {
+      return Column(
+        key: const Key('novel-preload-chapter-count'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('阅读预加载章节数量', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: AppSpacing.compact),
+          Wrap(
+            spacing: AppSpacing.compact,
+            runSpacing: AppSpacing.compact,
+            children: [
+              for (var i = 0; i <= 5; i++)
+                TvFocusable(
+                  key: Key('novel-preload-$i'),
+                  selected: _value == i,
+                  onPressed: () => _change(i),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(_value == i ? Icons.check_circle : Icons.radio_button_unchecked),
+                      const SizedBox(width: AppSpacing.compact),
+                      Text(i == 0 ? '关闭' : '$i 章', style: Theme.of(context).textTheme.titleMedium),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ],
+      );
+    }
     final AppThemeTokens tokens = AppThemeTokens.of(context);
     return DecoratedBox(
       key: const Key('novel-preload-chapter-count'),
@@ -173,6 +215,12 @@ class _AudioExitBehaviorCardState extends State<_AudioExitBehaviorCard> {
       ('continue', '继续播放', '返回后自动收起到应用内播放条'),
       ('stop', '停止播放', '返回后立即停止并释放播放器'),
     ];
+    if (TvModeScope.isEnabled(context)) {
+      return _audioChoices('audio-exit-behavior', options, _value, (value) {
+        setState(() => _value = value);
+        widget.onChanged(value);
+      });
+    }
     return DecoratedBox(
       decoration: BoxDecoration(
         color: tokens.surface,
@@ -250,6 +298,12 @@ class _AudioMiniPlayerStyleCardState extends State<_AudioMiniPlayerStyleCard> {
   Widget build(BuildContext context) {
     final tokens = AppThemeTokens.of(context);
     const options = <(String, String, String)>[('bar', '完整播放条', '显示标题、来源和播放控制，适合快速查看当前音频'), ('square', '方块迷你版', '收起为可拖动的小方块，点按方块可回到播放器')];
+    if (TvModeScope.isEnabled(context)) {
+      return _audioChoices('audio-mini-player-style', options, _value, (value) {
+        setState(() => _value = value);
+        widget.onChanged(value);
+      });
+    }
     return DecoratedBox(
       key: const Key('audio-mini-player-style'),
       decoration: BoxDecoration(
@@ -304,3 +358,20 @@ class _AudioMiniPlayerStyleCardState extends State<_AudioMiniPlayerStyleCard> {
     );
   }
 }
+
+Widget _audioChoices(String prefix, List<(String, String, String)> items, String value, ValueChanged<String> onChanged) => Column(
+  crossAxisAlignment: CrossAxisAlignment.stretch,
+  children: [
+    for (final (id, title, description) in items)
+      Padding(
+        padding: const EdgeInsets.only(bottom: AppSpacing.unit),
+        child: TvSettingTile(
+          key: Key('$prefix-$id'),
+          title: title,
+          description: description,
+          selected: value == id,
+          onPressed: () => onChanged(id),
+        ),
+      ),
+  ],
+);

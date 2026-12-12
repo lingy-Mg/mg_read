@@ -9,6 +9,7 @@ import 'package:mg_read/features/profile/presentation/profile_view_data.dart';
 import 'package:mg_read/features/profile/presentation/widgets/profile_overview_card.dart';
 import 'package:mg_read/features/profile/presentation/widgets/profile_settings_list.dart';
 import 'package:mg_read/features/profile/domain/profile_identity.dart';
+import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
 import 'package:mg_read/shared/presentation/widgets/app_bottom_navigation.dart';
 
@@ -20,7 +21,7 @@ void main() {
     expect(tester.getRect(find.byType(ProfileTopBar)).top, 24);
   });
 
-  testWidgets('renders the profile hierarchy with fixed mobile proportions', (WidgetTester tester) async {
+  testWidgets('groups preferences, management and support on mobile', (WidgetTester tester) async {
     await _setViewport(tester, const Size(390, 900));
     await tester.pumpWidget(_host());
     await tester.pumpAndSettle();
@@ -29,7 +30,9 @@ void main() {
     expect(find.byType(ProfileOverviewCard), findsOneWidget);
     expect(find.text('书海行者'), findsOneWidget);
     expect(find.text('VIP'), findsOneWidget);
-    expect(find.text('设置'), findsOneWidget);
+    expect(find.text('使用偏好'), findsOneWidget);
+    expect(find.text('内容与设备'), findsOneWidget);
+    expect(find.text('数据源'), findsOneWidget);
     expect(find.text('阅读与播放'), findsOneWidget);
     expect(find.text('数据与存储'), findsOneWidget);
     expect(find.text('连接与设备'), findsOneWidget);
@@ -48,7 +51,7 @@ void main() {
     final Rect firstSettingsRow = tester.getRect(find.byType(ProfileSettingsRow).first);
     expect(card.left, closeTo(AppSpacing.compactPagePadding, 0.1));
     expect(card.width, closeTo(350, 0.1));
-    expect(card.height, AppSpacing.profileCardHeight);
+    expect(card.bottom, lessThan(firstSettingsRow.top));
     expect(firstSettingsRow.height, AppSpacing.profileSettingsRowHeight);
 
     final ListView profileContent = tester.widget<ListView>(find.byKey(const Key('profile-page-content')));
@@ -68,11 +71,11 @@ void main() {
       isA<Icon>().having((Icon icon) => icon.size, 'chevron size', AppSpacing.profileChevronSize),
     );
     await tester.scrollUntilVisible(
-      find.text('关于与其他'),
+      find.text('系统与支持'),
       200,
       scrollable: find.descendant(of: find.byKey(const Key('profile-page-content')), matching: find.byType(Scrollable)),
     );
-    expect(find.text('关于与其他'), findsOneWidget);
+    expect(find.text('系统与支持'), findsOneWidget);
     expect(find.text('高级设置'), findsOneWidget);
   });
 
@@ -164,7 +167,7 @@ void main() {
 
     expect(find.text('纸间旅人'), findsOneWidget);
     expect(find.text('在每一页里遇见新的世界。'), findsOneWidget);
-    await tester.tap(find.text('编辑资料'));
+    await tester.tap(find.byTooltip('编辑资料'));
 
     expect(editRequested, isTrue);
   });
@@ -198,14 +201,46 @@ void main() {
     expect(find.byType(ExpansionTile), findsNothing);
   });
 
-  testWidgets('keeps the phone-width profile content centered on wide windows', (WidgetTester tester) async {
+  testWidgets('groups profile and support beside the settings on wide windows', (WidgetTester tester) async {
     await _setViewport(tester, const Size(1280, 900));
     await tester.pumpWidget(_host());
     await tester.pumpAndSettle();
 
     final Rect card = tester.getRect(find.byType(ProfileOverviewCard));
-    expect(card.center.dx, closeTo(640, 0.1));
-    expect(card.width, closeTo(AppSpacing.contentMaxWidth - AppSpacing.widePagePadding * 2, 0.1));
+    final preferences = tester.getRect(find.text('使用偏好'));
+    final support = tester.getRect(find.text('系统与支持'));
+    expect(card.right, lessThan(preferences.left));
+    expect(card.top, closeTo(preferences.top, 0.1));
+    expect(card.bottom, lessThan(support.top));
+    expect(card.left, closeTo(support.left, .1));
+  });
+
+  testWidgets('quick actions open sources, sync and TV directly on a narrow screen', (tester) async {
+    await _setViewport(tester, const Size(320, 640));
+    final opened = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.6)),
+          child: TvModeScope(enabled: false, onChanged: (enabled) => opened.add('tv=$enabled'), child: child!),
+        ),
+        home: ProfilePage(
+          appVersion: '1',
+          onPluginCenterRequested: () => opened.add('sources'),
+          onLanSyncRequested: () => opened.add('sync'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final key in ['sources', 'sync', 'tv']) {
+      final target = find.byKey(Key('profile-quick-$key'));
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+    expect(opened, ['sources', 'sync', 'tv=true']);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('profile setting rows grow for large text without losing semantics', (WidgetTester tester) async {

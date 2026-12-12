@@ -11,6 +11,28 @@ class _AppearanceChoiceGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (TvModeScope.isEnabled(context)) {
+      return Wrap(
+        spacing: AppSpacing.compact,
+        runSpacing: AppSpacing.compact,
+        children: [
+          for (final (id, name, icon) in options)
+            TvFocusable(
+              key: Key('$keyPrefix-$id'),
+              selected: value == id,
+              onPressed: () => onChanged(id),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(value == id ? Icons.check_circle : icon),
+                  const SizedBox(width: AppSpacing.compact),
+                  Text(name, style: Theme.of(context).textTheme.titleMedium),
+                ],
+              ),
+            ),
+        ],
+      );
+    }
     final tokens = AppThemeTokens.of(context);
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,

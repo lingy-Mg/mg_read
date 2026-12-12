@@ -1,16 +1,5 @@
-/// “我的”主页面。
-///
-/// 职责：
-/// - 顶层只保留设置分类，具体选项在分类与设置子页中逐级展开。
-/// - 概览卡提供局域网同步快捷入口，完整连接工具在分类页中展示。
-/// - 手机顶部栏在下载入口右侧显示已发现电视的遥控入口。
-/// - 作为设置子页面的顶部节奏基准。
-///
-/// 注意：
-/// - 不在 build() 中读取或写入持久化、Runtime 数据。
-/// - 根页与二级页必须消费同一顶部间距和最小操作命中区 token。
-/// - TV 模式交给电视设置面板，沿用相同设置和导航回调。
-///
+/// “我的”按使用场景组合目录。普通模式提供常用操作，TV 使用同一目录和路由回调。
+/// 根页面不读取持久化数据，不持有显示模式副本。
 library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
@@ -90,26 +79,59 @@ class _ProfilePageState extends State<ProfilePage> {
 
   @override
   Widget build(BuildContext context) {
-    if (TvModeScope.isEnabled(context)) {
+    final data = ProfileViewData(widget.profileIdentity, widget.readingStats);
+    final mode = TvModeScope.maybeOf(context);
+    if (mode?.enabled ?? false) {
       return TvProfilePage(
         appVersion: widget.appVersion,
         onDestinationRequested: _handleDestinationSelected,
         onSettingRequested: _handleSettingsItemPressed,
-        onAboutRequested: _handleAboutItemPressed,
+        data: data,
+        onEditRequested: widget.onEditRequested,
+        showDownloads: widget.onVideoDownloadsRequested != null,
       );
     }
-    var data = ProfileFixtures.preview.withIdentity(widget.profileIdentity).withAppVersion(widget.appVersion);
-    if (widget.readingStats case final stats?) {
-      data = data.withReadingStats(stats);
-    }
+    final summary = ProfileOverviewCard(
+      data: data,
+      onEdit: widget.onEditRequested ?? _showUnavailableMessage,
+      actions: [
+        ProfileQuickAction(
+          key: const Key('profile-quick-sources'),
+          icon: Icons.extension_outlined,
+          label: '数据源',
+          onPressed: () => _handleSettingsItemPressed(ProfileSettingsCatalog.sourceManagement),
+        ),
+        ProfileQuickAction(
+          key: const Key('profile-quick-sync'),
+          icon: Icons.sync_rounded,
+          label: ProfileSettingsCatalog.sync.title,
+          onPressed: () => _handleSettingsItemPressed(ProfileSettingsCatalog.sync),
+        ),
+        if (mode != null)
+          ProfileQuickAction(
+            key: const Key('profile-quick-tv'),
+            icon: Icons.tv_rounded,
+            label: 'TV 模式',
+            onPressed: () => mode.onChanged(true),
+          ),
+      ],
+    );
+    final settings = [
+      ..._settingsGroup('使用偏好', ProfileSettingsCatalog.preferences),
+      const SizedBox(height: AppSpacing.comfortable),
+      ..._settingsGroup('内容与设备', ProfileSettingsCatalog.management),
+    ];
+    final support = _settingsGroup('系统与支持', [ProfileSettingsCatalog.advanced, ...ProfileSettingsCatalog.support(widget.appVersion)]);
+
     return MotionScaffold(
-      extendBody: !TvModeScope.isEnabled(context),
+      extendBody: true,
       body: AppPageBackdrop(
         style: AppPageBackdropStyle.profile,
         child: SafeArea(
           bottom: false,
           child: LayoutBuilder(
             builder: (BuildContext context, BoxConstraints constraints) {
+              final split = constraints.maxWidth >= 900 && MediaQuery.textScalerOf(context).scale(1) <= 1.3;
               final bool useWidePagePadding = constraints.maxWidth >= AppSpacing.compactLayoutBreakpoint;
               final double pagePadding = useWidePagePadding ? AppSpacing.widePagePadding : AppSpacing.compactPagePadding;
               return Center(
@@ -139,11 +161,6 @@ class _ProfilePageState extends State<ProfilePage> {
                             tvRemoteShortcut: widget.tvRemoteShortcut,
                           ),
                           const SizedBox(height: AppSpacing.compact + 2),
-                          ProfileOverviewCard(
-                            data: data,
-                            onEdit: widget.onEditRequested ?? _showUnavailableMessage,
-                            onSyncPressed: widget.onLanSyncRequested ?? _showUnavailableMessage,
-                          ),
                           if (_actionFeedback != null) ...<Widget>[
                             const SizedBox(height: AppSpacing.regular),
                             _ProfileActionFeedback(
@@ -155,15 +172,35 @@ class _ProfilePageState extends State<ProfilePage> {
                               },
                             ),
                           ],
-                          const SizedBox(height: AppSpacing.section - 2),
-                          ..._settingsGroup('设置', ProfileSettingsCatalog.categories),
-                          const SizedBox(height: AppSpacing.section - 4),
-                          _ProfileSectionTitle(title: '关于与其他'),
-                          const SizedBox(height: AppSpacing.comfortable / 2),
-                          ProfileSettingsList(
-                            items: data.about.where((item) => item.id != 'diagnostics').toList(),
-                            onItemPressed: _handleAboutItemPressed,
-                          ),
+                          if (split)
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  flex: 5,
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                                    children: [
+                                      summary,
+                                      const SizedBox(height: AppSpacing.comfortable),
+                                      ...support,
+                                    ],
+                                  ),
+                                ),
+                                const SizedBox(width: AppSpacing.section),
+                                Expanded(
+                                  flex: 6,
+                                  child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: settings),
+                                ),
+                              ],
+                            )
+                          else ...[
+                            summary,
+                            const SizedBox(height: AppSpacing.comfortable),
+                            ...settings,
+                            const SizedBox(height: AppSpacing.comfortable),
+                            ...support,
+                          ],
                         ],
                       ),
                     ),
@@ -185,7 +222,6 @@ class _ProfilePageState extends State<ProfilePage> {
     _ProfileSectionTitle(title: title),
     const SizedBox(height: AppSpacing.comfortable / 2),
     ProfileSettingsList(items: items, onItemPressed: _handleSettingsItemPressed),
-    const SizedBox(height: AppSpacing.comfortable),
   ];
 
   void _handleDestinationSelected(AppNavigationDestination destination) {
@@ -206,35 +242,20 @@ class _ProfilePageState extends State<ProfilePage> {
     });
   }
 
-  void _handleAboutItemPressed(ProfileSettingsItemViewData item) {
-    final VoidCallback? callback = switch (item.id) {
+  void _handleSettingsItemPressed(ProfileSettingsItemViewData item) {
+    final callback = switch (item.id) {
       'about' => widget.onAboutRequested,
       'feedback' => widget.onFeedbackRequested,
       'diagnostics' => widget.onDiagnosticsRequested,
+      'source-management' => widget.onPluginCenterRequested,
+      'downloads-cache' => widget.onPluginCacheRequested,
+      'video-downloads' => widget.onVideoDownloadsRequested,
+      'import-export' => widget.onImportExportRequested,
+      'data-backup' => widget.onLanSyncRequested,
       _ => null,
     };
     if (callback != null) {
       callback();
-      return;
-    }
-    _showUnavailableMessage();
-  }
-
-  void _handleSettingsItemPressed(ProfileSettingsItemViewData item) {
-    if (item.id == 'source-management' && widget.onPluginCenterRequested != null) {
-      widget.onPluginCenterRequested!();
-      return;
-    }
-    if (item.id == 'downloads-cache' && widget.onPluginCacheRequested != null) {
-      widget.onPluginCacheRequested!();
-      return;
-    }
-    if (item.id == 'import-export' && widget.onImportExportRequested != null) {
-      widget.onImportExportRequested!();
-      return;
-    }
-    if (item.id == 'data-backup' && widget.onLanSyncRequested != null) {
-      widget.onLanSyncRequested!();
       return;
     }
     final ValueChanged<String>? onPendingSettingRequested = widget.onPendingSettingRequested;
@@ -354,7 +375,7 @@ class _ProfileSectionTitle extends StatelessWidget {
       header: true,
       child: Text(
         title,
-        style: theme.textTheme.titleMedium?.copyWith(color: tokens.mutedText, fontWeight: FontWeight.w500, height: 1.15),
+        style: theme.textTheme.labelLarge?.copyWith(color: tokens.mutedText, fontWeight: FontWeight.w600, height: 1.2),
       ),
     );
   }

@@ -246,7 +246,10 @@ class _ProfileVideoSettingsState extends ConsumerState<ProfileVideoSettings> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title, style: Theme.of(context).textTheme.titleSmall),
+          Text(
+            title,
+            style: TvModeScope.isEnabled(context) ? Theme.of(context).textTheme.titleMedium : Theme.of(context).textTheme.titleSmall,
+          ),
           const SizedBox(height: AppSpacing.compact),
           Text(description, style: Theme.of(context).textTheme.bodySmall),
           const SizedBox(height: AppSpacing.compact),
@@ -264,7 +267,14 @@ class _ProfileVideoSettingsState extends ConsumerState<ProfileVideoSettings> {
                         : () {
                             if (!_busy) unawaited(onSelect(option.$1));
                           },
-                    child: Text(option.$2),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(selected == option.$1 ? Icons.check_circle : Icons.radio_button_unchecked, size: 20),
+                        const SizedBox(width: AppSpacing.compact),
+                        Flexible(child: Text(option.$2, style: Theme.of(context).textTheme.titleMedium)),
+                      ],
+                    ),
                   )
                 else
                   MotionChoiceChip(

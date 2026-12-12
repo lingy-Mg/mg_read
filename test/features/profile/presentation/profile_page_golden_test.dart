@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/features/profile/presentation/profile_page.dart';
+import 'package:mg_read/features/profile/domain/profile_reading_stats.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 
 import 'profile_golden_assets.dart';
@@ -31,7 +32,7 @@ void main() {
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/profile_compact_dark.png'));
   });
 
-  testWidgets('keeps the phone-first profile surface centered when wide', (WidgetTester tester) async {
+  testWidgets('shows the two-column profile on wide windows', (WidgetTester tester) async {
     await _setViewport(tester, const Size(1280, 900));
     await tester.pumpWidget(_host(themeMode: ThemeMode.light));
     await settleProfileGoldenAssets(tester);
@@ -53,7 +54,12 @@ Widget _host({required ThemeMode themeMode}) {
         child: TvModeScope(enabled: false, onChanged: (_) {}, child: child ?? const SizedBox.shrink()),
       );
     },
-    home: ProfilePage(appVersion: '1.2.0', onToggleTheme: () {}, onVideoDownloadsRequested: () {}),
+    home: ProfilePage(
+      appVersion: '1.2.0',
+      onToggleTheme: () {},
+      onVideoDownloadsRequested: () {},
+      readingStats: const ProfileReadingStats(totalReadingSeconds: 180, readBookCount: 4, shelfBookCount: 15),
+    ),
   );
 }
 

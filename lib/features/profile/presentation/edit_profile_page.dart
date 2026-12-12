@@ -15,6 +15,7 @@ import 'package:mg_read/shared/presentation/widgets/tv_text_input_navigation.dar
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/features/profile/presentation/widgets/profile_detail_list.dart';
 import 'package:mg_read/features/profile/application/profile_identity_store.dart';
 import 'package:mg_read/features/profile/domain/profile_identity.dart';
 import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
@@ -69,7 +70,7 @@ final class _EditProfilePageState extends ConsumerState<EditProfilePage> {
               Expanded(
                 child: Form(
                   key: _formKey,
-                  child: ListView(
+                  child: ProfileDetailList(
                     key: const Key('edit-profile-content'),
                     keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: const EdgeInsets.fromLTRB(

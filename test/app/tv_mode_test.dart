@@ -84,7 +84,7 @@ void main() {
     }
   }, timeout: const Timeout(Duration(minutes: 1)));
 
-  testWidgets('TV switch lives inside display settings and preserves category navigation', (tester) async {
+  testWidgets('TV shortcut and display settings both preserve the return path', (tester) async {
     const renderingChannel = MethodChannel('mgread/rendering_settings');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
       renderingChannel,
@@ -105,6 +105,25 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ProfilePage), findsOneWidget);
     expect(find.byKey(const Key('profile-tv-mode')), findsNothing);
+    await tester.tap(find.byKey(const Key('profile-quick-tv')));
+    await tester.pumpAndSettle();
+    expect(settings.get(AppSettingKeys.tvMode), isTrue);
+    expect(find.byType(TvProfilePage), findsOneWidget);
+    expect(router.routeInformationProvider.value.uri.path, '/profile');
+    await tester.tap(find.byKey(const Key('tv-settings-section-1')));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('profile-general-setting-display-settings')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('secondary-placeholder-back')));
+    await tester.pumpAndSettle();
+    final display = find.byKey(const Key('tv-setting-display-settings'));
+    expect(tester.widget<Focus>(find.descendant(of: display, matching: find.byType(Focus)).first).focusNode!.hasFocus, isTrue);
+    await tester.tap(find.byKey(const Key('tv-settings-exit-mode')));
+    await tester.pumpAndSettle();
+    expect(settings.get(AppSettingKeys.tvMode), isFalse);
     await tester.tap(find.byKey(const Key('profile-setting-theme-appearance')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('profile-tv-mode')), findsNothing);

@@ -1,19 +1,20 @@
-/// TV settings dashboard with a persistent category rail and real setting links.
-/// Selection and scroll belong to this view; mutations and routing use callbacks.
-/// Outgoing category panels never retain focus during their fade transition.
-/// The top navigation is the sole header; category panels use the remaining height.
-/// The mode exit stays in the category rail and is available from every panel.
+/// TV 设置由常驻分类、独立滚动的选项和固定的模式出口组成。
+/// 分类只在获得焦点时切换，设置必须确认后才执行。面板完整挂载，
+/// 让短屏上的遥控器能找到屏幕外的下一项，返回子页时仍保留原焦点。
 library;
-
-import 'package:mg_read_motion/mg_read_motion.dart';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:mg_read/shared/presentation/motion/app_content_transition.dart';
+import 'package:mg_read_motion/mg_read_motion.dart';
+import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/features/profile/presentation/profile_general_setting_page.dart';
+import 'package:mg_read/features/profile/presentation/profile_settings_catalog.dart';
 import 'package:mg_read/features/profile/presentation/profile_video_settings.dart';
 import 'package:mg_read/features/profile/presentation/profile_view_data.dart';
+import 'package:mg_read/features/profile/presentation/widgets/profile_settings_list.dart';
+import 'package:mg_read/features/profile/presentation/widgets/tv_setting_tile.dart';
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
+import 'package:mg_read/shared/presentation/motion/app_content_transition.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/app_bottom_navigation.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focus_region.dart';
@@ -22,181 +23,313 @@ import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 class TvProfilePage extends StatefulWidget {
   const TvProfilePage({
     required this.appVersion,
+    required this.data,
     required this.onDestinationRequested,
     required this.onSettingRequested,
-    required this.onAboutRequested,
+    required this.onEditRequested,
+    required this.showDownloads,
     super.key,
   });
 
   final String appVersion;
+  final ProfileViewData data;
   final ValueChanged<AppNavigationDestination> onDestinationRequested;
   final ValueChanged<ProfileSettingsItemViewData> onSettingRequested;
-  final ValueChanged<ProfileSettingsItemViewData> onAboutRequested;
+  final VoidCallback? onEditRequested;
+  final bool showDownloads;
 
   @override
   State<TvProfilePage> createState() => _TvProfilePageState();
 }
 
 class _TvProfilePageState extends State<TvProfilePage> {
-  int _section = 0;
-  final _panelFocus = FocusNode(skipTraversal: true, canRequestFocus: false);
   static const _sections = [
-    ('播放', Icons.play_circle_outline_rounded),
-    ('外观', Icons.palette_outlined),
-    ('数据源', Icons.extension_outlined),
-    ('工具', Icons.build_outlined),
-    ('关于', Icons.info_outline_rounded),
+    ...ProfileSettingsCatalog.categories,
+    ProfileSettingsItemViewData(id: 'support', title: '资料与帮助', description: '个人资料、版本与反馈', icon: ProfileSettingsIcon.profile),
   ];
+
+  int _section = 0;
+  final _rail = List.generate(_sections.length + 1, (_) => FocusNode());
+  final _panelFocus = FocusNode(skipTraversal: true, canRequestFocus: false);
 
   @override
   void dispose() {
+    for (final node in _rail) {
+      node.dispose();
+    }
     _panelFocus.dispose();
     super.dispose();
   }
 
-  KeyEventResult _enterPanel(FocusNode _, KeyEvent event) {
-    if (event.logicalKey != LogicalKeyboardKey.arrowRight) return KeyEventResult.ignored;
-    if (event is KeyDownEvent || event is KeyRepeatEvent) {
-      final controls = _panelFocus.traversalDescendants.where((node) => node is! FocusScopeNode);
-      if (controls.isNotEmpty) requestTvFocus(controls.first);
+  Iterable<FocusNode> get _controls => _panelFocus.traversalDescendants.where((node) => node is! FocusScopeNode);
+
+  void _enterPanel() {
+    // LayoutBuilder may mount its row after the controls below it. Match the
+    // visible reading order even if the focus nodes attached out of order.
+    final first = ReadingOrderTraversalPolicy.sort(_controls).firstOrNull;
+    if (first == null) return;
+    final scrollable = Scrollable.maybeOf(first.context!);
+    if (scrollable != null && scrollable.position.pixels > 0) {
+      scrollable.position.jumpTo(0);
+    }
+    requestTvFocus(first);
+  }
+
+  // The exit is pinned outside the scrolling categories. Spatial traversal alone
+  // would skip the offscreen categories immediately above it.
+  KeyEventResult _moveRail(FocusNode _, KeyEvent event) {
+    final index = _rail.indexWhere((node) => node.hasFocus);
+    if (index < 0 || event is KeyUpEvent) return KeyEventResult.ignored;
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.arrowRight:
+        _enterPanel();
+      case LogicalKeyboardKey.arrowDown:
+        if (index < _rail.length - 1) requestTvFocus(_rail[index + 1]);
+      case LogicalKeyboardKey.arrowUp:
+        if (index == 0) return KeyEventResult.ignored;
+        requestTvFocus(_rail[index - 1], alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart);
+      default:
+        return KeyEventResult.ignored;
     }
     return KeyEventResult.handled;
   }
 
-  Widget _link(ProfileSettingsItemViewData item, {bool about = false}) => Padding(
-    padding: const EdgeInsets.only(bottom: 14),
-    child: TvFocusable(
-      key: ValueKey('tv-setting-${item.id}'),
-      onPressed: () => about ? widget.onAboutRequested(item) : widget.onSettingRequested(item),
-      padding: const EdgeInsets.all(20),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(item.title, style: Theme.of(context).textTheme.titleLarge),
-                const SizedBox(height: 6),
-                Text(item.description, style: Theme.of(context).textTheme.bodyLarge),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          const Icon(Icons.chevron_right_rounded),
-        ],
-      ),
-    ),
-  );
+  // Wide links and compact choice rows have very different centres. On a row
+  // change prefer its saved choice, so a vertical move never proposes a change.
+  KeyEventResult _movePanel(FocusNode _, KeyEvent event) {
+    if (event is KeyUpEvent) return KeyEventResult.ignored;
+    final current = FocusManager.instance.primaryFocus;
+    if (current == null) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.arrowDown || key == LogicalKeyboardKey.arrowUp) {
+      final up = key == LogicalKeyboardKey.arrowUp;
+      final ordered = ReadingOrderTraversalPolicy.sort(_controls).toList();
+      final remaining = (up ? ordered.reversed : ordered)
+          .skipWhile((node) => node != current)
+          .skip(1)
+          .skipWhile((node) => node.rect.overlapsVertically(current.rect));
+      final next = remaining.firstOrNull;
+      if (next == null) return up ? KeyEventResult.ignored : KeyEventResult.handled;
+      final row = remaining.takeWhile((node) => node.rect.overlapsVertically(next.rect));
+      final selected = row.where((node) => node.context?.findAncestorWidgetOfExactType<TvFocusable>()?.selected ?? false).firstOrNull;
+      requestTvFocus(
+        selected ?? (up ? row.last : next),
+        alignmentPolicy: up ? ScrollPositionAlignmentPolicy.keepVisibleAtStart : ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      );
+      return KeyEventResult.handled;
+    }
+    if (key != LogicalKeyboardKey.arrowLeft) return KeyEventResult.ignored;
+    final rect = current.rect;
+    if (_controls.any((node) => node.rect.right <= rect.left && node.rect.top < rect.bottom && node.rect.bottom > rect.top)) {
+      return KeyEventResult.ignored;
+    }
+    requestTvFocus(_rail[_section], alignment: .5, alignmentPolicy: ScrollPositionAlignmentPolicy.explicit);
+    return KeyEventResult.handled;
+  }
 
-  List<Widget> _panel() {
-    final items = ProfileFixtures.preview.settings;
-    List<Widget> links(Set<String> ids) => items.where((item) => ids.contains(item.id)).map(_link).toList();
-    return switch (_section) {
-      0 => [
+  Widget _link(ProfileSettingsItemViewData item) =>
+      ProfileSettingsRow(item: item, tvActionKey: Key('tv-setting-${item.id}'), onPressed: () => widget.onSettingRequested(item));
+
+  List<Widget> _panel(ProfileSettingsItemViewData category) {
+    final items = ProfileSettingsCatalog.children(category.id) ?? ProfileSettingsCatalog.support(widget.appVersion);
+    if (category.id == 'reading-settings') {
+      final links = items.where((item) => item.id != 'video-settings').map(_link).toList();
+      return [
+        LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth >= MediaQuery.textScalerOf(context).scale(720)) {
+              return Row(children: [for (final link in links) Expanded(child: link)]);
+            }
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: links);
+          },
+        ),
         const ProfileVideoSettings(),
-        const SizedBox(height: 24),
-        ...links({'reading-settings'}),
-      ],
-      1 => links({'theme-appearance'}),
-      2 => links({'source-management', 'network-proxy', 'downloads-cache'}),
-      3 => [
-        ...links({'import-export', 'data-backup', 'tv-companion'}),
-        if (Platform.isAndroid && !const bool.fromEnvironment('MGREAD_NATIVE_RUNTIME'))
-          _link(
-            const ProfileSettingsItemViewData(
-              id: 'node-runtime',
-              title: 'Node.js 运行时',
-              description: '选择运行时，重启后生效',
-              icon: ProfileSettingsIcon.sources,
-            ),
-          ),
-        for (final item in ProfileFixtures.preview.about.where((item) => item.id == 'diagnostics')) _link(item, about: true),
-      ],
-      _ => [
-        for (final item in ProfileFixtures.preview.withAppVersion(widget.appVersion).about.where((item) => item.id != 'diagnostics'))
-          _link(item, about: true),
-      ],
-    };
+      ];
+    }
+    return [
+      if (category.id == 'support' && widget.onEditRequested != null)
+        TvSettingTile(
+          key: const Key('tv-setting-edit-profile'),
+          title: '编辑资料 · ${widget.data.displayName}',
+          description: widget.data.stats.map((stat) => '${stat.label} ${stat.value}').join('   '),
+          icon: Icons.person_outline_rounded,
+          onPressed: widget.onEditRequested,
+        ),
+      for (final item in items)
+        if (item.id == 'source-updates') const ProfileSourceUpdates(key: Key('tv-setting-source-updates')) else _link(item),
+      if (category.id == 'data-storage' && widget.showDownloads) _link(ProfileSettingsCatalog.downloads),
+    ];
+  }
+
+  Widget _category(int index, {required bool compact, required bool narrow}) {
+    final section = _sections[index];
+    final selected = index == _section;
+    final tokens = AppThemeTokens.of(context);
+    final label = compact
+        ? switch (section.id) {
+            'reading-settings' => '播放',
+            'theme-appearance' => '外观',
+            'data-storage' => '数据',
+            'connection-devices' => '设备',
+            'advanced-settings' => '高级',
+            _ => '帮助',
+          }
+        : section.title;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.compact),
+      child: TvFocusable(
+        key: Key('tv-settings-section-$index'),
+        focusNode: _rail[index],
+        label: compact ? section.title : null,
+        selected: selected,
+        activateOnFocus: true,
+        onPressed: () {
+          if (_section != index) setState(() => _section = index);
+        },
+        onConfirmed: () {
+          if (selected && _rail[index].hasFocus) _enterPanel();
+        },
+        backgroundColor: selected ? tokens.accentSoft : Colors.transparent,
+        child: narrow
+            ? Icon(profileSettingsIcon(section.icon))
+            : Row(
+                children: [
+                  Icon(profileSettingsIcon(section.icon), color: selected ? tokens.accent : tokens.mutedText),
+                  const SizedBox(width: AppSpacing.compact),
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        color: selected ? tokens.accent : tokens.mutedText,
+                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  if (selected && !compact) Icon(Icons.chevron_right_rounded, color: tokens.accent),
+                ],
+              ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final category = _sections[_section];
+    final panel = _panel(category);
+    final navigation = AppBottomNavigation(selected: AppNavigationDestination.profile, onSelected: widget.onDestinationRequested);
     return TvFocusRegion(
       child: MotionScaffold(
         key: const Key('tv-settings-page'),
-        appBar: AppBottomNavigation(selected: AppNavigationDestination.profile, onSelected: widget.onDestinationRequested),
+        appBar: PreferredSize(
+          preferredSize: navigation.preferredSize,
+          child: Focus(
+            canRequestFocus: false,
+            // Source tabs, font metrics and resizing can move the active tab
+            // above the right panel. Down should still enter the category rail.
+            onKeyEvent: (_, event) {
+              if (event.logicalKey != LogicalKeyboardKey.arrowDown || event is KeyUpEvent) return KeyEventResult.ignored;
+              requestTvFocus(_rail[_section], alignment: .5, alignmentPolicy: ScrollPositionAlignmentPolicy.explicit);
+              return KeyEventResult.handled;
+            },
+            child: navigation,
+          ),
+        ),
         body: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(28, 20, 28, 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox(
-                        width: MediaQuery.sizeOf(context).width < 800 ? 152 : 210,
-                        child: Focus(
-                          canRequestFocus: false,
-                          onKeyEvent: _enterPanel,
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final compact = constraints.maxWidth < 860 || MediaQuery.textScalerOf(context).scale(1) > 1.3;
+              final gap = compact ? AppSpacing.compact : AppSpacing.section;
+              final narrow = constraints.maxWidth < 520;
+              return Padding(
+                padding: EdgeInsets.symmetric(horizontal: gap, vertical: AppSpacing.compact),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SizedBox(
+                      width: narrow
+                          ? 68
+                          : compact
+                          ? 144
+                          : 240,
+                      child: Focus(
+                        canRequestFocus: false,
+                        onKeyEvent: _moveRail,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: SingleChildScrollView(
+                                primary: false,
+                                child: Column(
+                                  children: [for (var i = 0; i < _sections.length; i++) _category(i, compact: compact, narrow: narrow)],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: AppSpacing.compact),
+                            TvFocusable(
+                              key: const Key('tv-settings-exit-mode'),
+                              focusNode: _rail.last,
+                              label: narrow ? '切换到普通模式' : null,
+                              onPressed: () => TvModeScope.maybeOf(context)?.onChanged(false),
+                              child: narrow
+                                  ? const Icon(Icons.exit_to_app_rounded)
+                                  : Row(
+                                      mainAxisAlignment: MainAxisAlignment.center,
+                                      children: [
+                                        if (!compact) ...[const Icon(Icons.exit_to_app_rounded), const SizedBox(width: AppSpacing.compact)],
+                                        Flexible(
+                                          child: Text(
+                                            compact ? '普通模式' : '切换到普通模式',
+                                            textAlign: TextAlign.center,
+                                            style: Theme.of(context).textTheme.titleMedium,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: gap),
+                    Expanded(
+                      child: Focus(
+                        focusNode: _panelFocus,
+                        canRequestFocus: false,
+                        onKeyEvent: _movePanel,
+                        child: AppContentTransition(
                           child: SingleChildScrollView(
+                            key: ValueKey('tv-settings-panel-$_section'),
+                            primary: false,
+                            padding: const EdgeInsets.fromLTRB(4, 4, 4, AppSpacing.section),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                for (var i = 0; i < _sections.length; i++)
-                                  Padding(
-                                    padding: const EdgeInsets.only(bottom: 12),
-                                    child: TvFocusable(
-                                      key: ValueKey('tv-settings-section-$i'),
-                                      autofocus: i == 0,
-                                      selected: _section == i,
-                                      activateOnFocus: true,
-                                      onPressed: () {
-                                        if (_section != i) setState(() => _section = i);
-                                      },
-                                      child: Row(
-                                        children: [
-                                          Icon(_sections[i].$2),
-                                          const SizedBox(width: 12),
-                                          Expanded(child: Text(_sections[i].$1, style: theme.textTheme.titleLarge)),
-                                        ],
-                                      ),
-                                    ),
+                                Padding(
+                                  padding: const EdgeInsets.only(left: AppSpacing.regular, bottom: AppSpacing.regular),
+                                  child: Semantics(
+                                    header: true,
+                                    child: Text(category.title, style: Theme.of(context).textTheme.titleLarge),
                                   ),
-                                const SizedBox(height: 12),
-                                TvFocusable(
-                                  key: const Key('tv-settings-exit-mode'),
-                                  onPressed: () => TvModeScope.maybeOf(context)?.onChanged(false),
-                                  child: const Text('切换到普通模式'),
                                 ),
+                                for (final item in panel) ...[item, const SizedBox(height: AppSpacing.compact)],
                               ],
                             ),
                           ),
                         ),
                       ),
-                      const SizedBox(width: 28),
-                      Expanded(
-                        child: Focus(
-                          focusNode: _panelFocus,
-                          child: AppContentTransition(
-                            child: ListView(
-                              key: ValueKey('tv-settings-panel-$_section'),
-                              padding: const EdgeInsets.fromLTRB(8, 8, 12, 24),
-                              children: _panel(),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-              ],
-            ),
+              );
+            },
           ),
         ),
       ),
     );
   }
+}
+
+extension on Rect {
+  bool overlapsVertically(Rect other) => top < other.bottom && bottom > other.top;
 }

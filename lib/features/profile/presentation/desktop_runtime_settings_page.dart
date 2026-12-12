@@ -9,6 +9,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:mg_read/app/app_restart.dart';
 import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/features/profile/presentation/widgets/profile_detail_list.dart';
+import 'package:mg_read/features/profile/presentation/widgets/runtime_backend_option.dart';
 import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
 
 final desktopRuntimeSettingsProvider = Provider<DesktopRuntimeSettings>((ref) => DesktopRuntimeSettings.instance);
@@ -92,7 +94,7 @@ class _DesktopRuntimeSettingsPageState extends ConsumerState<DesktopRuntimeSetti
             children: [
               AppSecondaryPageTopBar(title: 'JavaScript 运行时', onBack: widget.onBackRequested),
               Expanded(
-                child: ListView(
+                child: ProfileDetailList(
                   padding: const EdgeInsets.all(AppSpacing.regular),
                   children: [
                     Text('当前运行：${_label(settings.active)}', key: const Key('desktop-runtime-active')),
@@ -100,22 +102,18 @@ class _DesktopRuntimeSettingsPageState extends ConsumerState<DesktopRuntimeSetti
                     const Text('两种运行时共用已安装的数据源和配置，切换后无需重新导入。每次只运行所选的一种；遇到数据源兼容问题时，可切回 Node.js。'),
                     const SizedBox(height: AppSpacing.regular),
                     for (final backend in DesktopRuntimeBackend.values)
-                      MotionCard(
-                        child: MotionListTile(
-                          key: Key('desktop-runtime-${backend.name}'),
-                          title: Text(_label(backend)),
-                          subtitle: Text(
-                            backend == DesktopRuntimeBackend.node
-                                ? '26.10.0 · 默认运行时'
-                                : settings.supportsBun
-                                ? '${DesktopRuntimeSettings.bunVersion} · 随 App 内置'
-                                : '当前安装包缺少 Bun，请重新安装完整版本',
-                          ),
-                          selected: settings.selected == backend,
-                          trailing: Icon(settings.selected == backend ? Icons.radio_button_checked : Icons.radio_button_unchecked),
-                          enabled: !_busy && (backend != DesktopRuntimeBackend.bun || settings.supportsBun),
-                          onTap: () => _select(backend),
-                        ),
+                      RuntimeBackendOption(
+                        actionKey: Key('desktop-runtime-${backend.name}'),
+                        title: _label(backend),
+                        description: backend == DesktopRuntimeBackend.node
+                            ? '26.10.0 · 默认运行时'
+                            : settings.supportsBun
+                            ? '${DesktopRuntimeSettings.bunVersion} · 随 App 内置'
+                            : '当前安装包缺少 Bun，请重新安装完整版本',
+                        selected: settings.selected == backend,
+                        supported: backend != DesktopRuntimeBackend.bun || settings.supportsBun,
+                        busy: _busy,
+                        onSelected: () => _select(backend),
                       ),
                     if (settings.restartRequired) ...[
                       const SizedBox(height: AppSpacing.regular),

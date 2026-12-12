@@ -14,11 +14,13 @@ import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/features/profile/presentation/widgets/profile_detail_list.dart';
 import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/network_proxy/application/network_proxy_settings.dart';
 import 'package:mg_read/features/network_proxy/application/flutter_network_proxy_manager.dart';
 import 'package:mg_read/features/network_proxy/application/player_local_proxy_policy.dart';
 import 'package:mg_read/features/plugins/application/plugin_runtime_connection.dart';
+import 'package:mg_read/features/profile/presentation/widgets/tv_setting_tile.dart';
 import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
 
 final class NetworkProxySettingsPage extends ConsumerStatefulWidget {
@@ -67,7 +69,7 @@ final class _NetworkProxySettingsPageState extends ConsumerState<NetworkProxySet
             children: <Widget>[
               AppSecondaryPageTopBar(title: '代理设置', onBack: widget.onBackRequested),
               Expanded(
-                child: ListView(
+                child: ProfileDetailList(
                   key: const Key('network-proxy-content'),
                   keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                   padding: const EdgeInsets.fromLTRB(
@@ -317,19 +319,34 @@ class _ProxyEndpointCard extends StatelessWidget {
         padding: const EdgeInsets.all(AppSpacing.comfortable),
         child: Column(
           children: <Widget>[
-            MotionDropdownButtonFormField<NetworkProxyProtocol>(
-              key: const Key('network-proxy-protocol'),
-              initialValue: protocol,
-              isExpanded: true,
-              decoration: _fieldDecoration(context, label: '代理协议', icon: Icons.swap_horiz_rounded),
-              items: NetworkProxyProtocol.values
-                  .map(
-                    (NetworkProxyProtocol value) =>
-                        DropdownMenuItem<NetworkProxyProtocol>(value: value, child: Text(value.name.toUpperCase())),
-                  )
-                  .toList(growable: false),
-              onChanged: enabled ? (NetworkProxyProtocol? value) => onProtocolChanged(value!) : null,
-            ),
+            if (tv)
+              Wrap(
+                spacing: AppSpacing.compact,
+                runSpacing: AppSpacing.compact,
+                children: [
+                  for (final value in NetworkProxyProtocol.values)
+                    TvSettingTile(
+                      key: Key('network-proxy-protocol-${value.name}'),
+                      title: value.name.toUpperCase(),
+                      selected: value == protocol,
+                      onPressed: enabled ? () => onProtocolChanged(value) : null,
+                    ),
+                ],
+              )
+            else
+              MotionDropdownButtonFormField<NetworkProxyProtocol>(
+                key: const Key('network-proxy-protocol'),
+                initialValue: protocol,
+                isExpanded: true,
+                decoration: _fieldDecoration(context, label: '代理协议', icon: Icons.swap_horiz_rounded),
+                items: NetworkProxyProtocol.values
+                    .map(
+                      (NetworkProxyProtocol value) =>
+                          DropdownMenuItem<NetworkProxyProtocol>(value: value, child: Text(value.name.toUpperCase())),
+                    )
+                    .toList(growable: false),
+                onChanged: enabled ? (NetworkProxyProtocol? value) => onProtocolChanged(value!) : null,
+              ),
             const SizedBox(height: AppSpacing.regular),
             Flex(
               direction: tv ? Axis.vertical : Axis.horizontal,
@@ -461,6 +478,17 @@ class _PlayerLocalProxyCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final AppThemeTokens tokens = AppThemeTokens.of(context);
+    final description = Platform.isWindows ? '关闭播放器对 127.0.0.1 的自动绕过；需先启用视频或音频，并使用 HTTP 代理' : '当前仅 Windows MediaKit 播放器支持修改本地地址绕过策略';
+    if (TvModeScope.isEnabled(context)) {
+      return TvSettingTile(
+        key: const Key('network-proxy-force-player-local'),
+        title: '强制代理本地 Runtime',
+        description: description,
+        selected: value,
+        toggle: true,
+        onPressed: enabled ? () => onChanged(!value) : null,
+      );
+    }
     return DecoratedBox(
       key: const Key('network-proxy-player-local-card'),
       decoration: _cardDecoration(tokens),
@@ -477,7 +505,7 @@ class _PlayerLocalProxyCard extends StatelessWidget {
                   Text('强制代理本地 Runtime', style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
                   const SizedBox(height: 2),
                   Text(
-                    Platform.isWindows ? '关闭播放器对 127.0.0.1 的自动绕过；需先启用视频或音频，并使用 HTTP 代理' : '当前仅 Windows MediaKit 播放器支持修改本地地址绕过策略',
+                    description,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: enabled ? tokens.mutedText : tokens.mutedText.withValues(alpha: 0.68),
                     ),
@@ -506,6 +534,17 @@ class _ProxyTrafficRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final AppThemeTokens tokens = AppThemeTokens.of(context);
+    if (TvModeScope.isEnabled(context)) {
+      return TvSettingTile(
+        key: Key('network-proxy-${traffic.name}'),
+        icon: _icon(traffic),
+        title: _label(traffic),
+        description: _description(traffic),
+        selected: value,
+        toggle: true,
+        onPressed: enabled ? () => onChanged(!value) : null,
+      );
+    }
     return Semantics(
       container: true,
       child: Padding(

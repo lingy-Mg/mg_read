@@ -10,6 +10,7 @@ import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
 
 import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/features/profile/presentation/widgets/profile_detail_list.dart';
 import 'package:mg_read/features/profile/presentation/widgets/profile_detail_chrome.dart';
 import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
 
@@ -32,7 +33,7 @@ class ContactPage extends StatelessWidget {
             children: <Widget>[
               ProfileDetailTopBar(title: '联系我们', onBack: onBackRequested),
               Expanded(
-                child: ListView(
+                child: ProfileDetailList(
                   key: const Key('contact-page-content'),
                   padding: const EdgeInsets.fromLTRB(AppDetailMetrics.horizontalPadding, 24, AppDetailMetrics.horizontalPadding, 32),
                   children: <Widget>[

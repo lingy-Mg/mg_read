@@ -5,6 +5,7 @@ library;
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
 import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/features/profile/presentation/widgets/tv_setting_tile.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 
 class ProfileTvModeCard extends StatelessWidget {
@@ -13,6 +14,15 @@ class ProfileTvModeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final mode = TvModeScope.maybeOf(context);
+    if (mode != null && mode.enabled) {
+      return TvSettingTile(
+        key: const Key('profile-tv-mode'),
+        title: '切换到普通模式',
+        icon: Icons.exit_to_app_rounded,
+        description: '恢复普通布局和已保存的界面明暗设置',
+        onPressed: () => mode.onChanged(false),
+      );
+    }
     final tokens = AppThemeTokens.of(context);
     return MotionMaterial(
       color: tokens.surface,

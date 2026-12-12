@@ -39,6 +39,16 @@ class _AppearancePreviewCard extends StatelessWidget {
       colors: [for (final color in AppDarkThemeColor.values) (color.id, color.label, color.accent)],
       onChanged: (id) => onDarkChanged(AppDarkThemeColor.fromId(id)),
     );
+    if (TvModeScope.isEnabled(context)) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          night,
+          const SizedBox(height: AppSpacing.regular),
+          day,
+        ],
+      );
+    }
     return LayoutBuilder(
       key: const Key('appearance-settings-preview'),
       builder: (context, constraints) {
@@ -123,6 +133,38 @@ class _ThemePaletteCard extends StatelessWidget {
             const SizedBox(height: AppSpacing.regular),
             LayoutBuilder(
               builder: (context, constraints) {
+                if (TvModeScope.isEnabled(context)) {
+                  return Wrap(
+                    spacing: AppSpacing.compact,
+                    runSpacing: AppSpacing.compact,
+                    children: [
+                      for (final (id, label, color) in colors)
+                        TvFocusable(
+                          key: Key('$keyPrefix-$id'),
+                          selected: selectedId == id,
+                          onPressed: () => onChanged(id),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              CircleAvatar(
+                                radius: 14,
+                                backgroundColor: color,
+                                child: selectedId == id
+                                    ? Icon(
+                                        Icons.check_rounded,
+                                        size: 20,
+                                        color: ThemeData.estimateBrightnessForColor(color) == Brightness.dark ? Colors.white : Colors.black,
+                                      )
+                                    : null,
+                              ),
+                              const SizedBox(width: AppSpacing.compact),
+                              Text(label, style: Theme.of(context).textTheme.titleMedium),
+                            ],
+                          ),
+                        ),
+                    ],
+                  );
+                }
                 final minWidth = MediaQuery.textScalerOf(context).scale(13) * 3 + AppSpacing.regular;
                 final count = ((constraints.maxWidth + AppSpacing.unit) / (minWidth + AppSpacing.unit)).floor().clamp(1, colors.length);
                 final width = (constraints.maxWidth - (count - 1) * AppSpacing.unit) / count;

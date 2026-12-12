@@ -10,6 +10,12 @@ import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/app/app_tv_theme.dart';
 import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/profile/presentation/profile_page.dart';
+import 'package:mg_read/features/profile/presentation/profile_general_setting_page.dart';
+import 'package:mg_read/features/profile/presentation/network_proxy_settings_page.dart';
+import 'package:mg_read/features/profile/presentation/about_page.dart';
+import 'package:mg_read/features/profile/presentation/about_document_page.dart';
+import 'package:mg_read/features/profile/presentation/feedback_page.dart';
+import 'package:mg_read/features/profile/presentation/profile_settings_catalog.dart';
 import 'package:mg_read/features/profile/presentation/tv_profile_page.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
@@ -40,9 +46,10 @@ void main() {
     await settings.close();
   });
 
-  Widget host({ValueChanged<String>? onSetting, ValueChanged<bool>? onModeChanged, double scale = 1}) => ProviderScope(
+  Widget host({ValueChanged<String>? onSetting, ValueChanged<bool>? onModeChanged, double scale = 1, Widget? page}) => ProviderScope(
     overrides: [appSettingsProvider.overrideWithValue(settings)],
     child: MaterialApp(
+      debugShowCheckedModeBanner: false,
       theme: appTvTheme(AppTheme.dark()),
       builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
@@ -52,7 +59,14 @@ void main() {
           child: TvRemoteShortcuts(child: child!),
         ),
       ),
-      home: ProfilePage(appVersion: 'test', onPendingSettingRequested: onSetting),
+      home:
+          page ??
+          ProfilePage(
+            appVersion: 'test',
+            onPendingSettingRequested: onSetting,
+            onVideoDownloadsRequested: () => onSetting?.call('downloads'),
+            onEditRequested: () => onSetting?.call('edit'),
+          ),
     ),
   );
 
@@ -69,7 +83,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    _focus(tester, 'tv-settings-section-2').requestFocus();
+    _focus(tester, 'tv-settings-section-4').requestFocus();
     await tester.pumpAndSettle();
     final focus = _focus(tester, 'tv-setting-network-proxy');
     focus.requestFocus();
@@ -137,7 +151,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    for (var i = 0; i < 5; i++) {
+    for (var i = 0; i < 6; i++) {
       _focus(tester, 'tv-settings-section-$i').requestFocus();
       await tester.pumpAndSettle();
       _focus(tester, 'tv-settings-exit-mode').requestFocus();
@@ -146,7 +160,225 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.select);
       await tester.pumpAndSettle();
     }
-    expect(exitCount, 5);
+    expect(exitCount, 6);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('TV exposes the same settings and platform tools without intermediate category routes', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final opened = <String>[];
+    await tester.pumpWidget(host(onSetting: opened.add));
+    await tester.pumpAndSettle();
+    final categories = ProfileSettingsCatalog.categories;
+    for (var i = 0; i < categories.length; i++) {
+      final rail = _focus(tester, 'tv-settings-section-$i');
+      rail.requestFocus();
+      await tester.pumpAndSettle();
+      for (final item in ProfileSettingsCatalog.children(categories[i].id)!) {
+        final key = item.id == 'video-settings' ? 'profile-video-settings' : 'tv-setting-${item.id}';
+        expect(find.byKey(Key(key)), findsOneWidget, reason: item.title);
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(rail.hasFocus, isFalse);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(rail.hasFocus, isTrue);
+    }
+    expect(opened, isEmpty);
+    for (final (index, action) in [(2, 'video-downloads'), (5, 'edit-profile')]) {
+      _focus(tester, 'tv-settings-section-$index').requestFocus();
+      await tester.pumpAndSettle();
+      _focus(tester, 'tv-setting-$action').requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+    }
+    expect(opened, ['downloads', 'edit']);
+  });
+
+  testWidgets('direction keys reach both reading shortcuts and the video choices from the top tab', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(host());
+    await tester.pumpAndSettle();
+    _focus(tester, 'app-nav-profile').requestFocus();
+    await tester.pumpAndSettle();
+    for (final (key, target) in [
+      (LogicalKeyboardKey.arrowDown, 'tv-settings-section-0'),
+      (LogicalKeyboardKey.arrowRight, 'tv-setting-novel-settings'),
+      (LogicalKeyboardKey.arrowRight, 'tv-setting-audio-settings'),
+      (LogicalKeyboardKey.arrowLeft, 'tv-setting-novel-settings'),
+      (LogicalKeyboardKey.arrowDown, 'video-ad-filter-on'),
+      (LogicalKeyboardKey.arrowRight, 'video-ad-filter-off'),
+      (LogicalKeyboardKey.arrowLeft, 'video-ad-filter-on'),
+      (LogicalKeyboardKey.arrowLeft, 'tv-settings-section-0'),
+      (LogicalKeyboardKey.arrowUp, 'app-nav-profile'),
+    ]) {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+      expect(_focus(tester, target).hasFocus, isTrue, reason: target);
+    }
+  });
+
+  testWidgets('short screen remote reaches source updates and the pinned exit in order', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(640, 360));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    bool? nextMode;
+    await tester.pumpWidget(host(scale: 1.6, onModeChanged: (enabled) => nextMode = enabled));
+    await tester.pumpAndSettle();
+    Future<void> key(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    _focus(tester, 'tv-settings-section-0').requestFocus();
+    await tester.pumpAndSettle();
+    await key(LogicalKeyboardKey.arrowDown);
+    await key(LogicalKeyboardKey.arrowDown);
+    await key(LogicalKeyboardKey.arrowRight);
+    expect(_focus(tester, 'tv-setting-source-management').hasFocus, isTrue);
+    await key(LogicalKeyboardKey.arrowDown);
+    final update = _focus(tester, 'source-auto-update-check');
+    expect(update.hasFocus, isTrue);
+    final before = settings.get(AppSettingKeys.sourceAutoUpdateCheckEnabled);
+    await key(LogicalKeyboardKey.select);
+    expect(settings.get(AppSettingKeys.sourceAutoUpdateCheckEnabled), !before);
+    expect(update.hasFocus, isTrue);
+    await expectLater(find.byType(TvProfilePage), matchesGoldenFile('goldens/tv_settings_data_short.png'));
+    await key(LogicalKeyboardKey.arrowLeft);
+    for (var i = 2; i < 6; i++) {
+      final railKey = 'tv-settings-section-$i';
+      expect(_focus(tester, railKey).hasFocus, isTrue);
+      expect(find.byKey(Key(railKey)).hitTestable(), findsOneWidget);
+      await key(LogicalKeyboardKey.arrowDown);
+    }
+    expect(_focus(tester, 'tv-settings-exit-mode').hasFocus, isTrue);
+    await key(LogicalKeyboardKey.select);
+    expect(nextMode, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('large-text remote changes reading, audio, appearance and shelf preferences in place', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(640, 360));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    Future<void> open(String id) async {
+      await tester.pumpWidget(
+        host(
+          scale: 1.6,
+          page: ProfileGeneralSettingPage(settingId: id, onBackRequested: () {}),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+
+    Future<void> choose(String key) async {
+      final node = _focus(tester, key);
+      node.requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(node.hasFocus, isTrue, reason: key);
+      expect(tester.takeException(), isNull);
+    }
+
+    await open('novel-settings');
+    await choose('novel-preload-5');
+    await choose('bookshelf-auto-catalog-refresh');
+    expect(settings.get(AppSettingKeys.novelPreloadChapterCount), 5);
+    expect(settings.get(AppSettingKeys.bookshelfCatalogAutoRefreshEnabled), isFalse);
+    await open('audio-settings');
+    await choose('audio-exit-behavior-continue');
+    await choose('audio-mini-player-style-square');
+    await choose('profile-audio-remember-position');
+    expect(settings.get(AppSettingKeys.audioExitBehavior), 'continue');
+    expect(settings.get(AppSettingKeys.audioMiniPlayerStyle), 'square');
+    expect(settings.get(AppSettingKeys.audioRememberPosition), isFalse);
+    await open('theme-colors');
+    await choose('appearance-dark-theme-color-forestBlack');
+    await choose('appearance-theme-color-green');
+    expect(settings.get(AppSettingKeys.darkThemeColor), 'forestBlack');
+    expect(settings.get(AppSettingKeys.themeColor), 'green');
+    await open('display-settings');
+    await choose('appearance-theme-mode-light');
+    await choose('appearance-no-animations');
+    expect(settings.get(AppSettingKeys.themeMode), 'light');
+    expect(settings.get(AppSettingKeys.noAnimations), isTrue);
+    await open('bookshelf-settings');
+    await choose('appearance-layout-mode-card');
+    await choose('appearance-cover-metadata-mode-insideCover');
+    await choose('bookshelf-unread-badge');
+    expect(settings.get(AppSettingKeys.homeLayoutMode), 'card');
+    expect(settings.get(AppSettingKeys.homeCoverMetadataMode), 'insideCover');
+    expect(settings.get(AppSettingKeys.bookshelfUnreadBadgeEnabled), isFalse);
+  });
+
+  testWidgets('remote can change proxy fields and open support actions at 640 by 360', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(640, 360));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(host(scale: 1.6, page: NetworkProxySettingsPage(onBackRequested: () {})));
+    await tester.pumpAndSettle();
+    for (final key in ['network-proxy-protocol-socks5', 'network-proxy-audio']) {
+      final target = find.byKey(Key(key));
+      await tester.scrollUntilVisible(
+        target,
+        180,
+        scrollable: find.descendant(of: find.byKey(const Key('network-proxy-content')), matching: find.byType(Scrollable)).first,
+      );
+      final node = _focus(tester, key);
+      node.requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(node.hasFocus, isTrue);
+      expect(tester.widget<TvFocusable>(find.descendant(of: target, matching: find.byType(TvFocusable))).selected, isTrue);
+    }
+    String? requested;
+    await tester.pumpWidget(
+      host(
+        scale: 1.6,
+        page: AboutPage(appVersion: '1', onBackRequested: () {}, onDestinationRequested: (_) {}, onItemRequested: (id) => requested = id),
+      ),
+    );
+    await tester.pumpAndSettle();
+    _focus(tester, 'profile-detail-back').requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(_focus(tester, 'about-action-update').hasFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(_focus(tester, 'about-action-agreement').hasFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(requested, 'agreement');
+    await tester.pumpWidget(
+      host(
+        scale: 1.6,
+        page: AboutDocumentPage(kind: AboutDocumentKind.agreement, onBackRequested: () {}),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final body = tester.state<ScrollableState>(find.descendant(of: find.byType(AboutDocumentPage), matching: find.byType(Scrollable)));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(body.position.pixels, greaterThan(0));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expect(body.position.pixels, lessThan(body.position.viewportDimension));
+    await tester.pumpWidget(
+      host(
+        scale: 1.6,
+        page: FeedbackPage(onBackRequested: () {}, onDestinationRequested: (_) {}),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('feedback-open-github')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -155,7 +387,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(host(scale: 1.6));
     await tester.pumpAndSettle();
-    for (var i = 0; i < 5; i++) {
+    for (var i = 0; i < 6; i++) {
       _focus(tester, 'tv-settings-section-$i').requestFocus();
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);

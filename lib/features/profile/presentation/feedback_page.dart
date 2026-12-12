@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/features/profile/presentation/widgets/profile_detail_list.dart';
 import 'package:mg_read/features/profile/presentation/widgets/feedback_thanks_banner.dart';
 import 'package:mg_read/features/profile/presentation/widgets/profile_detail_chrome.dart';
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
@@ -39,7 +40,7 @@ class FeedbackPage extends StatelessWidget {
             children: <Widget>[
               ProfileDetailTopBar(title: '意见反馈', onBack: onBackRequested),
               Expanded(
-                child: ListView(
+                child: ProfileDetailList(
                   key: const Key('feedback-page-content'),
                   padding: EdgeInsets.zero,
                   children: <Widget>[

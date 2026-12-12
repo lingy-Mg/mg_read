@@ -19,8 +19,11 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/features/profile/presentation/widgets/profile_detail_list.dart';
 import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
 import 'package:mg_read/features/profile/presentation/widgets/profile_detail_chrome.dart';
+import 'package:mg_read/features/profile/presentation/widgets/tv_setting_tile.dart';
+import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
 import 'package:mg_read/features/app_update/application/github_apk_update.dart';
 import 'package:mg_read/features/app_update/presentation/github_apk_update_prompt.dart';
@@ -62,7 +65,7 @@ class AboutPage extends StatelessWidget {
             children: <Widget>[
               ProfileDetailTopBar(title: '关于我们', onBack: onBackRequested),
               Expanded(
-                child: ListView(
+                child: ProfileDetailList(
                   key: const Key('about-page-content'),
                   padding: EdgeInsets.zero,
                   children: <Widget>[
@@ -319,7 +322,7 @@ class _AboutSettingsCardState extends State<_AboutSettingsCard> {
 
     return SizedBox(
       key: const Key('about-settings-card'),
-      height: items.length * AppDetailMetrics.aboutRowHeight,
+      height: TvModeScope.isEnabled(context) ? null : items.length * AppDetailMetrics.aboutRowHeight,
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: tokens.surface,
@@ -364,6 +367,17 @@ class _AboutSettingsRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final AppThemeTokens tokens = AppThemeTokens.of(context);
+    if (TvModeScope.isEnabled(context)) {
+      return Padding(
+        padding: const EdgeInsets.all(AppSpacing.unit),
+        child: TvSettingTile(
+          key: Key('about-action-${item.id}'),
+          icon: item.icon,
+          title: trailing == null ? item.title : '正在检查更新…',
+          onPressed: onPressed,
+        ),
+      );
+    }
     return SizedBox(
       height: AppDetailMetrics.aboutRowHeight,
       child: Stack(

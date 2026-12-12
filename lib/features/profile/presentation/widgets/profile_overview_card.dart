@@ -1,99 +1,118 @@
+/// 本地资料、统计与常用操作。大字号时内容自然增高，操作区按可用宽度换行。
+library;
+
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
 
 import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/features/profile/presentation/profile_view_data.dart';
 
-/// The compact local profile summary rendered at the top of the profile page.
 class ProfileOverviewCard extends StatelessWidget {
-  /// Creates a profile card from the supplied presentation fixture.
-  const ProfileOverviewCard({required this.data, required this.onEdit, required this.onSyncPressed, super.key});
+  const ProfileOverviewCard({required this.data, required this.onEdit, required this.actions, super.key});
 
   final ProfileViewData data;
   final VoidCallback onEdit;
-  final VoidCallback onSyncPressed;
+  final List<Widget> actions;
 
   @override
   Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final AppThemeTokens tokens = AppThemeTokens.of(context);
-
-    return Semantics(
-      container: true,
-      label: '${data.displayName}，${data.motto}',
-      child: SizedBox(
-        key: const Key('profile-overview-card'),
-        height: AppSpacing.profileCardHeight,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: AppRadii.card,
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: <Color>[tokens.featureSurface, tokens.surface.withValues(alpha: 0.95)],
+    final theme = Theme.of(context);
+    final tokens = AppThemeTokens.of(context);
+    return MotionMaterial(
+      key: const Key('profile-overview-card'),
+      color: tokens.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: AppRadii.card,
+        side: BorderSide(color: tokens.divider.withValues(alpha: .72)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.regular, vertical: AppSpacing.regular),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [tokens.accentSoft.withValues(alpha: .52), tokens.surface],
+              ),
             ),
-            border: Border.all(color: tokens.divider.withValues(alpha: 0.72)),
-          ),
-          child: ClipRRect(
-            borderRadius: AppRadii.card,
             child: Column(
-              children: <Widget>[
-                SizedBox(
-                  height: AppSpacing.profileSummaryHeight,
-                  child: Stack(
-                    children: <Widget>[
-                      Positioned(
-                        top: AppSpacing.comfortable - 1,
-                        left: AppSpacing.profileCardHorizontalPadding,
-                        child: const _ProfileAvatar(),
+              children: [
+                Row(
+                  children: [
+                    const _ProfileAvatar(),
+                    const SizedBox(width: AppSpacing.regular),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _ProfileName(data: data, theme: theme, tokens: tokens),
+                          const SizedBox(height: AppSpacing.unit),
+                          Text(
+                            data.motto,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText),
+                          ),
+                        ],
                       ),
-                      Positioned(
-                        top: AppSpacing.profileNameTop,
-                        left: AppSpacing.profileCardHorizontalPadding + AppSpacing.profileAvatarSize + AppSpacing.comfortable,
-                        right: AppSpacing.profileEditReservedWidth,
-                        child: _ProfileName(data: data, theme: theme, tokens: tokens),
-                      ),
-                      Positioned(
-                        top: AppSpacing.profileMottoTop,
-                        left: AppSpacing.profileCardHorizontalPadding + AppSpacing.profileAvatarSize + AppSpacing.comfortable,
-                        right: AppSpacing.profileCardHorizontalPadding,
-                        child: Text(
-                          data.motto,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w400, height: 1.2, color: tokens.mutedText),
-                        ),
-                      ),
-                      Positioned(
-                        top: AppSpacing.comfortable + AppSpacing.unit,
-                        right: AppSpacing.profileCardHorizontalPadding,
-                        child: _ProfileEditButton(onPressed: onEdit),
-                      ),
-                      Positioned(
-                        top: AppSpacing.profileStatsTop,
-                        left: AppSpacing.comfortable,
-                        right: AppSpacing.comfortable,
-                        child: _ProfileStats(data: data, theme: theme, tokens: tokens),
-                      ),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: tokens.featureSurface.withValues(alpha: 0.52),
-                      border: Border(top: BorderSide(color: tokens.divider.withValues(alpha: 0.72))),
                     ),
-                    child: _ProfileSyncRow(data: data, onPressed: onSyncPressed, theme: theme, tokens: tokens),
-                  ),
+                    const SizedBox(width: AppSpacing.compact),
+                    MotionIconButtonSurface(
+                      child: IconButton(tooltip: '编辑资料', onPressed: onEdit, icon: const Icon(Icons.edit_outlined, size: 20)),
+                    ),
+                  ],
                 ),
+                const SizedBox(height: AppSpacing.regular),
+                _ProfileStats(data: data, theme: theme, tokens: tokens),
               ],
             ),
           ),
-        ),
+          Divider(height: 1, color: tokens.divider),
+          if (actions.isNotEmpty)
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final fits = constraints.maxWidth / actions.length >= MediaQuery.textScalerOf(context).scale(13) * 5 + AppSpacing.regular;
+                final columns = fits ? actions.length : 1;
+                return Wrap(
+                  alignment: WrapAlignment.center,
+                  children: [for (final action in actions) SizedBox(width: constraints.maxWidth / columns, child: action)],
+                );
+              },
+            ),
+        ],
       ),
     );
   }
+}
+
+class ProfileQuickAction extends StatelessWidget {
+  const ProfileQuickAction({required this.icon, required this.label, required this.onPressed, super.key});
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onPressed,
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.compact),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: AppThemeTokens.of(context).accent, size: AppSpacing.topBarActionIconSize),
+          const SizedBox(height: AppSpacing.unit),
+          Text(
+            label,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _ProfileAvatar extends StatelessWidget {
@@ -175,51 +194,6 @@ class _ProfileName extends StatelessWidget {
   }
 }
 
-class _ProfileEditButton extends StatelessWidget {
-  const _ProfileEditButton({required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final AppThemeTokens tokens = AppThemeTokens.of(context);
-    return Semantics(
-      button: true,
-      label: '编辑资料',
-      child: MotionMaterial(
-        color: Colors.transparent,
-        child: Ink(
-          height: AppSpacing.profileEditHeight,
-          padding: const EdgeInsets.only(
-            left: AppSpacing.regular,
-            right: AppSpacing.compact,
-            top: AppSpacing.compact - 2,
-            bottom: AppSpacing.compact - 2,
-          ),
-          decoration: BoxDecoration(color: tokens.accentSoft.withValues(alpha: 0.8), borderRadius: AppRadii.pill),
-          child: InkWell(
-            onTap: onPressed,
-            borderRadius: AppRadii.control,
-            child: Center(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Text(
-                    '编辑资料',
-                    style: theme.textTheme.bodyMedium?.copyWith(color: tokens.accent, fontWeight: FontWeight.w500, height: 1),
-                  ),
-                  Icon(Icons.chevron_right_rounded, color: tokens.mutedText, size: AppSpacing.profileChevronSize),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _ProfileStats extends StatelessWidget {
   const _ProfileStats({required this.data, required this.theme, required this.tokens});
 
@@ -241,10 +215,15 @@ class _ProfileStats extends StatelessWidget {
                   children: <Widget>[
                     Text(
                       stat.label,
+                      textAlign: TextAlign.center,
                       style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText, fontWeight: FontWeight.w400, height: 1.1),
                     ),
                     const SizedBox(height: AppSpacing.unit),
-                    Text(stat.value, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w500, height: 1.1)),
+                    Text(
+                      stat.value,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w500, height: 1.1),
+                    ),
                   ],
                 ),
               ),
@@ -261,50 +240,6 @@ class _ProfileStats extends StatelessWidget {
           ),
         );
       }),
-    );
-  }
-}
-
-class _ProfileSyncRow extends StatelessWidget {
-  const _ProfileSyncRow({required this.data, required this.onPressed, required this.theme, required this.tokens});
-
-  final ProfileViewData data;
-  final VoidCallback onPressed;
-  final ThemeData theme;
-  final AppThemeTokens tokens;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: '${data.syncLabel}，${data.lastSyncLabel}',
-      child: MotionMaterial(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onPressed,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.profileCardHorizontalPadding),
-            child: Row(
-              children: <Widget>[
-                Icon(Icons.cloud_done_outlined, color: tokens.accent, size: AppSpacing.profileSyncIconSize),
-                const SizedBox(width: AppSpacing.compact),
-                Expanded(
-                  child: Text(
-                    data.syncLabel,
-                    style: theme.textTheme.bodyMedium?.copyWith(color: tokens.accent, fontWeight: FontWeight.w500, height: 1.1),
-                  ),
-                ),
-                Text(
-                  data.lastSyncLabel,
-                  style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText, fontWeight: FontWeight.w400, height: 1.1),
-                ),
-                const SizedBox(width: AppSpacing.unit),
-                Icon(Icons.chevron_right_rounded, color: tokens.mutedText, size: AppSpacing.profileChevronSize),
-              ],
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

@@ -8,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:mg_read/app/app_restart.dart';
 import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/features/profile/presentation/widgets/profile_detail_list.dart';
+import 'package:mg_read/features/profile/presentation/widgets/runtime_backend_option.dart';
 import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
 
 final androidNodeRuntimeSettingsProvider = Provider<AndroidNodeRuntimeSettings>((ref) => AndroidNodeRuntimeSettings.instance);
@@ -95,7 +97,7 @@ class _NodeRuntimeSettingsPageState extends ConsumerState<NodeRuntimeSettingsPag
             children: [
               AppSecondaryPageTopBar(title: 'Node.js 运行时', onBack: widget.onBackRequested),
               Expanded(
-                child: ListView(
+                child: ProfileDetailList(
                   padding: const EdgeInsets.all(AppSpacing.regular),
                   children: [
                     Text('当前运行：${_label(settings.active)}', key: const Key('node-runtime-active')),
@@ -103,23 +105,20 @@ class _NodeRuntimeSettingsPageState extends ConsumerState<NodeRuntimeSettingsPag
                     Text(settings.supportsJavet ? '可选择当前设备支持的运行时。切换将在重启后生效，已安装的数据源保留。' : '当前设备使用 Node.js 独立进程运行数据源。'),
                     const SizedBox(height: AppSpacing.regular),
                     for (final backend in AndroidNodeBackend.values)
-                      MotionCard(
-                        child: MotionListTile(
-                          key: Key('node-runtime-${backend.name}'),
-                          title: Text(_label(backend)),
-                          subtitle: Text(
-                            backend == AndroidNodeBackend.javet
-                                ? settings.supportsJavet
-                                      ? '在 App 进程内运行'
-                                      : '当前设备不支持此运行时'
-                                : settings.supportsNodeProcess
-                                ? '在独立进程中运行'
-                                : '当前安装包不包含此运行时',
-                          ),
-                          trailing: Icon(settings.selected == backend ? Icons.radio_button_checked : Icons.radio_button_unchecked),
-                          enabled: !_busy && (backend == AndroidNodeBackend.javet ? settings.supportsJavet : settings.supportsNodeProcess),
-                          onTap: () => _select(backend),
-                        ),
+                      RuntimeBackendOption(
+                        actionKey: Key('node-runtime-${backend.name}'),
+                        title: _label(backend),
+                        description: backend == AndroidNodeBackend.javet
+                            ? settings.supportsJavet
+                                  ? '在 App 进程内运行'
+                                  : '当前设备不支持此运行时'
+                            : settings.supportsNodeProcess
+                            ? '在独立进程中运行'
+                            : '当前安装包不包含此运行时',
+                        selected: settings.selected == backend,
+                        supported: backend == AndroidNodeBackend.javet ? settings.supportsJavet : settings.supportsNodeProcess,
+                        busy: _busy,
+                        onSelected: () => _select(backend),
                       ),
                     if (settings.restartRequired) ...[
                       const SizedBox(height: AppSpacing.regular),

@@ -10,6 +10,7 @@ class _AppearanceSettings extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tv = TvModeScope.isEnabled(context);
     final light = AppThemeColor.fromId(settings.get(AppSettingKeys.themeColor));
     final dark = AppDarkThemeColor.fromId(settings.get(AppSettingKeys.darkThemeColor));
     return Column(
@@ -19,7 +20,7 @@ class _AppearanceSettings extends StatelessWidget {
           _AppearanceSection(
             icon: Icons.brightness_6_outlined,
             title: '界面明暗',
-            description: '选择明暗，或跟随系统自动切换',
+            description: tv ? 'TV 使用夜间模式。这里的选择将在切回普通模式后生效。' : '选择明暗，或跟随系统自动切换',
             child: _AppearanceChoiceGroup(
               key: const Key('appearance-theme-mode'),
               keyPrefix: 'appearance-theme-mode',
@@ -37,11 +38,11 @@ class _AppearanceSettings extends StatelessWidget {
             icon: Icons.animation_outlined,
             title: '动画与过渡',
             description: '统一控制界面动效，开启后立即生效',
-            child: MotionSwitchListTile.adaptive(
+            child: _settingSwitch(
+              context,
               key: const Key('appearance-no-animations'),
-              contentPadding: EdgeInsets.zero,
-              title: const Text('无动画模式'),
-              subtitle: const Text('关闭页面、弹层、内容切换与装饰动效；也会遵循系统减少动态效果设置'),
+              title: '无动画模式',
+              description: '关闭页面、弹层、内容切换与装饰动效；也会遵循系统减少动态效果设置',
               value: settings.get(AppSettingKeys.noAnimations),
               onChanged: (value) => settings.set(AppSettingKeys.noAnimations, value),
             ),
@@ -50,7 +51,11 @@ class _AppearanceSettings extends StatelessWidget {
           const ProfileTvModeCard(),
         ],
         if (settingId == 'theme-colors') ...[
-          const _AppearanceSectionHeading(icon: Icons.palette_outlined, title: '日间与夜间配色', description: '两套颜色分别保存，点选即可预览'),
+          _AppearanceSectionHeading(
+            icon: Icons.palette_outlined,
+            title: '日间与夜间配色',
+            description: tv ? 'TV 使用夜间配色，日间配色为普通模式保留。' : '两套颜色分别保存，点选即可预览',
+          ),
           const SizedBox(height: AppSpacing.regular),
           _AppearancePreviewCard(
             lightColor: light,
@@ -63,7 +68,7 @@ class _AppearanceSettings extends StatelessWidget {
           _AppearanceSection(
             icon: Icons.auto_stories_outlined,
             title: '布局与封面',
-            description: '调整首页的浏览方式和封面信息',
+            description: tv ? '这些选项用于普通模式的书架，TV 首页使用大屏布局。' : '调整首页的浏览方式和封面信息',
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -90,11 +95,11 @@ class _AppearanceSettings extends StatelessWidget {
                 ),
                 const SizedBox(height: AppSpacing.compact),
                 Divider(color: AppThemeTokens.of(context).divider),
-                MotionSwitchListTile.adaptive(
+                _settingSwitch(
+                  context,
                   key: const Key('bookshelf-unread-badge'),
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('显示未读章节数'),
-                  subtitle: const Text('在书架封面上显示未读数量'),
+                  title: '显示未读章节数',
+                  description: '在书架封面上显示未读数量',
                   value: settings.get(AppSettingKeys.bookshelfUnreadBadgeEnabled),
                   onChanged: (value) => settings.set(AppSettingKeys.bookshelfUnreadBadgeEnabled, value),
                 ),

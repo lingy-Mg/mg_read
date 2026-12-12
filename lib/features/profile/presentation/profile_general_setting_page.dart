@@ -9,11 +9,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/features/profile/presentation/widgets/profile_detail_list.dart';
 import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/profile/presentation/profile_settings_catalog.dart';
 import 'package:mg_read/features/profile/presentation/profile_video_settings.dart';
 import 'package:mg_read/features/profile/presentation/widgets/profile_settings_list.dart';
 import 'package:mg_read/features/profile/presentation/widgets/profile_tv_mode_card.dart';
+import 'package:mg_read/features/profile/presentation/widgets/tv_setting_tile.dart';
+import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
+import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
 
 part 'profile_appearance_settings.dart';
@@ -46,6 +50,16 @@ class ProfileGeneralSettingPage extends ConsumerWidget {
     final settings = ref.watch(appSettingsProvider);
     final spec = ProfileSettingsCatalog.find(settingId);
     final items = ProfileSettingsCatalog.children(settingId);
+    final content = items == null
+        ? _sections(context, settings)
+        : <Widget>[ProfileSettingsList(items: items, onItemPressed: (item) => _openSetting(context, item.id))];
+    final key = Key('profile-general-setting-$settingId');
+    const padding = EdgeInsets.fromLTRB(
+      AppDetailMetrics.horizontalPadding,
+      AppSpacing.regular,
+      AppDetailMetrics.horizontalPadding,
+      AppSpacing.section,
+    );
     return MotionScaffold(
       body: SafeArea(
         bottom: false,
@@ -59,23 +73,7 @@ class ProfileGeneralSettingPage extends ConsumerWidget {
                 backButtonKey: const Key('secondary-placeholder-back'),
               ),
               Expanded(
-                child: ListView(
-                  key: Key('profile-general-setting-$settingId'),
-                  padding: const EdgeInsets.fromLTRB(
-                    AppDetailMetrics.horizontalPadding,
-                    AppSpacing.regular,
-                    AppDetailMetrics.horizontalPadding,
-                    AppSpacing.section,
-                  ),
-                  children: [
-                    if (items != null) ...[
-                      Text(spec?.description ?? '', style: Theme.of(context).textTheme.bodyMedium),
-                      const SizedBox(height: AppSpacing.comfortable),
-                      ProfileSettingsList(items: items, onItemPressed: (item) => _openSetting(context, item.id)),
-                    ] else
-                      ..._sections(context, settings),
-                  ],
-                ),
+                child: ProfileDetailList(key: key, padding: padding, children: content),
               ),
             ],
           ),
@@ -86,11 +84,11 @@ class ProfileGeneralSettingPage extends ConsumerWidget {
 
   List<Widget> _sections(BuildContext context, AppSettingsManager settings) => switch (settingId) {
     'novel-settings' => [
-      MotionSwitchListTile.adaptive(
+      _settingSwitch(
+        context,
         key: const Key('bookshelf-auto-catalog-refresh'),
-        contentPadding: EdgeInsets.zero,
-        title: const Text('自动检查新章节'),
-        subtitle: const Text('打开书架或回到前台时只检查章节目录，不更新封面和书籍信息'),
+        title: '自动检查新章节',
+        description: '打开书架或回到前台时只检查章节目录，不更新封面和书籍信息',
         value: settings.get(AppSettingKeys.bookshelfCatalogAutoRefreshEnabled),
         onChanged: (value) => settings.set(AppSettingKeys.bookshelfCatalogAutoRefreshEnabled, value),
       ),
@@ -124,18 +122,56 @@ class ProfileGeneralSettingPage extends ConsumerWidget {
     ],
     'video-settings' => [const ProfileVideoSettings()],
     'display-settings' || 'theme-colors' || 'bookshelf-settings' => [_AppearanceSettings(settings: settings, settingId: settingId)],
-    'source-updates' => [
-      MotionSwitchListTile.adaptive(
-        key: const Key('source-auto-update-check'),
-        contentPadding: EdgeInsets.zero,
-        title: const Text('自动更新数据源'),
-        subtitle: const Text('空闲时静默下载，下次启动生效'),
-        value: settings.get(AppSettingKeys.sourceAutoUpdateCheckEnabled),
-        onChanged: (value) => settings.set(AppSettingKeys.sourceAutoUpdateCheckEnabled, value),
-      ),
-    ],
+    'source-updates' => [const ProfileSourceUpdates()],
     _ => [const _InlineNotice(icon: Icons.info_outline_rounded, message: '当前页面没有可配置项目。')],
   };
+}
+
+/// TV 在数据面板直接操作，普通模式和已有链接共用这个设置入口。
+class ProfileSourceUpdates extends ConsumerWidget {
+  const ProfileSourceUpdates({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(appSettingsStatusProvider);
+    final settings = ref.watch(appSettingsProvider);
+    return _settingSwitch(
+      context,
+      key: const Key('source-auto-update-check'),
+      title: '自动更新数据源',
+      description: '空闲时静默下载，下次启动生效',
+      value: settings.get(AppSettingKeys.sourceAutoUpdateCheckEnabled),
+      onChanged: (value) => settings.set(AppSettingKeys.sourceAutoUpdateCheckEnabled, value),
+    );
+  }
+}
+
+Widget _settingSwitch(
+  BuildContext context, {
+  required Key key,
+  required String title,
+  required String description,
+  required bool value,
+  required ValueChanged<bool> onChanged,
+}) {
+  if (TvModeScope.isEnabled(context)) {
+    return TvSettingTile(
+      key: key,
+      title: title,
+      description: description,
+      selected: value,
+      toggle: true,
+      onPressed: () => onChanged(!value),
+    );
+  }
+  return MotionSwitchListTile.adaptive(
+    key: key,
+    contentPadding: EdgeInsets.zero,
+    title: Text(title),
+    subtitle: Text(description),
+    value: value,
+    onChanged: onChanged,
+  );
 }
 
 class _InlineNotice extends StatelessWidget {

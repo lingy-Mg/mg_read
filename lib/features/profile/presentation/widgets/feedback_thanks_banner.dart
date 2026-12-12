@@ -22,9 +22,9 @@ class FeedbackThanksBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final AppThemeTokens tokens = AppThemeTokens.of(context);
-    return SizedBox(
+    return ConstrainedBox(
       key: const Key('feedback-thanks-banner'),
-      height: AppDetailMetrics.feedbackBannerHeight,
+      constraints: const BoxConstraints(minHeight: AppDetailMetrics.feedbackBannerHeight),
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: AppRadii.detailCard,
