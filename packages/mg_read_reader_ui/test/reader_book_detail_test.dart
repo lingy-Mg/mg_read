@@ -1,3 +1,6 @@
+/// 阅读器详情页的来源信息、窄屏交互和宿主刷新回归测试。
+library;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:novel_reader_ui/novel_reader_ui.dart';
@@ -99,6 +102,10 @@ void main() {
     expect(find.text('测试简介'), findsOneWidget);
     expect(find.text('玄幻'), findsOneWidget);
     expect(find.text('连载'), findsOneWidget);
+    expect(find.text('12万字'), findsOneWidget);
+    expect(find.text('12 章'), findsOneWidget);
+    expect(find.text('展开'), findsNothing);
+    expect(find.byKey(const Key('reader-refresh-book-detail')), findsNothing);
     expect(find.text('内容来源'), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('reader-book-detail-cover-image')),
@@ -115,6 +122,76 @@ void main() {
     );
     expect(cover.image, isA<MemoryImage>());
   });
+
+  testWidgets(
+    'narrow details expand the synopsis and reflect a book refresh in place',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 700);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final source = _RefreshingDetailSource();
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(1.3)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: TextReaderView(
+              bookId: 'detail-book',
+              dataSource: source,
+              stateStore: const _DetailStateStore(),
+              extensions: ReaderExtensions(bookRefreshCapability: source),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(TextReaderView));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('目录'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(Tab, '书籍详情'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('reader-book-detail-cover-placeholder')),
+        findsOneWidget,
+      );
+      expect(find.text('3 章'), findsOneWidget);
+      expect(find.text('—'), findsNothing);
+      expect(find.text('连载'), findsOneWidget);
+      expect(find.text('悬疑'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('正在读，第一章，全书进度 ')), findsOneWidget);
+
+      final synopsis = find.text(source.synopsis);
+      final collapsedHeight = tester.getSize(synopsis).height;
+      await tester.ensureVisible(find.text('展开'));
+      await tester.tap(find.text('展开'));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(synopsis).height, greaterThan(collapsedHeight));
+      await tester.tap(find.text('收起'));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(synopsis).height, collapsedHeight);
+
+      final refresh = find.byKey(const Key('reader-refresh-book-detail'));
+      await tester.ensureVisible(refresh);
+      await tester.pumpAndSettle();
+      await tester.tap(refresh);
+      await tester.pumpAndSettle();
+      expect(source.refreshedBook, 'detail-book');
+      expect(find.text('最新章节'), findsOneWidget);
+      expect(find.text('第四章 雨夜'), findsOneWidget);
+      expect(find.text('4 章'), findsOneWidget);
+      expect(find.text('更新后的简介'), findsOneWidget);
+      expect(synopsis, findsNothing);
+      expect(find.text('展开'), findsNothing);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 const List<int> _onePixelPng = <int>[
@@ -266,6 +343,30 @@ final class _DetailDataSource implements TextReaderDataSource {
     chapterId: 'chapter-1',
     title: '第一章',
     paragraphs: <TextParagraph>[TextParagraph(id: 'p1', text: '正文。')],
+  );
+}
+
+final class _RefreshingDetailSource extends _DetailDataSource
+    implements ReaderBookRefreshCapability {
+  final String synopsis = '这一夜没有星星，只有远处灯塔透出的微光。' * 12;
+  String? refreshedBook;
+
+  @override
+  Future<void> refresh(String bookId) async {
+    refreshedBook = bookId;
+  }
+
+  @override
+  Future<ReaderBookInfo> loadBookInfo(String bookId) async => ReaderBookInfo(
+    id: bookId,
+    title: '海上灯塔与不曾归来的船只',
+    description: refreshedBook == null ? synopsis : '更新后的简介',
+    sourceName: '演示数据源',
+    sourceUrl: Uri.parse('https://source.example/books/detail-book'),
+    statusLabel: '连载',
+    chapterCount: refreshedBook == null ? null : 4,
+    latestChapterTitle: refreshedBook == null ? null : '第四章 雨夜',
+    labels: const <String>['悬疑', ' 悬疑 ', '连载', ' '],
   );
 }
 
