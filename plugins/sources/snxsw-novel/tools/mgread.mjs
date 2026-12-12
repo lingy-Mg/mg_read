@@ -25,6 +25,7 @@ export function buildPluginArtifact(options = {}) {
 
 if (resolve(process.argv[1] ?? '') === fileURLToPath(import.meta.url)) {
   if (process.argv[2] === 'build' && process.argv.length === 3) {
+    await mkdir(resolve(projectRoot, 'dist'), { recursive: true });
     await buildBundledEntryForProject(projectRoot, projectRoot);
     process.stdout.write('Bundled source entry.\n');
   } else if (process.argv[2] === 'pack' && process.argv.length === 3) {
