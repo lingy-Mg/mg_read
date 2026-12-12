@@ -51,6 +51,7 @@ import 'chapter/reader_chapter_state_badge.dart';
 import 'effects/reader_page_effect.dart';
 import 'fonts/reader_font_controller.dart';
 import 'reader_accessible_tooltip.dart';
+import 'reader_control_ink.dart';
 import 'reader_failure_details.dart';
 import 'reader_source_strip.dart';
 import 'reader_strings.dart';

@@ -458,61 +458,63 @@ extension _TextReaderComments on _TextReaderViewState {
         onTap: loading ? null : action,
         child: SizedBox.square(
           dimension: _TextReaderViewState._inlineCommentHitSize,
-          child: MotionMaterial(
-            color: Colors.transparent,
-            child: InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: loading ? null : action,
-              child: Center(
-                child: Container(
-                  width: _TextReaderViewState._inlineCommentVisualSize,
-                  height: _TextReaderViewState._inlineCommentVisualSize,
-                  decoration: BoxDecoration(
-                    color: _palette.accent.withValues(alpha: .1),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Center(
-                    child: loading
-                        ? SizedBox.square(
-                            dimension: 12,
-                            child: MotionCircularProgressIndicator(
-                              strokeWidth: 1.5,
+          child: ReaderControlInk(
+            visualWidth: _TextReaderViewState._inlineCommentVisualSize,
+            visualHeight: _TextReaderViewState._inlineCommentVisualSize,
+            shape: const RoundedRectangleBorder(
+              borderRadius: BorderRadius.all(Radius.circular(10)),
+            ),
+            onTap: loading ? null : action,
+            background: DecoratedBox(
+              decoration: BoxDecoration(
+                color: _palette.accent.withValues(alpha: .1),
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            child: Center(
+              child: SizedBox.square(
+                dimension: _TextReaderViewState._inlineCommentVisualSize,
+                child: Center(
+                  child: loading
+                      ? SizedBox.square(
+                          dimension: 12,
+                          child: MotionCircularProgressIndicator(
+                            strokeWidth: 1.5,
+                            color: _palette.accent,
+                          ),
+                        )
+                      : failed
+                      ? Icon(
+                          Icons.refresh_rounded,
+                          size: 15,
+                          color: _palette.accent,
+                        )
+                      : Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Icon(
+                              Icons.chat_bubble_outline_rounded,
+                              size: 11,
                               color: _palette.accent,
                             ),
-                          )
-                        : failed
-                        ? Icon(
-                            Icons.refresh_rounded,
-                            size: 15,
-                            color: _palette.accent,
-                          )
-                        : Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              Icon(
-                                Icons.chat_bubble_outline_rounded,
-                                size: 11,
-                                color: _palette.accent,
-                              ),
-                              const SizedBox(width: 2),
-                              Flexible(
-                                child: Text(
-                                  ReaderCommentStrings.compactCount(
-                                    summary.total,
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.clip,
-                                  style: TextStyle(
-                                    color: _palette.accent,
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w700,
-                                    height: 1,
-                                  ),
+                            const SizedBox(width: 2),
+                            Flexible(
+                              child: Text(
+                                ReaderCommentStrings.compactCount(
+                                  summary.total,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.clip,
+                                style: TextStyle(
+                                  color: _palette.accent,
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1,
                                 ),
                               ),
-                            ],
-                          ),
-                  ),
+                            ),
+                          ],
+                        ),
                 ),
               ),
             ),
