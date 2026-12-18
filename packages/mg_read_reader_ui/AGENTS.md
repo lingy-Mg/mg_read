@@ -21,6 +21,8 @@ Android 验收规则。
   同步等宿主业务生命周期仍由主应用持有。
 - 文本位置使用 `chapterId + paragraphId + characterOffset`，漫画位置使用
   `chapterId + imageId + imageFraction`。页码和像素偏移不得持久化。
+- 小说正文与间距预览共用 `ReaderBodyText`。软换行（含跨页续段）默认两端对齐，段尾和显式换行自然收尾。
+  缩进、对齐占位和显示层换行不计入正文或 UTF-16 进度。验证时要检查实际字形位置和翻页后的首字。
 - capability 未提供时隐藏对应 UI；Observer 只请求宿主动作。所有异步资源必须支持取消并成对释放。
 - EPUB 由宿主分类：纯文字复用 `TextReaderView`，纯图片复用 `ComicReaderView`，包括既有目录、设置、进度和
   书签 UI；不得新增独立 EPUB 阅读 UI。独立封面不算正文图文混排，图文混排暂不支持且必须明确拒绝。

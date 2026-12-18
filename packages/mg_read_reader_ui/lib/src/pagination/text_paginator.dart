@@ -10,6 +10,7 @@ class ReaderPageBlock {
     required this.startOffset,
     required this.isParagraphStart,
     required this.isParagraphEnd,
+    this.endsWithSoftBreak = false,
     this.paragraphTrailingWidth = 0,
     this.paragraphTrailingHeight = 0,
   });
@@ -19,6 +20,10 @@ class ReaderPageBlock {
   final int startOffset;
   final bool isParagraphStart;
   final bool isParagraphEnd;
+
+  /// A page cut inside a paragraph may also coincide with a hard line break.
+  /// Only a soft break should expand the last line to the right margin.
+  final bool endsWithSoftBreak;
 
   /// Fixed inline width reserved after the paragraph's last character.
   final double paragraphTrailingWidth;
@@ -98,6 +103,8 @@ class ReaderPaginationBatch {
 
 class TextPaginator {
   const TextPaginator({this.onBatchPaginated, this.onParagraphVisited});
+
+  static final RegExp _hardBreak = RegExp(r'[\n\r\v\f\u0085\u2028\u2029]');
 
   /// Optional diagnostic hook invoked once for each bounded paginate call.
   final void Function()? onBatchPaginated;
@@ -391,6 +398,10 @@ class TextPaginator {
             startOffset: offset + baseOffset,
             isParagraphStart: paragraphStart,
             isParagraphEnd: paragraphEnd,
+            endsWithSoftBreak:
+                !paragraphEnd &&
+                _hardBreak.matchAsPrefix(source, end) == null &&
+                _hardBreak.matchAsPrefix(source, end - 1) == null,
             paragraphTrailingWidth: paragraphEnd ? trailingWidth : 0,
             paragraphTrailingHeight: paragraphEnd ? trailingHeight : 0,
           ),

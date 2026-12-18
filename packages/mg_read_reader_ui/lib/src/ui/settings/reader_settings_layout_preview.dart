@@ -12,7 +12,11 @@ extension _ReaderSettingsLayoutPreview on _ReaderSettingsSheetState {
           FontWeight.values[(_preferences.fontWeight ~/ 100 - 1).clamp(0, 8)],
       color: palette.text,
     );
-    final indent = '　' * _preferences.firstLineIndent;
+    Widget sample(String text) => ReaderBodyText(
+      text: text,
+      style: style,
+      firstLineIndent: _preferences.firstLineIndent,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -44,9 +48,9 @@ extension _ReaderSettingsLayoutPreview on _ReaderSettingsSheetState {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('$indent风翻过书页，文字在纸上慢慢展开。', style: style),
+              sample('风翻过书页，文字在纸上慢慢展开。'),
               SizedBox(height: _preferences.paragraphSpacing),
-              Text('$indent调节间距，找到舒适的阅读节奏。', style: style),
+              sample('调节间距，找到舒适的阅读节奏。'),
             ],
           ),
         ),

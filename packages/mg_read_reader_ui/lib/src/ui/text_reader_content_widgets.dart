@@ -504,41 +504,7 @@ extension _TextReaderContentWidgets on _TextReaderViewState {
                   ],
                   for (final ReaderPageBlock block in page.blocks) ...<Widget>[
                     if (block.text.isNotEmpty || block.hasParagraphTrailing)
-                      Text.rich(
-                        TextSpan(
-                          style: _bodyTextStyle,
-                          children: <InlineSpan>[
-                            TextSpan(
-                              text: block.text.isEmpty
-                                  ? ''
-                                  : block.isParagraphStart
-                                  ? _indented(block.text)
-                                  : block.text,
-                            ),
-                            if (block.hasParagraphTrailing &&
-                                _preferences.showParagraphComments)
-                              WidgetSpan(
-                                alignment: PlaceholderAlignment.middle,
-                                child: _inlineParagraphComment(
-                                  target: ReaderCommentTarget.paragraph(
-                                    widget.bookId,
-                                    content.chapterId,
-                                    block.paragraphId,
-                                  ),
-                                  onPressed: () => _showComments(
-                                    ReaderCommentTarget.paragraph(
-                                      widget.bookId,
-                                      content.chapterId,
-                                      block.paragraphId,
-                                    ),
-                                    title: ReaderCommentStrings.paragraphTitle,
-                                  ),
-                                ),
-                              ),
-                          ],
-                        ),
-                        textScaler: _textScaler,
-                      ),
+                      _buildPageBlock(block, content.chapterId),
                     if (block.isParagraphEnd &&
                         !identical(block, page.blocks.last))
                       SizedBox(height: _preferences.paragraphSpacing),
@@ -592,6 +558,36 @@ extension _TextReaderContentWidgets on _TextReaderViewState {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildPageBlock(ReaderPageBlock block, String chapterId) {
+    final bool showComment =
+        block.hasParagraphTrailing && _preferences.showParagraphComments;
+    final ReaderCommentTarget? target = showComment
+        ? ReaderCommentTarget.paragraph(
+            widget.bookId,
+            chapterId,
+            block.paragraphId,
+          )
+        : null;
+    return ReaderBodyText(
+      text: block.text,
+      style: _bodyTextStyle,
+      firstLineIndent: block.isParagraphStart
+          ? _preferences.firstLineIndent
+          : 0,
+      textScaler: _textScaler,
+      endsWithSoftBreak: block.endsWithSoftBreak,
+      trailing: target == null
+          ? null
+          : _inlineParagraphComment(
+              target: target,
+              onPressed: () => _showComments(
+                target,
+                title: ReaderCommentStrings.paragraphTitle,
+              ),
+            ),
     );
   }
 

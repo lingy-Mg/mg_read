@@ -89,26 +89,21 @@ extension _TextReaderVerticalContentWidgets on _TextReaderViewState {
                           padding: EdgeInsets.only(
                             bottom: _preferences.paragraphSpacing,
                           ),
-                          child: Text.rich(
-                            TextSpan(
-                              style: _bodyTextStyle,
-                              children: <InlineSpan>[
-                                TextSpan(text: _indented(paragraph.text)),
-                                if (showParagraphComments)
-                                  WidgetSpan(
-                                    alignment: PlaceholderAlignment.middle,
-                                    child: _inlineParagraphComment(
-                                      target: target,
-                                      onPressed: () => _showComments(
-                                        target,
-                                        title:
-                                            ReaderCommentStrings.paragraphTitle,
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
+                          child: ReaderBodyText(
+                            text: paragraph.text,
+                            style: _bodyTextStyle,
+                            firstLineIndent: _preferences.firstLineIndent,
                             textScaler: _textScaler,
+                            trailing: showParagraphComments
+                                ? _inlineParagraphComment(
+                                    target: target,
+                                    onPressed: () => _showComments(
+                                      target,
+                                      title:
+                                          ReaderCommentStrings.paragraphTitle,
+                                    ),
+                                  )
+                                : null,
                           ),
                         ),
                       ],

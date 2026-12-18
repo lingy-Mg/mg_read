@@ -19,6 +19,7 @@ import '../../api/contracts.dart';
 import '../../api/models.dart';
 import '../../core/auto_reading_coordinator.dart';
 import '../../platform/reader_platform.dart';
+import '../reader_body_text.dart';
 import '../reader_strings.dart';
 import '../reader_theme.dart';
 import '../fonts/reader_font_catalog.dart';
