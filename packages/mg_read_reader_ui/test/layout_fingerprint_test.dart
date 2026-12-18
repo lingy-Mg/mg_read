@@ -305,6 +305,43 @@ void main() {
     },
   );
 
+  test('omitting an orphaning comment keeps the next paragraph intact', () {
+    const paginator = TextPaginator();
+    const style = TextStyle(fontSize: 16, height: 1.25);
+    for (final tail in ['。', '！”', '.  ']) {
+      final text = '这一句结束$tail';
+      final pages = paginator.paginate(
+        chapter: TextChapterContent(
+          chapterId: 'comments',
+          title: '',
+          paragraphs: [
+            const TextParagraph(id: 'first', text: '上文'),
+            TextParagraph(id: 'middle', text: text),
+            const TextParagraph(id: 'last', text: '下文。'),
+          ],
+        ),
+        width: 320,
+        height: 80,
+        bodyStyle: style,
+        titleStyle: style,
+        paragraphSpacing: 4,
+        firstLineIndent: 0,
+        includeChapterTitle: false,
+        paragraphTrailingWidth: 48,
+        paragraphTrailingHeight: 48,
+      );
+      expect(pages, hasLength(2));
+      final middle = pages.first.blocks.last;
+      expect(pages.first.blocks.first.hasParagraphTrailing, isTrue);
+      expect(middle.text, text);
+      expect(middle.isParagraphEnd, isTrue);
+      expect(middle.hasParagraphTrailing, isFalse);
+      expect(paginator.pageIndexForAnchor(pages, 'middle', text.length), 0);
+      expect(pages.last.blocks.single.text, '下文。');
+      expect(pages.last.blocks.single.hasParagraphTrailing, isTrue);
+    }
+  });
+
   test('anchor-first pagination does not visit preceding paragraphs', () {
     final List<String> visited = <String>[];
     final TextPaginator paginator = TextPaginator(

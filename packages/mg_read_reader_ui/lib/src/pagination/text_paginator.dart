@@ -119,6 +119,11 @@ class TextPaginator {
   const TextPaginator({this.onBatchPaginated, this.onParagraphVisited});
 
   static final RegExp _hardBreak = RegExp(r'[\n\r\v\f\u0085\u2028\u2029]');
+  // Ignore trailing spaces for this decision, but keep explicit line breaks.
+  static final RegExp _punctuationAtEnd = RegExp(
+    r'\p{P}[\p{Zs}\t]*$',
+    unicode: true,
+  );
 
   /// Optional diagnostic hook invoked once for each bounded paginate call.
   final void Function()? onBatchPaginated;
@@ -358,18 +363,22 @@ class TextPaginator {
           firstLineIndent: indent,
         );
 
-        // The fixed placeholder follows the last source character. Its size
-        // never depends on async comment state, so count changes cannot alter
-        // page boundaries. When the final run does not fit, leave at least one
-        // code point for the following page and try again there.
-        if (end == source.length && hasTrailing) {
+        // Only consider dropping the comment when all remaining text fits.
+        // Reserving a single code point for the button would otherwise strand
+        // a full stop or closing quote on the next page.
+        var showTrailing = end == source.length && hasTrailing;
+        if (showTrailing) {
+          final remaining = source.substring(offset);
           final double inlineHeight = bodyLayout.height(
-            source.substring(offset),
+            remaining,
             firstLineIndent: indent,
             trailingWidth: trailingWidth,
             trailingHeight: trailingHeight,
           );
-          if (inlineHeight > available + 0.1) {
+          final fitsInline = inlineHeight <= available + 0.1;
+          if (!fitsInline && _punctuationAtEnd.hasMatch(remaining)) {
+            showTrailing = false;
+          } else if (!fitsInline) {
             final int lastCharacterStart = _boundaryAtOrBefore(
               source,
               source.length - 1,
@@ -384,6 +393,7 @@ class TextPaginator {
             );
             if (splitEnd > offset) {
               end = splitEnd;
+              showTrailing = false;
             } else if (blocks.isNotEmpty || titleRange != null) {
               commitPage();
               continue;
@@ -424,8 +434,8 @@ class TextPaginator {
         final double chunkHeight = bodyLayout.height(
           chunk,
           firstLineIndent: indent,
-          trailingWidth: paragraphEnd ? trailingWidth : 0,
-          trailingHeight: paragraphEnd ? trailingHeight : 0,
+          trailingWidth: showTrailing ? trailingWidth : 0,
+          trailingHeight: showTrailing ? trailingHeight : 0,
         );
         blocks.add(
           ReaderPageBlock(
@@ -438,8 +448,8 @@ class TextPaginator {
                 !paragraphEnd &&
                 _hardBreak.matchAsPrefix(source, end) == null &&
                 _hardBreak.matchAsPrefix(source, end - 1) == null,
-            paragraphTrailingWidth: paragraphEnd ? trailingWidth : 0,
-            paragraphTrailingHeight: paragraphEnd ? trailingHeight : 0,
+            paragraphTrailingWidth: showTrailing ? trailingWidth : 0,
+            paragraphTrailingHeight: showTrailing ? trailingHeight : 0,
           ),
         );
         usedHeight += chunkHeight;

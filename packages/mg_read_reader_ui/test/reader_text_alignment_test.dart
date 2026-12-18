@@ -59,16 +59,65 @@ void main() {
       },
     );
 
+    for (final sample in [
+      (height: 152.0, scale: 1.0),
+      (height: 168.0, scale: 1.3),
+    ]) {
+      testWidgets(
+        'omit the comment instead of pushing a full stop to another page at ${sample.scale}x',
+        (tester) async {
+          const text = '他轻轻地推开门。';
+          await _open(
+            tester,
+            const _Book(
+              text,
+              TextReaderPreferences(showChapterComments: false),
+            ),
+            TextReaderController(),
+            height: sample.height,
+            scale: sample.scale,
+            feed: _Comments(),
+          );
+          final body = _paragraph(tester, '他轻轻');
+          expect(_plainText(body), text);
+          expect(_lastCharacter(body), isNotEmpty);
+          expect(_lines(body).last.right, lessThan(body.size.width));
+          expect(find.textContaining('1/1'), findsOneWidget);
+          expect(_paragraphComment(), findsNothing);
+        },
+      );
+    }
+
+    testWidgets('a hidden paragraph comment returns when the page grows', (
+      tester,
+    ) async {
+      const book = _Book(
+        '他轻轻地推开门。',
+        TextReaderPreferences(showChapterComments: false),
+      );
+      final controller = TextReaderController();
+      final feed = _Comments();
+      await _open(tester, book, controller, height: 152, feed: feed);
+      expect(_paragraphComment(), findsNothing);
+      await _open(tester, book, controller, height: 220, feed: feed);
+      final comment = _paragraphComment().hitTestable();
+      expect(comment, findsOneWidget);
+      await tester.tap(comment);
+      await tester.pumpAndSettle();
+      expect(
+        feed.opened,
+        const ReaderCommentTarget.paragraph('alignment', 'c1', 'p1'),
+      );
+    });
+
     testWidgets('scaled inline comments reserve space on horizontal pages', (
       tester,
     ) async {
+      final controller = TextReaderController();
       await _open(
         tester,
-        const _Book(
-          '段评已放大。',
-          TextReaderPreferences(showChapterComments: false),
-        ),
-        TextReaderController(),
+        const _Book('段评已放大', TextReaderPreferences(showChapterComments: false)),
+        controller,
         height: 168,
         scale: 1.3,
         feed: _Comments(),
@@ -78,7 +127,10 @@ void main() {
         first.localToGlobal(Offset.zero).dy + first.size.height,
         lessThanOrEqualTo(136),
       );
-      expect(_plainText(first).length, lessThan('段评已放大。'.length));
+      expect(_plainText(first), '段评已放');
+      unawaited(controller.nextPage());
+      await tester.pumpAndSettle();
+      expect(_paragraphComment().hitTestable(), findsOneWidget);
     });
 
     for (final config in [
@@ -171,9 +223,7 @@ void main() {
         feed: _Comments(),
       );
       final paragraph = _paragraph(tester, '他轻轻');
-      final comment = find.byWidgetPredicate(
-        (w) => w is Semantics && w.properties.label == '段落评论，0条评论',
-      );
+      final comment = _paragraphComment();
       final bounds = tester.getRect(comment);
       expect(bounds.height, closeTo(48 * 1.3, .5));
       expect(
@@ -389,11 +439,7 @@ void main() {
       controller,
       feed: feed,
     );
-    final comment = find
-        .byWidgetPredicate(
-          (w) => w is Semantics && w.properties.label == '段落评论，0条评论',
-        )
-        .hitTestable();
+    final comment = _paragraphComment().hitTestable();
     expect(comment, findsNothing);
     unawaited(controller.nextPage());
     await tester.pumpAndSettle();
@@ -406,6 +452,10 @@ void main() {
     );
   });
 }
+
+Finder _paragraphComment() => find.byWidgetPredicate(
+  (w) => w is Semantics && w.properties.label == '段落评论，0条评论',
+);
 
 Future<void> _open(
   WidgetTester tester,
