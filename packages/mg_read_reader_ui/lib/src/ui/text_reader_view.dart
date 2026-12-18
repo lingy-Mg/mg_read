@@ -42,6 +42,7 @@ import '../api/models.dart';
 import '../core/auto_reading_coordinator.dart';
 import '../core/chapter_access_coordinator.dart';
 import '../pagination/text_paginator.dart';
+import '../pagination/reader_text_layout.dart';
 import '../pagination/layout_cache.dart';
 import '../platform/reader_platform.dart';
 import '../platform/screen_awake_coordinator.dart';
@@ -205,6 +206,7 @@ class _TextReaderViewState extends State<TextReaderView>
   List<double?> _verticalItemExtents = const <double?>[];
   TextChapterContent? _verticalExtentContent;
   TextReaderPreferences? _verticalExtentPreferences;
+  _ReaderTextOverrides? _verticalTextOverrides;
   TextScaler? _verticalExtentTextScaler;
   TextDirection? _verticalExtentTextDirection;
   double _verticalExtentWidth = 0;
@@ -374,7 +376,6 @@ class _TextReaderViewState extends State<TextReaderView>
   TextScaler get _textScaler => MediaQuery.textScalerOf(
     context,
   ).clamp(minScaleFactor: .85, maxScaleFactor: 1.3);
-  String _indented(String text) => '${'　' * _preferences.firstLineIndent}$text';
 
   @override
   void initState() {

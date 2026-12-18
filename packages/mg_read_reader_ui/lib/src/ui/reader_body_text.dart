@@ -1,5 +1,7 @@
 import 'package:flutter/widgets.dart';
 
+import '../pagination/reader_text_layout.dart';
+
 /// 小说正文和设置样张共用的对齐规则。分页和阅读锚点始终使用原文。
 class ReaderBodyText extends StatelessWidget {
   const ReaderBodyText({
@@ -31,7 +33,14 @@ class ReaderBodyText extends StatelessWidget {
         0;
     // SkParagraph collapses leading ideographic spaces when justifying. Reserve
     // their advance independently. WidgetSpan scales its child, unlike letterSpacing.
-    final indent = text.isEmpty ? 0.0 : firstLineIndent * (em + spacing);
+    final layoutStyle = style.copyWith(
+      letterSpacing: spacing,
+      wordSpacing: MediaQuery.maybeWordSpacingOverrideOf(context),
+      locale: Localizations.maybeLocaleOf(context),
+    );
+    final indent = text.isEmpty
+        ? 0.0
+        : ReaderTextLayout.indentWidth(layoutStyle, scaler, firstLineIndent);
     final prefix = indent > 0 && em > 0
         ? WidgetSpan(
             alignment: PlaceholderAlignment.middle,
@@ -41,7 +50,6 @@ class ReaderBodyText extends StatelessWidget {
 
     Widget paragraph(String display, {int? visibleLines}) => Text.rich(
       TextSpan(
-        style: style,
         children: [
           ?prefix,
           TextSpan(
@@ -62,6 +70,7 @@ class ReaderBodyText extends StatelessWidget {
             ),
         ],
       ),
+      style: layoutStyle,
       textAlign: TextAlign.justify,
       textScaler: scaler,
       maxLines: visibleLines,
@@ -77,31 +86,13 @@ class ReaderBodyText extends StatelessWidget {
         if (!width.isFinite || width <= 0) return paragraph(text);
         // Count at the rendered width. SafeArea and system spacing overrides can
         // make a cached pagination line count shorter than the visible text.
-        final painter = TextPainter(
-          text: TextSpan(
-            style: style.copyWith(
-              letterSpacing: spacing,
-              wordSpacing: MediaQuery.maybeWordSpacingOverrideOf(context),
-            ),
-            children: [
-              ?prefix,
-              TextSpan(text: text),
-            ],
-          ),
-          textDirection: Directionality.of(context),
-          textScaler: scaler,
-          locale: Localizations.maybeLocaleOf(context),
-        );
+        final painter = ReaderTextLayout(
+          width: width,
+          style: layoutStyle,
+          direction: Directionality.of(context),
+          scaler: scaler,
+        ).layout(text, firstLineIndent: firstLineIndent);
         try {
-          if (prefix != null) {
-            painter.setPlaceholderDimensions([
-              PlaceholderDimensions(
-                size: Size(indent.clamp(0, width), 0),
-                alignment: PlaceholderAlignment.middle,
-              ),
-            ]);
-          }
-          painter.layout(minWidth: width, maxWidth: width);
           final lines = painter.computeLineMetrics();
           if (lines.isEmpty) return paragraph(text);
           // Allow the usual one- or two-character gap at a Chinese line end.

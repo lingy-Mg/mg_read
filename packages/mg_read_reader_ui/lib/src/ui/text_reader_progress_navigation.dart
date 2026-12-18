@@ -129,14 +129,21 @@ extension _TextReaderProgressNavigation on _TextReaderViewState {
   void _updateProgressFromPage() {
     if (_pages.isEmpty || _pageIndex >= _pages.length) return;
     final ReaderPage page = _pages[_pageIndex];
-    if (page.blocks.isEmpty) return;
+    if (page.blocks.isEmpty && !page.showsTitle) return;
+    // Title fragments have no source paragraph of their own. Returning to
+    // one restores chapter entry, without storing a transient title page.
+    final titleOnly = page.blocks.isEmpty;
+    final paragraphId = titleOnly
+        ? _content?.paragraphs.firstOrNull?.id
+        : page.paragraphId;
+    if (paragraphId == null) return;
     final bool hasChapterTrailing = _pages.last.showsChapterTrailing;
     final int bodyPageCount = _pages.length - (hasChapterTrailing ? 1 : 0);
     final int visitedBodyPageCount = (_pageIndex + 1).clamp(0, bodyPageCount);
     _progress = _progressForAnchor(
-      page.paragraphId,
+      paragraphId,
       page.characterOffset,
-      chapterFraction: bodyPageCount == 0
+      chapterFraction: titleOnly || bodyPageCount == 0
           ? 0
           : visitedBodyPageCount / bodyPageCount,
     );

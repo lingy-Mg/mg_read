@@ -167,7 +167,9 @@ extension _TextReaderComments on _TextReaderViewState {
     required bool hasParagraphComments,
     required bool hasChapterComments,
   }) {
+    final overrides = _textOverrides;
     if (identical(_verticalExtentContent, _content) &&
+        _verticalTextOverrides == overrides &&
         _verticalExtentPreferences == _preferences &&
         _verticalExtentTextScaler == _textScaler &&
         _verticalExtentTextDirection == textDirection &&
@@ -178,6 +180,7 @@ extension _TextReaderComments on _TextReaderViewState {
       return;
     }
     _verticalExtentContent = _content;
+    _verticalTextOverrides = overrides;
     _verticalExtentPreferences = _preferences;
     _verticalExtentTextScaler = _textScaler;
     _verticalExtentTextDirection = textDirection;
@@ -192,14 +195,25 @@ extension _TextReaderComments on _TextReaderViewState {
     if (cached != null) return cached;
     final TextChapterContent content = _verticalExtentContent!;
     late final double extent;
+    final layout = ReaderTextLayout(
+      width: _verticalExtentWidth,
+      style: index == 0 ? _titleTextStyle : _bodyTextStyle,
+      direction: _verticalExtentTextDirection!,
+      scaler: _verticalExtentTextScaler!,
+    );
     if (index == 0) {
-      extent = _measureVerticalText(content.title, _titleTextStyle) + 28;
+      extent = layout.height(content.title) + 28;
     } else if (index <= content.paragraphs.length) {
-      final String text = _indented(content.paragraphs[index - 1].text);
+      final comment = _verticalExtentHasParagraphComments
+          ? _paragraphCommentExtent
+          : 0.0;
       extent =
-          (_verticalExtentHasParagraphComments
-              ? _measureVerticalTextWithTrailing(text, _bodyTextStyle)
-              : _measureVerticalText(text, _bodyTextStyle)) +
+          layout.height(
+            content.paragraphs[index - 1].text,
+            firstLineIndent: _preferences.firstLineIndent,
+            trailingWidth: comment,
+            trailingHeight: comment,
+          ) +
           _preferences.paragraphSpacing;
     } else if (_verticalExtentHasChapterComments &&
         index == content.paragraphs.length + 1) {
@@ -209,42 +223,6 @@ extension _TextReaderComments on _TextReaderViewState {
     }
     _verticalItemExtents[index] = extent;
     return extent;
-  }
-
-  double _measureVerticalText(String text, TextStyle style) {
-    final TextPainter painter = TextPainter(
-      text: TextSpan(text: text, style: style),
-      textDirection: _verticalExtentTextDirection,
-      textScaler: _verticalExtentTextScaler ?? TextScaler.noScaling,
-    )..layout(maxWidth: _verticalExtentWidth);
-    return painter.height;
-  }
-
-  double _measureVerticalTextWithTrailing(String text, TextStyle style) {
-    final TextPainter painter =
-        TextPainter(
-          text: TextSpan(
-            style: style,
-            children: <InlineSpan>[
-              TextSpan(text: text),
-              const WidgetSpan(
-                alignment: PlaceholderAlignment.middle,
-                child: SizedBox.square(
-                  dimension: _TextReaderViewState._inlineCommentHitSize,
-                ),
-              ),
-            ],
-          ),
-          textDirection: _verticalExtentTextDirection,
-          textScaler: _verticalExtentTextScaler ?? TextScaler.noScaling,
-        )..setPlaceholderDimensions(const <PlaceholderDimensions>[
-          PlaceholderDimensions(
-            size: Size.square(_TextReaderViewState._inlineCommentHitSize),
-            alignment: PlaceholderAlignment.middle,
-          ),
-        ]);
-    painter.layout(maxWidth: _verticalExtentWidth);
-    return painter.height;
   }
 
   GlobalKey _paragraphKey(String paragraphId) {

@@ -228,6 +228,83 @@ void main() {
     }
   });
 
+  test(
+    'one-page slices preserve a multi-page title and the first body block',
+    () {
+      const paginator = TextPaginator();
+      const style = TextStyle(fontSize: 20, height: 1.5);
+      final chapter = TextChapterContent(
+        chapterId: 'title',
+        title: '超长章节标题' * 18,
+        paragraphs: const [TextParagraph(id: 'p', text: '正文开始。')],
+      );
+      final pages = <ReaderPage>[];
+      ReaderPageContinuation? continuation;
+      var offset = 0;
+      for (var slice = 0; slice < 20; slice++) {
+        final batch = paginator.paginateBatch(
+          chapter: chapter,
+          width: 180,
+          height: 104,
+          titleStyle: style,
+          bodyStyle: style,
+          paragraphSpacing: 8,
+          firstParagraphStartOffset: offset,
+          includeChapterTitle: slice == 0,
+          maximumPages: 1,
+          continuation: continuation,
+          finish: true,
+        );
+        expect(batch.pages, hasLength(1));
+        pages.addAll(batch.pages);
+        if (batch.isComplete) break;
+        expect(batch.nextParagraphIndex, 0);
+        offset = batch.nextCharacterOffset;
+        continuation = batch.continuation;
+      }
+      expect(pages.where((p) => p.showsTitle).length, greaterThan(1));
+      expect(
+        pages.map((p) => p.titleRange?.textInside(chapter.title) ?? '').join(),
+        chapter.title,
+      );
+      expect(pages.expand((p) => p.blocks).single.text, '正文开始。');
+    },
+  );
+
+  test(
+    'page cuts belong to the next block and the final offset to the last',
+    () {
+      const paginator = TextPaginator();
+      const style = TextStyle(fontSize: 18, height: 1.5);
+      final text = '连续正文' * 40;
+      final chapter = TextChapterContent(
+        chapterId: 'boundary',
+        title: '',
+        paragraphs: [TextParagraph(id: 'p', text: text)],
+      );
+      List<ReaderPage> paginate({int? stop}) => paginator.paginate(
+        chapter: chapter,
+        width: 160,
+        height: 62,
+        bodyStyle: style,
+        titleStyle: style,
+        paragraphSpacing: 8,
+        includeChapterTitle: false,
+        stopAfterParagraphId: stop == null ? null : 'p',
+        stopAfterCharacterOffset: stop ?? 0,
+      );
+      final pages = paginate();
+      final cut = pages[1].characterOffset;
+      expect(paginator.pageIndexForAnchor(pages, 'p', cut - 1), 0);
+      expect(paginator.pageIndexForAnchor(pages, 'p', cut), 1);
+      expect(paginate(stop: cut).last.characterOffset, cut);
+      expect(
+        paginator.pageIndexForAnchor(pages, 'p', text.length),
+        pages.length - 1,
+      );
+    },
+  );
+
   test('anchor-first pagination does not visit preceding paragraphs', () {
     final List<String> visited = <String>[];
     final TextPaginator paginator = TextPaginator(

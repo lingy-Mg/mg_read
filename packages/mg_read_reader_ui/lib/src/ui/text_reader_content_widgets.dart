@@ -480,6 +480,14 @@ extension _TextReaderContentWidgets on _TextReaderViewState {
     final int resolvedPageCount = pageCount ?? _pages.length;
     final double resolvedBookFraction =
         bookFraction ?? _progress?.bookFraction ?? 0;
+    final range = page.titleRange;
+    final title = range == null
+        ? null
+        : Text(
+            range.textInside(content.title),
+            style: _titleTextStyle,
+            textScaler: _textScaler,
+          );
     return SafeArea(
       child: Stack(
         children: <Widget>[
@@ -494,13 +502,18 @@ extension _TextReaderContentWidgets on _TextReaderViewState {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  if (page.showsTitle) ...<Widget>[
-                    Text(
-                      content.title,
-                      style: _titleTextStyle,
-                      textScaler: _textScaler,
-                    ),
-                    const SizedBox(height: 28),
+                  if (title != null) ...<Widget>[
+                    if (page.blocks.isEmpty)
+                      Flexible(
+                        child: SingleChildScrollView(
+                          primary: false,
+                          child: title,
+                        ),
+                      )
+                    else ...[
+                      title,
+                      const SizedBox(height: 28),
+                    ],
                   ],
                   for (final ReaderPageBlock block in page.blocks) ...<Widget>[
                     if (block.text.isNotEmpty || block.hasParagraphTrailing)

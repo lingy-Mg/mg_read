@@ -2,9 +2,31 @@ part of 'text_reader_view.dart';
 
 // ignore_for_file: invalid_use_of_protected_member
 
+typedef _ReaderTextOverrides = ({
+  double? letterSpacing,
+  double? wordSpacing,
+  double? lineHeight,
+  bool bold,
+  Locale? locale,
+});
+
 /// 当前章分页完成后通过相邻准备协调器触发布局预排；过期批次只丢弃。
 /// 无动画纵向翻页直接 jumpTo，禁止向 animateTo 传入零时长。
 extension _TextReaderPagination on _TextReaderViewState {
+  _ReaderTextOverrides get _textOverrides => (
+    letterSpacing: MediaQuery.maybeLetterSpacingOverrideOf(context),
+    wordSpacing: MediaQuery.maybeWordSpacingOverrideOf(context),
+    lineHeight: MediaQuery.maybeLineHeightScaleFactorOverrideOf(context),
+    bold: MediaQuery.boldTextOf(context),
+    locale: Localizations.maybeLocaleOf(context),
+  );
+
+  // Flutter scales WidgetSpan at the surrounding font size. For nonlinear
+  // scaling this may differ from the factor at 1 logical pixel.
+  double get _paragraphCommentExtent =>
+      _TextReaderViewState._inlineCommentHitSize *
+      (_textScaler.scale(_preferences.fontSize) / _preferences.fontSize);
+
   void _ensurePagination(Size size) {
     if (_content == null ||
         _preferences.navigationMode != ReaderNavigationMode.horizontalPages ||
@@ -37,7 +59,9 @@ extension _TextReaderPagination on _TextReaderViewState {
       fontVersion:
           '${_preferences.font.name}:${_preferences.customFontId ?? ''}:${_runtimeFontDescriptor?.version ?? ''}:${_runtimeFontFamily ?? ''}',
       layoutSettings:
-          '${_preferences.navigationMode.name}:${_preferences.pageAnimation.name}:${_preferences.firstLineIndent}:${_preferences.horizontalPadding}:${_preferences.topPadding}:${_preferences.bottomPadding}',
+          '${_preferences.navigationMode.name}:${_preferences.pageAnimation.name}:'
+          '$_textOverrides:${_textScaler.scale(_preferences.fontSize)}:'
+          '${_textScaler.scale(_preferences.fontSize + 7)}',
       textDirection: Directionality.of(context),
       fontSize: _preferences.fontSize,
       fontWeight: _preferences.fontWeight,
@@ -49,7 +73,7 @@ extension _TextReaderPagination on _TextReaderViewState {
       topPadding: _preferences.topPadding,
       bottomPadding: _preferences.bottomPadding,
       paragraphCommentPlaceholder: paragraphComments
-          ? _TextReaderViewState._inlineCommentHitSize
+          ? _paragraphCommentExtent
           : 0,
       chapterCommentPlaceholder: chapterComments ? 168 : 0,
     );
@@ -64,11 +88,12 @@ extension _TextReaderPagination on _TextReaderViewState {
     return identity;
   }
 
-  double _paginationWidth(Size size) => size.width <= 1
-      ? size.width
-      : (size.width -
-                (_preferences.horizontalPadding * 2).clamp(0, size.width - 1))
-            .clamp(1, size.width);
+  double _paginationWidth(Size size) => max(
+    1.0,
+    size.width -
+        MediaQuery.paddingOf(context).horizontal -
+        _preferences.horizontalPadding * 2,
+  );
 
   double _paginationHeight(Size size) {
     final EdgeInsets safe = MediaQuery.paddingOf(context);
@@ -172,6 +197,15 @@ extension _TextReaderPagination on _TextReaderViewState {
 
   int _pageIndexForAnchor(List<ReaderPage> pages) {
     final ReaderProgress? anchor = _progress;
+    // At chapter entry, show any title-only pages before the first body
+    // anchor. A saved position on the first body page can also have offset 0.
+    if (pages.isNotEmpty &&
+        pages.first.showsTitle &&
+        anchor?.paragraphId == _content?.paragraphs.firstOrNull?.id &&
+        anchor?.characterOffset == 0 &&
+        anchor?.chapterFraction == 0) {
+      return 0;
+    }
     return anchor == null
         ? 0
         : _paginator.pageIndexForAnchor(
@@ -207,16 +241,8 @@ extension _TextReaderPagination on _TextReaderViewState {
         maximumPages: maximumPages,
         paragraphBaseOffset: paragraphBaseOffset,
         includeChapterTitle: includeChapterTitle,
-        paragraphTrailingWidth:
-            widget.extensions.commentFeed != null &&
-                _preferences.showParagraphComments
-            ? _TextReaderViewState._inlineCommentHitSize
-            : 0,
-        paragraphTrailingHeight:
-            widget.extensions.commentFeed != null &&
-                _preferences.showParagraphComments
-            ? _TextReaderViewState._inlineCommentHitSize
-            : 0,
+        paragraphTrailingWidth: fingerprint.paragraphCommentPlaceholder,
+        paragraphTrailingHeight: fingerprint.paragraphCommentPlaceholder,
         chapterTrailingHeight:
             widget.extensions.commentFeed != null &&
                 _preferences.showChapterComments
@@ -252,9 +278,6 @@ extension _TextReaderPagination on _TextReaderViewState {
           paragraphCount,
         );
     if (start < end || paragraphCount == 0) {
-      final bool hasParagraphComments =
-          widget.extensions.commentFeed != null &&
-          _preferences.showParagraphComments;
       final bool hasChapterComments =
           widget.extensions.commentFeed != null &&
           _preferences.showChapterComments;
@@ -274,12 +297,8 @@ extension _TextReaderPagination on _TextReaderViewState {
         textDirection: Directionality.of(context),
         textScaler: _textScaler,
         includeChapterTitle: start == 0,
-        paragraphTrailingWidth: hasParagraphComments
-            ? _TextReaderViewState._inlineCommentHitSize
-            : 0,
-        paragraphTrailingHeight: hasParagraphComments
-            ? _TextReaderViewState._inlineCommentHitSize
-            : 0,
+        paragraphTrailingWidth: fingerprint.paragraphCommentPlaceholder,
+        paragraphTrailingHeight: fingerprint.paragraphCommentPlaceholder,
         chapterTrailingHeight: hasChapterComments && end == paragraphCount
             ? 168
             : 0,
@@ -358,30 +377,35 @@ extension _TextReaderPagination on _TextReaderViewState {
     WidgetsBinding.instance.scheduleFrame();
   }
 
-  TextStyle get _bodyTextStyle => TextStyle(
-    color: _palette.text,
-    fontFamily: _activeRuntimeFontFamily ?? readerFontFamily(_preferences.font),
-    fontFamilyFallback: readerFontFallback(_preferences.font),
-    package: _activeRuntimeFontFamily == null
-        ? readerFontPackageFor(_preferences.font)
-        : null,
-    fontSize: _preferences.fontSize,
-    fontWeight: FontWeight(_preferences.fontWeight),
-    height: _preferences.lineHeight,
-    letterSpacing: _preferences.letterSpacing,
-  );
+  TextStyle get _bodyTextStyle => _readingStyle(title: false);
+  TextStyle get _titleTextStyle => _readingStyle(title: true);
 
-  TextStyle get _titleTextStyle => TextStyle(
-    color: _palette.text,
-    fontFamily: _activeRuntimeFontFamily ?? readerFontFamily(_preferences.font),
-    fontFamilyFallback: readerFontFallback(_preferences.font),
-    package: _activeRuntimeFontFamily == null
-        ? readerFontPackageFor(_preferences.font)
-        : null,
-    fontSize: _preferences.fontSize + 7,
-    fontWeight: FontWeight.w700,
-    height: 1.35,
-  );
+  // Give the paragraph and its spans the same leading distribution and
+  // spacing. An inherited Material root can otherwise round each line
+  // differently from the standalone TextPainter used for pagination.
+  TextStyle _readingStyle({required bool title}) {
+    final overrides = _textOverrides;
+    return TextStyle(
+      inherit: false,
+      color: _palette.text,
+      fontFamily:
+          _activeRuntimeFontFamily ?? readerFontFamily(_preferences.font),
+      fontFamilyFallback: readerFontFallback(_preferences.font),
+      package: _activeRuntimeFontFamily == null
+          ? readerFontPackageFor(_preferences.font)
+          : null,
+      fontSize: _preferences.fontSize + (title ? 7 : 0),
+      fontWeight: title || overrides.bold
+          ? FontWeight.w700
+          : FontWeight(_preferences.fontWeight),
+      height: overrides.lineHeight ?? (title ? 1.35 : _preferences.lineHeight),
+      leadingDistribution: TextLeadingDistribution.even,
+      letterSpacing:
+          overrides.letterSpacing ?? (title ? 0 : _preferences.letterSpacing),
+      wordSpacing: overrides.wordSpacing,
+      locale: overrides.locale,
+    );
+  }
 
   String? get _activeRuntimeFontFamily =>
       _runtimeFontDescriptor?.id == _preferences.customFontId
