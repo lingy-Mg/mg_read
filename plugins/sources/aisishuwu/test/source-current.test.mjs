@@ -21,7 +21,7 @@ const ok = (data) => Response.json({ code: 200, data });
 async function fixture(t) {
   const requests = [];
   const harness = await createSourceTestHarness({
-    plugin, pluginId: 'org.mgread.aisishuwu', version: '0.2.21',
+    plugin, pluginId: 'org.mgread.aisishuwu', version: '0.2.22',
     fetch: async (input) => {
       const url = new URL(input);
       requests.push(url);
@@ -46,6 +46,7 @@ async function fixture(t) {
         });
         case '/api/v1/chapters/920043': return ok({ chapter: { book_id: 43, ...chapters[1] }, can_read: true, content: '<p>其他作品</p>' });
         case '/api/v1/chapters/920044': return ok({ chapter: { book_id: 42, ...chapters[2] }, can_read: false, content: '' });
+        case '/api/v1/chapters/920045': return Response.json({ code: 'READER_TICKET_REQUIRED' }, { status: 403 });
         case '/search': return new Response('<div class="filter-line"><span class="filter-label">热门搜索</span><button class="filter-option">旅途</button></div>');
         default: throw new Error(`Unexpected request ${url.pathname}`);
       }
@@ -96,4 +97,16 @@ test('reads one stable public book and its complete catalog with guest access ch
   await assert.rejects(plugin.getContent({ id, chapterId: foreign.id }), /章节身份不一致/u);
   await assert.rejects(plugin.getContent({ id, chapterId: locked.id }), /未向访客开放/u);
   await assert.rejects(plugin.getDetail({ id: 'novel:42' }), /旧作品编号已失效/u);
+});
+
+test('reports the official reading requirement with the browser chapter address', async (t) => {
+  await fixture(t);
+  await assert.rejects(
+    plugin.getContent({ id: 'novel:book:810042', chapterId: 'chapter:read:920045' }),
+    {
+      code: 'source_access_blocked',
+      message: /请在官网打开本章/u,
+      detail: /注释：https:\/\/www\.alicesw\.com\/read\/920045$/u,
+    },
+  );
 });

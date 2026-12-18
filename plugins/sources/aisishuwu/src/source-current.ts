@@ -154,7 +154,19 @@ export class CurrentAliceSource {
     const chapterNo = numberFromId(request.chapterId, /^chapter:read:(\d+)$/u);
     if (chapterNo === null) throw new Error('官网改版后旧章节编号已失效，请从作品新目录打开章节。');
     const { siteId } = await this.#bookIdentity(request.id);
-    const data = requiredRecord(await this.#readApi(new URL(`/api/v1/chapters/${chapterNo}`, this.origin)), '章节正文');
+    const url = new URL(`/api/v1/chapters/${chapterNo}`, this.origin);
+    const response = await this.context.http.fetch(url, { headers: { Accept: 'application/json' } });
+    if (response.status === 403) {
+      const error = apiRecord(await response.json().catch(() => null));
+      if (error?.code === 'READER_TICKET_REQUIRED') {
+        this.context.errors.raise({
+          code: 'source_access_blocked',
+          message: '爱丽丝书屋要求完成官网的访问确认，请在官网打开本章。',
+          annotation: new URL(`/read/${chapterNo}`, this.origin).href,
+        });
+      }
+    }
+    const data = requiredRecord(await apiData(this.context, response, url), '章节正文');
     const chapter = requiredRecord(data.chapter, '章节资料');
     if (chapter.book_id !== siteId || chapter.chapter_no !== chapterNo) throw new Error('爱丽丝返回的章节身份不一致。');
     if (data.can_read !== true) {
