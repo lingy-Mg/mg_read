@@ -21,6 +21,7 @@ const targets={
  'packages/mgread_plugin_runtime/android/src/main/kotlin/com/mgread/mgread_plugin_runtime/ContentLimits.kt':kotlin,
  'plugins/sources/aisishuwu/src/content-limits.ts':ts,
  'plugins/sources/jmcomic/src/content-limits.ts':ts,
+ 'plugins/sources/tingchina-audio/src/content-limits.ts':ts,
  'packages/mg_read_plugin_cache/content-limits.js':ts,
 };
 const stale=[];

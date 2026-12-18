@@ -12,7 +12,7 @@ function fixture(lines = 15, count = 3000) {
 async function activate(data) {
   let calls = 0;
   await plugin.activate({ log: { info() {}, warn() {} }, resource: { proxy: () => 'https://example.test/cover' },
-    http: { async fetch() { calls++; return Response.json({ result: true, data }); } } });
+    http: { async fetch(input) { if (String(input).endsWith('/config.json')) return Response.json(['https://yz260324.z2g1uoqy.com']); calls++; return Response.json({ result: true, data }); } } });
   return () => calls;
 }
 test('15 x 3000 returns default line, loads a complete other line, and reuses upstream response', async () => {

@@ -68,20 +68,24 @@ function chapterCatalog(id, data, request) {
 // src/index.mts
 import { createHash as createHash2, randomUUID } from "node:crypto";
 var deferredGroups = true;
-var hosts = ["https://yz1018.ln2tn3kf2.com", "https://yz260605.z5fl9630.com", "https://yz260324.z2g1uoqy.com", "https://yz260324.c628uthq.com", "https://yz260324.nv153kfl.com", "https://cfvip.eiq9rzoe.com", "https://yz260605.jpknq5ju.com"];
+var configUrls = ["https://gp619.621071e.com/config.json", "https://gp619.tjhptak.com/config.json", "https://gp619.7ug2h7x.com/config.json", "https://jzvat01-1318635306.cos.ap-guangzhou.myqcloud.com/config.json", "https://jzvat02-1318635306.cos.ap-guangzhou.myqcloud.com/config.json"];
+var preferredHosts = ["https://yz260324.z2g1uoqy.com", "https://yz260324.c628uthq.com"];
+var fallbackHosts = ["https://yz1018.jvih2xiud.com", "https://yz1006.trdxeo.com", "https://yz1006.cynrgu.com", "https://yz0320.vo92t8hi.com", "https://yz1006.jnwaph.com", "https://cfvip.eiq9rzo.com", "https://yz260605.z5fl9630.com", "https://yz260324.z2g1uoqy.com", "https://yz260324.c628uthq.com", "https://yz260324.nv153kfl.com", "https://yz260605.jpknq5ju.com", "https://yz1018.ln2tn3kf2.com", "https://cfvip.eiq9rzoe.com"];
 var appKey = "f384b87cc9ef41e4842dda977bae2c7f";
-var common = { appId: "fea23e11fc1241409682880e15fb2851", bundlerId: "com.murqanzze.ts", cus1tom: "cus3tom", deviceInfo: "NX809J", osInfo: "14", otherParam: "1", patchNumber: 0, source: "wap_jztv3", version: "1.0.43", versionCode: 1003 };
-var headers = { "Content-Type": "application/json", "User-Agent": "okhttp/4.12.0" };
+var common = { appId: "fea23e11fc1241409682880e15fb2851", bundlerId: "com.arquentismedia.ts", cus1tom: "cus3tom", deviceInfo: "NX809J", osInfo: "14", otherParam: "1", patchNumber: 0, source: "wap_jztv3", version: "1.0.66", versionCode: 1003 };
+var headers = { "Content-Type": "application/json" };
 var channels = Object.freeze([{ id: "short", title: "短剧", topicId: 47 }, { id: "netflix", title: "奈飞 Netflix", topicId: 5 }, { id: "movie", title: "电影", topicId: 67 }, { id: "series", title: "电视剧", topicId: 68 }, { id: "anime", title: "动漫", topicId: 14 }, { id: "variety", title: "综艺", topicId: 16 }, { id: "korea", title: "高清韩剧", topicId: 63 }, { id: "sports", title: "体育", topicId: 55 }]);
 var homeSections = Object.freeze([{ channelId: "short", sectionId: "juzi-home-short-section", collectionId: "juzi-home-short-items", title: "短剧速看", subtitle: "橘子 TV 短剧专题", icon: "video", layout: "carousel" }, { channelId: "movie", sectionId: "juzi-home-movie-section", collectionId: "juzi-home-movie-items", title: "电影剧场", subtitle: "发现电影专题内容", icon: "video", layout: "coverGrid" }, { channelId: "series", sectionId: "juzi-home-series-section", collectionId: "juzi-home-series-items", title: "连续剧场", subtitle: "根据来源进度继续追剧", icon: "ongoing", layout: "shelf" }]);
 var context;
 var udid = randomUUID();
-var activeHost = hosts[0] ?? "";
+var hostPromise;
+var activeHost = "";
 async function activate(next) {
   clearCatalogCache();
   context = next;
   udid = randomUUID();
-  activeHost = hosts[0] ?? "";
+  hostPromise = void 0;
+  activeHost = "";
   next.log.info("source_activated");
 }
 async function search(request) {
@@ -97,17 +101,17 @@ async function searchSuggestions(_request) {
 async function discover(request) {
   if (request.target === null) {
     if (request.cursor !== null || request.collectionId !== null) throw new Error("Home discovery continuation is invalid.");
-    const size2 = Math.min(clamp(request.pageSize), 8), collections = [];
-    for (const spec of homeSections) {
+    const size2 = Math.min(clamp(request.pageSize), 8), collections = (await Promise.all(homeSections.map(async (spec) => {
       const channel2 = channels.find((value) => value.id === spec.channelId);
-      if (!channel2) continue;
+      if (!channel2) return null;
       try {
         const response2 = await post("/v1/api/vodTopic/getVodList", { vodTopicId: channel2.topicId, pageIndex: 1, pageSize: size2 }), data2 = object(response2.data), contents2 = summaries(records2(first(data2.items, data2.vodList, data2.list))).slice(0, size2);
-        if (contents2.length !== 0) collections.push({ spec, contents: contents2 });
+        return contents2.length === 0 ? null : { spec, contents: contents2 };
       } catch {
         requireContext().log.warn(`source_discovery_home_${spec.channelId}_unavailable`);
+        return null;
       }
-    }
+    }))).filter((value) => value !== null);
     return frozen({ kind: "document", document: { components: homeComponents(collections) } });
   }
   const channel = channels.find((value) => request.target === `channel:${value.id}`);
@@ -144,23 +148,45 @@ async function getContent(request) {
   return frozen({ chapterId: request.chapterId, contentKind: "video", title: null, updatedAt: null, text: null, pages: [], media: { url: requireContext().resource.proxy({ kind: resourceType, url: upstream, headers: mediaHeaders }), resourceType, resourcePolicy: "sessionOnly", expiresAt: null, mimeType: resourceType === "hls" ? "application/vnd.apple.mpegurl" : "video/mp4", headers: mediaHeaders } });
 }
 async function post(path, extra) {
-  const body = sign({ ...common, ...extra, udid, requestId: randomUUID() }), payload = JSON.stringify(body), ordered = [activeHost, ...hosts.filter((host) => host !== activeHost)];
-  let last = "";
+  const ctx = requireContext();
+  const payload = JSON.stringify(sign({ ...common, ...extra, udid, requestId: randomUUID() }));
+  const available = await (hostPromise ??= loadConfiguredHosts(ctx));
+  const ordered = activeHost === "" ? available : [activeHost, ...available.filter((host) => host !== activeHost)];
+  let lastError;
   for (const host of ordered) {
     try {
-      const response = await requireContext().http.fetch(`${host}${path}`, { method: "POST", headers, body: payload });
+      const response = await ctx.http.fetch(host + path, {
+        method: "POST",
+        headers,
+        body: payload,
+        redirect: "error",
+        signal: AbortSignal.timeout(4e3)
+      });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const value = object(JSON.parse(await response.text()));
-      if (value.result) {
-        activeHost = host;
-        return value;
-      }
-      throw new Error(text(value.msg) || "Upstream rejected request.");
+      const value = object(await response.json());
+      if (!value.result) throw new Error(text(value.msg) || "Upstream rejected request.");
+      if (context === ctx) activeHost = host;
+      return value;
     } catch (error) {
-      last = error instanceof Error ? error.message : String(error);
+      lastError = error;
     }
   }
-  throw new Error(`Juzi request failed: ${last}`);
+  throw new Error("Juzi request failed.", { cause: lastError });
+}
+async function loadConfiguredHosts(ctx) {
+  const known = new Set(fallbackHosts);
+  const configured = await Promise.any(configUrls.map(async (url) => {
+    const response = await ctx.http.fetch(url, { redirect: "error", signal: AbortSignal.timeout(1500) });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const value = await response.json();
+    const hosts = Array.isArray(value) ? value.flatMap((item) => {
+      const host = typeof item === "string" ? item.replace(/\/$/u, "") : "";
+      return known.has(host) ? [host] : [];
+    }) : [];
+    if (hosts.length === 0) throw new Error("No known API mirrors in configuration.");
+    return hosts;
+  })).catch(() => []);
+  return [.../* @__PURE__ */ new Set([...preferredHosts.filter((host) => configured.includes(host)), ...configured, ...fallbackHosts])];
 }
 function sign(value) {
   const canonical = Object.keys(value).filter((key) => key !== "sign" && value[key] !== void 0 && value[key] !== null && value[key] !== "").sort().map((key) => `${key}=${String(value[key])}`).concat(`appKey=${appKey}`).join("&");
