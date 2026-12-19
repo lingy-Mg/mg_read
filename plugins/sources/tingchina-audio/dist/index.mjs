@@ -304,14 +304,26 @@ var contentLimits2 = Object.freeze({
 var base = "https://www.i275.com";
 var appHeaders = { Accept: "application/json,text/plain,*/*", Referer: `${base}/` };
 var coverHeaders = { Accept: "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8", Referer: `${base}/` };
-var audioHeaders = { Accept: "*/*", Origin: base, Referer: `${base}/` };
+var audioHeaders = { Accept: "*/*" };
 var categories = Object.freeze([["extract", "热门提取", "extract"], ["play", "热门播放", "play"]]);
 var homeSections = categories;
 var playbackCacheTtlMs = 10 * 60 * 1e3;
 var playbackExpirySafetyMs = 5 * 1e3;
 var chapterPageConcurrency = 6;
 var chapterPageSize = 2e3;
-var rankingCacheTtlMs = 5 * 60 * 1e3;
+var rankingPreviewSize = 4;
+var rankingLimit = 50;
+var rankingCachePolicy = {
+  namespace: "audio-ranking",
+  staleAfterMs: 5 * 60 * 1e3,
+  serveStaleWhileRevalidate: true,
+  allowStaleOnError: true
+};
+var searchCachePolicy = {
+  ...rankingCachePolicy,
+  namespace: "audio-search",
+  staleAfterMs: 10 * 60 * 1e3
+};
 var chapterCachePolicy = Object.freeze({
   namespace: "audio-chapters-v3",
   staleAfterMs: 24 * 60 * 60 * 1e3,
@@ -325,27 +337,23 @@ var refreshChapterCachePolicy = {
   allowStaleOnError: false
 };
 var context;
-var chapterCache;
+var cache;
 var albumPlayback = /* @__PURE__ */ new Map();
 var chapterLoads = /* @__PURE__ */ new Map();
-var rankingSnapshots = /* @__PURE__ */ new Map();
-var rankingLoads = /* @__PURE__ */ new Map();
 var metadataById = /* @__PURE__ */ new Map();
 async function activate(next) {
   context = next;
-  chapterCache = new PluginCache(next.cacheDir, { logger: next.log });
+  cache = new PluginCache(next.cacheDir, { logger: next.log });
   albumPlayback.clear();
   chapterLoads.clear();
-  rankingSnapshots.clear();
-  rankingLoads.clear();
   metadataById.clear();
   next.log.info("source_activated");
 }
 async function search(request) {
   if (request.cursor !== null) throw new Error("Search cursor is unsupported.");
-  if (request.query.trim() === "") return frozen({ items: [], nextCursor: null, totalCount: 0 });
-  const data = await fetchJson(`${base}/tingyou-app/search?keyword=${encodeURIComponent(request.query.trim())}&page=1&client=h5`);
-  const values = records(object(data.data).items).sort((left, right) => Number(Boolean(right.album_id)) - Number(Boolean(left.album_id)));
+  const query = request.query.trim();
+  if (query === "") return frozen({ items: [], nextCursor: null, totalCount: 0 });
+  const values = await loadSearch(query);
   rememberMetadata(values);
   return frozen({ items: values.slice(0, clamp(request.pageSize)).map((value) => summary(value)), nextCursor: null, totalCount: values.length });
 }
@@ -385,24 +393,17 @@ async function getDetail(request) {
   const id = contentId(request.id);
   const remembered = metadataById.get(id);
   if (remembered !== void 0) return detail(summary(remembered, id));
-  for (const snapshot of rankingSnapshots.values()) {
-    const match = snapshot.values.find((item) => String(item.album_id) === id || text(item.book_id) === id || text(item.id) === id);
-    if (match !== void 0) return detail(summary(match, id));
-  }
   const tracks = await chapterPage(id, 1, 1);
   const first = tracks.list[0];
   if (first === void 0 || text(first.album_name) === "") throw new Error("Album details are unavailable.");
   const fallback = { id, album_id: id, title: first.album_name, cover_url: first.cover_url, count: tracks.count };
   let value = fallback;
-  if (first !== void 0 && text(first.album_name) !== "") {
-    try {
-      const search2 = await fetchJson(`${base}/tingyou-app/search?keyword=${encodeURIComponent(text(first.album_name))}&page=1&client=h5`);
-      const searchItems = records(object(search2.data).items);
-      const match = searchItems.find((item) => String(item.album_id) === id || text(item.book_id) === id || text(item.id) === id);
-      if (match !== void 0) value = match;
-      rememberMetadata(searchItems);
-    } catch {
-    }
+  try {
+    const searchItems = await loadSearch(text(first.album_name));
+    const match = searchItems.find((item) => String(item.album_id) === id || text(item.book_id) === id || text(item.id) === id);
+    if (match !== void 0) value = match;
+    rememberMetadata(searchItems);
+  } catch {
   }
   return detail(summary(value, id));
 }
@@ -410,7 +411,7 @@ async function getChapters(request) {
   return readChapters(contentId(request.id), request.refresh === true);
 }
 function readChapters(id, refresh) {
-  return requireChapterCache().getOrFetchJson(
+  return requireCache().getOrFetchJson(
     id,
     refresh ? refreshChapterCachePolicy : chapterCachePolicy,
     async () => ({ value: await loadChapters(id), storedAtMs: Date.now() }),
@@ -539,31 +540,36 @@ async function chapterPage(id, page, pageSize = chapterPageSize) {
 }
 async function rootDocument(pageSize) {
   const components = [];
-  const rankings = await Promise.all(homeSections.map((entry) => loadRanking(entry[2])));
+  const rankings = await Promise.all(homeSections.map((entry) => loadRanking(entry[2], rankingPreviewSize + 1)));
   for (const [index, entry] of homeSections.entries()) {
     const values = rankings[index] ?? [];
     if (values.length === 0) continue;
-    const result = homePage(entry, "home:" + entry[0], values, 0, Math.min(clamp(pageSize), 4), null);
+    const result = homePage(entry, "home:" + entry[0], values, 0, Math.min(clamp(pageSize), rankingPreviewSize), null);
     if (result.kind === "document") components.push(...result.document.components);
   }
   components.push({ type: "section", id: "audio-categories", title: "听书分类", subtitle: "按题材选择想听的内容", icon: "explore", children: [{ type: "categoryCollection", id: "audio-categories-list", layout: "chips", categories: categories.map(([id, title]) => ({ id, title, target: `category:${id}`, count: null, url: null, icon: "audio" })) }] });
   return frozen({ kind: "document", document: { components } });
 }
-async function loadRanking(type) {
-  const cached = rankingSnapshots.get(type);
-  if (cached !== void 0 && cached.expiresAt > Date.now()) return cached.values;
-  const pending = rankingLoads.get(type);
-  if (pending !== void 0) return pending;
-  const task = fetchJson(`${base}/tingyou-app/rank?type=${encodeURIComponent(type)}&limit=50`).then((data) => records(object(data.data).items).sort((left, right) => Number(Boolean(right.album_id)) - Number(Boolean(left.album_id)))).then((values) => {
-    rankingSnapshots.set(type, { expiresAt: Date.now() + rankingCacheTtlMs, values });
-    return values;
-  });
-  rankingLoads.set(type, task);
-  try {
-    return await task;
-  } finally {
-    if (rankingLoads.get(type) === task) rankingLoads.delete(type);
-  }
+function loadRanking(type, limit = rankingLimit) {
+  const url = `${base}/tingyou-app/rank?type=${encodeURIComponent(type)}&limit=${limit}`;
+  return cachedAlbums(`${type}:${limit}`, rankingCachePolicy, url);
+}
+async function loadSearch(query) {
+  const url = `${base}/tingyou-app/search?keyword=${encodeURIComponent(query)}&page=1&client=h5`;
+  const values = query.length > 512 ? await fetchAlbums(url) : await cachedAlbums(query, searchCachePolicy, url);
+  return values.toSorted((left, right) => Number(Boolean(right.album_id)) - Number(Boolean(left.album_id)));
+}
+function cachedAlbums(key, policy, url) {
+  return requireCache().getOrFetchJson(
+    key,
+    policy,
+    async () => ({ value: await fetchAlbums(url), storedAtMs: Date.now() }),
+    (value) => Array.isArray(value) && value.every(isObject) ? value : void 0
+  );
+}
+async function fetchAlbums(url) {
+  const data = await fetchJson(url);
+  return records(object(data.data).items);
 }
 function homePage(entry, target, values, offset, size, collectionId) {
   const id = "audio:" + entry[2];
@@ -657,7 +663,10 @@ function imageUrl(value) {
   }
 }
 function mime(url) {
-  return /\.m4a(?:$|\?)/iu.test(url) ? "audio/mp4" : /\.aac(?:$|\?)/iu.test(url) ? "audio/aac" : "audio/mpeg";
+  const { hostname, pathname } = new URL(url);
+  const path = pathname.toLowerCase();
+  if (hostname === "play.365ting.com" && path === "/tingyou/stream" || path.endsWith(".m4a")) return "audio/mp4";
+  return path.endsWith(".aac") ? "audio/aac" : "audio/mpeg";
 }
 function clamp(value) {
   return Math.max(1, Math.min(100, Math.floor(value)));
@@ -702,9 +711,9 @@ function requireContext() {
   if (context === void 0) throw new Error("Source is not activated.");
   return context;
 }
-function requireChapterCache() {
-  if (chapterCache === void 0) throw new Error("Source is not activated.");
-  return chapterCache;
+function requireCache() {
+  if (cache === void 0) throw new Error("Source is not activated.");
+  return cache;
 }
 export {
   activate,
