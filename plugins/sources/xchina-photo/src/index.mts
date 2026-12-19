@@ -9,20 +9,26 @@ import { chapterGate, detail, fictionChapters, fictionText, listing, nextPage, p
 import { readSessionChapter, resetChapterSession } from './chapter-session.js';
 let context: MgReadPluginContext | undefined;
 const channels = [
-  ['latest', '最新套图', '/photos', 'manga'], ['hot', '热门套图', '/photos?sort=hot', 'manga'],
-  ['comment', '评论最多', '/photos?sort=comment', 'manga'], ['recent', '最近评论', '/photos?sort=recent', 'manga'],
+  ['latest', '最新套图', '/photos/new', 'manga'], ['origin', '有原图', '/photos/origin', 'manga'],
   ['fiction', '小说', '/fictions', 'book'], ['video', '视频', '/videos', 'video'],
 ] as const;
 const headers = { Accept: 'text/html,application/xhtml+xml,*/*;q=0.8', Referer: base + '/' };
 const ctx = () => { if (!context) throw new Error('Source is not activated.'); return context; };
-export async function activate(next: MgReadPluginContext) { context = next; resetChapterSession(); next.log.info('source_activated'); }
+// Retain only parsed rows for same-page continuation, never chapter HTML or resource descriptors.
+const listings = new Map<string, { values: Item[]; next: string | null; expires: number }>();
+export async function activate(next: MgReadPluginContext) { context = next; listings.clear(); resetChapterSession(); next.log.info('source_activated'); }
 async function get(path: string) {
   const response = await ctx().http.fetch(base + sitePath(path), { headers, signal: AbortSignal.timeout(20000) });
   if (!response.ok) throw new Error(`Source request failed (${response.status}).`);
   return response.text();
 }
 function proxy(url: string, path: string, kind: 'image' | 'hls' | 'video') {
-  return ctx().resource.proxy({ kind, url: resource(url), headers: { Referer: base + path } });
+  const upstream = resource(url);
+  if (kind === 'image' && new URL(upstream).origin !== base) {
+    // The image CDN expects the site origin, as sent on a cross-origin image request.
+    return ctx().resource.proxy({ kind, url: upstream, headers: { Accept: 'image/*', Referer: base + '/' } });
+  }
+  return ctx().resource.proxy({ kind, url: upstream, headers: { Referer: base + path } });
 }
 function summary(value: Item) {
   return { id: idOf(value), title: value.title, contentKind: value.kind,
@@ -38,14 +44,22 @@ function cursor(raw: string | null, scope: string, path: string): Cursor {
   if (raw.length > 8192) throw new Error('Cursor is invalid.');
   const v = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8')) as Cursor;
   if (v.scope !== scope || !Number.isSafeInteger(v.offset) || v.offset < 0 || !Array.isArray(v.pending) || v.pending.length > 3) throw new Error('Cursor is invalid.');
-  const validate = (s: string) => { const u = new URL(sitePath(s), base); if (!/^\/(photos|videos|fictions)(?:\/\d+)?$/u.test(u.pathname) && u.pathname !== '/search') throw new Error('Cursor path is invalid.'); };
+  const validate = (s: string) => { const u = new URL(sitePath(s), base); if (!/^\/(photos(?:\/(?:new|origin))?|videos|fictions)(?:\/\d+)?$/u.test(u.pathname) && u.pathname !== '/search') throw new Error('Cursor path is invalid.'); };
   validate(v.path); v.pending.forEach(validate); return v;
 }
 async function page(v: Cursor, size: number, supplied?: string) {
-  const html = supplied ?? await get(v.path), values = listing(html), limit = Math.max(1, Math.min(50, Math.floor(size)));
+  let snapshot = v.offset > 0 ? listings.get(v.path) : undefined;
+  if (!snapshot || snapshot.expires <= Date.now()) {
+    const html = supplied ?? await get(v.path);
+    snapshot = { values: listing(html), next: nextPage(html, v.path), expires: Date.now() + 60_000 };
+    listings.delete(v.path);
+    if (listings.size >= 12) listings.delete(listings.keys().next().value!);
+    listings.set(v.path, snapshot);
+  }
+  const { values, next: nextPath } = snapshot, limit = Math.max(1, Math.min(50, Math.floor(size)));
   const items = values.slice(v.offset, v.offset + limit).map(summary);
   const next = v.offset + limit < values.length ? { ...v, offset: v.offset + limit } : (() => {
-    const pending = [...v.pending], path = nextPage(html, v.path) ?? pending.shift();
+    const pending = [...v.pending], path = nextPath ?? pending.shift();
     return path ? { ...v, path, offset: 0, pending } : null;
   })();
   return { items, nextCursor: next ? encode(JSON.stringify(next)) : null };

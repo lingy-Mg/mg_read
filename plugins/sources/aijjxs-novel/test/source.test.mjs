@@ -31,6 +31,15 @@ async function harness(t, custom) {
   } });
   t.after(() => h.cleanup()); return { h, requests };
 }
+test('catalog search takes only result titles, excluding cover links and recommendations', async t => {
+  await harness(t, u => u.pathname === '/e/search/index.php' ? response(
+    '<div class="catalog"><div class="listbg m-has-cat"><a class="img" href="/txt/8.html"></a>' +
+    '<span class="title"><a href="/txt/7.html">虚构作品</a></span></div></div>' +
+    '<span class="title"><a href="/txt/9.html">页脚推荐</a></span>',
+    'https://www.aijjxs.com/search/result-1234-0.html') : null);
+  const result = await plugin.search({ query: '虚构', cursor: null, pageSize: 20 });
+  assert.deepEqual(result.items.map(item => item.id), ['book:7']);
+});
 test('search keeps each upstream page remainder and binds continuation to its query', async t => {
   const { requests } = await harness(t); const ids = []; let cursor = null;
   do { const r = await plugin.search({ query: '虚构', cursor, pageSize: 2 }); ids.push(...r.items.map(x => x.id)); cursor = r.nextCursor; } while (cursor);
@@ -50,6 +59,15 @@ test('both observed cover month directories and protocol-relative URLs resolve t
   assert.ok((await plugin.getDetail({ id: 'book:1' })).coverUrl);
   assert.equal(h.resourceRequests[0].url, 'https://image.jjjjxsw.com/UploadPic/202611/fiction.jpg');
 });
+test('submission covers accept only the published site path and filename', async t => {
+  const path = '/d/file/avator/tougao/2026/12/' + 'a'.repeat(32) + '.jpg';
+  for (const src of [path, 'https://example.invalid' + path, path.replace('/12/', '/13/'), '/e/extend/cover/svg.php?id=1']) {
+    const { h } = await harness(t, () => response(info('1').replace('https://image.jjjjxsw.com/UploadPic/2026-11/fiction.jpg', src)));
+    const detail = await plugin.getDetail({ id: 'book:1' });
+    assert.equal(Boolean(detail.coverUrl), src === path);
+    if (src === path) assert.equal(h.resourceRequests[0].url, 'https://www.aijjxs.com' + path);
+  }
+});
 test('chapter keys preserve source identity, including the source introduction item', async t => {
   await harness(t); const c = await plugin.getChapters({ id: 'book:1' });
   assert.deepEqual(c.items.map(x => x.id), ['chapter:1:3', 'chapter:1:7']);
@@ -57,6 +75,14 @@ test('chapter keys preserve source identity, including the source introduction i
   const body = await plugin.getContent({ id: 'book:1', chapterId: 'chapter:1:7' });
   assert.equal(body.text, '虚构第一段。\n\n虚构第二段。');
   await assert.rejects(plugin.getContent({ id: 'book:2', chapterId: 'chapter:1:7' }), /identity/);
+});
+test('short catalog routes preserve chapter keys and use the actual published path', async t => {
+  await harness(t, u => {
+    if (u.pathname === '/read/1/') return response(toc('1').replaceAll('/read/41/', '/read/'));
+    if (u.pathname === '/read/1/7.html') return response('<div id="view_content_txt">虚构正文</div>');
+  });
+  const result = await plugin.getContent({ id: 'book:1', chapterId: 'chapter:1:7' });
+  assert.equal(result.text, '虚构正文');
 });
 test('foreign, duplicate, empty or unexpectedly paginated catalogs cannot become partial success', async t => {
   for (const html of ['', toc('2'), toc('1').replace('/7.html', '/3.html'), toc('1') + '<a href="/read/1/?page=2">下一页</a>']) {

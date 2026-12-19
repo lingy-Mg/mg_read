@@ -29911,7 +29911,8 @@ var require_mime_type = __commonJS({
 });
 
 // src/identity.ts
-var base = "https://xchina001.ink";
+var base = "https://xchina01.com";
+var photoHosts = /* @__PURE__ */ new Set(["img.xchina01.com", "img.xchina.io"]);
 var clean = (s) => s.replace(/\s+/gu, " ").trim();
 var encode = (s) => Buffer.from(s).toString("base64url");
 function entry(path) {
@@ -29937,7 +29938,13 @@ function sitePath(value) {
 }
 function resource(value) {
   const u = new URL(value, base);
-  if (u.protocol !== "https:" || u.username || u.password || u.port || ![new URL(base).hostname, "img.xchina.io", "upload.xchina.io", "r2.xchina.download"].includes(u.hostname)) {
+  if (u.protocol !== "https:" || u.username || u.password || u.port || !photoHosts.has(u.hostname) && ![
+    new URL(base).hostname,
+    "upload.xchina01.com",
+    "upload.xchina.io",
+    "r2.xchina01.com",
+    "r2.xchina.download"
+  ].includes(u.hostname)) {
     throw new Error("Resource URL is invalid.");
   }
   return u.href;
@@ -44756,10 +44763,10 @@ import { Writable as Writable2, finished } from "node:stream";
 // src/parsers.ts
 function listing(html3) {
   const $2 = load(html3), result = /* @__PURE__ */ new Map();
-  for (const node of $2("main a.group[href]").toArray()) {
+  for (const node of $2('main a.group[href], main a.flex.items-center[href^="/fiction/"]').toArray()) {
     const a = $2(node), href = a.attr("href") ?? "";
     if (!/^\/(photo|fiction|video)\/[a-zA-Z0-9_-]+$/u.test(href)) continue;
-    const e = entry(href), title = clean(a.find(".font-medium").first().text() || a.find("span").filter((_, x) => /(?:^|\s)mt-2(?:\s|$)/u.test($2(x).attr("class") ?? "")).first().text());
+    const e = entry(href), title = clean(e.kind === "novel" && a.find("span.flex > span.truncate").first().text() || a.find(".font-medium").first().text() || a.find("span").filter((_, x) => /(?:^|\s)mt-2(?:\s|$)/u.test($2(x).attr("class") ?? "")).first().text());
     if (!title) continue;
     result.set(e.path, {
       ...e,
@@ -44773,7 +44780,7 @@ function listing(html3) {
 }
 function nextPage(html3, path) {
   const $2 = load(html3), current = new URL(path, base);
-  const match = /^(\/(?:photos|fictions|videos))(?:\/(\d+))?$/u.exec(current.pathname);
+  const match = /^(\/(?:photos(?:\/(?:new|origin))?|fictions|videos))(?:\/(\d+))?$/u.exec(current.pathname);
   const page2 = Number(match?.[2] ?? current.searchParams.get("page") ?? "1");
   for (const node of $2("main a[href]").toArray()) {
     let candidate;
@@ -44838,7 +44845,7 @@ function photoImages(html3, e) {
   const $2 = load(html3), images = /* @__PURE__ */ new Set();
   for (const node of $2("main img[src]").toArray()) {
     const url = new URL($2(node).attr("src"), base);
-    if (url.hostname === "img.xchina.io" && url.pathname.startsWith(`/photos/${e.nativeId}/`)) images.add(resource(url.href));
+    if (photoHosts.has(url.hostname) && url.pathname.startsWith(`/photos/${e.nativeId}/`)) images.add(resource(url.href));
   }
   if (!images.size) throw new Error("Album images are unavailable.");
   return [...images];
@@ -44882,10 +44889,8 @@ function readSessionChapter(context2, path) {
 // src/index.mts
 var context;
 var channels = [
-  ["latest", "最新套图", "/photos", "manga"],
-  ["hot", "热门套图", "/photos?sort=hot", "manga"],
-  ["comment", "评论最多", "/photos?sort=comment", "manga"],
-  ["recent", "最近评论", "/photos?sort=recent", "manga"],
+  ["latest", "最新套图", "/photos/new", "manga"],
+  ["origin", "有原图", "/photos/origin", "manga"],
   ["fiction", "小说", "/fictions", "book"],
   ["video", "视频", "/videos", "video"]
 ];
@@ -44894,8 +44899,10 @@ var ctx = () => {
   if (!context) throw new Error("Source is not activated.");
   return context;
 };
+var listings = /* @__PURE__ */ new Map();
 async function activate(next2) {
   context = next2;
+  listings.clear();
   resetChapterSession();
   next2.log.info("source_activated");
 }
@@ -44905,7 +44912,11 @@ async function get2(path) {
   return response.text();
 }
 function proxy(url, path, kind) {
-  return ctx().resource.proxy({ kind, url: resource(url), headers: { Referer: base + path } });
+  const upstream = resource(url);
+  if (kind === "image" && new URL(upstream).origin !== base) {
+    return ctx().resource.proxy({ kind, url: upstream, headers: { Accept: "image/*", Referer: base + "/" } });
+  }
+  return ctx().resource.proxy({ kind, url: upstream, headers: { Referer: base + path } });
 }
 function summary(value) {
   return {
@@ -44937,17 +44948,25 @@ function cursor(raw, scope, path) {
   if (v.scope !== scope || !Number.isSafeInteger(v.offset) || v.offset < 0 || !Array.isArray(v.pending) || v.pending.length > 3) throw new Error("Cursor is invalid.");
   const validate = (s) => {
     const u = new URL(sitePath(s), base);
-    if (!/^\/(photos|videos|fictions)(?:\/\d+)?$/u.test(u.pathname) && u.pathname !== "/search") throw new Error("Cursor path is invalid.");
+    if (!/^\/(photos(?:\/(?:new|origin))?|videos|fictions)(?:\/\d+)?$/u.test(u.pathname) && u.pathname !== "/search") throw new Error("Cursor path is invalid.");
   };
   validate(v.path);
   v.pending.forEach(validate);
   return v;
 }
 async function page(v, size, supplied) {
-  const html3 = supplied ?? await get2(v.path), values = listing(html3), limit = Math.max(1, Math.min(50, Math.floor(size)));
+  let snapshot = v.offset > 0 ? listings.get(v.path) : void 0;
+  if (!snapshot || snapshot.expires <= Date.now()) {
+    const html3 = supplied ?? await get2(v.path);
+    snapshot = { values: listing(html3), next: nextPage(html3, v.path), expires: Date.now() + 6e4 };
+    listings.delete(v.path);
+    if (listings.size >= 12) listings.delete(listings.keys().next().value);
+    listings.set(v.path, snapshot);
+  }
+  const { values, next: nextPath } = snapshot, limit = Math.max(1, Math.min(50, Math.floor(size)));
   const items = values.slice(v.offset, v.offset + limit).map(summary);
   const next2 = v.offset + limit < values.length ? { ...v, offset: v.offset + limit } : (() => {
-    const pending = [...v.pending], path = nextPage(html3, v.path) ?? pending.shift();
+    const pending = [...v.pending], path = nextPath ?? pending.shift();
     return path ? { ...v, path, offset: 0, pending } : null;
   })();
   return { items, nextCursor: next2 ? encode(JSON.stringify(next2)) : null };

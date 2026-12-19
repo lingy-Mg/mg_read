@@ -1,13 +1,14 @@
 /** 当前 SSR 页面解析；只读取真实卡片、目录、正文与资源，不推导图片文件名或章节。 */
 import { load } from 'cheerio';
-import { base, clean, entry, resource, sitePath } from './identity.js';
+import { base, clean, entry, photoHosts, resource, sitePath } from './identity.js';
 export function listing(html) {
     const $ = load(html), result = new Map();
-    for (const node of $('main a.group[href]').toArray()) {
+    for (const node of $('main a.group[href], main a.flex.items-center[href^="/fiction/"]').toArray()) {
         const a = $(node), href = a.attr('href') ?? '';
         if (!/^\/(photo|fiction|video)\/[a-zA-Z0-9_-]+$/u.test(href))
             continue;
-        const e = entry(href), title = clean(a.find('.font-medium').first().text() ||
+        const e = entry(href), title = clean((e.kind === 'novel' && a.find('span.flex > span.truncate').first().text()) ||
+            a.find('.font-medium').first().text() ||
             a.find('span').filter((_, x) => /(?:^|\s)mt-2(?:\s|$)/u.test($(x).attr('class') ?? '')).first().text());
         if (!title)
             continue;
@@ -18,7 +19,7 @@ export function listing(html) {
 }
 export function nextPage(html, path) {
     const $ = load(html), current = new URL(path, base);
-    const match = /^(\/(?:photos|fictions|videos))(?:\/(\d+))?$/u.exec(current.pathname);
+    const match = /^(\/(?:photos(?:\/(?:new|origin))?|fictions|videos))(?:\/(\d+))?$/u.exec(current.pathname);
     const page = Number(match?.[2] ?? current.searchParams.get('page') ?? '1');
     for (const node of $('main a[href]').toArray()) {
         let candidate;
@@ -92,7 +93,7 @@ export function photoImages(html, e) {
     const $ = load(html), images = new Set();
     for (const node of $('main img[src]').toArray()) {
         const url = new URL($(node).attr('src'), base);
-        if (url.hostname === 'img.xchina.io' && url.pathname.startsWith(`/photos/${e.nativeId}/`))
+        if (photoHosts.has(url.hostname) && url.pathname.startsWith(`/photos/${e.nativeId}/`))
             images.add(resource(url.href));
     }
     if (!images.size)

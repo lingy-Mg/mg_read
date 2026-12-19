@@ -37,7 +37,7 @@ test('all discovery surfaces, complete catalog, first/middle/last audio and cove
   }
   // The supplied ten-audio fallback is a separate provider, even when this album is already local.
   if (pkg.mgread.id.endsWith('shiyin-audio')) {
-    const response = await boundedFetch('https://fmfm.tingyou.fm/listening-api/chapters/' + selected.id.slice('album:'.length));
+    const response = await boundedFetch('https://tingyoufm.com/listening-api/chapters/' + selected.id.slice('album:'.length));
     const data = await response.json(), index = Math.floor(data.chapters.length / 2);
     const chapterId = 'chapter:' + selected.id.slice('album:'.length) + ':' + data.chapters[index].id;
     contents.push(await plugin.getContent({id: selected.id, chapterId}));

@@ -1038,7 +1038,7 @@ function position(cursor, target) {
 
 // src/index.mts
 var catalogRoot = "https://json.tingyou8.vip/azybk/json_v1/";
-var apiRoot = "https://tingyou.fm/listening-api/";
+var apiRoot = "https://tingyoufm.com/listening-api/";
 var appAgent = "zybk/1.0.6";
 var context;
 var listeningSession = "";
@@ -1122,11 +1122,11 @@ async function getChapters(request) {
 async function getContent(request) {
   const albumId = contentId(request.id), chapterIndex = chapterNative(request.chapterId, albumId), data = await listeningRequest("play", { album_id: albumId, chapter_idx: Number(chapterIndex) }), upstream = text(data.play_url);
   if (!safeUrl(upstream)) throw new Error("Audio address is unavailable.");
-  const mediaHeaders = { Referer: "https://tingyou.fm/" };
+  const mediaHeaders = { Referer: "https://tingyoufm.com/" };
   return frozen({ chapterId: request.chapterId, contentKind: "audio", title: nullable(data.title), updatedAt: null, text: null, pages: [], media: { url: requireContext().resource.proxy({ kind: "audio", url: upstream, headers: mediaHeaders }), resourceType: "audio", resourcePolicy: "sessionOnly", expiresAt: null, mimeType: /\.m4a(?:$|[?#])/iu.test(upstream) ? "audio/mp4" : "audio/mpeg", headers: mediaHeaders } });
 }
 async function listeningRequest(path, body) {
-  const raw = await requestText(new URL(path, apiRoot).toString(), { method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json", "x-listening-timezone": "Asia/Shanghai", "x-listening-session": listeningSession }, body: JSON.stringify(body) }), value = parseJson(raw);
+  const raw = await requestText(new URL(path, apiRoot).toString(), { method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json", Origin: "https://tingyoufm.com", Referer: "https://tingyoufm.com/listening", "x-listening-timezone": "Asia/Shanghai", "x-listening-session": listeningSession }, body: JSON.stringify(body) }), value = parseJson(raw);
   if (!isObject(value)) throw new Error("Source response is invalid.");
   return value;
 }
@@ -1191,7 +1191,7 @@ function chapterNative(id, albumId) {
 }
 function proxyImage(value) {
   if (!safeUrl(value)) return null;
-  return requireContext().resource.proxy({ kind: "image", url: value, headers: { Referer: "https://tingyou.fm/" } });
+  return requireContext().resource.proxy({ kind: "image", url: value, headers: { Referer: "https://tingyoufm.com/" } });
 }
 function safeUrl(value) {
   try {

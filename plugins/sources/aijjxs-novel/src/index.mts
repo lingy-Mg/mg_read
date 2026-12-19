@@ -27,7 +27,7 @@ export async function search(request: { query: string; cursor: string | null; pa
   if (!route) throw new Error('久久小说网未返回搜索结果页面，请检查搜索词或稍后重试。');
   const resultId = route[1]!, index = Number(route[2]);
   if (position && (position.resultId !== resultId || position.page !== index)) throw new Error('Search continuation changed or expired.');
-  const $ = load(page.text), ids = listingIds($, '.searchTopic a.searchtitle[href]');
+  const $ = load(page.text), ids = listingIds($, '.catalog .listbg .title a[href], .searchTopic a.searchtitle[href]');
   const offset = position?.offset ?? 0, selected = slicePage(ids, offset, request.pageSize);
   const nextNodes = $('a[href]').toArray().filter(n => clean($(n).text()) === '下一页');
   const nextUrls = [...new Set(nextNodes.map(n => sourceUrl($(n).attr('href') ?? '', page.url)?.href ?? ''))];
@@ -107,7 +107,8 @@ async function catalog(id: string, refresh = false) {
   const $ = load((await getPage(new URL(`/read/${id}/`, SITE))).text), items: Chapter[] = [], seen = new Set<string>();
   if ($('a[href]').toArray().some(n => clean($(n).text()) === '下一页')) throw new Error('Unverified catalog pagination; no partial catalog is returned.');
   for (const node of $('ul.chapter-list li a[href]').toArray()) {
-    const url = sourceUrl($(node).attr('href') ?? ''), key = url?.pathname.match(new RegExp(`^/read/\\d+/${id}/([1-9]\\d*)\\.html$`, 'u'))?.[1], title = clean($(node).text());
+    const url = sourceUrl($(node).attr('href') ?? '');
+    const key = url?.pathname.match(new RegExp(`^/read/(?:\\d+/)?${id}/([1-9]\\d*)\\.html$`, 'u'))?.[1], title = clean($(node).text());
     if (!key || !title || seen.has(key)) throw new Error('Invalid or duplicate upstream chapter key.');
     seen.add(key); items.push({ id: `chapter:${id}:${key}`, title, order: items.length, url: url!.href, volumeTitle: null, wordCount: null, updatedAt: null, isLocked: null, attributes: [] });
   }
@@ -120,8 +121,10 @@ function listingIds($: ReturnType<typeof load>, selector: string) {
 }
 function cover(value: string) {
   let url: URL; try { url = new URL(value, SITE); } catch { return null; }
-  if (url.protocol !== 'https:' || url.hostname !== 'image.jjjjxsw.com' || url.port || url.username || url.password || url.search || url.hash ||
-    !/^\/UploadPic\/\d{4}-?\d{2}\/[A-Za-z0-9_-]+\.(?:jpe?g|png|webp)$/iu.test(url.pathname)) return null;
+  if (url.protocol !== 'https:' || url.port || url.username || url.password || url.search || url.hash) return null;
+  const legacy = url.hostname === 'image.jjjjxsw.com' && /^\/UploadPic\/\d{4}-?\d{2}\/[A-Za-z0-9_-]+\.(?:jpe?g|png|webp)$/iu.test(url.pathname);
+  const submission = url.origin === SITE && /^\/d\/file\/avator\/tougao\/\d{4}\/(?:0[1-9]|1[0-2])\/[a-f0-9]{32}\.jpg$/iu.test(url.pathname);
+  if (!legacy && !submission) return null;
   return ctx().resource.proxy({ kind: 'image', url: url.href, headers: { Accept: 'image/*', Referer: `${SITE}/` } });
 }
 async function getPage(url: URL, body?: string) {

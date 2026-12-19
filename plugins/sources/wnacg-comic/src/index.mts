@@ -1,6 +1,6 @@
 /**
  * WNACG 图集：公开推荐、搜索、详情与完整下拉页图；所有 IO 经公开 Context。
- * activate 清理有界详情和推荐快照；图集 aid 同时作为单一图集章节身份，页身份只取图片路径。
+ * activate 清理有界详情和推荐快照；单册使用 aid，合集按 sid 归属子册 aid，页身份只取图片路径。
  * 下拉脚本仅解析已声明图片 URL，不执行 eval 或旧规则；每次 getContent 重取站点签名，签名不进入 ID。
  * 核对详情页数与唯一图片数；不把广告图片当作品页，不截断、不合成缺页，不持久化图片或正文。
  */
@@ -47,12 +47,19 @@ export async function getDetail(request: { id: string }) {
 }
 export async function getChapters(request: { id: string; refresh?: boolean }) {
   const data = await detail(albumId(request.id), request.refresh === true);
-  return { items: [{ id: `gallery:${data.id}`, title: data.title, order: 0, url: `${SITE}/photos-gallery-aid-${data.id}.html`,
-    volumeTitle: null, wordCount: null, updatedAt: null, isLocked: null, attributes: [] }], groups: [] };
+  const albums = await catalog(data);
+  return { items: albums.map(({ id, title }, order) => ({
+    id: `gallery:${id}`, title, order, url: `${SITE}/photos-gallery-aid-${id}.html`,
+    volumeTitle: null, wordCount: null, updatedAt: null, isLocked: null, attributes: [],
+  })), groups: [] };
 }
 export async function getContent(request: { id: string; chapterId: string }) {
-  const id = albumId(request.id); if (request.chapterId !== `gallery:${id}`) throw new Error('Chapter identity does not match its album.');
-  const data = await detail(id, true), $ = load(await getHtml(new URL(`/photos-gallery-aid-${id}.html`, SITE)));
+  const parent = await detail(albumId(request.id), true);
+  const album = (await catalog(parent)).find(item => `gallery:${item.id}` === request.chapterId);
+  if (!album) throw new Error('Chapter identity does not match its album.');
+  const id = album.id, data = id === parent.id ? parent : await detail(id, true);
+  if (data.series) throw new Error('Nested series is not a gallery.');
+  const $ = load(await getHtml(new URL(`/photos-gallery-aid-${id}.html`, SITE)));
   const scripts = $('script').toArray().map(n => $(n).text()).filter(text => /\bimglist\s*=/u.test(text));
   if (scripts.length !== 1) throw new Error('Gallery image data is missing or ambiguous.');
   const raw = scripts[0]!, matches = [...raw.matchAll(/\/\/img[1-9]\.qy0\.ru\/[^\\\s"'<>]+/gu)].map(m => m[0].replace(/&amp;/gu, '&'));
@@ -71,16 +78,53 @@ async function detail(id: string, refresh = false) {
 function parseDetail($: ReturnType<typeof load>, id: string) {
   const title = clean($('.asTBcell.uwthumb img').first().attr('alt') ?? ''); if (!title) throw new Error('Album title is missing.');
   const labels = $('.asTBcell.uwconn label').toArray().map(n => clean($(n).text()));
-  const countText = labels.find(text => /^頁數[：:]/u.test(text)), count = Number(countText?.match(/\d+/u)?.[0]);
+  const series = labels.some(text => /^章節[：:]/u.test(text));
+  const countText = labels.find(text => (series ? /^章節[：:]/u : /^頁數[：:]/u).test(text));
+  const count = Number(countText?.match(/\d+/u)?.[0]);
   if (!Number.isSafeInteger(count) || count < 1) throw new Error('Declared album page count is missing.');
-  return { id, title, pageCount: count, cover: $('.asTBcell.uwthumb img').first().attr('src') ?? '', category: labels.find(text => /^分類[：:]/u.test(text))?.replace(/^分類[：:]\s*/u, '') || null };
+  return { id, title, pageCount: series ? null : count, chapterCount: series ? count : 1,
+    series: series ? seriesPage($, id, 1) : null, cover: $('.asTBcell.uwthumb img').first().attr('src') ?? '',
+    category: labels.find(text => /^分類[：:]/u.test(text))?.replace(/^分類[：:]\s*/u, '') || null };
+}
+function seriesPage($: ReturnType<typeof load>, sid: string, page: number) {
+  const items = $('.sr_compact a.tagshow[href]').toArray().map(node => {
+    const url = siteUrl($(node).attr('href')!, SITE);
+    const match = url?.pathname.match(/^\/photos-slide-aid-([1-9]\d{0,11})-sid-([1-9]\d{0,11})\.html$/u);
+    const title = clean($(node).text());
+    if (!match || match[2] !== sid || match[1] === sid || !title) throw new Error('Invalid series member.');
+    return { id: match[1]!, title };
+  });
+  const href = $('.paginator .next a[href]').first().attr('href');
+  const next = href ? siteUrl(href, SITE) : null;
+  if (href && (!next || next.pathname !== `/photos-index-aid-${sid}-page-${page + 1}.html` || next.search || next.hash)) {
+    throw new Error('Invalid series continuation.');
+  }
+  return { items, next };
+}
+// Only catalog and content calls follow the series links. Listing summaries need the declared count alone.
+async function catalog(data: ReturnType<typeof parseDetail>) {
+  if (!data.series) return [{ id: data.id, title: data.title }];
+  const albums = new Map<string, { id: string; title: string }>();
+  let page = data.series, number = 1;
+  for (;;) {
+    if (!page.items.length) throw new Error('Empty series page.');
+    for (const album of page.items) {
+      if (albums.has(album.id)) throw new Error('Duplicate series member.');
+      albums.set(album.id, album);
+    }
+    if (!page.next) break;
+    if (albums.size >= data.chapterCount) throw new Error('Unexpected series continuation.');
+    page = seriesPage(load(await getHtml(page.next)), data.id, ++number);
+  }
+  if (albums.size !== data.chapterCount) throw new Error('Incomplete series catalog.');
+  return [...albums.values()];
 }
 function summary(data: Awaited<ReturnType<typeof detail>>) {
   const cover = imageUrl(data.cover, true);
   return { id: `manga:${data.id}`, title: data.title, contentKind: 'manga', coverOrientation: 'portrait', author: null,
     url: `${SITE}/photos-index-aid-${data.id}.html`, coverUrl: cover ? ctx().resource.proxy({ kind: 'image', url: cover.href, headers: imageHeaders() }) : null,
-    description: null, language: null, status: 'unknown', access: 'unknown', wordCount: null, chapterCount: 1, publishedAt: null, updatedAt: null, latestChapter: null,
-    categories: data.category ? [data.category] : [], tags: [], attributes: [{ key: 'pageCount', label: '页数', value: String(data.pageCount) }] };
+    description: null, language: null, status: 'unknown', access: 'unknown', wordCount: null, chapterCount: data.chapterCount, publishedAt: null, updatedAt: null, latestChapter: null,
+    categories: data.category ? [data.category] : [], tags: [], attributes: data.pageCount === null ? [] : [{ key: 'pageCount', label: '页数', value: String(data.pageCount) }] };
 }
 async function summaries(ids: string[]) { const items: ReturnType<typeof summary>[] = [];
   for (let i = 0; i < ids.length; i += 4) items.push(...await Promise.all(ids.slice(i, i + 4).map(async id => summary(await detail(id))))); return items; }

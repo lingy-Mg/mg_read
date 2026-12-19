@@ -105,7 +105,8 @@ function window(values, scope, cursor, pageSize, more, step = 1) {
 function safeUrl(value, kind) {
   try {
     const url = new URL(text(value)), suffixes = kind === "image" ? ["tingyou8.vip", "xmcdn.com", "lrts.me", "lrts.com", "365ting.com"] : ["hgeuz.cn", "365ting.com", "tingyou8.vip", "xmcdn.com", "lrts.me"];
-    return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password && !url.port && suffixes.some((s) => url.hostname === s || url.hostname.endsWith("." + s)) ? url.href : null;
+    const playbackHost = kind === "audio" && url.hostname === "fmfm.fdhtbz.cn";
+    return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password && !url.port && (playbackHost || suffixes.some((s) => url.hostname === s || url.hostname.endsWith("." + s))) ? url.href : null;
   } catch {
     return null;
   }

@@ -52,7 +52,7 @@ async function setup(t, options = {}) {
       if (state.catalogGate) await state.catalogGate;
       return reply(payload);
     }
-    if (u.pathname.endsWith('/play')) return reply({play_url: state.badMedia ? 'http://127.0.0.1/private' : 'https://file.hgeuz.cn/stream/test?sign=temporary'});
+    if (u.pathname.endsWith('/play')) return reply({play_url: state.badMedia ? 'http://127.0.0.1/private' : state.playUrl ?? 'https://file.hgeuz.cn/stream/test?sign=temporary'});
     throw new Error('Unexpected URL: ' + u.href);
   }});
   t.after(harness.cleanup);
@@ -103,6 +103,16 @@ test('detail works on a fresh activation; catalog retains short tracks and real 
   await plugin.getChapters({id: 'album:100', refresh: true});
   await plugin.getContent({id: 'album:100', chapterId: catalog.items[1].id});
   assert.equal(calls.filter(v => v.u.pathname.endsWith('/play')).at(-1).body.chapter_idx, 99);
+});
+test('playback accepts the current audio host but not lookalikes or sibling hosts', async t => {
+  const {state, harness} = await setup(t, {playUrl: 'https://fmfm.fdhtbz.cn/stream/test'});
+  const request = {id: 'album:100', chapterId: 'chapter:100:71'};
+  await plugin.getContent(request);
+  assert.equal(harness.resourceRequests.find(v => v.kind === 'audio').url, state.playUrl);
+  for (const host of ['other.fdhtbz.cn', 'fmfm.fdhtbz.cn.invalid', 'fmfm.fdhtbz.cn:8443']) {
+    state.playUrl = 'https://' + host + '/stream/test';
+    await assert.rejects(plugin.getContent(request), {code: 'source_media_resolution_failed'});
+  }
 });
 test('large catalogs load complete groups without dropping the tail', async t => {
   await setup(t, {chapters: Array.from({length: 5301}, (_, i) => ({id: i + 1, index: i, title: '集' + i}))});

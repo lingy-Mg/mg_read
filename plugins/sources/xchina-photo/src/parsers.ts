@@ -1,13 +1,14 @@
 /** 当前 SSR 页面解析；只读取真实卡片、目录、正文与资源，不推导图片文件名或章节。 */
 import { load } from 'cheerio';
-import { base, clean, entry, resource, sitePath, type Entry } from './identity.js';
+import { base, clean, entry, photoHosts, resource, sitePath, type Entry } from './identity.js';
 export type Item = Entry & { title: string; cover: string; author: string; description: string | null };
 export function listing(html: string): Item[] {
   const $ = load(html), result = new Map<string, Item>();
-  for (const node of $('main a.group[href]').toArray()) {
+  for (const node of $('main a.group[href], main a.flex.items-center[href^="/fiction/"]').toArray()) {
     const a = $(node), href = a.attr('href') ?? '';
     if (!/^\/(photo|fiction|video)\/[a-zA-Z0-9_-]+$/u.test(href)) continue;
-    const e = entry(href), title = clean(a.find('.font-medium').first().text() ||
+    const e = entry(href), title = clean((e.kind === 'novel' && a.find('span.flex > span.truncate').first().text()) ||
+      a.find('.font-medium').first().text() ||
       a.find('span').filter((_, x) => /(?:^|\s)mt-2(?:\s|$)/u.test($(x).attr('class') ?? '')).first().text());
     if (!title) continue;
     result.set(e.path, { ...e, title: title.slice(0, 256), cover: a.find('img').first().attr('src') ?? '',
@@ -17,7 +18,7 @@ export function listing(html: string): Item[] {
 }
 export function nextPage(html: string, path: string): string | null {
   const $ = load(html), current = new URL(path, base);
-  const match = /^(\/(?:photos|fictions|videos))(?:\/(\d+))?$/u.exec(current.pathname);
+  const match = /^(\/(?:photos(?:\/(?:new|origin))?|fictions|videos))(?:\/(\d+))?$/u.exec(current.pathname);
   const page = Number(match?.[2] ?? current.searchParams.get('page') ?? '1');
   for (const node of $('main a[href]').toArray()) {
     let candidate: URL;
@@ -71,7 +72,7 @@ export function photoImages(html: string, e: Entry) {
   const $ = load(html), images = new Set<string>();
   for (const node of $('main img[src]').toArray()) {
     const url = new URL($(node).attr('src')!, base);
-    if (url.hostname === 'img.xchina.io' && url.pathname.startsWith(`/photos/${e.nativeId}/`)) images.add(resource(url.href));
+    if (photoHosts.has(url.hostname) && url.pathname.startsWith(`/photos/${e.nativeId}/`)) images.add(resource(url.href));
   }
   if (!images.size) throw new Error('Album images are unavailable.');
   return [...images];

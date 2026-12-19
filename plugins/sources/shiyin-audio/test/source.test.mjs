@@ -39,7 +39,8 @@ async function setup(t, options = {}) {
       throw new Error('Unexpected ten-audio URL: ' + u.href);
     }
     const headers = new Headers(init.headers);
-    assert.equal(headers.get('Origin'), shiyin ? 'https://fmfm.tingyou.fm' : 'https://tingyou.fm');
+    assert.equal(u.origin, 'https://tingyoufm.com');
+    assert.equal(headers.get('Origin'), u.origin);
     assert.ok(headers.get('x-listening-session'));
     assert.notEqual(headers.get('User-Agent'), 'okhttp/4.9.3');
     assert.equal(headers.get('Cookie'), null);
@@ -52,7 +53,7 @@ async function setup(t, options = {}) {
       if (state.catalogGate) await state.catalogGate;
       return reply(payload);
     }
-    if (u.pathname.endsWith('/play')) return reply({play_url: state.badMedia ? 'http://127.0.0.1/private' : 'https://file.hgeuz.cn/stream/test?sign=temporary'});
+    if (u.pathname.endsWith('/play')) return reply({play_url: state.badMedia ? 'http://127.0.0.1/private' : 'https://fmfm.fdhtbz.cn/stream/test?sign=temporary'});
     throw new Error('Unexpected URL: ' + u.href);
   }});
   t.after(harness.cleanup);
@@ -96,7 +97,7 @@ test('detail works on a fresh activation; catalog retains short tracks and real 
   assert.equal(result.media.mimeType, null);
   assert.equal(calls.find(v => v.u.pathname.endsWith('/play')).body.chapter_idx, 9);
   const audio = harness.resourceRequests.find(v => v.kind === 'audio');
-  assert.match(audio.url, /^https:\/\/file\.hgeuz\.cn/u);
+  assert.match(audio.url, /^https:\/\/fmfm\.fdhtbz\.cn/u);
   assert.deepEqual(Object.keys(audio.headers).map(v => v.toLowerCase()), ['referer']);
   await assert.rejects(plugin.getContent({id: 'album:200', chapterId: catalog.items[0].id}));
   state.chapters[1].index = 99;
@@ -186,7 +187,7 @@ if (shiyin) {
     const catalog = await plugin.getChapters({id: 'album:100'});
     const content = await plugin.getContent({id: 'album:100', chapterId: catalog.items[1].id});
     assert.equal(content.chapterId, 'track:100:75');
-    assert.match(harness.resourceRequests.at(-1).url, /^https:\/\/file\.hgeuz\.cn/u);
+    assert.match(harness.resourceRequests.at(-1).url, /^https:\/\/fmfm\.fdhtbz\.cn/u);
     assert.equal(calls.find(v => v.u.pathname.endsWith('/play')).body.chapter_idx, 9);
     const mismatched = structuredClone(chapters); mismatched[1].title = '另一个版本';
     await setup(t, {local: true, audioFailure: true, remoteChapters: mismatched});

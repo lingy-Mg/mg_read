@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/aijjxs-novel",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "久久小说网：推荐、搜索、完整章节目录与公开在线阅读。",
   "type": "module",
