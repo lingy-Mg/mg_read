@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/haohao-audio",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "昊昊享听提供有声专辑、评书及其他音频内容，支持热门榜、分类、搜索和按章节收听。",
   "type": "module",

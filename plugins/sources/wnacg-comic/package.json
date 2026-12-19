@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/wnacg-comic",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "绅士漫画：推荐、搜索、图集详情及完整下拉页图。",
   "type": "module",

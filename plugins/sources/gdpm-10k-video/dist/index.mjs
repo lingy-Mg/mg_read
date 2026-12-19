@@ -18,11 +18,36 @@ async function search(request) {
 async function searchSuggestions(_request) {
   return frozen({ items: [], nextCursor: null });
 }
+var categoriesPerCollection = 32;
 async function discover(request) {
   const categories = await categoryList();
   if (request.target === null) {
     if (request.cursor !== null || request.collectionId !== null) throw new Error("Initial discovery request is invalid.");
-    return frozen({ kind: "document", document: { components: [{ type: "section", id: "video-categories", title: "视频分类", subtitle: "站点实时导航", icon: "video", children: [{ type: "categoryCollection", id: "video-categories-list", layout: "chips", categories: categories.map(({ id, title }) => ({ id: encodeKey(id), title, target: `category:${encodeKey(id)}`, count: null, url: null, icon: "video" })) }] }] } });
+    const children = [];
+    for (let i = 0; i < categories.length; i += categoriesPerCollection) {
+      const group = categories.slice(i, i + categoriesPerCollection);
+      children.push({
+        type: "categoryCollection",
+        id: i === 0 ? "video-categories-list" : `video-categories-list-${children.length + 1}`,
+        layout: "chips",
+        categories: group.map(({ id, title }) => ({
+          id: encodeKey(id),
+          title,
+          target: `category:${encodeKey(id)}`,
+          count: null,
+          url: null,
+          icon: "video"
+        }))
+      });
+    }
+    return frozen({ kind: "document", document: { components: [{
+      type: "section",
+      id: "video-categories",
+      title: "视频分类",
+      subtitle: "站点实时导航",
+      icon: "video",
+      children
+    }] } });
   }
   const encoded = /^category:([^:]+)$/u.exec(request.target)?.[1], category = encoded === void 0 ? void 0 : categories.find((value) => value.id === decodeKey(encoded));
   if (category === void 0) throw new Error("Discovery target is invalid.");

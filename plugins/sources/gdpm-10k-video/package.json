@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/gdpm-10k-video",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "private": true,
   "description": "MgRead native source for 10K video.",
   "type": "module",

@@ -11,7 +11,8 @@ test('live gallery flow, signature refresh and independent cover/image groups', 
   if (continuation) { const next = await plugin.discover({ ...continuation, pageSize: 3 }); const content = collectDiscoveryContent(next);
     assert.ok(content.length); assert.ok(content.every(x => !items.some(y => x.id === y.id))); surfaces.push({ name: 'discover.append.featured', items: content }); }
   const flow = await runReadingSourceFlow({ plugin, contentId: items[0].id, searchRequest: { query: items[0].title, cursor: null, pageSize: 20 } });
-  assert.equal(flow.chapters.items.length, 1); assert.ok(flow.contents[0].pages.length > 0);
+  assert.equal(flow.chapters.items.length, flow.detail.chapterCount);
+  assert.ok(flow.chapters.items.length > 0 && flow.contents.every(content => content.pages.length > 0));
   const refreshed = await plugin.getContent({ id: flow.detail.id, chapterId: flow.chapters.items[0].id });
   assert.deepEqual(refreshed.pages.map(x => x.id), flow.contents[0].pages.map(x => x.id));
   const groups = await probeResourceGroups({ requests: h.resourceRequests, detail: flow.detail, discoverySurfaces: surfaces,

@@ -1,5 +1,6 @@
 /** 站内身份与 URL 边界；旧套图 ID 保持不变，执行请求使用当前规范路由。 */
-export const base = 'https://xchina001.ink';
+export const base = 'https://xchina01.com';
+export const photoHosts = new Set(['img.xchina01.com', 'img.xchina.io']);
 export const clean = (s) => s.replace(/\s+/gu, ' ').trim();
 export const encode = (s) => Buffer.from(s).toString('base64url');
 export function entry(path) {
@@ -30,7 +31,8 @@ export function sitePath(value) {
 export function resource(value) {
     const u = new URL(value, base);
     if (u.protocol !== 'https:' || u.username || u.password || u.port ||
-        ![new URL(base).hostname, 'img.xchina.io', 'upload.xchina.io', 'r2.xchina.download'].includes(u.hostname)) {
+        (!photoHosts.has(u.hostname) && ![new URL(base).hostname, 'upload.xchina01.com', 'upload.xchina.io',
+            'r2.xchina01.com', 'r2.xchina.download'].includes(u.hostname))) {
         throw new Error('Resource URL is invalid.');
     }
     return u.href;

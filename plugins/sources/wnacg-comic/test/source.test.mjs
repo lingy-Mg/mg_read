@@ -37,6 +37,31 @@ test('one upstream album is one gallery chapter; declared page count is not a wo
   assert.equal(content.text, null); assert.equal(content.pages.length, 2); assert.deepEqual(content.pages.map(x => x.index), [0, 1]);
   assert.ok(content.pages.every(x => x.mimeType === null)); assert.equal(globalThis.untrustedExecuted, undefined);
 });
+const part = (id, sid = 8) => `<div class="sr_compact"><a class="tagshow" href="/photos-slide-aid-${id}-sid-${sid}.html">虚构分册${id}</a></div>`;
+const series = info(8).replace('頁數：2P', '章節：2 話') + part(11) +
+  '<div class="paginator"><span class="next"><a href="/photos-index-aid-8-page-2.html">后页</a></span></div>';
+test('a series follows real pagination and checks each child against its own page count', async t => {
+  const { requests } = await harness(t, u => {
+    if (u.pathname === '/photos-index-aid-8.html') return new Response(series);
+    if (u.pathname === '/photos-index-aid-8-page-2.html') return new Response(part(12));
+    if (u.pathname === '/photos-index-aid-12.html') return new Response(info(12, 3));
+    if (u.pathname === '/photos-gallery-aid-12.html') return new Response(images('fresh', 3));
+  });
+  const id = 'manga:8', detail = await plugin.getDetail({ id });
+  assert.equal(detail.chapterCount, 2);
+  assert.deepEqual(detail.attributes, []);
+  assert.equal(requests.length, 1);
+  assert.deepEqual((await plugin.getChapters({ id })).items.map(c => c.id), ['gallery:11', 'gallery:12']);
+  assert.equal((await plugin.getContent({ id, chapterId: 'gallery:12' })).pages.length, 3);
+  await assert.rejects(plugin.getContent({ id, chapterId: 'gallery:13' }), /identity/);
+  assert.ok(!requests.some(url => url.includes('aid-13')));
+});
+test('series rejects duplicate, missing and cross-series children', async t => {
+  for (const last of [part(11), '', part(12, 9)]) {
+    await harness(t, u => new Response(u.pathname.includes('page-2') ? last : series));
+    await assert.rejects(plugin.getChapters({ id: 'manga:8' }), /series/);
+  }
+});
 test('each content read refreshes supplied image signatures without changing stable page IDs', async t => {
   let nonce = 0; const { h } = await harness(t, u => u.pathname.includes('photos-gallery') ? new Response(images(String(++nonce))) : null);
   const first = await plugin.getContent({ id: 'manga:1', chapterId: 'gallery:1' });

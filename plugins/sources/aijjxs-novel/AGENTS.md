@@ -1,6 +1,6 @@
 # 久久小说网来源增量规则
 
-- 页面只访问 `https://www.aijjxs.com`，封面仅登记 `image.jjjjxsw.com/UploadPic` 下 YYYY-MM 或 YYYYMM 两种已核验月份目录。
+- 页面只访问 `https://www.aijjxs.com`。封面限原 CDN 的 `image.jjjjxsw.com/UploadPic` 月份目录与站内 `/d/file/avator/tougao/YYYY/MM/` 的投稿图片，站点动态 SVG 不作为位图登记。
 - 作品 ID 取详情数字编号，章节 ID 取在线目录中的真实数字键；目录里的简介仍保留原名。
 - 搜索续页沿用站点公开结果编号与下一页，保留页内剩余项；不能重新搜索后把旧页码套到新结果编号。
 - 文件大小不是字数，上传时间不是原著出版时间；未知元数据用 null。

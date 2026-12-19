@@ -1,7 +1,7 @@
 /**
  * 十音·有声专辑原生数据源；十音检索/音轨与听友发现/目录分别保持公开 HTTP 链路。
  * 生命周期：activate 重置 Context 和匿名会话；无账号提取、文件下载或媒体 URL 缓存。
- * IO：api.365ting.com 搜索及音轨，fmfm.tingyou.fm 提供真实榜单、分类、详情和备用播放。
+ * IO：api.365ting.com 搜索及音轨，tingyoufm.com 提供真实榜单、分类、详情和备用播放。
  * 稳定身份：book_id 标识专辑；目录明确区分上游 chapter ID 与十音 track ID，不把临时 URL 作 ID。
  * 注意：保留完整标题及所有音轨，不按关键词/时长删除章节，不复制旧规则的离线书名封面表。
  * 十音目录失败时允许回到同一 book_id 的听友目录；既有 chapter ID 仍固定走其原提供方。
@@ -12,7 +12,7 @@ import {initialize, json, jsonUrl, object, records, summaries, summary, album, n
 export {discover} from './discovery.mjs';
 export const deferredGroups = true;
 const ty = 'https://api.365ting.com';
-export function activate(context: MgReadPluginContext) { initialize(context, 'https://fmfm.tingyou.fm/listening-api/', 'https://fmfm.tingyou.fm/'); }
+export function activate(context: MgReadPluginContext) { initialize(context, 'https://tingyoufm.com/listening-api/', 'https://tingyoufm.com/'); }
 async function searchPage(query: string, page: number) {
   const result = await jsonUrl(ty + '/tingyou-app/search?keyword=' + encodeURIComponent(query) + '&page=' + page);
   if (!object(result.data) || !Array.isArray(result.data.items)) throw new Error('Invalid ten-audio search response.');
@@ -74,7 +74,7 @@ async function localTracks(id: string, refresh = false): Promise<Json[] | null> 
 }
 export async function getDetail(request: {id: string}) {
   const id = album(request.id);
-  let catalogUrl = 'https://fmfm.tingyou.fm/listening-api/chapters/' + id;
+  let catalogUrl = 'https://tingyoufm.com/listening-api/chapters/' + id;
   let data: Json;
   try {
     data = await json('album/' + id);
@@ -126,7 +126,7 @@ export async function getContent(request: {id: string; chapterId: string}) {
 }
 async function localAudioAvailable(url: string) {
   try {
-    const response = await ctx().http.fetch(url, {method: 'HEAD', headers: {Referer: 'https://fmfm.tingyou.fm/'}, signal: AbortSignal.timeout(8000)});
+    const response = await ctx().http.fetch(url, {method: 'HEAD', headers: {Referer: 'https://tingyoufm.com/'}, signal: AbortSignal.timeout(8000)});
     await response.body?.cancel();
     return response.ok || response.status === 405 || response.status === 501;
   } catch { return false; }

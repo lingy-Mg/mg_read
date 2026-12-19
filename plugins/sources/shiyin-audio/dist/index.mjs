@@ -105,7 +105,8 @@ function window(values, scope, cursor, pageSize, more, step = 1) {
 function safeUrl(value, kind) {
   try {
     const url = new URL(text(value)), suffixes = kind === "image" ? ["tingyou8.vip", "xmcdn.com", "lrts.me", "lrts.com", "365ting.com"] : ["hgeuz.cn", "365ting.com", "tingyou8.vip", "xmcdn.com", "lrts.me"];
-    return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password && !url.port && suffixes.some((s) => url.hostname === s || url.hostname.endsWith("." + s)) ? url.href : null;
+    const playbackHost = kind === "audio" && url.hostname === "fmfm.fdhtbz.cn";
+    return ["https:", "http:"].includes(url.protocol) && !url.username && !url.password && !url.port && (playbackHost || suffixes.some((s) => url.hostname === s || url.hostname.endsWith("." + s))) ? url.href : null;
   } catch {
     return null;
   }
@@ -270,7 +271,7 @@ async function discover(request) {
 var deferredGroups = true;
 var ty = "https://api.365ting.com";
 function activate(context2) {
-  initialize(context2, "https://fmfm.tingyou.fm/listening-api/", "https://fmfm.tingyou.fm/");
+  initialize(context2, "https://tingyoufm.com/listening-api/", "https://tingyoufm.com/");
 }
 async function searchPage(query, page) {
   const result = await jsonUrl(ty + "/tingyou-app/search?keyword=" + encodeURIComponent(query) + "&page=" + page);
@@ -346,7 +347,7 @@ async function localTracks(id, refresh = false) {
 }
 async function getDetail(request) {
   const id = album(request.id);
-  let catalogUrl = "https://fmfm.tingyou.fm/listening-api/chapters/" + id;
+  let catalogUrl = "https://tingyoufm.com/listening-api/chapters/" + id;
   let data;
   try {
     data = await json("album/" + id);
@@ -402,7 +403,7 @@ async function getContent(request) {
 }
 async function localAudioAvailable(url) {
   try {
-    const response = await ctx().http.fetch(url, { method: "HEAD", headers: { Referer: "https://fmfm.tingyou.fm/" }, signal: AbortSignal.timeout(8e3) });
+    const response = await ctx().http.fetch(url, { method: "HEAD", headers: { Referer: "https://tingyoufm.com/" }, signal: AbortSignal.timeout(8e3) });
     await response.body?.cancel();
     return response.ok || response.status === 405 || response.status === 501;
   } catch {

@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/xchina-photo",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "private": true,
   "description": "MgRead mixed xChina source for photo albums, fiction and videos.",
   "type": "module",
@@ -31,7 +31,7 @@
     "typescript": "5.9.3"
   },
   "mgread": {
-    "sourceUrl": "https://xchina001.ink/",
+    "sourceUrl": "https://xchina01.com/",
     "schemaVersion": 1,
     "id": "org.mgread.xchina-photo",
     "displayName": "小黄书",
