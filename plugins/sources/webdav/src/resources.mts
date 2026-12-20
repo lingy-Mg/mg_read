@@ -37,8 +37,8 @@ export class Resources {
     this.streams = 0;
   }
 
-  private sign(value: string) {
-    return createHmac('sha256', this.key).update(value).digest('base64url');
+  private sign(value: string, key: Buffer = this.key) {
+    return createHmac('sha256', key).update(value).digest('base64url');
   }
 
   image(dav: Dav, entry: Entry) {
@@ -46,15 +46,16 @@ export class Resources {
     if (!dav.settings.username) return dav.ctx.resource.proxy({
       kind: 'image', url, headers: {}, proxyMode: 'direct', resourceTransform: 'sniff-image-content-type-v1',
     });
+    // 书架可能在下次启动时复用已登记的封面，签名与连接一起恢复。媒体仅在本次会话内有效。
     return dav.ctx.resource.proxy({
-      kind: 'image', url, headers: {}, handler: 'dav-image', params: { proof: this.sign(url) },
+      kind: 'image', url, headers: {}, handler: 'dav-image', params: { proof: this.sign(url, dav.imageKey) },
     });
   }
 
   async readImage(dav: Dav, request: PluginResourceProxyRequest): Promise<PluginImageResourceResponse> {
     const url = request.url;
     if (request.handler !== 'dav-image' || typeof url !== 'string' ||
-        !url.startsWith(dav.settings.url) || !imageType(url) || request.params?.proof !== this.sign(url)) {
+        !url.startsWith(dav.settings.url) || !imageType(url) || request.params?.proof !== this.sign(url, dav.imageKey)) {
       throw new DavError('图片链接已失效，请刷新目录。');
     }
     const path = url.slice(dav.settings.url.length).split('/').map(decodeURIComponent).join('/');

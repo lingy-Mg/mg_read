@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import test from 'node:test';
 import {
@@ -11,6 +11,7 @@ import { buildPluginArtifact } from '../tools/mgread.mjs';
 import { fixture } from './server.mjs';
 
 const pluginId = 'org.mgread.webdav';
+const packageJson = await loadSourcePackage(new URL('../package.json', import.meta.url));
 const discover = (target = null, pageSize = 20) => plugin.discover({ target, pageSize, collectionId: null, cursor: null });
 const search = (query, pageSize = 20, cursor = null) => plugin.search({ query, pageSize, cursor });
 const links = result => result.document.components.flatMap(component =>
@@ -19,27 +20,26 @@ const link = (result, name) => links(result).find(link => link.title === name).t
 
 async function prepare(t, options = {}) {
   const server = await fixture(t, options);
-  const harness = await createSourceTestHarness({ plugin, pluginId, version: '1.0.0' });
+  const harness = await createSourceTestHarness({ plugin, pluginId, version: packageJson.version });
   const file = join(harness.context.dataDir, 'webdav.json');
   if (!options.empty) {
     await mkdir(harness.context.dataDir, { recursive: true });
     await writeFile(file, JSON.stringify(server.settings));
   }
   t.after(async () => { await plugin.activate(harness.context); await harness.cleanup(); });
-  return { ...harness, ...server, file };
+  return { ...harness, ...server, file, key: join(harness.context.dataDir, 'webdav.key') };
 }
 
 test('ships a reproducible single-file source with the four supported kinds', async () => {
-  const packageJson = await loadSourcePackage(new URL('../package.json', import.meta.url));
   assertStandardSourceContract({ plugin, packageJson, pluginId, optionalExports: ['getResource', 'searchSuggestions'] });
   assert.deepEqual(packageJson.mgread.contentKinds, ['novel', 'manga', 'audio', 'video']);
   const first = await buildPluginArtifact();
   assert.deepEqual(first.bytes, (await buildPluginArtifact()).bytes);
-  assert.equal(first.fileName, pluginId + '-1.0.0.mgplugin.js');
+  assert.equal(first.fileName, pluginId + '-' + packageJson.version + '.mgplugin.js');
 });
 
-test('connection form checks origin and credentials, restores an opted-in connection and clears it', async t => {
-  const { context, file, settings, requests, auth, logEvents } = await prepare(t, { empty: true });
+test('saves only verified credentials by default, restores after restart, and clears both local files', async t => {
+  const { context, file, key, settings, requests, auth, logEvents } = await prepare(t, { empty: true });
   let url;
   const webview = { async open() { return { async navigate(address) { url = address; }, async show() {} }; } };
   await plugin.activate({ ...context, webview });
@@ -57,23 +57,92 @@ test('connection form checks origin and credentials, restores an opted-in connec
   assert.equal(requests.length, 0);
   assert.match(await (await submit({ http: 'on', password: 'wrong' })).text(), /访问被拒绝/u);
   await assert.rejects(readFile(file), { code: 'ENOENT' });
-  assert.match(await (await submit({ http: 'on', remember: 'on' })).text(), /连接成功/u);
-  assert.equal(JSON.parse(await readFile(file, 'utf8')).username, settings.username);
+  assert.match(await (await submit({ http: 'on' })).text(), /连接成功/u);
+  const record = await readFile(file, 'utf8');
+  assert.equal(JSON.parse(record).version, 2);
+  assert.equal((await readFile(key)).length, 32);
+  assert.ok(!record.includes(settings.password) && !record.includes(auth) && !record.includes(settings.username));
   await plugin.activate({ ...context, webview });
   const root = await discover();
   assert.equal(collectDiscoveryContent(root).length, 3);
   await discover(link(await discover(link(root, '连接设置')), '编辑或断开连接'));
   const html = await (await fetch(url)).text();
+  assert.match(html, /留空会沿用/u);
+  assert.ok(!html.includes('special-'));
   const output = JSON.stringify([start, root, html, logEvents]);
   assert.ok(!output.includes(settings.password) && !output.includes(auth));
   assert.match(await (await submit({ action: 'clear' })).text(), /已清除本机连接/u);
   await assert.rejects(readFile(file), { code: 'ENOENT' });
+  await assert.rejects(readFile(key), { code: 'ENOENT' });
+  assert.deepEqual(await readdir(context.dataDir), []);
   assert.equal(collectDiscoveryContent(await discover()).length, 0);
-  await discover(link(start, '连接 WebDAV'));
-  assert.match(await (await submit({ http: 'on' })).text(), /连接成功/u);
-  assert.equal(collectDiscoveryContent(await discover()).length, 3);
   await plugin.activate(context);
   assert.equal(collectDiscoveryContent(await discover()).length, 0);
+});
+
+test('reuses a blank password only for the same account and root, and retains the old login on failure', async t => {
+  const { context, file, settings, requests, auth, changePassword } = await prepare(t);
+  const other = await fixture(t);
+  let url;
+  const webview = { async open() { return { async navigate(address) { url = address; }, async show() {} }; } };
+  await plugin.activate({ ...context, webview });
+  const edit = () => discover('configure');
+  const submit = async options => (await fetch(url, {
+    method: 'POST', headers: { origin: new URL(url).origin },
+    body: new URLSearchParams({ ...settings, action: 'connect', http: 'on', password: '', ...options }),
+  })).text();
+  await edit();
+  assert.match(await submit({ url: other.settings.url }), /重新输入密码/u);
+  assert.match(await submit({ url: settings.url + '/changed' }), /重新输入密码/u);
+  assert.match(await submit({ username: 'different' }), /重新输入密码/u);
+  assert.equal(other.requests.length + requests.length, 0);
+  const saved = await readFile(file);
+  assert.match(await submit({ password: 'wrong' }), /访问被拒绝/u);
+  assert.deepEqual(await readFile(file), saved);
+  assert.equal(collectDiscoveryContent(await discover()).length, 3);
+  assert.match(await submit({ url: settings.url + '/' }), /连接成功/u);
+  assert.equal(requests.at(-1).headers.authorization, auth);
+  await edit();
+  const fresh = '新 密码+123&:';
+  changePassword(fresh);
+  assert.match(await submit({ password: fresh }), /连接成功/u);
+  await plugin.activate(context);
+  assert.equal(collectDiscoveryContent(await discover()).length, 3);
+  assert.notEqual(requests.at(-1).headers.authorization, auth);
+});
+
+test('migrates 1.0.0 automatically, preserves private covers across restart and excludes credentials from request logs', async t => {
+  const { context, file, settings, auth, resourceRequests } = await prepare(t);
+  const logs = [];
+  const http = { fetch(url, init) {
+    logs.push(JSON.stringify({ url, init }));
+    return context.http.fetch(url, init);
+  } };
+  await plugin.activate({ ...context, http });
+  const items = collectDiscoveryContent(await discover());
+  assert.equal(items.length, 3);
+  const record = await readFile(file, 'utf8');
+  assert.equal(JSON.parse(record).version, 2);
+  assert.ok(!record.includes(settings.password));
+  const cover = resourceRequests.find(entry => entry.kind === 'image');
+  await plugin.activate({ ...context, http });
+  assert.equal((await plugin.getResource(cover)).mimeType, 'image/png');
+  assert.deepEqual(collectDiscoveryContent(await discover()).map(item => item.id), items.map(item => item.id));
+  assert.ok(logs.length >= 3);
+  assert.ok(logs.every(line => !line.includes(auth) && !line.includes(settings.password) && !line.toLowerCase().includes('authorization')));
+});
+
+test('refuses damaged saved credentials without sending a request or overwriting the record', async t => {
+  const { context, file, requests } = await prepare(t);
+  await discover();
+  const record = JSON.parse(await readFile(file, 'utf8'));
+  record.tag = (record.tag[0] === 'A' ? 'B' : 'A') + record.tag.slice(1);
+  await writeFile(file, JSON.stringify(record));
+  await plugin.activate(context);
+  const before = requests.length;
+  assert.match((await discover()).document.components[0].text, /无法读取已保存/u);
+  assert.equal(requests.length, before);
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), record);
 });
 
 test('handles DAV href variants, natural ordering, folder pages, file continuations and recursive search', async t => {
@@ -116,12 +185,14 @@ test('keeps large folder listings navigable beyond the first category group', as
   assert.equal(collectDiscoveryContent(await discover(link(last, '目录67')))[0].title, '书');
   assert.equal(link(await discover(link(last, '上一页文件夹')), '目录30'), link(middle, '目录30'));
   const start = requests.length;
-  let result = await search('最后一本');
-  assert.ok(result.nextCursor);
-  for (let step = 0; result.nextCursor && step < 5; step++) result = await search('最后一本', 20, result.nextCursor);
+  const result = await search('最后一本');
   assert.deepEqual(result.items.map(item => item.title), ['最后一本']);
   assert.equal(result.nextCursor, null);
-  assert.ok(requests.slice(start).filter(r => r.path === '/dav/目录/').length <= 3);
+  assert.equal(requests.slice(start).filter(r => r.path === '/dav/目录/').length, 1);
+  const partial = await search('书', 100);
+  assert.ok(partial.items.length > 0 && partial.nextCursor);
+  const next = await search('书', 100, partial.nextCursor);
+  assert.ok(next.items.length > 0 && next.items.every(item => !partial.items.some(entry => entry.id === item.id)));
 });
 
 test('refreshes edited UTF-16 text and rejects an HTML response masquerading as a book', async t => {

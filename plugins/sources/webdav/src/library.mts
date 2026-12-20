@@ -80,12 +80,17 @@ export async function find(dav: Dav, query: string, cursor: string | null, pageS
   checkPath(path);
   // 只在单次搜索内保留未访问的兄弟目录，避免每访问一个子目录就重新请求父目录。
   const pending = new Map<string, string[]>();
-  let budget = 24;
+  // 发现页只展示首次搜索响应。没有匹配时继续找下一批，避免固定目录数截断成空页。
+  // 对很慢或循环的目录仍限制单次遍历时间，全局搜索可用返回的游标继续。
+  const stopAt = Date.now() + 8_000;
+  let scanned = 0;
   while (true) {
     let folders = pending.get(path);
     if (!folders) {
-      if (budget === 0) return { items, nextCursor: token('search', scope, path, after) };
-      budget--;
+      if (Date.now() >= stopAt || (scanned >= 24 && items.length > 0)) {
+        return { items, nextCursor: token('search', scope, path, after) };
+      }
+      scanned++;
       const listing = await directory(dav, path).catch(error => {
         if (!path || !(error instanceof DirectoryUnavailable)) throw error;
         return { items: [], folders: [] };

@@ -2,7 +2,7 @@
  * 只读 WebDAV。内部路径逐段解码，发出请求时从配置的根地址重建，
  * 绝不直接请求 multistatus 中的 href 或使用其中的凭据。
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import type { MgReadPluginContext } from '@mgread/source-api';
 import { SaxesParser } from 'saxes';
 import { contentLimits } from './content-limits.js';
@@ -17,6 +17,14 @@ export const parent = (path: string) => path.slice(0, Math.max(0, path.lastIndex
 export const basename = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 const collator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
 const properties = '<?xml version="1.0" encoding="utf-8"?><propfind xmlns="DAV:"><prop><resourcetype/><getlastmodified/></prop></propfind>';
+
+// 宿主调试日志会序列化请求参数。Bun 默认会把 Headers 的值一起输出，
+// 只允许非敏感字段进入 JSON，HTTP 传输仍使用原始 Headers。
+class DavHeaders extends Headers {
+  toJSON() {
+    return { depth: this.get('depth'), 'content-type': this.get('content-type') };
+  }
+}
 
 function validSegment(value: string) {
   return value !== '' && value !== '.' && value !== '..' && !/[/\\\x00-\x1f\x7f]/u.test(value);
@@ -54,7 +62,7 @@ export function normalize(input: Settings): Settings {
 }
 
 function childName(base: URL, root: string[], href: string) {
-  if (!href || /[?#\\\x00-\x1f]/u.test(href) || /(^|\/)(?:\.|%2e){1,2}(?:\/|$)/iu.test(href)) return;
+  if (!href || /[?#\\\x00-\x1f]/u.test(href) || /(^|\/)(?:\.|%2e){2}(?:\/|$)/iu.test(href)) return;
   try {
     const url = new URL(href, base);
     if (url.origin !== base.origin || url.username || url.password) return;
@@ -159,7 +167,7 @@ async function readBytes(response: Response, limit: number) {
 export class Dav {
   readonly scope: string;
   private readonly lifetime = new AbortController();
-  constructor(readonly ctx: MgReadPluginContext, readonly settings: Settings) {
+  constructor(readonly ctx: MgReadPluginContext, readonly settings: Settings, readonly imageKey: Buffer = randomBytes(32)) {
     // 同路径不同账号/服务互不复用书架身份，更新授权码不改变身份。
     this.scope = digest(JSON.stringify([settings.url, settings.username]));
   }
@@ -176,7 +184,7 @@ export class Dav {
 
   headers() {
     const { username, password } = this.settings;
-    const headers = new Headers();
+    const headers = new DavHeaders();
     if (username) headers.set('Authorization', 'Basic ' + Buffer.from(username + ':' + password).toString('base64'));
     return headers;
   }

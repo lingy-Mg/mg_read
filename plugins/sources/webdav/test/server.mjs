@@ -35,7 +35,7 @@ function list(base, prefix, files) {
     if (listed.has(name)) continue;
     listed.add(name);
     const href = encodeURIComponent(name).replaceAll('%26', '&') + (part === undefined ? '' : '/');
-    result.push(response(listed.size % 2 ? new URL(href, base).href : href, part !== undefined));
+    result.push(response(listed.size % 2 ? new URL(href, base).href : './' + href, part !== undefined));
   }
   if (!prefix) {
     for (const bad of ['../越界.txt', '/dav/other/out.txt', '%2e%2e/越界.txt', 'x%2Fy.txt', 'a%5Cb.txt', 'x%00.txt',
@@ -50,7 +50,8 @@ export async function fixture(t, { anonymous = false, files = defaultFiles, deni
   const requests = [];
   const username = anonymous ? '' : 'reader';
   const password = anonymous ? '' : 'special-密码:&+';
-  const auth = 'Basic ' + Buffer.from(username + ':' + password).toString('base64');
+  const basic = value => 'Basic ' + Buffer.from(username + ':' + value).toString('base64');
+  let auth = basic(password);
   const server = createServer(async (request, res) => {
     const url = new URL(request.url, 'http://' + request.headers.host);
     const path = decodeURIComponent(url.pathname);
@@ -85,5 +86,8 @@ export async function fixture(t, { anonymous = false, files = defaultFiles, deni
   await once(server, 'listening');
   t.after(() => { server.close(); server.closeAllConnections(); });
   const origin = 'http://127.0.0.1:' + server.address().port;
-  return { origin, requests, auth, settings: { url: origin + '/dav/目录', username, password } };
+  return {
+    origin, requests, auth, settings: { url: origin + '/dav/目录', username, password },
+    changePassword(value) { auth = basic(value); },
+  };
 }

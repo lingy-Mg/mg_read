@@ -1939,7 +1939,7 @@ var require_saxes = __commonJS({
 
 // src/dav.mts
 var import_saxes = __toESM(require_saxes(), 1);
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 // src/content-limits.ts
 var contentLimits = Object.freeze({
@@ -1999,6 +1999,11 @@ var parent = (path) => path.slice(0, Math.max(0, path.lastIndexOf("/")));
 var basename = (path) => path.slice(path.lastIndexOf("/") + 1);
 var collator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
 var properties = '<?xml version="1.0" encoding="utf-8"?><propfind xmlns="DAV:"><prop><resourcetype/><getlastmodified/></prop></propfind>';
+var DavHeaders = class extends Headers {
+  toJSON() {
+    return { depth: this.get("depth"), "content-type": this.get("content-type") };
+  }
+};
 function validSegment(value) {
   return value !== "" && value !== "." && value !== ".." && !/[/\\\x00-\x1f\x7f]/u.test(value);
 }
@@ -2030,7 +2035,7 @@ function normalize(input) {
   return { url: root.href, username, password };
 }
 function childName(base, root, href) {
-  if (!href || /[?#\\\x00-\x1f]/u.test(href) || /(^|\/)(?:\.|%2e){1,2}(?:\/|$)/iu.test(href)) return;
+  if (!href || /[?#\\\x00-\x1f]/u.test(href) || /(^|\/)(?:\.|%2e){2}(?:\/|$)/iu.test(href)) return;
   try {
     const url = new URL(href, base);
     if (url.origin !== base.origin || url.username || url.password) return;
@@ -2137,13 +2142,15 @@ async function readBytes(response, limit) {
   }
 }
 var Dav = class {
-  constructor(ctx2, settings) {
+  constructor(ctx2, settings, imageKey = randomBytes(32)) {
     this.ctx = ctx2;
     this.settings = settings;
+    this.imageKey = imageKey;
     this.scope = digest(JSON.stringify([settings.url, settings.username]));
   }
   ctx;
   settings;
+  imageKey;
   scope;
   lifetime = new AbortController();
   disconnect() {
@@ -2156,7 +2163,7 @@ var Dav = class {
   }
   headers() {
     const { username, password } = this.settings;
-    const headers = new Headers();
+    const headers = new DavHeaders();
     if (username) headers.set("Authorization", "Basic " + Buffer.from(username + ":" + password).toString("base64"));
     return headers;
   }
@@ -2287,12 +2294,15 @@ async function find(dav, query, cursor, pageSize) {
   let [path = "", after = ""] = cursor === null ? [] : unpack(cursor, "search", scope, 2);
   checkPath(path);
   const pending = /* @__PURE__ */ new Map();
-  let budget = 24;
+  const stopAt = Date.now() + 8e3;
+  let scanned = 0;
   while (true) {
     let folders = pending.get(path);
     if (!folders) {
-      if (budget === 0) return { items, nextCursor: token("search", scope, path, after) };
-      budget--;
+      if (Date.now() >= stopAt || scanned >= 24 && items.length > 0) {
+        return { items, nextCursor: token("search", scope, path, after) };
+      }
+      scanned++;
       const listing = await directory(dav, path).catch((error) => {
         if (!path || !(error instanceof DirectoryUnavailable)) throw error;
         return { items: [], folders: [] };
@@ -2390,7 +2400,7 @@ var Books = class {
 };
 
 // src/resources.mts
-import { createHmac, randomBytes } from "node:crypto";
+import { createHmac, randomBytes as randomBytes2 } from "node:crypto";
 import { once } from "node:events";
 import { createServer, get as httpGet } from "node:http";
 import { get as httpsGet } from "node:https";
@@ -2403,21 +2413,21 @@ function mime(bytes) {
   throw new DavError("服务器没有返回可读取的图片。");
 }
 var Resources = class {
-  key = randomBytes(32);
+  key = randomBytes2(32);
   mediaServer;
   origin;
   idle;
   streams = 0;
   close() {
-    this.key = randomBytes(32);
+    this.key = randomBytes2(32);
     clearTimeout(this.idle);
     this.mediaServer?.close();
     this.mediaServer?.closeAllConnections();
     this.mediaServer = this.origin = void 0;
     this.streams = 0;
   }
-  sign(value) {
-    return createHmac("sha256", this.key).update(value).digest("base64url");
+  sign(value, key = this.key) {
+    return createHmac("sha256", key).update(value).digest("base64url");
   }
   image(dav, entry) {
     const url = dav.url(entry.path);
@@ -2433,12 +2443,12 @@ var Resources = class {
       url,
       headers: {},
       handler: "dav-image",
-      params: { proof: this.sign(url) }
+      params: { proof: this.sign(url, dav.imageKey) }
     });
   }
   async readImage(dav, request) {
     const url = request.url;
-    if (request.handler !== "dav-image" || typeof url !== "string" || !url.startsWith(dav.settings.url) || !imageType(url) || request.params?.proof !== this.sign(url)) {
+    if (request.handler !== "dav-image" || typeof url !== "string" || !url.startsWith(dav.settings.url) || !imageType(url) || request.params?.proof !== this.sign(url, dav.imageKey)) {
       throw new DavError("图片链接已失效，请刷新目录。");
     }
     const path = url.slice(dav.settings.url.length).split("/").map(decodeURIComponent).join("/");
@@ -2534,11 +2544,88 @@ var Resources = class {
 };
 
 // src/setup.mts
-import { randomBytes as randomBytes2 } from "node:crypto";
+import { randomBytes as randomBytes4 } from "node:crypto";
 import { once as once2 } from "node:events";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { createServer as createServer2 } from "node:http";
+
+// src/storage.mts
+import { createCipheriv, createDecipheriv, randomBytes as randomBytes3 } from "node:crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+var invalid = () => new DavError("无法读取已保存的 WebDAV 连接，请重新填写或清除本机连接。");
+function decode(value, length) {
+  if (typeof value !== "string" || !value) throw invalid();
+  const bytes = Buffer.from(value, "base64url");
+  if (bytes.toString("base64url") !== value || length !== void 0 && bytes.length !== length) throw invalid();
+  return bytes;
+}
+var ConnectionStore = class {
+  constructor(ctx2) {
+    this.ctx = ctx2;
+    this.file = join(ctx2.dataDir, "webdav.json");
+    this.keyFile = join(ctx2.dataDir, "webdav.key");
+  }
+  ctx;
+  file;
+  keyFile;
+  async key(create) {
+    if (create) {
+      try {
+        await writeFile(this.keyFile, randomBytes3(32), { flag: "wx", mode: 384 });
+      } catch (error) {
+        if (error.code !== "EEXIST") throw error;
+      }
+    }
+    const key = await readFile(this.keyFile);
+    if (key.length !== 32) throw invalid();
+    return key;
+  }
+  async load() {
+    const text = await readFile(this.file, "utf8").catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+      return void 0;
+    });
+    if (text === void 0) return;
+    const stored = JSON.parse(text);
+    if (stored.version === void 0 && typeof stored.password === "string") {
+      const dav = new Dav(this.ctx, normalize(stored));
+      await this.save(dav);
+      return dav;
+    }
+    if (stored.version !== 2) throw invalid();
+    const decipher = createDecipheriv("aes-256-gcm", await this.key(false), decode(stored.iv, 12));
+    decipher.setAuthTag(decode(stored.tag, 16));
+    const bytes = Buffer.concat([decipher.update(decode(stored.data)), decipher.final()]);
+    const { settings, imageKey } = JSON.parse(bytes.toString("utf8"));
+    return new Dav(this.ctx, normalize(settings), decode(imageKey, 32));
+  }
+  async save(dav) {
+    await mkdir(this.ctx.dataDir, { recursive: true, mode: 448 });
+    const iv = randomBytes3(12);
+    const cipher = createCipheriv("aes-256-gcm", await this.key(true), iv);
+    const payload = JSON.stringify({ settings: dav.settings, imageKey: dav.imageKey.toString("base64url") });
+    const data = Buffer.concat([cipher.update(payload, "utf8"), cipher.final()]);
+    const record = JSON.stringify({
+      version: 2,
+      iv: iv.toString("base64url"),
+      tag: cipher.getAuthTag().toString("base64url"),
+      data: data.toString("base64url")
+    });
+    const temp = this.file + "." + randomBytes3(12).toString("hex");
+    try {
+      await writeFile(temp, record, { flag: "wx", mode: 384 });
+      await rename(temp, this.file);
+    } finally {
+      await rm(temp, { force: true });
+    }
+  }
+  async clear() {
+    await rm(this.file, { force: true });
+    await rm(this.keyFile, { force: true });
+  }
+};
+
+// src/setup.mts
 function escape(value) {
   return value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
@@ -2552,8 +2639,8 @@ function html(response, body) {
   });
   response.end('<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>WebDAV 连接</title><style>html{color-scheme:light dark;font:16px/1.55 system-ui;accent-color:#13776c}body{max-width:28rem;margin:5vh auto;padding:0 1.25rem}h1{font-size:1.45rem}p{font-size:.9rem;opacity:.85}label{display:block;margin:.9rem 0}input:not([type=checkbox]),button{box-sizing:border-box;width:100%;padding:.7rem;margin-top:.25rem;font:inherit;border-radius:.55rem;border:1px solid #8888}button{border:0;background:#106c61;color:white;cursor:pointer}button[value=clear]{background:transparent;color:inherit;border:1px solid #8888}strong{color:light-dark(#af3029,#ff9993)}</style><main>' + body + "</main></html>");
 }
-function form(settings, message2 = "") {
-  return "<h1>连接 WebDAV</h1><p>填写要浏览的目录地址。仅列出目录和读取文件，匿名访问可留空账号和密码。</p>" + (message2 ? '<strong role="alert">' + escape(message2) + "</strong>" : "") + '<form method="post" autocomplete="off"><label>WebDAV 目录地址<input type="url" name="url" required placeholder="https://nas.example.com/dav/书库/" value="' + escape(settings?.url ?? "") + '"></label><label>用户名<input name="username" autocapitalize="none" value="' + escape(settings?.username ?? "") + '"></label><label>密码或应用专用密码<input type="password" name="password" autocomplete="new-password"></label><label><input type="checkbox" name="remember"> 在此设备记住连接</label><p>勾选后，连接信息和密码会明文保存在本机数据源目录中。建议使用只读账号和应用专用密码。</p><label><input type="checkbox" name="http"> 允许在可信网络中使用 HTTP 明文传输账号和密码</label><button name="action" value="connect">测试并连接</button>' + (settings ? '<button formnovalidate name="action" value="clear">断开并清除本机连接</button>' : "") + "</form>";
+function form(settings, canClear, hasPassword, message2 = "") {
+  return "<h1>连接 WebDAV</h1><p>填写要浏览的目录地址。仅列出目录和读取文件，匿名访问可留空账号和密码。</p>" + (message2 ? '<strong role="alert">' + escape(message2) + "</strong>" : "") + '<form method="post" autocomplete="off"><label>WebDAV 目录地址<input type="url" name="url" required placeholder="https://nas.example.com/dav/书库/" value="' + escape(settings?.url ?? "") + '"></label><label>用户名<input name="username" autocapitalize="none" value="' + escape(settings?.username ?? "") + '"></label><label>密码或应用专用密码<input type="password" name="password" autocomplete="new-password"></label>' + (hasPassword ? "<p>地址和用户名不变时，密码留空会沿用已保存的密码。</p>" : "") + '<p>连接成功后，地址、账号和密码会自动保存到本机，下次打开时自动登录。建议使用只读账号和应用专用密码。</p><label><input type="checkbox" name="http"> 允许在可信网络中使用 HTTP 明文传输账号和密码</label><button name="action" value="connect">测试并保存</button>' + (canClear ? '<button formnovalidate name="action" value="clear">断开并清除本机连接</button>' : "") + "</form>";
 }
 async function readForm(request) {
   const chunks = [];
@@ -2569,54 +2656,54 @@ var Connection = class {
   constructor(ctx2, onChange) {
     this.ctx = ctx2;
     this.onChange = onChange;
-    this.file = join(ctx2.dataDir, "webdav.json");
+    this.store = new ConnectionStore(ctx2);
   }
   ctx;
   onChange;
-  file;
+  store;
   current;
   closeForm;
+  unreadable = false;
   get() {
-    return this.current ??= readFile(this.file, "utf8").then((value) => new Dav(this.ctx, normalize(JSON.parse(value)))).catch((error) => {
-      if (error.code !== "ENOENT") this.ctx.log.warn("webdav_settings_unreadable");
+    return this.current ??= this.store.load().catch(() => {
+      this.unreadable = true;
+      this.ctx.log.warn("webdav_settings_unreadable");
       return void 0;
     });
   }
-  async replace(dav, remember) {
-    if (dav && remember) {
-      await mkdir(this.ctx.dataDir, { recursive: true, mode: 448 });
-      const temp = this.file + "." + randomBytes2(12).toString("hex");
-      try {
-        await writeFile(temp, JSON.stringify(dav.settings), { flag: "wx", mode: 384 });
-        await rename(temp, this.file);
-      } finally {
-        await rm(temp, { force: true });
-      }
-    } else {
-      await rm(this.file, { force: true });
-    }
-    (await this.get())?.disconnect();
+  async replace(dav) {
+    const old = await this.get();
+    if (dav) await this.store.save(dav);
+    else await this.store.clear();
+    old?.disconnect();
     this.onChange();
+    this.unreadable = false;
     this.current = Promise.resolve(dav);
   }
   close() {
     this.closeForm?.();
+    void this.current?.then((dav) => dav?.disconnect());
   }
   async configure() {
-    const saved = (await this.get())?.settings;
-    this.close();
-    const path = "/" + randomBytes2(24).toString("base64url");
+    const active = await this.get();
+    const saved = active?.settings;
+    this.closeForm?.();
+    const canClear = !!saved || this.unreadable;
+    const path = "/" + randomBytes4(24).toString("base64url");
     let host = "", busy = false, closed = false;
     const server = createServer2({ requestTimeout: 15e3 }, async (request, response) => {
       if (closed || request.headers.host !== host || request.url !== path) return response.writeHead(404).end();
-      if (request.method === "GET") return html(response, form(saved));
+      if (request.method === "GET") return html(response, form(saved, canClear, !!saved?.password));
       if (request.method !== "POST" || request.headers.origin !== "http://" + host || !/^application\/x-www-form-urlencoded\b/iu.test(request.headers["content-type"] ?? "")) return response.writeHead(403).end();
       if (busy) return response.writeHead(409).end();
       busy = true;
       let candidate = saved;
       try {
         const fields = await readForm(request);
-        const clear = fields.get("action") === "clear";
+        if (closed) return response.writeHead(410).end();
+        const action = fields.get("action") ?? "connect";
+        const clear = action === "clear";
+        if (!clear && action !== "connect") return response.writeHead(400).end();
         let next;
         if (!clear) {
           candidate = normalize({
@@ -2624,18 +2711,25 @@ var Connection = class {
             username: fields.get("username") ?? "",
             password: fields.get("password") ?? ""
           });
+          if (!candidate.password && candidate.username && saved?.password) {
+            if (candidate.url !== saved.url || candidate.username !== saved.username) {
+              throw new DavError("目录地址或用户名已变更，请重新输入密码。");
+            }
+            candidate.password = saved.password;
+          }
           if (candidate.username && candidate.url.startsWith("http:") && !fields.has("http")) {
             throw new DavError("请改用 HTTPS，或确认允许在可信网络中使用 HTTP。");
           }
-          next = new Dav(this.ctx, candidate);
+          const sameLogin = candidate.url === saved?.url && candidate.username === saved.username && candidate.password === saved.password;
+          next = new Dav(this.ctx, candidate, sameLogin ? active?.imageKey : void 0);
           await next.list("");
         }
         if (closed) return response.writeHead(410).end();
-        await this.replace(next, fields.has("remember"));
-        html(response, "<h1>" + (clear ? "已清除本机连接" : "连接成功") + "</h1><p>请关闭此窗口，返回发现页后点击「打开书库」。</p>");
+        await this.replace(next);
+        html(response, "<h1>" + (clear ? "已清除本机连接" : "连接成功，已保存到本机") + "</h1><p>请关闭此窗口，返回发现页后点击「打开书库」。</p>");
         close();
       } catch (error) {
-        html(response, form(candidate, error instanceof DavError ? error.message : "未能保存连接，请重试。"));
+        html(response, form(candidate, canClear, !!saved?.password, error instanceof DavError ? error.message : "未能更新本机连接，请检查存储权限后重试。"));
       } finally {
         busy = false;
       }
@@ -2782,7 +2876,7 @@ async function discover(request) {
     return document(message("请在连接窗口中测试并保存。完成后关闭窗口，点击「打开书库」。"), actions(open, connect));
   }
   const dav = await connection.get();
-  if (!dav) return document(message("连接自己的 WebDAV 目录，阅读文本和图片，播放音频和视频。"), actions(connect));
+  if (!dav) return document(message(connection.unreadable ? "无法读取已保存的连接，请重新填写或清除本机连接。" : "连接自己的 WebDAV 目录，阅读文本和图片，播放音频和视频。"), actions(connect));
   if (request.target === "manage") {
     return document(
       message("重新连接可切换目录或账号。也可在连接窗口中断开连接并清除保存的信息。"),

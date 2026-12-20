@@ -123,7 +123,9 @@ export async function discover(request: DiscoverRequest) {
     return document(message('请在连接窗口中测试并保存。完成后关闭窗口，点击「打开书库」。'), actions(open, connect));
   }
   const dav = await connection.get();
-  if (!dav) return document(message('连接自己的 WebDAV 目录，阅读文本和图片，播放音频和视频。'), actions(connect));
+  if (!dav) return document(message(connection.unreadable
+    ? '无法读取已保存的连接，请重新填写或清除本机连接。'
+    : '连接自己的 WebDAV 目录，阅读文本和图片，播放音频和视频。'), actions(connect));
   if (request.target === 'manage') {
     return document(message('重新连接可切换目录或账号。也可在连接窗口中断开连接并清除保存的信息。'),
       actions(category('编辑或断开连接', 'configure', 'globe'), open));
