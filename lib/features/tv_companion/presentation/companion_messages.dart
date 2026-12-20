@@ -46,5 +46,5 @@ String companionErrorText(String? code) => switch (code) {
   'local_content_unsupported' => '本地内容需要先在 TV 导入；本入口只发送可由 TV 独立解析的视频来源。',
   'deadline_expired' || 'execution_timeout' => '操作已超时并失效，请查看 TV 当前状态后重试。',
   'navigation_unavailable' => '当前页面不允许远端导航，请在 TV 本地操作。',
-  _ => '操作未完成，请检查 TV 上的提示后重试。错误：$code',
+  _ => '操作未完成，请检查 TV 上的提示后重试。',
 };

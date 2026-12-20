@@ -139,49 +139,78 @@ class _NovelPreloadChapterCountCardState extends State<_NovelPreloadChapterCount
       ),
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.regular),
-        child: Row(
-          children: <Widget>[
-            Icon(Icons.auto_stories_outlined, color: tokens.accent),
-            const SizedBox(width: AppSpacing.regular),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text('阅读预加载章节数量', style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 2),
-                  Text(
-                    _value == 0 ? '已关闭，翻到下一章时再加载' : '小说与漫画提前加载当前章节之后的 $_value 章',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.mutedText),
+        child: LayoutBuilder(
+          builder: (context, space) {
+            final heading = Row(
+              children: [
+                Icon(Icons.auto_stories_outlined, color: tokens.accent),
+                const SizedBox(width: AppSpacing.regular),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text('阅读预加载章节数量', style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 2),
+                      Text(
+                        _value == 0 ? '已关闭，翻到下一章时再加载' : '小说与漫画提前加载当前章节之后的 $_value 章',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.mutedText),
+                      ),
+                    ],
                   ),
+                ),
+              ],
+            );
+            final stepper = Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                MotionIconButtonSurface(
+                  child: IconButton(
+                    key: const Key('novel-preload-count-decrease'),
+                    tooltip: '减少预加载章节',
+                    onPressed: _value > 0 ? () => _change(_value - 1) : null,
+                    icon: const Icon(Icons.remove_circle_outline_rounded),
+                  ),
+                ),
+                Semantics(
+                  label: '当前预加载章节数量',
+                  value: '$_value 章',
+                  liveRegion: true,
+                  child: SizedBox(
+                    width: 42,
+                    child: Text(
+                      _value == 0 ? '关闭' : '$_value 章',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                  ),
+                ),
+                MotionIconButtonSurface(
+                  child: IconButton(
+                    key: const Key('novel-preload-count-increase'),
+                    tooltip: '增加预加载章节',
+                    onPressed: _value < 5 ? () => _change(_value + 1) : null,
+                    icon: const Icon(Icons.add_circle_outline_rounded),
+                  ),
+                ),
+              ],
+            );
+            if (space.maxWidth < 370) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  heading,
+                  const SizedBox(height: AppSpacing.compact),
+                  Align(alignment: Alignment.centerRight, child: stepper),
                 ],
-              ),
-            ),
-            MotionIconButtonSurface(
-              child: IconButton(
-                key: const Key('novel-preload-count-decrease'),
-                tooltip: '减少预加载章节',
-                onPressed: _value > 0 ? () => _change(_value - 1) : null,
-                icon: const Icon(Icons.remove_circle_outline_rounded),
-              ),
-            ),
-            Semantics(
-              label: '当前预加载章节数量',
-              value: '$_value 章',
-              liveRegion: true,
-              child: SizedBox(
-                width: 42,
-                child: Text(_value == 0 ? '关闭' : '$_value 章', textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleSmall),
-              ),
-            ),
-            MotionIconButtonSurface(
-              child: IconButton(
-                key: const Key('novel-preload-count-increase'),
-                tooltip: '增加预加载章节',
-                onPressed: _value < 5 ? () => _change(_value + 1) : null,
-                icon: const Icon(Icons.add_circle_outline_rounded),
-              ),
-            ),
-          ],
+              );
+            }
+            return Row(
+              children: [
+                Expanded(child: heading),
+                stepper,
+              ],
+            );
+          },
         ),
       ),
     );

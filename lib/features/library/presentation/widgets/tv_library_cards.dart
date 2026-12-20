@@ -9,14 +9,16 @@ import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 import 'library_book_cover.dart';
 
 class TvLibraryCover extends StatelessWidget {
-  const TvLibraryCover({required this.entry, required this.width, required this.height, super.key});
+  const TvLibraryCover({required this.entry, required this.width, required this.height, this.showPlaceholderLabels = true, super.key});
   final TvLibraryEntry entry;
   final double width;
   final double height;
+  final bool showPlaceholderLabels;
 
   @override
   Widget build(BuildContext context) => LibraryBookCover(
     title: entry.book.title,
+    showPlaceholderLabels: showPlaceholderLabels,
     variant: entry.book.coverVariant,
     width: width,
     height: height,
@@ -50,7 +52,7 @@ class TvLibraryHero extends StatelessWidget {
                 Positioned.fill(
                   child: Align(
                     alignment: Alignment.centerRight,
-                    child: TvLibraryCover(entry: entry, width: constraints.maxWidth * .62, height: 340),
+                    child: TvLibraryCover(entry: entry, width: constraints.maxWidth * .62, height: 340, showPlaceholderLabels: false),
                   ),
                 ),
               Positioned.fill(

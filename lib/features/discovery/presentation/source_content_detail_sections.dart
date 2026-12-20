@@ -219,13 +219,14 @@ class _DetailStats extends StatelessWidget {
     final ratingCount = _attributeValue(content.attributes, 'ratingCount');
     final heat = _attributeValue(content.attributes, 'heat');
     final favorites = _attributeValue(content.attributes, 'favorites');
+    final narrow = MediaQuery.sizeOf(context).width < 390;
     final firstLabel = rating != null
-        ? '${ratingCount == null ? '' : _formatStatValue(ratingCount)}人评分'
-        : heat == null
-        ? '热度'
-        : favorites == null
-        ? '热度'
-        : '热度 · 收藏 ${_formatStatValue(favorites)}';
+        ? ratingCount == null
+              ? '评分'
+              : '${_formatStatValue(ratingCount)}人${narrow ? '' : '评分'}'
+        : heat != null && favorites != null
+        ? '收藏 ${_formatStatValue(favorites)}'
+        : '热度';
     final firstValue = rating != null
         ? _formatStatValue(rating)
         : heat == null
@@ -234,8 +235,17 @@ class _DetailStats extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          _Stat(value: firstValue, label: firstLabel, suffix: rating == null ? null : '★★★★★'),
+          _Stat(
+            value: firstValue,
+            label: firstLabel,
+            icon: rating != null
+                ? Icons.star_rounded
+                : heat != null && favorites != null
+                ? Icons.local_fire_department_rounded
+                : null,
+          ),
           _Stat(value: _wordCount(content.wordCount), label: _wordCountLabel(content.wordCount)),
           _Stat(value: _chapterCount(content.chapterCount), label: _statusLabel(content.status)),
         ],
@@ -247,37 +257,29 @@ class _DetailStats extends StatelessWidget {
 /// One labeled count used in the detail statistics row.
 
 class _Stat extends StatelessWidget {
-  const _Stat({required this.value, required this.label, this.suffix});
+  const _Stat({required this.value, required this.label, this.icon});
   final String value;
   final String label;
-  final String? suffix;
+  final IconData? icon;
   @override
   Widget build(BuildContext context) => Expanded(
     child: Column(
       children: <Widget>[
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: <Widget>[
-            Flexible(
-              child: Text(
-                value,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700, height: 1.2),
-              ),
-            ),
-            if (suffix != null)
-              Text(
-                suffix!,
-                maxLines: 1,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppThemeTokens.of(context).accent, letterSpacing: -1),
-              ),
-          ],
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(value, maxLines: 1, style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700, height: 1.2)),
+              if (icon != null) ...[const SizedBox(width: 2), Icon(icon, size: 14, color: AppThemeTokens.of(context).accent)],
+            ],
+          ),
         ),
         const SizedBox(height: 2),
         Text(
           label,
-          maxLines: 1,
+          textAlign: TextAlign.center,
+          maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppThemeTokens.of(context).mutedText),
         ),

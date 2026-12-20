@@ -66,6 +66,7 @@ import 'package:mg_read/features/reader/presentation/reader_destination_page.dar
 
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
+import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_tab_swipe_navigation.dart';
 
 part 'app_router.g.dart';
@@ -218,6 +219,7 @@ class LibraryRoute extends GoRouteData with $LibraryRoute {
           const PluginCenterRoute().push(context);
         },
         onImportLocalRequested: () => const LocalImportRoute().push(context),
+        onDiagnosticsRequested: () => const DiagnosticsRoute().push(context),
         onLocalDocumentRequested: (id) => LocalDocumentDetailRoute(itemId: id).push(context),
       ),
     );
@@ -697,11 +699,21 @@ class _UnknownRoutePage extends StatelessWidget {
   Widget build(BuildContext context) {
     return MotionScaffold(
       appBar: MotionAppBarSurface(child: AppBar(title: const Text('页面不存在'))),
-      body: const SafeArea(
+      body: SafeArea(
         child: Center(
-          child: Padding(
-            padding: EdgeInsets.all(24),
-            child: Text('请求的页面无法打开，请返回书架后重试。', textAlign: TextAlign.center),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text('请求的页面无法打开，请返回书架后重试。', textAlign: TextAlign.center),
+                const SizedBox(height: 16),
+                if (TvModeScope.isEnabled(context))
+                  TvFocusable(autofocus: true, onPressed: () => _returnToLibrary(context), child: Text(context.canPop() ? '返回上一页' : '返回书架'))
+                else
+                  FilledButton(onPressed: () => _returnToLibrary(context), child: Text(context.canPop() ? '返回上一页' : '返回书架')),
+              ],
+            ),
           ),
         ),
       ),
@@ -739,6 +751,7 @@ class LocalDocumentDetailRoute extends GoRouteData with $LocalDocumentDetailRout
   @override
   Widget build(BuildContext context, GoRouterState state) => LocalDocumentDetailPage(
     itemId: itemId,
+    onBackRequested: () => _returnToLibrary(context),
     onReaderRequested: (id) => ReaderRoute(bookId: id).push(context),
   );
 }

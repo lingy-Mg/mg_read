@@ -313,12 +313,15 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(find.byKey(const ValueKey<String>('source-detail-preview')), findsOneWidget);
+    expect(find.text('加载中'), findsWidgets);
+    expect(find.text('开始播放'), findsNothing);
     expect(find.text('通用封面内容'), findsWidgets);
 
     catalogGate.complete();
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey<String>('source-detail-loaded')), findsOneWidget);
+    expect(find.text('加载中'), findsNothing);
+    expect(find.text('开始播放'), findsOneWidget);
+    expect(find.text('通用封面内容'), findsWidgets);
   });
 
   testWidgets('deferred shelf detail is visible before the local seed completes', (tester) async {

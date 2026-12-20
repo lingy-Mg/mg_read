@@ -35,6 +35,21 @@ class _ProfileVideoSettingsState extends ConsumerState<ProfileVideoSettings> {
   String? _rendererError;
   String? _saveError;
   String? _notice;
+  String? _noticeFor;
+  final _noticeKey = GlobalKey();
+
+  void _saved(String id, String notice) {
+    if (!mounted) return;
+    setState(() {
+      _noticeFor = id;
+      _notice = notice;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _noticeFor != id) return;
+      final target = _noticeKey.currentContext;
+      if (target != null) Scrollable.ensureVisible(target, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+    });
+  }
 
   bool get _android => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
@@ -77,15 +92,14 @@ class _ProfileVideoSettingsState extends ConsumerState<ProfileVideoSettings> {
       }
       final flushed = await settings.flush();
       if (!flushed.persisted) throw StateError('Video settings were not persisted.');
-      if (mounted) {
-        setState(
-          () => _notice = adjustsOutput
-              ? '软件解码已同时切换为 GPU 输出。重新打开视频后生效。'
-              : adjustsDecoder
-              ? 'Surface 直连需要硬件解码，已同时切换为硬件优先。重新打开视频后生效。'
-              : '已保存，重新打开视频后生效。',
-        );
-      }
+      _saved(
+        decoder ? 'video-decoder' : 'video-output',
+        adjustsOutput
+            ? '软件解码已同时切换为 GPU 输出。重新打开视频后生效。'
+            : adjustsDecoder
+            ? 'Surface 直连需要硬件解码，已同时切换为硬件优先。重新打开视频后生效。'
+            : '已保存，重新打开视频后生效。',
+      );
     } on Object {
       if (mounted) setState(() => _saveError = '播放设置保存失败，请重试。');
     } finally {
@@ -122,7 +136,7 @@ class _ProfileVideoSettingsState extends ConsumerState<ProfileVideoSettings> {
       await settings.set(AppSettingKeys.videoAdFilterEnabled, enabled);
       final flushed = await settings.flush();
       if (!flushed.persisted) throw StateError('Video settings were not persisted.');
-      if (mounted) setState(() => _notice = '已保存，重新打开视频后生效。');
+      _saved('video-ad-filter', '已保存，重新打开视频后生效。');
     } on Object {
       if (mounted) setState(() => _saveError = '播放设置保存失败，请重试。');
     } finally {
@@ -214,11 +228,7 @@ class _ProfileVideoSettingsState extends ConsumerState<ProfileVideoSettings> {
             ),
           ],
         ],
-        if (_notice != null)
-          Padding(
-            padding: const EdgeInsets.only(top: AppSpacing.compact),
-            child: Text(_notice!),
-          ),
+
         if (_saveError != null)
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.compact),
@@ -286,6 +296,18 @@ class _ProfileVideoSettingsState extends ConsumerState<ProfileVideoSettings> {
                   ),
             ],
           ),
+          if (_notice != null && _noticeFor == id)
+            Semantics(
+              key: _noticeKey,
+              liveRegion: true,
+              child: Padding(
+                padding: const EdgeInsets.only(top: AppSpacing.compact),
+                child: Text(
+                  _notice!,
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.primary),
+                ),
+              ),
+            ),
         ],
       ),
     ),

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -42,6 +43,18 @@ void main() {
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/source_content_detail_compact_light.png'));
   });
 
+  for (final rating in [true, false]) {
+    testWidgets('320dp detail shows complete statistics with rating=$rating', (tester) async {
+      await _setViewport(tester, const Size(320, 568));
+      await tester.pumpWidget(_DetailGoldenHost(useReference: rating));
+      await tester.pumpAndSettle();
+      for (final label in rating ? ['9.7', '42.3万人'] : ['1.22万', '收藏 49']) {
+        final paragraph = tester.renderObject<RenderParagraph>(find.text(label));
+        expect(paragraph.didExceedMaxLines, isFalse, reason: label);
+        expect(tester.getRect(find.text(label)).width, greaterThan(0));
+      }
+    });
+  }
   testWidgets('formats numeric source stats without duplicating the word label', (WidgetTester tester) async {
     await _setViewport(tester, const Size(390, 900));
     await tester.pumpWidget(const _DetailGoldenHost());

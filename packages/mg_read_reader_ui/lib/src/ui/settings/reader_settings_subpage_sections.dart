@@ -410,7 +410,7 @@ extension _ReaderSettingsSubpageSections on _ReaderSettingsSheetState {
         onChanged: onChanged,
         activeThumbColor: palette.panel,
         activeTrackColor: palette.accent,
-        inactiveThumbColor: palette.panel,
+        inactiveThumbColor: Color.lerp(palette.panel, palette.text, .65),
         inactiveTrackColor: ReaderSettingsTokens.mutedControl(palette),
         trackOutlineColor: WidgetStatePropertyAll<Color?>(palette.divider),
         shape: RoundedRectangleBorder(

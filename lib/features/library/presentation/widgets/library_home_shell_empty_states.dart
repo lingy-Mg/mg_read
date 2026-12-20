@@ -100,6 +100,8 @@ class _FirstRunWelcomeCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final AppThemeTokens tokens = AppThemeTokens.of(context);
+    final short = MediaQuery.sizeOf(context).height < 600;
+    final manage = TextButton(key: const Key('first-run-manage-sources'), onPressed: onManageSources, child: const Text('管理数据源'));
     return Semantics(
       key: const Key('library-first-run-welcome'),
       container: true,
@@ -116,16 +118,21 @@ class _FirstRunWelcomeCard extends StatelessWidget {
           borderRadius: AppRadii.card,
           child: Column(
             children: <Widget>[
-              _FirstRunHero(tokens: tokens),
+              SizedBox(
+                width: double.infinity,
+                child: _FirstRunHero(tokens: tokens),
+              ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(AppSpacing.section, AppSpacing.comfortable, AppSpacing.section, AppSpacing.section),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text('三步开启阅读', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                    const SizedBox(height: AppSpacing.regular),
+                    if (!short) ...[
+                      Text('三步开启阅读', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                      const SizedBox(height: AppSpacing.regular),
+                    ],
                     const _FirstRunSteps(),
-                    const SizedBox(height: AppSpacing.section),
+                    const SizedBox(height: AppSpacing.regular),
                     SizedBox(
                       width: double.infinity,
                       child: FilledButton.icon(
@@ -135,15 +142,31 @@ class _FirstRunWelcomeCard extends StatelessWidget {
                         label: const Text('去发现好书'),
                       ),
                     ),
-                    if (onImportLocal != null)
-                      OutlinedButton.icon(
-                        onPressed: onImportLocal,
-                        icon: const Icon(Icons.file_open_outlined),
-                        label: const Text('导入 TXT / EPUB'),
-                      ),
-                    Center(
-                      child: TextButton(key: const Key('first-run-manage-sources'), onPressed: onManageSources, child: const Text('管理数据源')),
-                    ),
+                    const SizedBox(height: AppSpacing.compact),
+                    if (short && onImportLocal != null)
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(onPressed: onImportLocal, child: const Text('本地导入')),
+                          ),
+                          const SizedBox(width: AppSpacing.compact),
+                          Expanded(child: manage),
+                        ],
+                      )
+                    else ...[
+                      if (onImportLocal != null) ...[
+                        SizedBox(
+                          width: double.infinity,
+                          child: OutlinedButton.icon(
+                            onPressed: onImportLocal,
+                            icon: const Icon(Icons.file_open_outlined),
+                            label: const Text('导入 TXT / EPUB'),
+                          ),
+                        ),
+                        const SizedBox(height: AppSpacing.compact),
+                      ],
+                      SizedBox(width: double.infinity, child: manage),
+                    ],
                   ],
                 ),
               ),
@@ -163,8 +186,10 @@ class _FirstRunHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
+    final size = MediaQuery.sizeOf(context);
+    final compact = size.height < 680 || size.width < 360;
     return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 214),
+      constraints: BoxConstraints(minHeight: compact ? 104 : 192),
       child: Stack(
         fit: StackFit.passthrough,
         clipBehavior: Clip.hardEdge,
@@ -189,14 +214,16 @@ class _FirstRunHero extends StatelessWidget {
             ),
           ),
           Positioned(
-            right: -20,
-            bottom: -54,
-            width: 205,
-            height: 230,
+            right: compact ? -8 : -20,
+            bottom: compact ? -18 : -54,
+            width: compact ? 104 : 205,
+            height: compact ? 120 : 230,
             child: ExcludeSemantics(child: Image.asset('assets/illustrations/library_empty_updates.png', fit: BoxFit.contain)),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(AppSpacing.section, AppSpacing.section, 150, AppSpacing.section),
+            padding: compact
+                ? const EdgeInsets.fromLTRB(16, 10, 96, 10)
+                : const EdgeInsets.fromLTRB(AppSpacing.section, AppSpacing.section, 150, AppSpacing.section),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -215,10 +242,12 @@ class _FirstRunHero extends StatelessWidget {
                 const SizedBox(height: AppSpacing.regular),
                 Text(
                   '从一本书开始，\n发现更大的世界',
-                  style: theme.textTheme.titleLarge?.copyWith(fontSize: 23, height: 1.18, fontWeight: FontWeight.w700),
+                  style: theme.textTheme.titleLarge?.copyWith(fontSize: compact ? 18 : 23, height: 1.18, fontWeight: FontWeight.w700),
                 ),
-                const SizedBox(height: AppSpacing.compact),
-                Text('把喜欢的作品收进你的阅读空间', style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText, height: 1.35)),
+                if (!compact) ...[
+                  const SizedBox(height: AppSpacing.compact),
+                  Text('把喜欢的作品收进你的阅读空间', style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText, height: 1.35)),
+                ],
               ],
             ),
           ),
@@ -244,6 +273,7 @@ class _FirstRunSteps extends StatelessWidget {
       children: <Widget>[
         for (int index = 0; index < steps.length; index++) ...<Widget>[
           Expanded(
+            flex: 2,
             child: Column(
               children: <Widget>[
                 DecoratedBox(

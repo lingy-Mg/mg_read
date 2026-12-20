@@ -165,8 +165,10 @@ class _ThemePaletteCard extends StatelessWidget {
                     ],
                   );
                 }
-                final minWidth = MediaQuery.textScalerOf(context).scale(13) * 3 + AppSpacing.regular;
-                final count = ((constraints.maxWidth + AppSpacing.unit) / (minWidth + AppSpacing.unit)).floor().clamp(1, colors.length);
+
+                final minWidth = MediaQuery.textScalerOf(context).scale(12) * 3 + AppSpacing.unit * 2;
+                final capacity = ((constraints.maxWidth + AppSpacing.unit) / (minWidth + AppSpacing.unit)).floor().clamp(1, colors.length);
+                final count = (colors.length / (colors.length / capacity).ceil()).ceil();
                 final width = (constraints.maxWidth - (count - 1) * AppSpacing.unit) / count;
                 return Wrap(
                   spacing: AppSpacing.unit,

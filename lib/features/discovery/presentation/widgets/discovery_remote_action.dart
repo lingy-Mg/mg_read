@@ -14,18 +14,20 @@ double discoveryRemoteMetadataExtent(BuildContext context) {
 }
 
 class DiscoveryRemoteAction extends StatelessWidget {
-  const DiscoveryRemoteAction({required this.onPressed, required this.child, this.label, super.key});
+  const DiscoveryRemoteAction({required this.onPressed, required this.child, this.label, this.padding = EdgeInsets.zero, super.key});
 
   final VoidCallback onPressed;
   final Widget child;
   final String? label;
+  final EdgeInsetsGeometry padding;
+  static const double coverInset = 6;
 
   @override
   Widget build(BuildContext context) => TvModeScope.isEnabled(context)
       ? TvFocusable(
           onPressed: onPressed,
           label: label,
-          padding: EdgeInsets.zero,
+          padding: padding,
           child: ExcludeFocus(child: IgnorePointer(child: child)),
         )
       : child;

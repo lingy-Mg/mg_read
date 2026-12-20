@@ -16,6 +16,32 @@ import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/features/media/presentation/media_entry_cover.dart';
 
 void main() {
+  testWidgets('short video failure screen keeps retry and back clear of artwork', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(640, 360));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    var retries = 0;
+    var exits = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: MediaEntryCoverSurface(
+          kind: MediaEntryKind.video,
+          title: '短屏播放',
+          coverBytes: null,
+          failureMessage: '无法连接到播放服务',
+          onRetry: () => retries++,
+          onExit: () => exits++,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('default-cover-kind-video')), findsNothing);
+    final back = find.byKey(const Key('media-entry-back'));
+    expect(tester.getBottomLeft(back).dy, lessThan(tester.getTopLeft(find.text('视频暂时无法打开')).dy));
+    await tester.tap(find.byKey(const Key('media-entry-retry')));
+    await tester.tap(back);
+    expect((retries, exits), (1, 1));
+  });
   testWidgets('corrupt artwork keeps a visible fallback and cover failure state', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

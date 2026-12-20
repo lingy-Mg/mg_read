@@ -13,6 +13,7 @@ library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
+import 'package:mg_read/shared/presentation/widgets/horizontal_edge_fade.dart';
 
 import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/features/library/presentation/library_book_list_view_data.dart';
@@ -440,16 +441,19 @@ class _BookListDetails extends StatelessWidget {
           left: 0,
           right: 0,
           bottom: 0,
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              spacing: AppSpacing.compact,
-              children: <Widget>[
-                LibraryMetadataTag(
-                  data: LibraryMetadataTagViewData(label: data.contentKindLabel, tone: LibraryMetadataTone.accent),
-                ),
-                ...data.tags.map((LibraryMetadataTagViewData tag) => LibraryMetadataTag(data: tag)),
-              ],
+          child: HorizontalEdgeFade(
+            child: SingleChildScrollView(
+              padding: const EdgeInsetsDirectional.only(end: HorizontalEdgeFade.inset),
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                spacing: AppSpacing.compact,
+                children: <Widget>[
+                  LibraryMetadataTag(
+                    data: LibraryMetadataTagViewData(label: data.contentKindLabel, tone: LibraryMetadataTone.accent),
+                  ),
+                  ...data.tags.map((LibraryMetadataTagViewData tag) => LibraryMetadataTag(data: tag)),
+                ],
+              ),
             ),
           ),
         ),
@@ -500,7 +504,11 @@ class _BookListTrailing extends StatelessWidget {
             Positioned(
               top: AppSpacing.section,
               left: 0,
-              right: showMoreAction ? AppSpacing.minimumTouchTarget + AppSpacing.compact : 0,
+              right: showMoreAction
+                  ? AppSpacing.minimumTouchTarget + AppSpacing.compact
+                  : showAttentionIndicator && data.unreadChapterCount == 0
+                  ? AppSpacing.unreadDotSize + AppSpacing.compact * 2
+                  : 0,
               child: Text(
                 activityLabel,
                 textAlign: TextAlign.end,

@@ -164,6 +164,7 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
           body: SafeArea(
             child: LayoutBuilder(
               builder: (context, constraints) {
+                final short = constraints.maxHeight < 450;
                 final margin = constraints.maxWidth >= 900 ? 40.0 : 16.0;
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -214,14 +215,14 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
                                       if (_filter != TvLibraryFilter.reading) _nav('全部影视', 'all', () => _select(TvLibraryFilter.all)),
                                     ],
                                   ),
-                                  const SizedBox(height: 18),
+                                  SizedBox(height: short ? 8 : 18),
                                   if (entries.isEmpty)
                                     Padding(
-                                      padding: const EdgeInsets.symmetric(vertical: 40),
+                                      padding: EdgeInsets.symmetric(vertical: short ? 4 : 40),
                                       child: Column(
                                         children: [
-                                          Icon(Icons.video_library_outlined, size: 56, color: tokens.mutedText),
-                                          const SizedBox(height: 16),
+                                          if (!short) Icon(Icons.video_library_outlined, size: 56, color: tokens.mutedText),
+                                          SizedBox(height: short ? 4 : 16),
                                           Text(
                                             '暂无${_filter == TvLibraryFilter.reading ? '阅读内容' : '对应的影视收藏'}',
                                             style: theme.textTheme.titleLarge,
@@ -233,7 +234,7 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
                                                 : '通过搜索或发现找到内容后，加入收藏。',
                                             textAlign: TextAlign.center,
                                           ),
-                                          const SizedBox(height: 20),
+                                          SizedBox(height: short ? 8 : 20),
                                           _nav(
                                             '搜索内容',
                                             'empty-search',

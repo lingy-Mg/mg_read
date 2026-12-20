@@ -156,7 +156,11 @@ class _ActionSheet extends StatelessWidget {
             child: TvSourceWorkspace(
               sidebar: TvSourceScrollBody(
                 child: TvSourcePanel(
-                  title: title == '添加数据源' ? '选择安装方式' : '管理与维护',
+                  title: MediaQuery.sizeOf(context).width < 800
+                      ? (title == '添加数据源' ? '安装' : '维护')
+                      : title == '添加数据源'
+                      ? '选择安装方式'
+                      : '管理与维护',
                   icon: title == '添加数据源' ? Icons.add_to_queue_rounded : Icons.tune_rounded,
                   child: Text(description, style: Theme.of(context).textTheme.bodyLarge),
                 ),
@@ -218,6 +222,7 @@ class _ActionTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (TvModeScope.isEnabled(context)) {
+      final warning = destructive && onTap != null ? Theme.of(context).colorScheme.error : null;
       return Padding(
         padding: const EdgeInsets.only(bottom: 12),
         child: TvFocusable(
@@ -229,13 +234,13 @@ class _ActionTile extends StatelessWidget {
           onPressed: onTap,
           child: Row(
             children: [
-              Icon(icon),
+              Icon(destructive ? Icons.warning_amber_rounded : icon, color: warning),
               const SizedBox(width: 20),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: Theme.of(context).textTheme.titleLarge),
+                    Text(title, style: Theme.of(context).textTheme.titleLarge?.copyWith(color: warning)),
                     Text(subtitle, style: Theme.of(context).textTheme.bodyLarge),
                   ],
                 ),

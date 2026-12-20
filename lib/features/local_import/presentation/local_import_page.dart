@@ -245,6 +245,7 @@ class _ImportJobCardState extends State<_ImportJobCard> {
                 onChanged: (value) =>
                     controller.updateMetadata(job.id, title: value, author: _author.text.trim().isEmpty ? null : _author.text.trim()),
               ),
+              const SizedBox(height: 12),
               MotionTextField(
                 controller: _author,
                 decoration: const InputDecoration(labelText: '作者（可选）', isDense: true),
@@ -252,79 +253,11 @@ class _ImportJobCardState extends State<_ImportJobCard> {
                     controller.updateMetadata(job.id, title: _title.text, author: value.trim().isEmpty ? null : value.trim()),
               ),
               const SizedBox(height: 10),
-              if (job.format == LocalDocumentFormat.txt) ...<Widget>[
-                MotionDropdownButtonFormField<String>(
-                  initialValue: (controller.options[job.id] ?? job.options).encoding ?? 'auto',
-                  decoration: const InputDecoration(labelText: 'TXT 编码', isDense: true),
-                  items: const <DropdownMenuItem<String>>[
-                    DropdownMenuItem(value: 'auto', child: Text('自动识别')),
-                    DropdownMenuItem(value: 'utf-8', child: Text('UTF-8')),
-                    DropdownMenuItem(value: 'gb18030', child: Text('GB18030 / GBK')),
-                    DropdownMenuItem(value: 'utf-16le', child: Text('UTF-16 LE')),
-                    DropdownMenuItem(value: 'utf-16be', child: Text('UTF-16 BE')),
-                  ],
-                  onChanged: (value) {
-                    if (value == null) return;
-                    final old = controller.options[job.id] ?? job.options;
-                    controller.setOptions(
-                      job.id,
-                      LocalDocumentParseOptions(
-                        encoding: value == 'auto' ? null : value,
-                        chapterRule: old.chapterRule,
-                        allowMalformed: old.allowMalformed,
-                      ),
-                    );
-                  },
-                ),
-                const SizedBox(height: 8),
-                MotionDropdownButtonFormField<String>(
-                  initialValue: (controller.options[job.id] ?? job.options).chapterRule,
-                  decoration: const InputDecoration(labelText: '章节识别', isDense: true),
-                  items: const <DropdownMenuItem<String>>[
-                    DropdownMenuItem(value: 'auto', child: Text('自动识别')),
-                    DropdownMenuItem(value: 'chinese', child: Text('中文章节')),
-                    DropdownMenuItem(value: 'english', child: Text('英文章节')),
-                    DropdownMenuItem(value: 'none', child: Text('整书一章')),
-                  ],
-                  onChanged: (value) {
-                    if (value == null) return;
-                    final old = controller.options[job.id] ?? job.options;
-                    controller.setOptions(
-                      job.id,
-                      LocalDocumentParseOptions(encoding: old.encoding, chapterRule: value, allowMalformed: old.allowMalformed),
-                    );
-                  },
-                ),
-              ],
-              if ((controller.covers[job.id]?.isNotEmpty ?? false)) ...<Widget>[
-                const SizedBox(height: 10),
-                Center(
-                  child: LocalDocumentImage(controller.covers[job.id]!, height: 160, fit: BoxFit.contain, fallback: const Text('封面无法预览')),
-                ),
-              ],
-              for (var i = 0; i < (controller.previews[job.id]?.length ?? 0); i++)
-                ExpansionTile(
-                  title: Text('正文预览 ${i + 1}'),
-                  children: <Widget>[
-                    Padding(padding: const EdgeInsets.all(12), child: SelectableText(controller.previews[job.id]![i], maxLines: 14)),
-                  ],
-                ),
-              Wrap(
-                spacing: 8,
-                children: <Widget>[
-                  FilledButton.icon(
-                    onPressed: () => controller.commit(job.id, title: _title.text, author: _author.text),
-                    icon: const Icon(Icons.check),
-                    label: const Text('确认导入'),
-                  ),
-                  TextButton(onPressed: () => controller.cancel(job.id), child: const Text('取消')),
-                ],
-              ),
             ],
-            if ((job.status == LocalImportStatus.needsAction || job.status == LocalImportStatus.failed) &&
-                (job.errorCode == 'encoding_required' ||
-                    job.errorCode == 'unsupported_encoding' ||
-                    job.errorCode == 'malformed_text')) ...<Widget>[
+            if (job.format == LocalDocumentFormat.txt &&
+                (job.status == LocalImportStatus.awaitingConfirmation ||
+                    ((job.status == LocalImportStatus.needsAction || job.status == LocalImportStatus.failed) &&
+                        const {'encoding_required', 'unsupported_encoding', 'malformed_text'}.contains(job.errorCode)))) ...<Widget>[
               const SizedBox(height: 8),
               MotionDropdownButtonFormField<String>(
                 initialValue: (controller.options[job.id] ?? job.options).encoding ?? 'auto',
@@ -387,6 +320,33 @@ class _ImportJobCardState extends State<_ImportJobCard> {
                   );
                 },
               ),
+            if (job.status == LocalImportStatus.awaitingConfirmation) ...<Widget>[
+              if ((controller.covers[job.id]?.isNotEmpty ?? false)) ...<Widget>[
+                const SizedBox(height: 10),
+                Center(
+                  child: LocalDocumentImage(controller.covers[job.id]!, height: 160, fit: BoxFit.contain, fallback: const Text('封面无法预览')),
+                ),
+              ],
+              for (var i = 0; i < (controller.previews[job.id]?.length ?? 0); i++)
+                ExpansionTile(
+                  title: Text('正文预览 ${i + 1}'),
+                  children: <Widget>[
+                    Padding(padding: const EdgeInsets.all(12), child: SelectableText(controller.previews[job.id]![i], maxLines: 14)),
+                  ],
+                ),
+              Wrap(
+                spacing: 8,
+                children: <Widget>[
+                  FilledButton.icon(
+                    onPressed: () => controller.commit(job.id, title: _title.text, author: _author.text),
+                    icon: const Icon(Icons.check),
+                    label: const Text('确认导入'),
+                  ),
+                  TextButton(onPressed: () => controller.cancel(job.id), child: const Text('取消')),
+                ],
+              ),
+            ],
+
             if (job.status == LocalImportStatus.succeeded && job.itemId != null)
               FilledButton.tonalIcon(
                 onPressed: () => widget.onReaderRequested?.call(job.itemId!.value),

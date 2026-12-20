@@ -41,6 +41,7 @@ class LibraryBookCover extends ConsumerWidget {
     this.fit = BoxFit.contain,
     this.useIntrinsicAspectRatio = false,
     this.showLetterboxBackground = true,
+    this.showPlaceholderLabels = true,
     this.isRefreshing = false,
     this.isBlurred = false,
     this.clipToBounds = true,
@@ -59,6 +60,9 @@ class LibraryBookCover extends ConsumerWidget {
   final BoxFit fit;
   final bool useIntrinsicAspectRatio;
   final bool showLetterboxBackground;
+
+  /// Hide duplicate artwork text when an adjacent heading already identifies the book.
+  final bool showPlaceholderLabels;
 
   /// Shows a transient overlay while the source refreshes this cover.
   final bool isRefreshing;
@@ -192,6 +196,7 @@ class LibraryBookCover extends ConsumerWidget {
     child: DefaultContentCoverArtwork(
       kind: _defaultCoverKind(contentKind),
       title: title,
+      showLabels: showPlaceholderLabels,
       width: width,
       height: height,
       startColor: start,

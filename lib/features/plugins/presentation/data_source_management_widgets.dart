@@ -99,7 +99,7 @@ class _DataSourceOverviewCard extends StatelessWidget {
         children: [
           Expanded(
             child: Text(
-              '$sourceCount 个数据源 · $enabledCount 已启用',
+              MediaQuery.sizeOf(context).width < 400 ? '共 $sourceCount 个 · 启用 $enabledCount 个' : '$sourceCount 个数据源 · $enabledCount 已启用',
               key: const Key('data-source-enabled-count'),
               style: theme.textTheme.titleMedium,
             ),
@@ -236,9 +236,8 @@ class _DataSourceFilterBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppThemeTokens tokens = AppThemeTokens.of(context);
-    return Wrap(
+    return _SourceFilters(
       key: const Key('data-source-filters'),
-      spacing: AppSpacing.compact,
       children: <Widget>[
         for (final _DataSourceFilter filter in _DataSourceFilter.values)
           if (TvModeScope.isEnabled(context))
@@ -253,6 +252,8 @@ class _DataSourceFilterBar extends StatelessWidget {
               chipAnimationStyle: motionChipAnimationStyle(context),
               key: Key('data-source-filter-${filter.name}'),
               label: Text(_filterLabel(filter)),
+              padding: const EdgeInsets.all(AppSpacing.unit),
+              labelPadding: EdgeInsets.zero,
               selected: selected == filter,
               showCheckmark: false,
               side: BorderSide(color: selected == filter ? tokens.dataSourceAccent.withValues(alpha: 0.26) : tokens.divider),
@@ -388,18 +389,54 @@ class _DataSourceStatusBar extends StatelessWidget {
   final ValueChanged<_DataSourceStatusFilter> onSelected;
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: AppSpacing.compact,
-    children: [
-      for (final value in _DataSourceStatusFilter.values)
-        MotionChoiceChip(
-          chipAnimationStyle: motionChipAnimationStyle(context),
-          key: Key('data-source-status-${value.name}'),
-          label: Text('${value.label} ${sources.where(value.matches).length}'),
-          selected: value == selected,
-          showCheckmark: false,
-          onSelected: (_) => onSelected(value),
-        ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final compact = MediaQuery.sizeOf(context).width < 480;
+    return _SourceFilters(
+      children: [
+        for (final value in _DataSourceStatusFilter.values)
+          MotionChoiceChip(
+            chipAnimationStyle: motionChipAnimationStyle(context),
+            key: Key('data-source-status-${value.name}'),
+            label: compact
+                ? SizedBox(
+                    width: double.infinity,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(value == _DataSourceStatusFilter.all ? '全部' : value.label, style: Theme.of(context).textTheme.bodySmall),
+                        Text('${sources.where(value.matches).length}', style: Theme.of(context).textTheme.labelMedium),
+                      ],
+                    ),
+                  )
+                : Text('${value.label} ${sources.where(value.matches).length}'),
+            padding: compact ? const EdgeInsets.symmetric(vertical: 4) : null,
+            labelPadding: compact ? EdgeInsets.zero : null,
+            selected: value == selected,
+            showCheckmark: false,
+            onSelected: (_) => onSelected(value),
+          ),
+      ],
+    );
+  }
+}
+
+class _SourceFilters extends StatelessWidget {
+  const _SourceFilters({required this.children, super.key});
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) {
+    if (MediaQuery.sizeOf(context).width >= 480 || TvModeScope.isEnabled(context)) {
+      return Wrap(spacing: AppSpacing.compact, children: children);
+    }
+    return LayoutBuilder(
+      builder: (context, space) {
+        final count = space.maxWidth < 256 ? 3 : children.length;
+        final width = (space.maxWidth - AppSpacing.unit * (count - 1)) / count;
+        return Wrap(
+          spacing: AppSpacing.unit,
+          children: [for (final chip in children) SizedBox(width: width, child: chip)],
+        );
+      },
+    );
+  }
 }

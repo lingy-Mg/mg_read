@@ -11,17 +11,26 @@ import 'package:flutter/material.dart';
 import 'package:mg_read/shared/presentation/widgets/app_operation_error_dialog.dart';
 
 void showLibraryReaderLaunchError(BuildContext context, {required String message, Object? error, required VoidCallback onRetry}) {
+  final colors = Theme.of(context).colorScheme;
   ScaffoldMessenger.of(context)
     ..clearSnackBars()
     ..showMotionSnackBar(
       context,
       SnackBar(
+        backgroundColor: colors.inverseSurface,
+        closeIconColor: colors.onInverseSurface,
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text(message, maxLines: 4, overflow: TextOverflow.ellipsis),
+            Text(
+              message,
+              style: TextStyle(color: colors.onInverseSurface),
+              maxLines: 4,
+              overflow: TextOverflow.ellipsis,
+            ),
             TextButton(
+              style: TextButton.styleFrom(foregroundColor: colors.onInverseSurface),
               onPressed: () =>
                   unawaited(showAppOperationErrorDialog(context, operation: '打开书籍', error: error ?? message, guidance: message)),
               child: const Text('错误详情'),
@@ -31,7 +40,7 @@ void showLibraryReaderLaunchError(BuildContext context, {required String message
         duration: const Duration(seconds: 5),
         persist: false,
         showCloseIcon: true,
-        action: SnackBarAction(label: '重试', onPressed: onRetry),
+        action: SnackBarAction(textColor: colors.onInverseSurface, label: '重试', onPressed: onRetry),
       ),
     );
 }

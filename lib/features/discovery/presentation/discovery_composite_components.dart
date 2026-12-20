@@ -40,8 +40,10 @@ class DiscoveryCoverGrid extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final tvMode = TvModeScope.isEnabled(context);
+        // Leave space for a complete section heading above the first focused row.
+        final short = tvMode && MediaQuery.sizeOf(context).height < 440;
         final columns = tvMode
-            ? ((constraints.maxWidth + 12) / 168).ceil().clamp(3, 16)
+            ? ((constraints.maxWidth + 12) / (short ? 112 : 168)).ceil().clamp(3, 16)
             : switch (constraints.maxWidth) {
                 < 600 => 3,
                 < 1040 => 4,
@@ -63,7 +65,7 @@ class DiscoveryCoverGrid extends StatelessWidget {
                     item: item,
                     width: width,
                     coverHeight: tvMode
-                        ? width *
+                        ? (width - 2 * DiscoveryRemoteAction.coverInset) *
                               (item.content.coverOrientation == PluginCoverOrientation.square ? 1 : AppSpacing.discoveryCoverAspectRatio)
                         : null,
                     inBookshelf: isInBookshelf(item.content),
@@ -98,7 +100,9 @@ class DiscoveryBookShelf extends StatelessWidget {
     return SizedBox(
       key: const Key('runtime-discovery-book-shelf'),
       height: TvModeScope.isEnabled(context)
-          ? AppSpacing.discoveryShelfItemWidth * 1.5 * coverHeightRatio + discoveryRemoteMetadataExtent(context)
+          ? (AppSpacing.discoveryShelfItemWidth * 1.5 - 2 * DiscoveryRemoteAction.coverInset) * coverHeightRatio +
+                discoveryRemoteMetadataExtent(context) +
+                2 * DiscoveryRemoteAction.coverInset
           : coverHeightRatio == 1
           ? AppSpacing.discoveryShelfItemWidth + AppSpacing.discoveryCoverMetadataExtent
           : AppSpacing.discoveryShelfHeight,
@@ -119,7 +123,8 @@ class DiscoveryBookShelf extends StatelessWidget {
                           child: _CoverTile(
                             item: item,
                             width: AppSpacing.discoveryShelfItemWidth * 1.5,
-                            coverHeight: AppSpacing.discoveryShelfItemWidth * 1.5 * coverHeightRatio,
+                            coverHeight:
+                                (AppSpacing.discoveryShelfItemWidth * 1.5 - 2 * DiscoveryRemoteAction.coverInset) * coverHeightRatio,
                             inBookshelf: isInBookshelf(item.content),
                             onPressed: () => onPressed(item.content),
                           ),
@@ -494,6 +499,7 @@ class _CoverTile extends StatelessWidget {
     return DiscoveryRemoteAction(
       onPressed: onPressed,
       label: content.title,
+      padding: const EdgeInsets.all(DiscoveryRemoteAction.coverInset),
       child: Semantics(
         button: true,
         label: '查看 ${content.title}${inBookshelf ? '，已在书架' : ''}',

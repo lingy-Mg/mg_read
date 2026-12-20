@@ -16,6 +16,28 @@ import 'package:mg_read/shared/presentation/widgets/app_bottom_navigation.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
 void main() {
+  testWidgets('640x360 remote focus preserves the section heading and leaves space for the focus ring', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(640, 360);
+    addTearDown(tester.view.reset);
+    String? selected;
+    await tester.pumpWidget(_host(scale: 1, onPressed: (content) => selected = content.id));
+    await tester.pumpAndSettle();
+    Finder action(int index) => find.ancestor(of: _tile(index), matching: find.byType(TvFocusable)).first;
+    tester.widget<Focus>(find.descendant(of: action(0), matching: find.byType(Focus)).first).focusNode!.requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    final frame = tester.getRect(action(1));
+    final tile = tester.getRect(_tile(1));
+    expect(tester.getTopLeft(find.text('今日更新')).dy, greaterThanOrEqualTo(tester.getBottomLeft(find.byType(AppBottomNavigation)).dy));
+    expect(frame.bottom, lessThanOrEqualTo(360));
+    expect(tile.left, greaterThan(frame.left));
+    expect(tile.bottom, lessThan(frame.bottom));
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(selected, 'video-1');
+  });
   setUpAll(() async {
     await (FontLoader(
       'packages/novel_reader_ui/MiSans',

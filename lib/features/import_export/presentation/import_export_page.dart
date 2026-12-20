@@ -143,6 +143,9 @@ class _ImportExportPageState extends ConsumerState<ImportExportPage> {
           ),
         ],
       ],
+      selectablePlugins: plan.defaultPluginIds.length,
+      shelfCount: plan.manifest.shelfItems.length,
+      localCount: plan.manifest.localDocuments.length,
       selectedPlugins: _selectedPluginIds.length,
       selectedShelfItems: _selectedShelfItemIds.length,
       selectedLocalDocuments: _selectedLocalDocumentIds.length,
@@ -218,16 +221,20 @@ class _ImportExportPageState extends ConsumerState<ImportExportPage> {
                 child: MotionDropdownButtonFormField<LanSyncConflictChoice>(
                   key: Key('import-local-document-conflict-${document.documentId}'),
                   initialValue: _conflictChoices[document.documentId] ?? LanSyncConflictChoice.keepLocal,
-                  decoration: const InputDecoration(labelText: '本地书籍版本冲突'),
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: '本地书籍版本冲突', helperText: '同时保留所选版本的阅读进度和书签', helperMaxLines: 2),
                   items: const <DropdownMenuItem<LanSyncConflictChoice>>[
-                    DropdownMenuItem(value: LanSyncConflictChoice.keepLocal, child: Text('保留本机版本和阅读状态')),
-                    DropdownMenuItem(value: LanSyncConflictChoice.useSender, child: Text('采用备份版本和阅读状态')),
+                    DropdownMenuItem(value: LanSyncConflictChoice.keepLocal, child: Text('保留本机版本')),
+                    DropdownMenuItem(value: LanSyncConflictChoice.useSender, child: Text('采用备份版本')),
                   ],
                   onChanged: _busy ? null : (value) => _setConflictChoice(conflict.documentId, value),
                 ),
               ),
         ],
       ],
+      selectablePlugins: plan.preview.recommendedPluginIds.length,
+      shelfCount: plan.manifest.shelfItems.length,
+      localCount: plan.manifest.localDocuments.length,
       selectedPlugins: _selectedPluginIds.length,
       selectedShelfItems: _selectedShelfItemIds.length,
       selectedLocalDocuments: _selectedLocalDocumentIds.length,
@@ -510,6 +517,9 @@ class _SelectionPanel extends StatelessWidget {
     required this.pluginRows,
     required this.shelfRows,
     required this.localDocumentRows,
+    required this.selectablePlugins,
+    required this.shelfCount,
+    required this.localCount,
     required this.selectedPlugins,
     required this.selectedShelfItems,
     required this.selectedLocalDocuments,
@@ -523,6 +533,9 @@ class _SelectionPanel extends StatelessWidget {
   final List<Widget> pluginRows;
   final List<Widget> shelfRows;
   final List<Widget> localDocumentRows;
+  final int selectablePlugins;
+  final int shelfCount;
+  final int localCount;
   final int selectedPlugins;
   final int selectedShelfItems;
   final int selectedLocalDocuments;
@@ -539,10 +552,18 @@ class _SelectionPanel extends StatelessWidget {
       const SizedBox(height: AppSpacing.unit),
       Text(description),
       const SizedBox(height: AppSpacing.regular),
-      _GroupCard(title: '数据源插件', count: selectedPlugins, rows: pluginRows, emptyText: '没有可处理的数据源', onSelectAll: onSelectAllPlugins),
+      _GroupCard(
+        title: '数据源插件',
+        total: selectablePlugins,
+        count: selectedPlugins,
+        rows: pluginRows,
+        emptyText: '没有可处理的数据源',
+        onSelectAll: onSelectAllPlugins,
+      ),
       const SizedBox(height: AppSpacing.regular),
       _GroupCard(
         title: '书架与阅读进度',
+        total: shelfCount,
         count: selectedShelfItems,
         rows: shelfRows,
         emptyText: '书架中没有可处理的项目',
@@ -551,6 +572,7 @@ class _SelectionPanel extends StatelessWidget {
       const SizedBox(height: AppSpacing.regular),
       _GroupCard(
         title: '本地 TXT / EPUB 原文件',
+        total: localCount,
         count: selectedLocalDocuments,
         rows: localDocumentRows,
         emptyText: '没有可处理的本地文档',
@@ -563,9 +585,17 @@ class _SelectionPanel extends StatelessWidget {
 }
 
 class _GroupCard extends StatelessWidget {
-  const _GroupCard({required this.title, required this.count, required this.rows, required this.emptyText, required this.onSelectAll});
+  const _GroupCard({
+    required this.title,
+    required this.total,
+    required this.count,
+    required this.rows,
+    required this.emptyText,
+    required this.onSelectAll,
+  });
   final String title;
   final int count;
+  final int total;
   final List<Widget> rows;
   final String emptyText;
   final ValueChanged<bool>? onSelectAll;
@@ -579,8 +609,8 @@ class _GroupCard extends StatelessWidget {
           title: Text(title, style: Theme.of(context).textTheme.titleMedium),
           subtitle: Text('已选择 $count 项'),
           trailing: TextButton(
-            onPressed: rows.isEmpty || onSelectAll == null ? null : () => onSelectAll!(count != rows.length),
-            child: Text(count == rows.length && rows.isNotEmpty ? '取消全选' : '全选'),
+            onPressed: total == 0 || onSelectAll == null ? null : () => onSelectAll!(count != total),
+            child: Text(count == total && total > 0 ? '取消全选' : '全选'),
           ),
         ),
         const Divider(height: 1),

@@ -230,38 +230,34 @@ class _ProxySummaryCard extends StatelessWidget {
       ),
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.comfortable),
-        child: Row(
-          children: <Widget>[
-            _ProxyIconBadge(icon: Icons.lan_rounded, background: tokens.accent, foreground: theme.colorScheme.onPrimary, size: 48),
-            const SizedBox(width: AppSpacing.regular),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text('网络代理', style: theme.textTheme.titleMedium),
-                  const SizedBox(height: AppSpacing.unit),
-                  Text(
-                    '${protocol.name.toUpperCase()}://$endpointHost:$endpointPort',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: AppSpacing.compact),
-            DecoratedBox(
-              decoration: BoxDecoration(color: tokens.surface, borderRadius: AppRadii.pill),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.regular, vertical: AppSpacing.compact),
-                child: Text(
-                  enabledCount == 0 ? '使用系统' : '自定义 $enabledCount 项',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: enabledCount == 0 ? tokens.mutedText : tokens.accent,
-                    fontWeight: FontWeight.w600,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                _ProxyIconBadge(icon: Icons.lan_rounded, background: tokens.accent, foreground: theme.colorScheme.onPrimary, size: 36),
+                const SizedBox(width: AppSpacing.regular),
+                Expanded(child: Text('网络代理', style: theme.textTheme.titleMedium)),
+                const SizedBox(width: AppSpacing.compact),
+                DecoratedBox(
+                  decoration: BoxDecoration(color: tokens.surface, borderRadius: AppRadii.pill),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: AppSpacing.regular, vertical: AppSpacing.compact),
+                    child: Text(
+                      enabledCount == 0 ? '使用系统' : '自定义 $enabledCount 项',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: enabledCount == 0 ? tokens.mutedText : tokens.accent,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
                 ),
-              ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.compact),
+            Text(
+              '${protocol.name.toUpperCase()}://$endpointHost:$endpointPort',
+              style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
             ),
           ],
         ),

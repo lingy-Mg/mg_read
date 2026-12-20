@@ -258,11 +258,35 @@ class _TvProfilePageState extends State<TvProfilePage> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Expanded(
-                              child: SingleChildScrollView(
-                                primary: false,
-                                child: Column(
-                                  children: [for (var i = 0; i < _sections.length; i++) _category(i, compact: compact, narrow: narrow)],
-                                ),
+                              child: LayoutBuilder(
+                                builder: (context, space) {
+                                  // Reserve whole category rows above the fixed mode switch, including the focus ring.
+                                  final line = MediaQuery.textScalerOf(
+                                    context,
+                                  ).scale(Theme.of(context).textTheme.titleMedium?.fontSize ?? 16);
+                                  final rowHeight = compact ? (line * 1.5 + 24).clamp(52.0, double.infinity) + AppSpacing.compact : null;
+                                  final height = rowHeight == null || space.maxHeight < rowHeight
+                                      ? space.maxHeight
+                                      : (space.maxHeight / rowHeight).floor() * rowHeight;
+                                  return Align(
+                                    alignment: Alignment.topCenter,
+                                    child: SizedBox(
+                                      height: height,
+                                      child: SingleChildScrollView(
+                                        primary: false,
+                                        child: Column(
+                                          children: [
+                                            for (var i = 0; i < _sections.length; i++)
+                                              SizedBox(
+                                                height: rowHeight,
+                                                child: _category(i, compact: compact, narrow: narrow),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
                               ),
                             ),
                             const SizedBox(height: AppSpacing.compact),

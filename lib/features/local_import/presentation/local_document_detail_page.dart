@@ -18,8 +18,9 @@ import '../data/local_import_ingress.dart';
 import 'local_import_page.dart';
 
 class LocalDocumentDetailPage extends ConsumerStatefulWidget {
-  const LocalDocumentDetailPage({required this.itemId, this.onReaderRequested, super.key});
+  const LocalDocumentDetailPage({required this.itemId, this.onReaderRequested, this.onBackRequested, super.key});
   final String itemId;
+  final VoidCallback? onBackRequested;
   final ValueChanged<String>? onReaderRequested;
   @override
   ConsumerState<LocalDocumentDetailPage> createState() => _LocalDocumentDetailPageState();
@@ -38,6 +39,7 @@ class _LocalDocumentDetailPageState extends ConsumerState<LocalDocumentDetailPag
   }
 
   Future<void> _load() async {
+    if (!mounted) return;
     setState(() {
       _loading = true;
       _error = null;
@@ -54,7 +56,7 @@ class _LocalDocumentDetailPageState extends ConsumerState<LocalDocumentDetailPag
         _cover = cover;
       });
     } on Object catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) setState(() => _error = _documentError(error));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -69,17 +71,35 @@ class _LocalDocumentDetailPageState extends ConsumerState<LocalDocumentDetailPag
           title: const Text('本地书籍详情'),
           actions: <Widget>[
             MotionIconButtonSurface(
-              child: IconButton(tooltip: '刷新', onPressed: _load, icon: const Icon(Icons.refresh)),
+              child: IconButton(tooltip: '刷新', onPressed: _loading ? null : _load, icon: const Icon(Icons.refresh)),
             ),
           ],
         ),
       ),
       body: _loading
           ? const Center(child: MotionCircularProgressIndicator())
-          : _error != null
-          ? Center(child: Text(_error!))
-          : detail == null
-          ? const Center(child: Text('找不到这本书。'))
+          : _error != null || detail == null
+          ? Center(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(_error ?? '找不到这本书。', textAlign: TextAlign.center),
+                    const SizedBox(height: 16),
+                    Wrap(
+                      spacing: 12,
+                      alignment: WrapAlignment.center,
+                      children: [
+                        if (widget.onBackRequested != null || Navigator.canPop(context))
+                          TextButton(onPressed: _back, child: Text(Navigator.canPop(context) ? '返回' : '返回书架')),
+                        FilledButton(autofocus: true, onPressed: _load, child: const Text('重新加载')),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            )
           : Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 820),
@@ -114,14 +134,19 @@ class _LocalDocumentDetailPageState extends ConsumerState<LocalDocumentDetailPag
                     ),
                     const SizedBox(height: 8),
                     OutlinedButton.icon(onPressed: _editMetadata, icon: const Icon(Icons.edit_outlined), label: const Text('编辑书名和作者')),
+                    const SizedBox(height: 8),
                     OutlinedButton.icon(onPressed: _reparse, icon: const Icon(Icons.refresh), label: const Text('重新解析')),
+                    const SizedBox(height: 8),
                     OutlinedButton.icon(
                       onPressed: _updateFile,
                       icon: const Icon(Icons.drive_file_rename_outline),
                       label: const Text('用新文件替换'),
                     ),
+                    const SizedBox(height: 8),
                     OutlinedButton.icon(onPressed: _replaceCover, icon: const Icon(Icons.image_outlined), label: const Text('更换封面')),
+                    const SizedBox(height: 8),
                     OutlinedButton.icon(onPressed: _restorePrevious, icon: const Icon(Icons.history), label: const Text('恢复上一版本')),
+                    const SizedBox(height: 8),
                     OutlinedButton.icon(
                       onPressed: _exportOriginal,
                       icon: const Icon(Icons.file_download_outlined),
@@ -144,51 +169,21 @@ class _LocalDocumentDetailPageState extends ConsumerState<LocalDocumentDetailPag
 
   Future<void> _editMetadata() async {
     final detail = _details!;
-    final title = TextEditingController(text: detail.item.title);
-    final author = TextEditingController(text: detail.item.author ?? '');
-    final save = await showDialog<bool>(
+    final metadata = await showDialog<({String title, String? author})>(
       context: context,
       animationStyle: AppMotion.overlayStyle(context),
-      builder: motionOverlayBuilder(
-        context,
-        (context) => MotionAlertDialog(
-          title: const Text('编辑书籍信息'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              MotionTextField(
-                controller: title,
-                autofocus: true,
-                decoration: const InputDecoration(labelText: '书名'),
-              ),
-              MotionTextField(
-                controller: author,
-                decoration: const InputDecoration(labelText: '作者'),
-              ),
-            ],
-          ),
-          actions: <Widget>[
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('保存')),
-          ],
-        ),
-      ),
+      builder: motionOverlayBuilder(context, (_) => _MetadataDialog(title: detail.item.title, author: detail.item.author)),
     );
-    if (save == true) {
-      try {
-        await (await ref.read(localContentLibraryProvider)()).updateLocalDocumentMetadata(
-          LibraryItemId(widget.itemId),
-          title: title.text,
-          author: author.text.trim().isEmpty ? null : author.text.trim(),
-        );
-        await _load();
-        if (mounted) await ref.read(localImportControllerProvider).reload();
-      } on Object catch (error) {
-        _show(error.toString());
-      }
+    if (metadata == null || !mounted) return;
+    try {
+      await (await ref.read(
+        localContentLibraryProvider,
+      )()).updateLocalDocumentMetadata(LibraryItemId(widget.itemId), title: metadata.title, author: metadata.author);
+      if (mounted) await _load();
+      if (mounted) await ref.read(localImportControllerProvider).reload();
+    } on Object catch (error) {
+      _show(_documentError(error));
     }
-    title.dispose();
-    author.dispose();
   }
 
   Future<void> _reparse() async {
@@ -205,7 +200,7 @@ class _LocalDocumentDetailPageState extends ConsumerState<LocalDocumentDetailPag
         if (mounted) await _load();
       }
     } on Object catch (error) {
-      _show(error.toString());
+      _show(_documentError(error));
     }
   }
 
@@ -240,7 +235,7 @@ class _LocalDocumentDetailPageState extends ConsumerState<LocalDocumentDetailPag
       await _load();
       if (mounted) await ref.read(localImportControllerProvider).reload();
     } on Object catch (error) {
-      _show(error.toString());
+      _show(_documentError(error));
     }
   }
 
@@ -259,10 +254,10 @@ class _LocalDocumentDetailPageState extends ConsumerState<LocalDocumentDetailPag
         ).push(MaterialPageRoute<void>(builder: (_) => LocalImportPage(onReaderRequested: widget.onReaderRequested)));
         if (mounted) await _load();
       } else {
-        _show('无法读取所选文件：${job.errorCode ?? job.status.name}');
+        _show(_documentErrorCode(job.errorCode));
       }
     } on Object catch (error) {
-      _show(error.toString());
+      _show(_documentError(error));
     }
   }
 
@@ -272,7 +267,7 @@ class _LocalDocumentDetailPageState extends ConsumerState<LocalDocumentDetailPag
       await ref.read(localImportControllerProvider).reload();
       _show(job.status == LocalImportStatus.awaitingConfirmation ? '上一版本已准备好，请在任务卡片中预览并确认。' : '无法恢复上一版本。');
     } on Object catch (error) {
-      _show(error.toString());
+      _show(_documentError(error));
     }
   }
 
@@ -315,40 +310,56 @@ class _LocalDocumentDetailPageState extends ConsumerState<LocalDocumentDetailPag
       }
       _show('原文件已导出。');
     } on Object catch (error) {
-      _show(error.toString());
+      _show(_documentError(error));
+    }
+  }
+
+  void _back() {
+    if (widget.onBackRequested case final onBack?) {
+      onBack();
+    } else {
+      Navigator.maybePop(context);
     }
   }
 
   Future<void> _removeKeep() => _remove(LibraryRemovalPolicy.removeFromShelfKeepContent, '已从书架移除，正文仍保留在本地书库中。');
   Future<void> _removeAll() => _remove(LibraryRemovalPolicy.removeIncludingUnreferencedContent, '书籍和未引用的内容已删除。');
   Future<void> _remove(LibraryRemovalPolicy policy, String message) async {
+    final keep = policy == LibraryRemovalPolicy.removeFromShelfKeepContent;
     final yes = await showDialog<bool>(
       context: context,
       animationStyle: AppMotion.overlayStyle(context),
       builder: motionOverlayBuilder(
         context,
         (context) => MotionAlertDialog(
-          title: const Text('确认删除？'),
-          content: Text(
-            policy == LibraryRemovalPolicy.removeFromShelfKeepContent ? '书籍会从当前书架隐藏，原文件和阅读数据会保留。' : '书籍会从书架移除，未被其他内容引用的本地数据会清理。',
-          ),
+          title: Text(keep ? '移出书架？' : '删除书籍和本地文件？'),
+          content: Text(keep ? '原文件和阅读数据会保留，之后可以从本地书库恢复。' : '将移出书架并删除未被其他书籍引用的本地文件。此操作无法撤销。'),
           actions: <Widget>[
             TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('确认')),
+            FilledButton(
+              style: keep
+                  ? null
+                  : FilledButton.styleFrom(
+                      backgroundColor: Theme.of(context).colorScheme.error,
+                      foregroundColor: Theme.of(context).colorScheme.onError,
+                    ),
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(keep ? '移出' : '删除'),
+            ),
           ],
         ),
       ),
     );
-    if (yes != true) return;
+    if (yes != true || !mounted) return;
     try {
       await (await ref.read(localContentLibraryProvider)()).removeLibraryItem(LibraryItemId(widget.itemId), policy);
       if (!mounted) return;
       await ref.read(localImportControllerProvider).reload();
       if (!mounted) return;
       _show(message);
-      Navigator.of(context).pop();
+      _back();
     } on Object catch (error) {
-      _show(error.toString());
+      _show(_documentError(error));
     }
   }
 
@@ -357,5 +368,70 @@ class _LocalDocumentDetailPageState extends ConsumerState<LocalDocumentDetailPag
   }
 }
 
-String _formatBytes(int value) =>
-    value < 1024 * 1024 ? '${(value / 1024).toStringAsFixed(0)} KiB' : '${(value / (1024 * 1024)).toStringAsFixed(1)} MiB';
+class _MetadataDialog extends StatefulWidget {
+  const _MetadataDialog({required this.title, required this.author});
+  final String title;
+  final String? author;
+  @override
+  State<_MetadataDialog> createState() => _MetadataDialogState();
+}
+
+class _MetadataDialogState extends State<_MetadataDialog> {
+  late final _title = TextEditingController(text: widget.title);
+  late final _author = TextEditingController(text: widget.author);
+  @override
+  void dispose() {
+    // The route keeps the fields mounted until the reverse transition completes.
+    _title.dispose();
+    _author.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => MotionAlertDialog(
+    title: const Text('编辑书籍信息'),
+    content: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          MotionTextField(
+            controller: _title,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: '书名'),
+          ),
+          const SizedBox(height: 16),
+          MotionTextField(
+            controller: _author,
+            decoration: const InputDecoration(labelText: '作者'),
+          ),
+        ],
+      ),
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+      FilledButton(
+        onPressed: () {
+          final author = _author.text.trim();
+          Navigator.pop(context, (title: _title.text, author: author.isEmpty ? null : author));
+        },
+        child: const Text('保存'),
+      ),
+    ],
+  );
+}
+
+String _documentError(Object error) => _documentErrorCode(error is LocalDocumentException ? error.code : null);
+String _documentErrorCode(String? code) => switch (code) {
+  'item_missing' => '找不到这本书。请返回书架刷新后重试。',
+  'previous_version_missing' || 'history_missing' => '没有可恢复的上一版本。',
+  'encoding_required' || 'unsupported_encoding' || 'malformed_text' => '无法读取文本，请在本地导入任务中选择正确的编码后重试。',
+  'unsupported_cover' => '不支持这种封面格式，请选择其他图片。',
+  'cover_too_large' => '封面过大，请选择较小的图片。',
+  'disk_full' => '存储空间不足，请释放空间后重试。',
+  _ => '操作未完成，请检查文件是否可用后重试。',
+};
+String _formatBytes(int value) => value < 1024
+    ? '$value B'
+    : value < 1024 * 1024
+    ? '${(value / 1024).toStringAsFixed(0)} KiB'
+    : '${(value / (1024 * 1024)).toStringAsFixed(1)} MiB';

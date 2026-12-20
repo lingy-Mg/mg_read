@@ -44,6 +44,7 @@ class DefaultContentCoverArtwork extends StatelessWidget {
     required this.endColor,
     required this.foregroundColor,
     required this.borderRadius,
+    this.showLabels = true,
     super.key,
   });
 
@@ -56,8 +57,11 @@ class DefaultContentCoverArtwork extends StatelessWidget {
   final Color foregroundColor;
   final BorderRadius borderRadius;
 
-  bool get _showsKindLabel => width >= 52 && height >= 52;
-  bool get _showsTitle => width >= 144 && height >= 180 && title.trim().isNotEmpty;
+  /// Text is redundant when this artwork is used as a backdrop for an existing heading.
+  final bool showLabels;
+
+  bool get _showsKindLabel => showLabels && width >= 52 && height >= 52;
+  bool get _showsTitle => showLabels && width >= 144 && height >= 180 && title.trim().isNotEmpty;
 
   @override
   Widget build(BuildContext context) {

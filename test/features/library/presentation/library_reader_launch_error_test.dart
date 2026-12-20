@@ -20,6 +20,13 @@ void main() {
       onRetry: () {},
     );
     await tester.pumpAndSettle();
+    final background = tester.widget<SnackBar>(find.byType(SnackBar)).backgroundColor!;
+    for (final label in ['重试', '错误详情']) {
+      final text = find.descendant(of: find.text(label), matching: find.byType(RichText));
+      final foreground = tester.widget<RichText>(text).text.style!.color!;
+      final ratio = (foreground.computeLuminance() + .05) / (background.computeLuminance() + .05);
+      expect(ratio, greaterThanOrEqualTo(4.5), reason: label);
+    }
     await tester.tap(find.text('错误详情'));
     await tester.pumpAndSettle();
     expect(find.text('text exceeds novel budget'), findsOneWidget);

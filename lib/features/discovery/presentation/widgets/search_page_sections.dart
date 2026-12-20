@@ -5,6 +5,7 @@ library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
+import 'package:mg_read/shared/presentation/widgets/horizontal_edge_fade.dart';
 import 'package:mg_read/shared/presentation/motion/app_content_transition.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
@@ -120,27 +121,29 @@ class _SearchHistoryRowState extends State<_SearchHistoryRow> {
           Expanded(
             child: ScrollConfiguration(
               behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-              child: SingleChildScrollView(
-                key: const Key('search-history-scroll'),
-                controller: _scrollController,
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.only(bottom: AppSpacing.unit),
-                child: Row(
-                  children: widget.history.isEmpty
-                      ? <Widget>[Text('暂无历史关键词', style: textTheme.bodySmall?.copyWith(color: tokens.mutedText))]
-                      : widget.history
-                            .map(
-                              (value) => Padding(
-                                padding: const EdgeInsets.only(right: AppSpacing.compact),
-                                child: _SearchHistoryChip(label: value, onPressed: () => widget.onHistorySelected(value)),
-                              ),
-                            )
-                            .toList(growable: false),
+              child: HorizontalEdgeFade(
+                child: SingleChildScrollView(
+                  key: const Key('search-history-scroll'),
+                  controller: _scrollController,
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsetsDirectional.only(bottom: AppSpacing.unit, end: HorizontalEdgeFade.inset),
+                  child: Row(
+                    children: widget.history.isEmpty
+                        ? <Widget>[Text('暂无历史关键词', style: textTheme.bodySmall?.copyWith(color: tokens.mutedText))]
+                        : widget.history
+                              .map(
+                                (value) => Padding(
+                                  padding: const EdgeInsets.only(right: AppSpacing.compact),
+                                  child: _SearchHistoryChip(label: value, onPressed: () => widget.onHistorySelected(value)),
+                                ),
+                              )
+                              .toList(growable: false),
+                  ),
                 ),
               ),
             ),
           ),
-          const SizedBox(width: AppSpacing.unit),
+          const SizedBox(width: AppSpacing.compact),
           MotionIconButtonSurface(
             child: IconButton(
               key: const Key('search-history-clear'),
