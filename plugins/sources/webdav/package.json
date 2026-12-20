@@ -1,0 +1,39 @@
+{
+  "name": "@mgread-plugin/webdav",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Read-only WebDAV library for MgRead.",
+  "type": "module",
+  "main": "dist/index.mjs",
+  "bin": { "mgread": "tools/mgread.mjs" },
+  "packageManager": "npm@11.19.1",
+  "engines": { "node": ">=24", "npm": "11.13.0 || 11.19.1" },
+  "scripts": {
+    "build": "node tools/mgread.mjs build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test test/source.test.mjs",
+    "pack:plugin": "npm run build && node tools/mgread.mjs pack",
+    "verify": "npm run typecheck && npm test && node tools/mgread.mjs pack"
+  },
+  "dependencies": {
+    "saxes": "6.0.0"
+  },
+  "devDependencies": {
+    "@mgread/source-api": "file:../../../packages/mg_read_source_api",
+    "@mgread/source-testkit": "file:../../../packages/mg_read_source_testkit",
+    "@types/node": "24.13.3",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
+  },
+  "mgread": {
+    "schemaVersion": 1,
+    "id": "org.mgread.webdav",
+    "displayName": "WebDAV",
+    "description": "在发现页连接自己的 WebDAV 目录，按文件夹浏览、搜索和阅读文本与图片，播放音频和视频。支持匿名访问及 Basic 认证，只读访问。",
+    "sourceUrl": "https://www.webdav.org/",
+    "pluginApi": 1,
+    "packageMode": "single-file",
+    "contentKinds": ["novel", "manga", "audio", "video"],
+    "r18": false
+  }
+}
