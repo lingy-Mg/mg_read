@@ -1,6 +1,7 @@
 //! Native Alice source. A bootstrap-only ABI starts its HTTP service inside the
 //! shared worker. Each HTTP request owns its async source state and upstream I/O.
 //! Parsing is pure; no host callback, allocator or call-id crosses the ABI.
+mod current;
 mod parsing;
 mod source;
 
@@ -13,7 +14,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use std::{future::Future, pin::Pin};
 
 const SOURCE_ID: &str = "org.mgread.aisishuwu.native";
-const SOURCE_VERSION: &str = "0.3.3";
+const SOURCE_VERSION: &str = "0.3.4";
 const BODY_LIMIT: usize = limits::SOURCE_HTML_BYTES;
 const REQUEST_LIMIT: usize = limits::CATALOG_ITEMS;
 const STEPS_LIMIT: usize = limits::CATALOG_ITEMS;
@@ -205,6 +206,9 @@ async fn http_response(host: &dyn SourceIo, request: &Value) -> Result<Value, Na
     match value {
         Ok(response) => {
             let status = response["status"].as_u64().unwrap_or(0);
+            if status == 404 && request["allowNotFound"] == true {
+                return Ok(json!({"status":404}));
+            }
             let body = response["body"].as_str();
             if !(200..300).contains(&status) || body.is_none() {
                 if request["optional"] == true {
@@ -223,6 +227,29 @@ async fn http_response(host: &dyn SourceIo, request: &Value) -> Result<Value, Na
                 ));
             }
             Ok(json!({"body":body}))
+        }
+        Err(error)
+            if error.code == "source_http_error"
+                && error.message == "Upstream HTTP 404"
+                && request["allowNotFound"] == true =>
+        {
+            Ok(json!({"status":404}))
+        }
+        Err(error)
+            if error.code == "source_http_error"
+                && matches!(
+                    error.message.as_str(),
+                    "Upstream HTTP 401" | "Upstream HTTP 403" | "Upstream HTTP 429"
+                )
+                && request["readerUrl"].is_string() =>
+        {
+            Err(NativeError::new(
+                "source_access_blocked",
+                format!(
+                    "爱丽丝书屋限制了本次访问，请在官网打开本章。{}",
+                    request["readerUrl"].as_str().unwrap()
+                ),
+            ))
         }
         Err(error) if request["optional"] == true && error.code != "cancelled" => {
             Ok(json!({"error":"http_failed"}))
@@ -251,7 +278,12 @@ async fn invoke_inner(host: &dyn SourceIo, input: Value) -> Result<Value, Native
     let mut request_count = 0usize;
     for _ in 0..STEPS_LIMIT {
         check_cancelled(host)?;
-        let output = source::dispatch(source_input.clone()).map_err(NativeError::source)?;
+        let output = if current::handles(&source_input) {
+            current::dispatch(&source_input)
+        } else {
+            source::dispatch(source_input.clone())
+        }
+        .map_err(NativeError::source)?;
         match output["kind"].as_str() {
             Some("result") => {
                 let value = output

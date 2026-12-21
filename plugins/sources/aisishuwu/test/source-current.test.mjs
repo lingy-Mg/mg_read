@@ -40,6 +40,9 @@ async function fixture(t) {
         }
         case '/api/v1/books/by-no/810042': return ok({ id: 42, book_no: 810042 });
         case '/api/v1/books/42': return ok(first);
+        case '/novel/42.html': return new Response(null, { status: 301, headers: { Location: '/books/810042' } });
+        case '/novel/43.html': return new Response(null, { status: 301, headers: { Location: 'https://example.com/books/810042' } });
+        case '/novel/44.html': return new Response(null, { status: 404 });
         case '/api/v1/books/42/chapters': return ok(chapters);
         case '/api/v1/chapters/920042': return ok({
           chapter: { book_id: 42, ...chapters[0] }, can_read: true, content: '<p>第一段<br>换行</p><p>第二段</p><script>ignore()</script>',
@@ -96,7 +99,21 @@ test('reads one stable public book and its complete catalog with guest access ch
   assert.equal((await plugin.getContent({ id, chapterId: free.id })).text, '第一段\n换行\n\n第二段');
   await assert.rejects(plugin.getContent({ id, chapterId: foreign.id }), /章节身份不一致/u);
   await assert.rejects(plugin.getContent({ id, chapterId: locked.id }), /未向访客开放/u);
-  await assert.rejects(plugin.getDetail({ id: 'novel:42' }), /旧作品编号已失效/u);
+});
+
+test('resolves old bookshelf IDs only through same-site book redirects', async (t) => {
+  const { requests } = await fixture(t);
+  const id = 'novel:42';
+  const [detail, catalog] = await Promise.all([plugin.getDetail({ id }), plugin.getChapters({ id })]);
+  assert.equal(detail.id, id);
+  assert.equal(detail.catalogUrl, 'https://www.alicesw.com/books/810042');
+  assert.equal(catalog.items.length, 3);
+  const firstChapter = await plugin.getContent({ id, chapterId: catalog.items[0].id });
+  assert.equal(firstChapter.chapterId, catalog.items[0].id);
+  assert.equal(requests.filter((url) => url.pathname === '/novel/42.html').length, 1);
+  await assert.rejects(plugin.getDetail({ id: 'novel:43' }), /重新搜索/u);
+  await assert.rejects(plugin.getDetail({ id: 'novel:44' }), /重新搜索/u);
+  await assert.rejects(plugin.getContent({ id, chapterId: 'chapter:legacy' }), /从作品新目录/u);
 });
 
 test('reports the official reading requirement with the browser chapter address', async (t) => {

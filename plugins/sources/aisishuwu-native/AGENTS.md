@@ -3,7 +3,10 @@
 This directory owns the portable Alice source core, native C ABI adapter,
 fixture tests, and deterministic `.mgplugin` packaging. `src/parsing.rs` owns
 pure HTML and URL projection; `src/source.rs` owns source routing and public
-result projection; `src/lib.rs` owns the single ABI v3 initialization entry and async source handler.
+result projection for the legacy site. `src/current.rs` owns the current visitor
+API, public book and chapter numbers, and pagination. The categories endpoint
+must return HTTP 404 before a discovery or search request falls back to legacy
+HTML. `src/lib.rs` owns the single ABI v3 initialization entry and async source handler.
 The SDK owns HTTP requests, disconnect cancellation, cache and resources. The native runtime's public ABI is owned by
 `packages/mg_read_native_runtime/abi` and must be consumed as-is.
 

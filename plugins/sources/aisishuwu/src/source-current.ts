@@ -37,6 +37,7 @@ const currentRankings = [
 ] as const satisfies readonly { id: string; title: string; icon: DiscoveryIcon; sort: string }[];
 
 const browseSort = { default: 'updated_at', update_time: 'updated_at', word: 'word_count', hits: 'view_count' } as const;
+const legacyBookRedirectPolicy = { ...detailHtmlCachePolicy, namespace: 'legacy-book-redirect' };
 
 export class CurrentAliceSource {
   readonly #cache: PluginCache;
@@ -141,7 +142,7 @@ export class CurrentAliceSource {
     const book = requiredRecord(await this.#cachedApi(`/books/${siteId}`, {}, detailHtmlCachePolicy), '作品详情');
     if (book.id !== siteId || book.book_no !== bookNo) throw new Error('爱丽丝返回的作品身份不一致。');
     const summary = bookSummary(book, this.origin, this.siteCategories);
-    return this.#registerCover({ ...summary, aliases: [], catalogUrl: summary.url });
+    return this.#registerCover({ ...summary, id: request.id, aliases: [], catalogUrl: summary.url });
   }
 
   async getChapters(request: ChaptersRequest): Promise<ChaptersResult> {
@@ -155,6 +156,7 @@ export class CurrentAliceSource {
     if (chapterNo === null) throw new Error('官网改版后旧章节编号已失效，请从作品新目录打开章节。');
     const { siteId } = await this.#bookIdentity(request.id);
     const url = new URL(`/api/v1/chapters/${chapterNo}`, this.origin);
+    const readerUrl = new URL(`/read/${chapterNo}`, this.origin).href;
     const response = await this.context.http.fetch(url, { headers: { Accept: 'application/json' } });
     if (response.status === 403) {
       const error = apiRecord(await response.json().catch(() => null));
@@ -162,7 +164,7 @@ export class CurrentAliceSource {
         this.context.errors.raise({
           code: 'source_access_blocked',
           message: '爱丽丝书屋要求完成官网的访问确认，请在官网打开本章。',
-          annotation: new URL(`/read/${chapterNo}`, this.origin).href,
+          annotation: readerUrl,
         });
       }
     }
@@ -170,7 +172,9 @@ export class CurrentAliceSource {
     const chapter = requiredRecord(data.chapter, '章节资料');
     if (chapter.book_id !== siteId || chapter.chapter_no !== chapterNo) throw new Error('爱丽丝返回的章节身份不一致。');
     if (data.can_read !== true) {
-      this.context.errors.raise({ code: 'source_access_blocked', message: '爱丽丝未向访客开放本章。' });
+      this.context.errors.raise({
+        code: 'source_access_blocked', message: '爱丽丝未向访客开放本章。', annotation: readerUrl,
+      });
     }
     const body = chapterText(data.content);
     if (body === null) throw new Error('爱丽丝未返回可阅读的章节正文。');
@@ -181,12 +185,33 @@ export class CurrentAliceSource {
   }
 
   async #bookIdentity(id: string): Promise<{ bookNo: number; siteId: number }> {
-    const bookNo = numberFromId(id, /^novel:book:(\d+)$/u);
-    if (bookNo === null) throw new Error('官网改版后旧作品编号已失效，请重新搜索该作品。');
+    const bookNo = numberFromId(id, /^novel:book:(\d+)$/u) ?? await this.#resolveLegacyBook(id);
     const data = requiredRecord(await this.#cachedApi(`/books/by-no/${bookNo}`, {}, detailHtmlCachePolicy), '作品编号');
     const siteId = positiveId(data.id);
     if (siteId === null || data.book_no !== bookNo) throw new Error('爱丽丝无法解析该作品的公开书号。');
     return { bookNo, siteId };
+  }
+
+  async #resolveLegacyBook(id: string): Promise<number> {
+    const oldId = numberFromId(id, /^novel:(\d+)$/u);
+    if (oldId === null) throw new Error('作品编号无效。');
+    const legacyUrl = new URL(`/novel/${oldId}.html`, this.origin);
+    return this.#cache.getOrFetchJson(legacyUrl.href, legacyBookRedirectPolicy, async () => {
+      const response = await this.context.http.fetch(legacyUrl, { redirect: 'manual', headers: { Accept: 'text/html' } });
+      const location = response.headers.get('location');
+      await response.body?.cancel();
+      if (response.status === 401 || response.status === 403 || response.status === 429) {
+        checkResponse(this.context, response, legacyUrl);
+      }
+      if (response.status >= 300 && response.status < 400 && location !== null) {
+        const redirect = new URL(location, legacyUrl);
+        const bookNo = numberFromId(redirect.pathname, /^\/books\/(\d+)$/u);
+        if (redirect.origin === this.origin.origin && !redirect.username && !redirect.password && bookNo !== null) {
+          return { value: bookNo, storedAtMs: Date.now() };
+        }
+      }
+      throw new Error('官网未提供该旧作品的新版地址，请重新搜索该作品。');
+    }, (value) => positiveId(value) ?? undefined);
   }
 
   async #books(path: '/books' | '/search/books', query: Query, window: PageWindow): Promise<BookPage> {
