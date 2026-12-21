@@ -33,13 +33,16 @@ class DiscoveryLandscapeCoverGrid extends StatelessWidget {
     if (items.isEmpty) return const SizedBox.shrink();
     return LayoutBuilder(
       builder: (context, constraints) {
-        final columns = switch (constraints.maxWidth) {
-          < 600 => 2,
-          < 1040 => 3,
-          < 1440 => 4,
-          _ => 5,
-        };
-        const gap = AppSpacing.discoveryComponentGap;
+        final tvGrid = discoveryTvGridLayout(context, constraints.maxWidth, landscape: true);
+        final columns =
+            tvGrid?.columns ??
+            switch (constraints.maxWidth) {
+              < 600 => 2,
+              < 1040 => 3,
+              < 1440 => 4,
+              _ => 5,
+            };
+        final gap = tvGrid?.gap ?? AppSpacing.discoveryComponentGap;
         final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
         final coverHeight = width * AppSpacing.discoveryLandscapeCoverAspectRatio;
         return GridView.builder(
@@ -51,10 +54,9 @@ class DiscoveryLandscapeCoverGrid extends StatelessWidget {
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: columns,
             crossAxisSpacing: gap,
-            mainAxisSpacing: AppSpacing.discoverySectionContentGap,
+            mainAxisSpacing: tvGrid?.gap ?? AppSpacing.discoverySectionContentGap,
             mainAxisExtent:
-                coverHeight +
-                (TvModeScope.isEnabled(context) ? discoveryRemoteMetadataExtent(context) : AppSpacing.discoveryCoverMetadataExtent),
+                coverHeight + (tvGrid != null ? discoveryRemoteMetadataExtent(context) : AppSpacing.discoveryCoverMetadataExtent),
           ),
           itemBuilder: (context, index) {
             final item = items[index];

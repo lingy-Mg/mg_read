@@ -10,7 +10,7 @@
 /// - 本文件负责竖向与方形封面；横向封面由独立通用组件负责。
 /// - 分类 chips 按可用宽度等分可见按钮，最后一行保持同一列宽而不按内容收缩。
 /// - 横向书架在组件内允许触摸、手写笔、触控板和鼠标直接拖动。
-/// - TV 封面网格使用约 156 逻辑像素的海报列宽和固定展示比例，避免普通断点撑满电视首屏。
+/// - TV 封面网格按屏幕高度和可用宽度调整海报尺寸与列数，保留封面比例和焦点留白。
 library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
@@ -39,23 +39,21 @@ class DiscoveryCoverGrid extends StatelessWidget {
     if (items.isEmpty) return const SizedBox.shrink();
     return LayoutBuilder(
       builder: (context, constraints) {
-        final tvMode = TvModeScope.isEnabled(context);
-        // Leave space for a complete section heading above the first focused row.
-        final short = tvMode && MediaQuery.sizeOf(context).height < 440;
-        final columns = tvMode
-            ? ((constraints.maxWidth + 12) / (short ? 112 : 168)).ceil().clamp(3, 16)
-            : switch (constraints.maxWidth) {
-                < 600 => 3,
-                < 1040 => 4,
-                < 1440 => 5,
-                _ => 6,
-              };
-        final gap = tvMode ? 12.0 : AppSpacing.discoveryComponentGap;
+        final tvGrid = discoveryTvGridLayout(context, constraints.maxWidth);
+        final columns =
+            tvGrid?.columns ??
+            switch (constraints.maxWidth) {
+              < 600 => 3,
+              < 1040 => 4,
+              < 1440 => 5,
+              _ => 6,
+            };
+        final gap = tvGrid?.gap ?? AppSpacing.discoveryComponentGap;
         final width = (constraints.maxWidth - gap * (columns - 1)) / columns;
         return Wrap(
           key: const Key('runtime-discovery-cover-grid'),
           spacing: gap,
-          runSpacing: tvMode ? 16 : AppSpacing.discoverySectionContentGap,
+          runSpacing: tvGrid == null ? AppSpacing.discoverySectionContentGap : gap * 4 / 3,
           children: items
               .map(
                 (item) => SizedBox(
@@ -64,7 +62,7 @@ class DiscoveryCoverGrid extends StatelessWidget {
                   child: _CoverTile(
                     item: item,
                     width: width,
-                    coverHeight: tvMode
+                    coverHeight: tvGrid != null
                         ? (width - 2 * DiscoveryRemoteAction.coverInset) *
                               (item.content.coverOrientation == PluginCoverOrientation.square ? 1 : AppSpacing.discoveryCoverAspectRatio)
                         : null,

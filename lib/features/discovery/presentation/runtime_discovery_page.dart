@@ -14,7 +14,7 @@
 /// - 分类列表标签需与复用的发现内容列表项保持一致的视觉规格。
 /// - 根发现页的返回交给应用；只有本地层级拦截 Escape。
 /// - TV 页面使用独立焦点域；内容过渡中的旧页面不参与遥控遍历。
-/// - TV 二级分类使用屏幕可用宽度并固定返回、刷新、搜索栏；普通模式保留窄列表阅读宽度。
+/// - TV 首页和二级分类使用屏幕可用宽度，二级分类固定返回、刷新、搜索栏。普通模式保留阅读宽度限制。
 /// - TV 一级标签由共享外栏显示；内容页只保留二级分类与筛选，按一级标签保存滚动位置。
 /// - TV 当前标签的重复标题隐藏，刷新由外栏标签的确认操作触发。
 /// - TV 列表接近集合末尾自动分页；分页保持内容焦点，失败只提供重试。
@@ -192,7 +192,7 @@ class RuntimeDiscoveryPage extends StatelessWidget {
                               alignment: isNestedPage && !tv ? Alignment.topLeft : Alignment.topCenter,
                               child: ConstrainedBox(
                                 constraints: BoxConstraints(
-                                  maxWidth: isNestedPage && tv
+                                  maxWidth: tv
                                       ? constraints.maxWidth
                                       : isNestedPage
                                       ? AppSpacing.discoveryListMaxWidth

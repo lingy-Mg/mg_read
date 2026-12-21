@@ -2,9 +2,25 @@
 /// The existing pointer surface and ordinary layout remain caller-owned.
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
+import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
+
+/// Size TV posters by logical screen height, then fit whole columns to the
+/// actual space left by safe areas, page padding and any parent groups.
+({int columns, double gap})? discoveryTvGridLayout(BuildContext context, double availableWidth, {bool landscape = false}) {
+  if (!TvModeScope.isEnabled(context)) return null;
+  final height = MediaQuery.sizeOf(context).height;
+  final gap = math.max(AppSpacing.discoveryComponentGap, height / 60);
+  // At 360 dp a 112 dp column (including its gap) leaves the section title
+  // visible during focus changes. Grow more slowly on tall TVs to add columns.
+  final pitch = math.min(height * 112 / 360, 80 + height * 0.15);
+  final target = math.max(gap + 2 * DiscoveryRemoteAction.coverInset, pitch * (landscape ? 2 : 1));
+  return (columns: ((availableWidth + gap) / target).ceil(), gap: gap);
+}
 
 double discoveryRemoteMetadataExtent(BuildContext context) {
   final text = Theme.of(context).textTheme;
