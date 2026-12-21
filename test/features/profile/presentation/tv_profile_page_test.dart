@@ -222,43 +222,57 @@ void main() {
     }
   });
 
-  testWidgets('short screen remote reaches source updates and the pinned exit in order', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(640, 360));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    bool? nextMode;
-    await tester.pumpWidget(host(scale: 1.6, onModeChanged: (enabled) => nextMode = enabled));
-    await tester.pumpAndSettle();
-    Future<void> key(LogicalKeyboardKey key) async {
-      await tester.sendKeyEvent(key);
+  for (final scale in [1.0, 1.6]) {
+    testWidgets('short screen scrolls through categories to reach the mode switch at $scale', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(640, 360));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      bool? nextMode;
+      await tester.pumpWidget(host(scale: scale, onModeChanged: (enabled) => nextMode = enabled));
       await tester.pumpAndSettle();
-    }
+      Future<void> key(LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
 
-    _focus(tester, 'tv-settings-section-0').requestFocus();
-    await tester.pumpAndSettle();
-    await key(LogicalKeyboardKey.arrowDown);
-    await key(LogicalKeyboardKey.arrowDown);
-    await key(LogicalKeyboardKey.arrowRight);
-    expect(_focus(tester, 'tv-setting-source-management').hasFocus, isTrue);
-    await key(LogicalKeyboardKey.arrowDown);
-    final update = _focus(tester, 'source-auto-update-check');
-    expect(update.hasFocus, isTrue);
-    final before = settings.get(AppSettingKeys.sourceAutoUpdateCheckEnabled);
-    await key(LogicalKeyboardKey.select);
-    expect(settings.get(AppSettingKeys.sourceAutoUpdateCheckEnabled), !before);
-    expect(update.hasFocus, isTrue);
-    await expectLater(find.byType(TvProfilePage), matchesGoldenFile('goldens/tv_settings_data_short.png'));
-    await key(LogicalKeyboardKey.arrowLeft);
-    for (var i = 2; i < 6; i++) {
-      final railKey = 'tv-settings-section-$i';
-      expect(_focus(tester, railKey).hasFocus, isTrue);
-      expect(find.byKey(Key(railKey)).hitTestable(), findsOneWidget);
+      final exit = find.byKey(const Key('tv-settings-exit-mode'));
+      expect(exit.hitTestable(), findsNothing);
+      if (scale == 1) {
+        expect(find.byKey(const Key('tv-settings-section-3')).hitTestable(), findsOneWidget);
+      }
+      _focus(tester, 'tv-settings-section-0').requestFocus();
+      await tester.pumpAndSettle();
       await key(LogicalKeyboardKey.arrowDown);
-    }
-    expect(_focus(tester, 'tv-settings-exit-mode').hasFocus, isTrue);
-    await key(LogicalKeyboardKey.select);
-    expect(nextMode, isFalse);
-    expect(tester.takeException(), isNull);
-  });
+      await key(LogicalKeyboardKey.arrowDown);
+      await key(LogicalKeyboardKey.arrowRight);
+      expect(_focus(tester, 'tv-setting-source-management').hasFocus, isTrue);
+      await key(LogicalKeyboardKey.arrowDown);
+      final update = _focus(tester, 'source-auto-update-check');
+      expect(update.hasFocus, isTrue);
+      final before = settings.get(AppSettingKeys.sourceAutoUpdateCheckEnabled);
+      await key(LogicalKeyboardKey.select);
+      expect(settings.get(AppSettingKeys.sourceAutoUpdateCheckEnabled), !before);
+      expect(update.hasFocus, isTrue);
+      if (scale == 1) {
+        await expectLater(find.byType(TvProfilePage), matchesGoldenFile('goldens/tv_settings_data_short.png'));
+      }
+      await key(LogicalKeyboardKey.arrowLeft);
+      for (var i = 2; i < 6; i++) {
+        final railKey = 'tv-settings-section-$i';
+        expect(_focus(tester, railKey).hasFocus, isTrue);
+        expect(find.byKey(Key(railKey)).hitTestable(), findsOneWidget);
+        await key(LogicalKeyboardKey.arrowDown);
+      }
+      expect(_focus(tester, 'tv-settings-exit-mode').hasFocus, isTrue);
+      expect(exit.hitTestable(), findsOneWidget);
+      expect(nextMode, isNull);
+      await key(LogicalKeyboardKey.arrowUp);
+      expect(_focus(tester, 'tv-settings-section-5').hasFocus, isTrue);
+      await key(LogicalKeyboardKey.arrowDown);
+      await key(LogicalKeyboardKey.select);
+      expect(nextMode, isFalse);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('large-text remote changes reading, audio, appearance and shelf preferences in place', (tester) async {
     await tester.binding.setSurfaceSize(const Size(640, 360));

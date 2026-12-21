@@ -1,4 +1,4 @@
-/// TV 设置由常驻分类、独立滚动的选项和固定的模式出口组成。
+/// TV 设置的分类和选项独立滚动，模式切换位于分类列表末尾。
 /// 分类只在获得焦点时切换，设置必须确认后才执行。面板完整挂载，
 /// 让短屏上的遥控器能找到屏幕外的下一项，返回子页时仍保留原焦点。
 library;
@@ -75,8 +75,7 @@ class _TvProfilePageState extends State<TvProfilePage> {
     requestTvFocus(first);
   }
 
-  // The exit is pinned outside the scrolling categories. Spatial traversal alone
-  // would skip the offscreen categories immediately above it.
+  // Follow list order even when the next category or mode switch is offscreen.
   KeyEventResult _moveRail(FocusNode _, KeyEvent event) {
     final index = _rail.indexWhere((node) => node.hasFocus);
     if (index < 0 || event is KeyUpEvent) return KeyEventResult.ignored;
@@ -175,40 +174,96 @@ class _TvProfilePageState extends State<TvProfilePage> {
             _ => '帮助',
           }
         : section.title;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: AppSpacing.compact),
-      child: TvFocusable(
-        key: Key('tv-settings-section-$index'),
-        focusNode: _rail[index],
-        label: compact ? section.title : null,
-        selected: selected,
-        activateOnFocus: true,
-        onPressed: () {
-          if (_section != index) setState(() => _section = index);
-        },
-        onConfirmed: () {
-          if (selected && _rail[index].hasFocus) _enterPanel();
-        },
-        backgroundColor: selected ? tokens.accentSoft : Colors.transparent,
-        child: narrow
-            ? Icon(profileSettingsIcon(section.icon))
-            : Row(
+    return TvFocusable(
+      key: Key('tv-settings-section-$index'),
+      focusNode: _rail[index],
+      label: compact ? section.title : null,
+      selected: selected,
+      activateOnFocus: true,
+      onPressed: () {
+        if (_section != index) setState(() => _section = index);
+      },
+      onConfirmed: () {
+        if (selected && _rail[index].hasFocus) _enterPanel();
+      },
+      backgroundColor: selected ? tokens.accentSoft : Colors.transparent,
+      child: narrow
+          ? Icon(profileSettingsIcon(section.icon))
+          : Row(
+              children: [
+                Icon(profileSettingsIcon(section.icon), color: selected ? tokens.accent : tokens.mutedText),
+                const SizedBox(width: AppSpacing.compact),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      color: selected ? tokens.accent : tokens.mutedText,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                ),
+                if (selected && !compact) Icon(Icons.chevron_right_rounded, color: tokens.accent),
+              ],
+            ),
+    );
+  }
+
+  Widget _categoryRail({required bool compact, required bool narrow}) {
+    final theme = Theme.of(context).textTheme.titleMedium;
+    final muted = AppThemeTokens.of(context).mutedText;
+    const gap = AppSpacing.compact;
+    final line = MediaQuery.textScalerOf(context).scale(theme?.fontSize ?? 16);
+    final rowHeight = compact ? (line * 1.5 + 24).clamp(52.0, double.infinity) : null;
+    return LayoutBuilder(
+      builder: (context, space) {
+        // Keep an integral number of rows in view on short displays, without reserving
+        // space for the infrequently used mode switch.
+        final height = rowHeight == null || space.maxHeight < rowHeight
+            ? space.maxHeight
+            : ((space.maxHeight + gap) / (rowHeight + gap)).floor() * (rowHeight + gap) - gap;
+        return Align(
+          alignment: Alignment.topCenter,
+          child: SizedBox(
+            height: height,
+            child: SingleChildScrollView(
+              primary: false,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                spacing: gap,
                 children: [
-                  Icon(profileSettingsIcon(section.icon), color: selected ? tokens.accent : tokens.mutedText),
-                  const SizedBox(width: AppSpacing.compact),
-                  Expanded(
-                    child: Text(
-                      label,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        color: selected ? tokens.accent : tokens.mutedText,
-                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  for (var i = 0; i < _sections.length; i++)
+                    SizedBox(
+                      height: rowHeight,
+                      child: _category(i, compact: compact, narrow: narrow),
+                    ),
+                  SizedBox(
+                    height: rowHeight,
+                    child: TvFocusable(
+                      key: const Key('tv-settings-exit-mode'),
+                      focusNode: _rail.last,
+                      label: compact ? '切换到普通模式' : null,
+                      backgroundColor: Colors.transparent,
+                      onPressed: () => TvModeScope.maybeOf(context)?.onChanged(false),
+                      child: Row(
+                        mainAxisAlignment: narrow ? MainAxisAlignment.center : MainAxisAlignment.start,
+                        children: [
+                          Icon(Icons.exit_to_app_rounded, color: muted),
+                          if (!narrow) ...[
+                            const SizedBox(width: gap),
+                            Expanded(
+                              child: Text(compact ? '普通模式' : '切换到普通模式', style: theme?.copyWith(color: muted)),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                   ),
-                  if (selected && !compact) Icon(Icons.chevron_right_rounded, color: tokens.accent),
                 ],
               ),
-      ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -254,65 +309,7 @@ class _TvProfilePageState extends State<TvProfilePage> {
                       child: Focus(
                         canRequestFocus: false,
                         onKeyEvent: _moveRail,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              child: LayoutBuilder(
-                                builder: (context, space) {
-                                  // Reserve whole category rows above the fixed mode switch, including the focus ring.
-                                  final line = MediaQuery.textScalerOf(
-                                    context,
-                                  ).scale(Theme.of(context).textTheme.titleMedium?.fontSize ?? 16);
-                                  final rowHeight = compact ? (line * 1.5 + 24).clamp(52.0, double.infinity) + AppSpacing.compact : null;
-                                  final height = rowHeight == null || space.maxHeight < rowHeight
-                                      ? space.maxHeight
-                                      : (space.maxHeight / rowHeight).floor() * rowHeight;
-                                  return Align(
-                                    alignment: Alignment.topCenter,
-                                    child: SizedBox(
-                                      height: height,
-                                      child: SingleChildScrollView(
-                                        primary: false,
-                                        child: Column(
-                                          children: [
-                                            for (var i = 0; i < _sections.length; i++)
-                                              SizedBox(
-                                                height: rowHeight,
-                                                child: _category(i, compact: compact, narrow: narrow),
-                                              ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
-                            ),
-                            const SizedBox(height: AppSpacing.compact),
-                            TvFocusable(
-                              key: const Key('tv-settings-exit-mode'),
-                              focusNode: _rail.last,
-                              label: narrow ? '切换到普通模式' : null,
-                              onPressed: () => TvModeScope.maybeOf(context)?.onChanged(false),
-                              child: narrow
-                                  ? const Icon(Icons.exit_to_app_rounded)
-                                  : Row(
-                                      mainAxisAlignment: MainAxisAlignment.center,
-                                      children: [
-                                        if (!compact) ...[const Icon(Icons.exit_to_app_rounded), const SizedBox(width: AppSpacing.compact)],
-                                        Flexible(
-                                          child: Text(
-                                            compact ? '普通模式' : '切换到普通模式',
-                                            textAlign: TextAlign.center,
-                                            style: Theme.of(context).textTheme.titleMedium,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                            ),
-                          ],
-                        ),
+                        child: _categoryRail(compact: compact, narrow: narrow),
                       ),
                     ),
                     SizedBox(width: gap),
