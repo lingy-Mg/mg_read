@@ -5,10 +5,10 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 use url::Url;
 
-pub(super) fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str> {
+fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str> {
     value[key].as_str().ok_or("request_invalid")
 }
-pub(super) fn result(value: Value) -> Value {
+fn result(value: Value) -> Value {
     json!({"kind":"result","value":value})
 }
 fn fetch(url: &str, state: Value) -> Value {
@@ -31,7 +31,7 @@ fn cursor(value: &Value, prefix: &str) -> Result<u64> {
     }
     Ok(n)
 }
-pub(super) fn size(request: &Value) -> Result<usize> {
+fn size(request: &Value) -> Result<usize> {
     let n = request["pageSize"].as_u64().ok_or("page_size_invalid")?;
     if n == 0 {
         return Err("page_size_invalid");

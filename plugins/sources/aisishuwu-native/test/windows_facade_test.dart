@@ -12,11 +12,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
 const _pluginId = 'org.mgread.aisishuwu.native';
-const _sourceVersion = '0.3.4';
+const _bookId = 'novel:52801';
 
 void main() {
   test(
-    'Windows native Facade imports Alice and checks the current visitor API',
+    'Windows native Facade imports Alice and reads complete live content',
     () async {
       final root = Directory.current.absolute;
       final hostExecutable = File(
@@ -27,7 +27,7 @@ void main() {
       final artifact = File(
         '${root.path}${Platform.pathSeparator}plugins${Platform.pathSeparator}'
         'sources${Platform.pathSeparator}aisishuwu-native${Platform.pathSeparator}'
-        'dist${Platform.pathSeparator}aisishuwu-native-$_sourceVersion.mgplugin',
+        'dist${Platform.pathSeparator}aisishuwu-native-0.3.3.mgplugin',
       );
       expect(await hostExecutable.exists(), isTrue);
       expect(await artifact.exists(), isTrue);
@@ -60,7 +60,7 @@ void main() {
       final source = installed.singleWhere((item) => item.id == _pluginId);
       expect(source.status, 'active');
       expect(source.enabled, isTrue);
-      expect(source.activeVersion, _sourceVersion);
+      expect(source.activeVersion, '0.3.3');
 
       final proxy = _environmentProxy();
       if (proxy != null) await runtime.configurePluginHttpProxy(proxy);
@@ -111,29 +111,25 @@ void main() {
       evidence['categoryItemCount'] = categoryItemCount;
       evidence['categoryDiscoverMs'] = categoryWatch.elapsedMilliseconds;
 
-      final candidate = _contentItems(
-        document.components,
-      ).firstWhere((book) => book.access == PluginAccessKind.free && (book.chapterCount ?? 0) >= 3 && book.coverUrl != null);
-      final bookId = candidate.id;
       final searchWatch = Stopwatch()..start();
-      final search = await runtime.invoke(SourceSearchInvocation(pluginId: _pluginId, query: candidate.title, pageSize: 8));
-      expect(search.items.any((book) => book.id == bookId), isTrue);
+      final search = await runtime.invoke(const SourceSearchInvocation(pluginId: _pluginId, query: '修仙', pageSize: 3));
+      expect(search.items, isNotEmpty);
       evidence['searchItemCount'] = search.items.length;
       evidence['searchMs'] = searchWatch.elapsedMilliseconds;
 
       final suggestionWatch = Stopwatch()..start();
       final suggestions = await runtime.invoke(const SourceSearchSuggestionsInvocation(pluginId: _pluginId, pageSize: 8));
-      expect(suggestions.items.every((item) => item.query.trim().isNotEmpty), isTrue);
+      expect(suggestions.items, isNotEmpty);
       evidence['suggestionCount'] = suggestions.items.length;
       evidence['suggestionsMs'] = suggestionWatch.elapsedMilliseconds;
 
       final detailWatch = Stopwatch()..start();
-      final detail = await runtime.invoke(SourceDetailInvocation(pluginId: _pluginId, id: bookId));
+      final detail = await runtime.invoke(const SourceDetailInvocation(pluginId: _pluginId, id: _bookId));
       evidence['detailMs'] = detailWatch.elapsedMilliseconds;
       expect(detail.summary.chapterCount, greaterThan(0));
 
       final catalogWatch = Stopwatch()..start();
-      final chapters = await runtime.invoke(SourceChaptersInvocation(pluginId: _pluginId, id: bookId));
+      final chapters = await runtime.invoke(const SourceChaptersInvocation(pluginId: _pluginId, id: _bookId));
       evidence['catalogMs'] = catalogWatch.elapsedMilliseconds;
       expect(chapters.items, isNotEmpty);
       expect(chapters.items.length, detail.summary.chapterCount);
@@ -143,25 +139,19 @@ void main() {
       evidence['catalogIdsSha256'] = sha256.convert(utf8.encode(chapters.items.map((item) => item.id).join('\n'))).toString();
 
       final sampleEvidence = <Map<String, Object?>>[];
-      final readable = chapters.items.where((chapter) => chapter.isLocked != true).toList(growable: false);
-      expect(readable.length, greaterThanOrEqualTo(3));
-      for (final sample in [readable.first, readable[readable.length ~/ 2], readable.last]) {
+      for (final index in <int>{0, chapters.items.length ~/ 2, chapters.items.length - 1}.toList()..sort()) {
         final sampleWatch = Stopwatch()..start();
-        try {
-          final content = await runtime.invoke(SourceContentInvocation(pluginId: _pluginId, id: bookId, chapterId: sample.id));
-          final bytes = utf8.encode(content.text ?? '');
-          expect(bytes, isNotEmpty);
-          sampleEvidence.add(<String, Object?>{
-            'index': sample.order,
-            'status': 'passed',
-            'byteCount': bytes.length,
-            'sha256': sha256.convert(bytes).toString(),
-            'elapsedMs': sampleWatch.elapsedMilliseconds,
-          });
-        } on PluginRuntimeException catch (error) {
-          if (error.code != 'source_access_blocked') rethrow;
-          sampleEvidence.add(<String, Object?>{'index': sample.order, 'status': error.code});
-        }
+        final content = await runtime.invoke(
+          SourceContentInvocation(pluginId: _pluginId, id: _bookId, chapterId: chapters.items[index].id),
+        );
+        final bytes = utf8.encode(content.text ?? '');
+        expect(bytes, isNotEmpty);
+        sampleEvidence.add(<String, Object?>{
+          'index': index,
+          'byteCount': bytes.length,
+          'sha256': sha256.convert(bytes).toString(),
+          'elapsedMs': sampleWatch.elapsedMilliseconds,
+        });
       }
       evidence['firstMiddleLastSamples'] = sampleEvidence;
 
@@ -196,6 +186,17 @@ void main() {
       evidence['coverSha256'] = sha256.convert(coverBytes).toString();
       evidence['coverFetchMs'] = coverWatch.elapsedMilliseconds;
 
+      final longCatalog = await runtime.invoke(const SourceChaptersInvocation(pluginId: _pluginId, id: 'novel:3211'));
+      expect(longCatalog.items, isNotEmpty);
+      final longWatch = Stopwatch()..start();
+      final longContent = await runtime.invoke(
+        SourceContentInvocation(pluginId: _pluginId, id: 'novel:3211', chapterId: longCatalog.items.first.id),
+      );
+      final longBytes = utf8.encode(longContent.text ?? '');
+      expect(longBytes.length, greaterThan(48 * 1024));
+      evidence['longChapterByteCount'] = longBytes.length;
+      evidence['longChapterSha256'] = sha256.convert(longBytes).toString();
+      evidence['longChapterFetchMs'] = longWatch.elapsedMilliseconds;
       evidence['liveChainMs'] = liveChain.elapsedMilliseconds;
 
       // Keep a failing upstream proxy alive so a successful post-crash detail
@@ -226,16 +227,16 @@ void main() {
       final recoveredSource = installedAfterCrash.singleWhere((item) => item.id == _pluginId);
       expect(recoveredSource.status, 'active');
       expect(recoveredSource.enabled, isTrue);
-      expect(recoveredSource.activeVersion, _sourceVersion);
+      expect(recoveredSource.activeVersion, '0.3.3');
 
       final restartCacheWatch = Stopwatch()..start();
-      final cachedDetail = await runtime.invoke(SourceDetailInvocation(pluginId: _pluginId, id: bookId));
-      expect(cachedDetail.summary.id, bookId);
+      final cachedDetail = await runtime.invoke(const SourceDetailInvocation(pluginId: _pluginId, id: _bookId));
+      expect(cachedDetail.summary.id, _bookId);
       expect(cachedDetail.summary.chapterCount, detail.summary.chapterCount);
       expect(offlineProxyRequests, 0);
       evidence['restartCacheDetailMs'] = restartCacheWatch.elapsedMilliseconds;
       await expectLater(
-        runtime.invoke(const SourceDetailInvocation(pluginId: _pluginId, id: 'novel:book:987654321')),
+        runtime.invoke(const SourceDetailInvocation(pluginId: _pluginId, id: 'novel:987654321')),
         throwsA(isA<PluginRuntimeException>()),
       );
       expect(offlineProxyRequests, greaterThan(0));
@@ -247,7 +248,7 @@ void main() {
       expect(disabled.enabled, isFalse);
       expect(runtime.debugDesktopProcessStartCount, startsBeforeDisable + 1);
       await expectLater(
-        runtime.invoke(SourceDetailInvocation(pluginId: _pluginId, id: bookId)),
+        runtime.invoke(const SourceDetailInvocation(pluginId: _pluginId, id: _bookId)),
         throwsA(isA<PluginRuntimeException>().having((error) => error.code, 'code', 'plugin_disabled')),
       );
       final enabled = await runtime.invoke(const SetPluginEnabledInvocation(pluginId: _pluginId, enabled: true));
@@ -269,7 +270,7 @@ void main() {
             pluginId: _pluginId,
             provenance: PluginArtifactProvenance.installed,
             checksum: _crc32(packageBytes),
-            version: _sourceVersion,
+            version: '0.3.3',
           ),
           bytes: Stream<List<int>>.value(packageBytes),
         ),
@@ -280,7 +281,7 @@ void main() {
       expect(await runtime.invoke(const InstalledPluginsInvocation()), isEmpty);
       evidence['transferImportAndUninstall'] = 'passed';
       evidence['cacheSurvivesWorkerCrashOffline'] = true;
-      evidence['status'] = sampleEvidence.every((sample) => sample['status'] == 'passed') ? 'passed' : 'partial';
+      evidence['status'] = 'passed';
       final reportDirectory = Directory(
         '${root.path}${Platform.pathSeparator}plugins${Platform.pathSeparator}'
         'sources${Platform.pathSeparator}aisishuwu-native${Platform.pathSeparator}'
@@ -399,19 +400,17 @@ Iterable<PluginDiscoveryCategory> _categories(List<PluginDiscoveryComponent> com
 }
 
 int _contentItemCount(List<PluginDiscoveryComponent> components) {
-  return _contentItems(components).length;
-}
-
-Iterable<PluginContentSummary> _contentItems(List<PluginDiscoveryComponent> components) sync* {
+  var count = 0;
   for (final component in components) {
     if (component is PluginDiscoveryContentCollectionComponent) {
-      yield* component.items.map((item) => item.content);
+      count += component.items.length;
     } else if (component is PluginDiscoverySectionComponent) {
-      yield* _contentItems(component.children);
+      count += _contentItemCount(component.children);
     } else if (component is PluginDiscoveryGroupComponent) {
-      yield* _contentItems(component.children);
+      count += _contentItemCount(component.children);
     }
   }
+  return count;
 }
 
 String _crc32(List<int> bytes) {

@@ -353,24 +353,12 @@ pub fn content(document: &Html, chapter: &str) -> Result<Value> {
 fn text_or_null(root: ElementRef<'_>) -> Option<String> {
     text(root, "h1, .read-title, .book-title")
 }
-pub fn html_text(markup: &str) -> String {
-    let fragment = Html::parse_fragment(markup);
-    let mut output = String::new();
-    collect_text(fragment.root_element(), &mut output, 0);
-    output
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n\n")
-}
-
 fn collect_text(element: ElementRef<'_>, output: &mut String, depth: usize) {
     if depth > 512 {
         return;
     }
     let name = element.value().name();
-    if ["script", "style", "iframe", "noscript"].contains(&name)
+    if ["script", "style", "iframe"].contains(&name)
         || element.value().id() == Some("user_ad")
         || element.value().classes().any(|c| {
             [
