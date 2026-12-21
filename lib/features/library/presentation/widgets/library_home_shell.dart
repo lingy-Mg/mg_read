@@ -283,8 +283,8 @@ class _LibraryHomeShellState extends State<LibraryHomeShell> {
                   SliverToBoxAdapter(child: _buildLibraryListHeader(selection)),
                   if (books.isEmpty)
                     SliverToBoxAdapter(
-                      child: _isFirstRunEmpty && selection.section == LibraryHomeSection.recentUpdates
-                          ? _FirstRunWelcomeCard(
+                      child: _isFirstRunEmpty
+                          ? _FirstRunWelcome(
                               onDiscover: _handleDiscover,
                               onManageSources: _handleManageSources,
                               onImportLocal: widget.callbacks.onImportLocal,
@@ -375,16 +375,18 @@ class _LibraryHomeShellState extends State<LibraryHomeShell> {
                 _selection.value = (section: section, filter: _selection.value.filter);
               },
             ),
-            const SizedBox(width: AppSpacing.compact),
-            Expanded(
-              child: LibraryStatusFilterBar(
-                selected: selection.filter,
-                onSelected: (LibraryStatusFilter filter) {
-                  if (filter == _selection.value.filter) return;
-                  _selection.value = (section: _selection.value.section, filter: filter);
-                },
+            if (!_isFirstRunEmpty) ...[
+              const SizedBox(width: AppSpacing.compact),
+              Expanded(
+                child: LibraryStatusFilterBar(
+                  selected: selection.filter,
+                  onSelected: (LibraryStatusFilter filter) {
+                    if (filter == _selection.value.filter) return;
+                    _selection.value = (section: _selection.value.section, filter: filter);
+                  },
+                ),
               ),
-            ),
+            ],
           ],
         ),
         const SizedBox(height: AppSpacing.compact),

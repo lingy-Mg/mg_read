@@ -1,5 +1,4 @@
-/// Regression for the welcome hero overflow observed on the Android emulator.
-/// Exercises the production empty shelf at phone widths without hiding errors.
+/// Empty shelf layout and first-run actions at phone widths.
 library;
 
 import 'package:flutter/material.dart';
@@ -10,51 +9,46 @@ import 'package:mg_read/features/library/presentation/widgets/library_home_shell
 import 'package:mg_read/shared/presentation/widgets/app_bottom_navigation.dart';
 
 void main() {
-  testWidgets('short phones show onboarding actions above the navigation bar', (tester) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(320, 568);
-    tester.view.padding = const FakeViewPadding(top: 24, bottom: 20);
-    tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 20);
-    addTearDown(tester.view.reset);
-    var imports = 0;
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light(),
-        home: LibraryHomeShell(
-          data: LibraryHomeViewData.empty(),
-          isRefreshing: false,
-          onRefresh: () async {},
-          callbacks: LibraryHomeCallbacks(onImportLocal: () => imports++),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final nav = tester.getTopLeft(find.byType(AppBottomNavigation)).dy;
-    for (final text in ['添加数据源', '去发现好书', '本地导入', '管理数据源']) {
-      expect(tester.getBottomLeft(find.text(text)).dy, lessThan(nav), reason: text);
-    }
-    await tester.tap(find.text('本地导入'));
-    expect(imports, 1);
-  });
-  for (final width in <double>[320, 360, 390]) {
-    testWidgets('first-run welcome fits a $width pixel phone', (tester) async {
+  for (final (size, theme) in [
+    (const Size(320, 568), ThemeMode.light),
+    (const Size(320, 568), ThemeMode.dark),
+    (const Size(390, 844), ThemeMode.light),
+    (const Size(390, 844), ThemeMode.dark),
+  ]) {
+    testWidgets('shows all first-run actions above navigation at $size in ${theme.name}', (tester) async {
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = Size(width, 800);
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+      tester.view.physicalSize = size;
+      tester.view.padding = const FakeViewPadding(top: 24, bottom: 20);
+      tester.view.viewPadding = const FakeViewPadding(top: 24, bottom: 20);
+      addTearDown(tester.view.reset);
+      final actions = <String>[];
       await tester.pumpWidget(
         MaterialApp(
+          themeMode: theme,
           theme: AppTheme.light(),
-          home: LibraryHomeShell(data: LibraryHomeViewData.empty(), isRefreshing: false, onRefresh: () async {}),
+          darkTheme: AppTheme.dark(),
+          home: LibraryHomeShell(
+            data: LibraryHomeViewData.empty(),
+            isRefreshing: false,
+            onRefresh: () async {},
+            callbacks: LibraryHomeCallbacks(
+              onDiscover: () => actions.add('discover'),
+              onImportLocal: () => actions.add('import'),
+              onManageSources: () => actions.add('sources'),
+            ),
+          ),
         ),
       );
       await tester.pumpAndSettle();
+      final double navigationTop = tester.getTopLeft(find.byType(AppBottomNavigation)).dy;
+      for (final key in ['first-run-discover-cta', 'first-run-import-cta', 'first-run-manage-sources']) {
+        final action = find.byKey(Key(key));
+        expect(tester.getBottomLeft(action).dy, lessThan(navigationTop), reason: key);
+        expect(action.hitTestable(), findsOneWidget);
+        await tester.tap(action);
+      }
+      expect(actions, ['discover', 'import', 'sources']);
       expect(tester.takeException(), isNull);
-      expect(find.text('欢迎来到 MgRead'), findsOneWidget);
-      final title = tester.getRect(find.text('从一本书开始，\n发现更大的世界'));
-      final welcome = tester.getRect(find.byKey(const Key('library-first-run-welcome')));
-      expect(welcome.contains(title.topLeft), isTrue);
-      expect(welcome.contains(title.bottomRight), isTrue);
     });
   }
 }

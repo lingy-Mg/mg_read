@@ -153,17 +153,19 @@ void _registerLibraryHomeShellActions() {
 
     expect(find.text('开始你的阅读旅程'), findsNothing);
     expect(find.text('当前还没有阅读记录'), findsNothing);
-    expect(find.text('欢迎来到 MgRead'), findsOneWidget);
-    expect(find.text('从一本书开始，\n发现更大的世界'), findsOneWidget);
-    expect(find.text('三步开启阅读'), findsOneWidget);
-    expect(find.text('添加数据源'), findsOneWidget);
-    expect(find.text('发现作品'), findsOneWidget);
-    expect(find.text('开始阅读'), findsOneWidget);
-    expect(find.text('去发现好书'), findsOneWidget);
+    expect(find.text('添加你的\n第一本书'), findsOneWidget);
+    expect(find.text('发现好书'), findsOneWidget);
     expect(find.text('管理数据源'), findsOneWidget);
-    expect(find.byKey(const Key('first-run-discover-cta')), findsOneWidget);
+    expect(find.byKey(const Key('first-run-import-cta')), findsNothing);
     expect(find.textContaining('界面预览'), findsNothing);
     expect(find.byKey(const Key('library-first-run-welcome')), findsOneWidget);
+    expect(find.byKey(const Key('library-status-filter-bar')), findsNothing);
+
+    await tester.tap(find.text('书架'));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('first-run-discover-cta')).hitTestable(), findsOneWidget);
+    expect(find.byKey(const Key('first-run-manage-sources')).hitTestable(), findsOneWidget);
   });
 
   testWidgets('keeps the first-run section close to the top actions', (WidgetTester tester) async {
