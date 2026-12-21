@@ -36,7 +36,8 @@ void main() {
     await tester.pumpWidget(_host(onDetail: (id) => detail = id, onDiscover: (id) => discovered = id));
     await tester.pumpAndSettle();
     expect(find.text('数据源管理'), findsOneWidget);
-    expect(find.text('6 个数据源 · 4 已启用'), findsOneWidget);
+    expect(find.text('6 个数据源'), findsOneWidget);
+    expect(find.text('4 个已启用'), findsOneWidget);
     expect(find.byKey(const Key('data-source-description-org.mgread.qidian')), findsNothing);
     final toggle = find.byKey(const Key('data-source-enabled-org.mgread.qidian'));
     await tester.ensureVisible(toggle);
@@ -56,20 +57,18 @@ void main() {
   testWidgets('status and content filters compose with identifier and website search', (tester) async {
     await tester.pumpWidget(_host());
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('data-source-status-disabled')));
-    await tester.pumpAndSettle();
+    await _applyFilter(tester, 'status-disabled');
     expect(find.text('起点中文网'), findsNothing);
     expect(find.text('2 / 6'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('data-source-search')), 'org.mgread.17k');
     await tester.pumpAndSettle();
     expect(find.text('1 / 6'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('data-source-filter-video')));
-    await tester.pumpAndSettle();
+    await _applyFilter(tester, 'filter-video');
     final reset = find.text('清除筛选');
     await tester.ensureVisible(reset);
     await tester.tap(reset);
     await tester.pumpAndSettle();
-    expect(find.text('共 6 个'), findsOneWidget);
+    expect(find.text('6 个数据源'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('data-source-search')), 'www.qidian.com');
     await tester.pumpAndSettle();
     expect(find.text('1 / 6'), findsOneWidget);
@@ -119,8 +118,7 @@ void main() {
   testWidgets('filters by content type and purpose and recovers from no matches', (tester) async {
     await tester.pumpWidget(_host());
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('data-source-filter-video')));
-    await tester.pumpAndSettle();
+    await _applyFilter(tester, 'filter-video');
     expect(find.text('没有符合条件的数据源'), findsOneWidget);
     await tester.ensureVisible(find.text('清除筛选'));
     await tester.tap(find.text('清除筛选'));
@@ -132,7 +130,44 @@ void main() {
     expect(find.text('1 / 6'), findsOneWidget);
     await tester.tap(find.byKey(const Key('data-source-search-clear')));
     await tester.pumpAndSettle();
-    expect(find.text('共 6 个'), findsOneWidget);
+    expect(find.text('6 个数据源'), findsOneWidget);
+  });
+
+  testWidgets('phone preserves applied filters, query and scroll when leaving a source detail', (tester) async {
+    tester.view.physicalSize = const Size(320, 400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final detail = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      _host(
+        navigatorKey: detail,
+        onDetail: (id) => detail.currentState!.push(MaterialPageRoute<void>(builder: (_) => Scaffold(body: Text(id)))),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _applyFilter(tester, 'filter-novel');
+    final field = find.byKey(const Key('data-source-search'));
+    await tester.enterText(field, 'org.mgread');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    final list = find.byKey(const PageStorageKey('data-source-management-content'));
+    await tester.drag(list, const Offset(0, -250));
+    await tester.pumpAndSettle();
+    final scroll = find.descendant(of: list, matching: find.byType(Scrollable)).first;
+    final position = tester.state<ScrollableState>(scroll).position;
+    final offset = position.pixels;
+    expect(offset, greaterThan(0));
+    await tester.tap(find.byKey(const Key('data-source-open-org.mgread.17k')).hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.text('org.mgread.17k'), findsOneWidget);
+    detail.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(tester.state<ScrollableState>(scroll).position.pixels, offset);
+    await tester.drag(list, const Offset(0, 600));
+    await tester.pumpAndSettle();
+    expect(find.text('小说'), findsOneWidget);
+    expect(find.text('org.mgread'), findsOneWidget);
   });
 
   for (final dark in [false, true]) {
@@ -178,9 +213,38 @@ void main() {
     await tester.pumpAndSettle();
     expect(verified, isTrue);
   });
+
+  testWidgets('initial failure can be retried and an empty library exposes the add action', (tester) async {
+    var loads = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        retry: (_, _) => null,
+        overrides: [
+          pluginRuntimeConnectionProvider.overrideWith((ref) async {
+            if (loads++ == 0) throw StateError('Runtime disconnected');
+            return const PluginRuntimeConnection(isHealthy: true, nodeVersion: '', runtimeVersion: '', plugins: []);
+          }),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: PluginRuntimeStatusPage(onBackRequested: () {}, onDestinationRequested: (_) {}),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('无法读取数据源'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('data-source-management-retry')));
+    await tester.pumpAndSettle();
+    expect(find.text('还没有数据源'), findsOneWidget);
+    expect(find.byKey(const Key('data-source-search')), findsNothing);
+    await tester.tap(find.byKey(const Key('data-source-add')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('data-source-add-online-repository')), findsOneWidget);
+  });
 }
 
 Widget _host({
+  GlobalKey<NavigatorState>? navigatorKey,
   ValueChanged<String>? onDiscover,
   ValueChanged<String>? onSearch,
   ValueChanged<String>? onDetail,
@@ -190,6 +254,7 @@ Widget _host({
 }) => ProviderScope(
   overrides: [pluginRuntimeConnectionProvider.overrideWith((ref) async => dataSourceManagementFixture)],
   child: MaterialApp(
+    navigatorKey: navigatorKey,
     theme: dark ? AppTheme.dark() : AppTheme.light(),
     builder: (context, child) => MediaQuery(
       data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(large ? 2 : 1)),
@@ -205,3 +270,14 @@ Widget _host({
     ),
   ),
 );
+
+Future<void> _applyFilter(WidgetTester tester, String option) async {
+  await tester.tap(find.byKey(const Key('data-source-open-filters')));
+  await tester.pumpAndSettle();
+  final choice = find.byKey(Key('data-source-$option'));
+  await tester.ensureVisible(choice);
+  await tester.tap(choice);
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const Key('data-source-apply-filters')));
+  await tester.pumpAndSettle();
+}

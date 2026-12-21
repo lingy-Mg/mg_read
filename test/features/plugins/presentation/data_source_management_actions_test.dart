@@ -83,30 +83,33 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('TV management tools remain reachable on a short large-text screen', (tester) async {
-    tester.view.physicalSize = const Size(640, 360);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    await tester.pumpWidget(_host(_Gateway(), tv: true, textScale: 1.6, onDiagnostics: () {}));
-    await tester.pumpAndSettle();
-    _tvFocus(tester, 'data-source-more').requestFocus();
-    await tester.pumpAndSettle();
-    await tester.sendKeyEvent(LogicalKeyboardKey.select);
-    await tester.pumpAndSettle();
-    for (var i = 0; i < 8; i++) {
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+  for (final scale in [1.0, 1.6]) {
+    testWidgets('TV management tools remain reachable on a short screen (scale $scale)', (tester) async {
+      tester.view.physicalSize = const Size(640, 360);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      await tester.pumpWidget(_host(_Gateway(), tv: true, textScale: scale, onDiagnostics: () {}));
       await tester.pumpAndSettle();
-      await tester.pump(const Duration(seconds: 1));
-      expect(tester.takeException(), isNull);
-    }
-    expect(find.text('取消').hitTestable(), findsOneWidget);
-    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/tv_data_source_tools_short.png'));
-    await tester.sendKeyEvent(LogicalKeyboardKey.select);
-    await tester.pumpAndSettle();
-    expect(find.text('数据源工具'), findsNothing);
-    expect(_tvFocus(tester, 'data-source-more').hasFocus, isTrue);
-  });
+      _tvFocus(tester, 'data-source-more').requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 8; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 1));
+        expect(tester.takeException(), isNull);
+      }
+      expect(find.text('取消').hitTestable(), findsOneWidget);
+      if (scale == 1) await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/tv_data_source_tools_short.png'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(find.text('数据源工具'), findsNothing);
+      expect(_tvFocus(tester, 'data-source-more').hasFocus, isTrue);
+    });
+  }
+
   testWidgets('checks online source versions and waits for confirmation before replacing plugins', (tester) async {
     final gateway = _SourceTransferGateway(action: PluginTransferPlanAction.upgrade, receiverVersion: '1.0.0');
     final catalog = _CatalogReader(_catalog('1.1.0'));
@@ -158,7 +161,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     expect(catalog.readCount, 1);
     expect(find.text('正在检查数据源更新'), findsWidgets);
-    expect(tester.widget<TextButton>(find.byKey(const Key('data-source-add'))).onPressed, isNull);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('data-source-add'))).onPressed, isNull);
     await _openTools(tester, settling: false);
     expect(tester.widget<ListTile>(find.byKey(const Key('data-source-check-updates'))).onTap, isNull);
     expect(tester.widget<ListTile>(find.byKey(const Key('data-source-clear-all'))).onTap, isNull);
@@ -166,6 +169,26 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.widget<ListTile>(find.byKey(const Key('data-source-check-updates'))).onTap, isNotNull);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a source toggle locks writes, keeps other sources readable, and can be undone', (tester) async {
+    final gateway = _Gateway()..toggle = Completer<void>();
+    await tester.pumpWidget(_host(gateway));
+    await tester.pumpAndSettle();
+    const first = Key('data-source-enabled-org.mgread.qidian');
+    const second = Key('data-source-enabled-org.mgread.fanqie');
+    await tester.tap(find.byKey(first));
+    await tester.pump();
+    expect(tester.widget<Switch>(find.byKey(second)).onChanged, isNull);
+    expect(tester.widget<InkWell>(find.byKey(const Key('data-source-open-org.mgread.fanqie'))).onTap, isNotNull);
+    expect(find.text('正在处理 · 小说', findRichText: true), findsOneWidget);
+    gateway.toggle!.complete();
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(find.byKey(first)).value, isFalse);
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(find.byKey(first)).value, isTrue);
+    expect(gateway.toggleCalls, [false, true]);
   });
 
   testWidgets('reports when all installed sources are current', (tester) async {
@@ -192,13 +215,20 @@ void main() {
       receiverVersion: '1.0.0',
       planFailure: const PluginRuntimeException('runtime_unavailable', 'The Android Runtime is not attached.'),
     );
-    await tester.pumpWidget(_host(_Gateway(), catalog: _CatalogReader(_catalog('1.1.0')), sourceTransfers: gateway));
+    final catalog = _CatalogReader(_catalog('1.1.0'));
+    await tester.pumpWidget(_host(_Gateway(), catalog: catalog, sourceTransfers: gateway));
     await tester.pumpAndSettle();
 
     await _openTools(tester);
     await tester.tap(find.byKey(const Key('data-source-check-updates')));
     await _pumpUntilVisible(tester, find.text('检查更新失败，请检查网络后重试。'));
 
+    expect(gateway.importCalls, 0);
+    await tester.pumpAndSettle();
+    gateway.planFailure = null;
+    await tester.tap(find.text('重新检查'));
+    await _pumpUntilVisible(tester, find.text('发现 1 个数据源更新'));
+    expect(catalog.readCount, 2);
     expect(gateway.importCalls, 0);
     await tester.pump(const Duration(seconds: 1));
     expect(tester.takeException(), isNull);
@@ -238,11 +268,11 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(gateway.removals, 1);
-    expect(tester.widget<TextButton>(find.byKey(const Key('data-source-add'))).onPressed, isNull);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('data-source-add'))).onPressed, isNull);
     gateway.removal.complete();
     await tester.pumpAndSettle();
     expect(find.text('已卸载 6 个本地数据源。'), findsOneWidget);
-    expect(tester.widget<TextButton>(find.byKey(const Key('data-source-add'))).onPressed, isNotNull);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('data-source-add'))).onPressed, isNotNull);
     await tester.pump(const Duration(seconds: 1));
     expect(tester.takeException(), isNull);
   });
@@ -263,7 +293,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(gateway.imports, 1);
-    expect(tester.widget<TextButton>(find.byKey(const Key('data-source-add'))).onPressed, isNull);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('data-source-add'))).onPressed, isNull);
     await _openTools(tester, settling: false);
     expect(tester.widget<ListTile>(find.byKey(const Key('data-source-clear-all'))).onTap, isNull);
     expect(tester.widget<ListTile>(find.byKey(const Key('data-source-verify-all'))).onTap, isNull);
@@ -274,7 +304,7 @@ void main() {
     Navigator.of(tester.element(find.text('数据源工具'))).pop();
     await tester.pumpAndSettle();
     expect(find.text('数据源已添加。'), findsNothing);
-    expect(tester.widget<TextButton>(find.byKey(const Key('data-source-add'))).onPressed, isNotNull);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('data-source-add'))).onPressed, isNotNull);
   });
 
   testWidgets('native import choice returns the native intent', (tester) async {
@@ -394,7 +424,10 @@ Widget _host(
   overrides: [
     appSettingsProvider.overrideWithValue(_settings),
     pluginRuntimeGatewayProvider.overrideWithValue(gateway),
-    pluginRuntimeConnectionProvider.overrideWith((ref) async => dataSourceManagementFixture),
+    pluginRuntimeConnectionProvider.overrideWith((ref) async {
+      ref.watch(pluginRuntimeCatalogChangeProvider);
+      return gateway.connection;
+    }),
     if (catalog != null) onlineSourceCatalogServiceProvider.overrideWithValue(catalog),
     if (sourceTransfers != null) sourcePluginTransferGatewayProvider.overrideWithValue(sourceTransfers),
   ],
@@ -421,6 +454,29 @@ class _Gateway implements PluginRuntimeGateway {
   int removals = 0;
   final importing = Completer<bool>();
   final removal = Completer<void>();
+  final toggleCalls = <bool>[];
+  Completer<void>? toggle;
+
+  PluginRuntimeConnection get connection {
+    final fixture = dataSourceManagementFixture;
+    if (toggleCalls.isEmpty || toggleCalls.last) return fixture;
+    const disabled = PluginRuntimePlugin(
+      activeVersion: '1.0.0',
+      contentKinds: ['novel'],
+      displayName: '起点中文网',
+      enabled: false,
+      id: 'org.mgread.qidian',
+      name: 'qidian',
+      pendingVersion: null,
+      status: 'disabled',
+    );
+    return PluginRuntimeConnection(
+      isHealthy: fixture.isHealthy,
+      nodeVersion: fixture.nodeVersion,
+      runtimeVersion: fixture.runtimeVersion,
+      plugins: [disabled, ...fixture.plugins.skip(1)],
+    );
+  }
 
   @override
   Stream<RuntimeInitializationProgress> get initialization => const Stream.empty();
@@ -435,6 +491,13 @@ class _Gateway implements PluginRuntimeGateway {
   Future<void> uninstallAll() {
     removals++;
     return removal.future;
+  }
+
+  @override
+  Future<void> setEnabled({required String pluginId, required bool enabled}) async {
+    expect(pluginId, 'org.mgread.qidian');
+    toggleCalls.add(enabled);
+    await toggle?.future;
   }
 
   @override
@@ -477,7 +540,7 @@ class _SourceTransferGateway implements SourcePluginTransferGateway {
 
   final PluginTransferPlanAction action;
   final String receiverVersion;
-  final Object? planFailure;
+  Object? planFailure;
   int importCalls = 0;
   Set<String> forceUpgradePluginIds = const <String>{};
 

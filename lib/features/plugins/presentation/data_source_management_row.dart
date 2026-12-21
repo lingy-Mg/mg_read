@@ -17,6 +17,7 @@ import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/shared/presentation/source_branding.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'data_source_management_tv_row.dart';
+import 'plugin_content_kind_labels.dart';
 
 enum DataSourceBrand { qidian, tomato, qimao, zongheng, jinjiang, seventeenK, generic }
 
@@ -74,7 +75,10 @@ class DataSourceManagementRow extends StatelessWidget {
     this.onDiscover,
     this.onSearch,
     this.onOpenSourceUrl,
+    this.writesLocked = false,
     this.compact = false,
+    this.first = true,
+    this.last = true,
     super.key,
   });
 
@@ -85,7 +89,10 @@ class DataSourceManagementRow extends StatelessWidget {
   final VoidCallback? onDiscover;
   final VoidCallback? onSearch;
   final VoidCallback? onOpenSourceUrl;
+  final bool writesLocked;
   final bool compact;
+  final bool first;
+  final bool last;
 
   @override
   Widget build(BuildContext context) {
@@ -93,6 +100,7 @@ class DataSourceManagementRow extends StatelessWidget {
       return TvDataSourceManagementRow(
         source: source,
         pending: isPending,
+        writesLocked: writesLocked,
         onDetail: onPressed,
         onToggle: () => onChanged(!source.enabled),
         onDiscover: onDiscover,
@@ -102,125 +110,171 @@ class DataSourceManagementRow extends StatelessWidget {
     }
     final theme = Theme.of(context);
     final tokens = AppThemeTokens.of(context);
+    final cardRadius = AppRadii.detailCard;
+    final radius = BorderRadius.only(
+      topLeft: first ? cardRadius.topLeft : Radius.zero,
+      topRight: first ? cardRadius.topRight : Radius.zero,
+      bottomLeft: last ? cardRadius.bottomLeft : Radius.zero,
+      bottomRight: last ? cardRadius.bottomRight : Radius.zero,
+    );
+    final status = isPending
+        ? '正在处理'
+        : source.pendingVersion != null
+        ? '更新待生效'
+        : source.statusLabel;
+    final kind = source.contentKinds.isEmpty ? source.kindLabel : pluginContentKindsLabel(source.contentKinds);
+    final statusColor = source.needsAttention
+        ? tokens.notification
+        : source.enabled && !isPending
+        ? tokens.dataSourceAccent
+        : tokens.mutedText;
     return Semantics(
       key: ValueKey<String>('data-source-${source.id}'),
       container: true,
-      child: MotionMaterial(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: onPressed,
-          borderRadius: AppRadii.detailCard,
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.regular),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    SizedBox.square(
-                      key: ValueKey<String>('data-source-icon-${source.id}'),
-                      dimension: AppSpacing.minimumTouchTarget,
-                      child: _DataSourceBrandMark(
-                        sourceId: source.id,
-                        displayName: source.name,
-                        brand: source.brand,
-                        isDevelopment: source.isDevelopment,
-                        iconUrl: source.iconUrl,
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.regular),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(source.name, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                          const SizedBox(height: AppSpacing.unit),
-                          Text(
-                            '${source.kindLabel}${source.version == null ? '' : ' · v${source.version}'}',
-                            style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: AppSpacing.unit),
-                    if (!source.isDevelopment)
-                      MotionTooltip(
-                        message: source.enabled ? '停用 ${source.name}' : '启用 ${source.name}',
-                        child: MotionSwitch.adaptive(
-                          key: ValueKey<String>('data-source-enabled-${source.id}'),
-                          value: source.enabled,
-                          onChanged: isPending ? null : onChanged,
-                        ),
-                      )
-                    else
-                      const MotionTooltip(message: '开发数据源由开发目录管理', child: Icon(Icons.code_rounded)),
-                    const Icon(Icons.chevron_right_rounded, size: 18),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.compact),
-                Text(
-                  isPending ? '正在处理，请稍候' : source.statusLabel,
-                  key: ValueKey<String>('data-source-status-${source.id}'),
-                  style: theme.textTheme.bodySmall?.copyWith(color: source.needsAttention ? tokens.notification : tokens.dataSourceAccent),
-                ),
-                if (source.pendingVersion != null)
-                  Text('v${source.pendingVersion} 已下载，下次启动生效', style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
-                if (source.enabled && !source.canOpen && source.unavailableReason != null)
-                  Text(source.unavailableReason!, style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
-                if (!compact) ...[
-                  const SizedBox(height: AppSpacing.compact),
-                  Text(
-                    source.description,
-                    key: ValueKey<String>('data-source-description-${source.id}'),
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText, height: 1.5),
-                  ),
-                  const SizedBox(height: AppSpacing.compact),
-                  SelectableText(
-                    source.sourceUrl ?? '未提供来源网址',
-                    key: ValueKey<String>('data-source-url-${source.id}'),
-                    style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText),
-                  ),
-                ],
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: MotionPopupMenuSurface(
-                    child: PopupMenuButton<String>(
-                      popUpAnimationStyle: motionDisabled(context) ? AnimationStyle.noAnimation : null,
-                      key: ValueKey<String>('data-source-menu-${source.id}'),
-                      tooltip: '${source.name}内容操作',
-                      enabled: !isPending,
-                      onSelected: (value) {
-                        if (value == 'discover') onDiscover?.call();
-                        if (value == 'search') onSearch?.call();
-                        if (value == 'website') onOpenSourceUrl?.call();
-                      },
-                      itemBuilder: (_) => [
-                        if (onDiscover != null)
-                          PopupMenuItem(value: 'discover', enabled: source.canOpen && source.enabled, child: const Text('浏览内容')),
-                        if (onSearch != null)
-                          PopupMenuItem(value: 'search', enabled: source.canOpen && source.enabled, child: const Text('搜索内容')),
-                        PopupMenuItem(value: 'website', enabled: onOpenSourceUrl != null, child: const Text('打开来源网站')),
-                      ],
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          borderRadius: radius,
+          border: Border(
+            top: BorderSide(color: tokens.divider),
+            left: BorderSide(color: tokens.divider),
+            right: BorderSide(color: tokens.divider),
+            bottom: last ? BorderSide(color: tokens.divider) : BorderSide.none,
+          ),
+        ),
+        child: MotionMaterial(
+          color: tokens.surface,
+          borderRadius: radius,
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      key: ValueKey('data-source-open-${source.id}'),
+                      onTap: onPressed,
                       child: Padding(
-                        padding: const EdgeInsets.all(AppSpacing.compact),
+                        padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
                         child: Row(
-                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text('内容与网站', style: theme.textTheme.labelMedium?.copyWith(color: tokens.mutedText)),
-                            const SizedBox(width: AppSpacing.unit),
-                            const Icon(Icons.more_horiz_rounded, size: 20),
+                            SizedBox.square(
+                              key: ValueKey('data-source-icon-${source.id}'),
+                              dimension: 40,
+                              child: _DataSourceBrandMark(
+                                sourceId: source.id,
+                                displayName: source.name,
+                                brand: source.brand,
+                                isDevelopment: source.isDevelopment,
+                                iconUrl: source.iconUrl,
+                              ),
+                            ),
+                            const SizedBox(width: AppSpacing.compact),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    source.name,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                                  ),
+                                  const SizedBox(height: AppSpacing.unit),
+                                  Text.rich(
+                                    key: ValueKey('data-source-status-${source.id}'),
+                                    TextSpan(
+                                      text: status,
+                                      style: TextStyle(color: statusColor, fontWeight: FontWeight.w600),
+                                      children: [
+                                        TextSpan(
+                                          text: ' · $kind${source.r18 ? ' · R18' : ''}',
+                                          style: TextStyle(color: tokens.mutedText, fontWeight: FontWeight.normal),
+                                        ),
+                                      ],
+                                    ),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.labelSmall,
+                                  ),
+                                ],
+                              ),
+                            ),
                           ],
                         ),
                       ),
                     ),
                   ),
+                  if (!source.isDevelopment)
+                    MotionTooltip(
+                      message: source.enabled ? '停用 ${source.name}' : '启用 ${source.name}',
+                      child: MotionSwitch.adaptive(
+                        key: ValueKey('data-source-enabled-${source.id}'),
+                        value: source.enabled,
+                        onChanged: writesLocked || isPending ? null : onChanged,
+                      ),
+                    ),
+                  _contentMenu(context),
+                ],
+              ),
+              if (!compact)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${source.kindLabel}${source.version == null ? '' : ' · v${source.version}'}',
+                        style: theme.textTheme.labelMedium?.copyWith(color: tokens.mutedText),
+                      ),
+                      if (source.pendingVersion != null)
+                        Text('v${source.pendingVersion} 已下载，下次启动生效', style: theme.textTheme.bodySmall?.copyWith(color: statusColor)),
+                      const SizedBox(height: AppSpacing.unit),
+                      Text(
+                        source.description,
+                        key: ValueKey('data-source-description-${source.id}'),
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
+                      ),
+                      const SizedBox(height: AppSpacing.unit),
+                      SelectableText(
+                        source.sourceUrl ?? '未提供来源网址',
+                        key: ValueKey('data-source-url-${source.id}'),
+                        style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText),
+                      ),
+                    ],
+                  ),
                 ),
-              ],
-            ),
+            ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _contentMenu(BuildContext context) {
+    if (onDiscover == null && onSearch == null && onOpenSourceUrl == null) {
+      return IconButton(tooltip: '查看${source.name}详情', icon: const Icon(Icons.chevron_right_rounded), onPressed: onPressed);
+    }
+    final canOpen = source.canOpen && source.enabled && !isPending;
+    return MotionPopupMenuSurface(
+      child: PopupMenuButton<String>(
+        popUpAnimationStyle: AppMotion.overlayStyle(context),
+        key: ValueKey('data-source-menu-${source.id}'),
+        tooltip: '${source.name}内容操作',
+        icon: const Icon(Icons.more_horiz_rounded, size: 21),
+        onSelected: (value) {
+          if (value == 'discover') onDiscover?.call();
+          if (value == 'search') onSearch?.call();
+          if (value == 'website') onOpenSourceUrl?.call();
+        },
+        itemBuilder: (_) => [
+          if (onDiscover != null) PopupMenuItem(value: 'discover', enabled: canOpen, child: const Text('浏览内容')),
+          if (onSearch != null) PopupMenuItem(value: 'search', enabled: canOpen, child: const Text('搜索内容')),
+          PopupMenuItem(value: 'website', enabled: onOpenSourceUrl != null, child: const Text('打开来源网站')),
+        ],
       ),
     );
   }

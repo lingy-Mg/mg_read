@@ -11,24 +11,52 @@ import '../application/source_collection_import.dart';
 import '../application/source_plugin_transfer_gateway.dart';
 import '../application/source_update_coordinator.dart';
 import 'source_collection_import_sheet.dart';
+import 'source_management_tv.dart';
 
-Future<void> checkSourceUpdates(BuildContext context, WidgetRef ref) => _runSourceUpdates(context, ref);
+Future<void> checkSourceUpdates(BuildContext context, WidgetRef ref) async {
+  while (true) {
+    if (!context.mounted || ref.read(pluginRuntimeSourceManagementBusyProvider)) return;
+    final failure = await _runSourceUpdates(context, ref);
+    if (failure == null || !context.mounted) return;
+    final retry = await showSourceManagementDialog<bool>(
+      context: context,
+      builder: (dialogContext) => SourceManagementDialog(
+        title: const Text('无法完成数据源更新'),
+        content: Text(failure),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: const Text('关闭')),
+          FilledButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: const Text('重新检查')),
+        ],
+      ),
+    );
+    if (retry != true) return;
+  }
+}
 
-Future<void> offerSourceUpdates(BuildContext context, WidgetRef ref, List<SourceCollectionCandidate> updates) =>
-    _runSourceUpdates(context, ref, offeredUpdates: updates);
+Future<void> offerSourceUpdates(BuildContext context, WidgetRef ref, List<SourceCollectionCandidate> updates) async {
+  final failure = await _runSourceUpdates(context, ref, offeredUpdates: updates);
+  if (failure != null && context.mounted) {
+    ScaffoldMessenger.of(context).showMotionSnackBar(context, SnackBar(content: Text(failure)));
+  }
+}
 
-Future<void> _runSourceUpdates(BuildContext context, WidgetRef ref, {List<SourceCollectionCandidate>? offeredUpdates}) async {
-  if (ref.read(pluginRuntimeSourceManagementBusyProvider)) return;
+Future<String?> _runSourceUpdates(BuildContext context, WidgetRef ref, {List<SourceCollectionCandidate>? offeredUpdates}) async {
+  if (ref.read(pluginRuntimeSourceManagementBusyProvider)) return null;
   final importer = ref.read(pluginRuntimeSourceImportProvider.notifier);
   final gateway = ref.read(sourcePluginTransferGatewayProvider);
   var updates = offeredUpdates;
+  String? failure;
   try {
     final results = await importer.importSourceCollection(() async {
       if (updates == null) {
         final result = await ref.read(sourceUpdateCoordinatorProvider).check(force: true);
         if (!context.mounted) return null;
         if (result.status != UpdateCheckStatus.available) {
-          ScaffoldMessenger.of(context).showMotionSnackBar(context, SnackBar(content: Text(result.message)));
+          if (result.status == UpdateCheckStatus.failed) {
+            failure = result.message;
+          } else {
+            ScaffoldMessenger.of(context).showMotionSnackBar(context, SnackBar(content: Text(result.message)));
+          }
           return null;
         }
         updates = result.value!;
@@ -40,7 +68,7 @@ Future<void> _runSourceUpdates(BuildContext context, WidgetRef ref, {List<Source
     }, initialMessage: updates == null ? '正在检查数据源更新' : '正在准备数据源更新');
     if (context.mounted && results != null) {
       final connection = await ref.read(pluginRuntimeConnectionProvider.future);
-      if (!context.mounted) return;
+      if (!context.mounted) return null;
       await showSourceCollectionImportResults(
         context,
         results,
@@ -54,6 +82,7 @@ Future<void> _runSourceUpdates(BuildContext context, WidgetRef ref, {List<Source
       );
     }
   } on Object {
-    if (context.mounted) ScaffoldMessenger.of(context).showMotionSnackBar(context, const SnackBar(content: Text('数据源更新失败，请稍后重试。')));
+    return '数据源更新失败，请稍后重试。';
   }
+  return failure;
 }

@@ -72,7 +72,7 @@ class PluginRuntimeSourceDetailPage extends ConsumerWidget {
                       source: source,
                       onVerificationRequested: onVerificationRequested,
                       onRemoved: () {
-                        if (!context.mounted) return;
+                        if (!context.mounted || ModalRoute.isCurrentOf(context) == false) return;
                         ScaffoldMessenger.of(context).showMotionSnackBar(context, SnackBar(content: Text('已卸载“${source.displayName}”。')));
                         onBackRequested();
                       },
@@ -110,7 +110,7 @@ class _DetailContent extends ConsumerWidget {
         archiveUsage.value.fileCount > 0;
     final opening = ref.watch(pluginRuntimeSourceDirectoryProvider).contains(source.id);
     final packaging = ref.watch(pluginRuntimeDevelopmentPackageProvider).contains(source.id);
-    final removing = ref.watch(pluginRuntimeSourceActionProvider).isNotEmpty;
+    final removing = ref.watch(pluginRuntimeSourceActionProvider).contains(source.id);
     final busy = ref.watch(pluginRuntimeSourceManagementBusyProvider) || opening || packaging;
     final enabledControl = _SourceEnabledControl(source: source, busy: busy);
     final actions = _DetailActions(
@@ -191,8 +191,9 @@ class _DetailContent extends ConsumerWidget {
                 const SizedBox(height: AppSpacing.regular),
                 enabledControl,
                 const SizedBox(height: AppSpacing.regular),
-                DecoratedBox(
+                Container(
                   key: const Key('data-source-detail-description'),
+                  width: double.infinity,
                   decoration: BoxDecoration(color: tokens.featureSurface, borderRadius: AppRadii.discoveryTile),
                   child: Padding(
                     padding: const EdgeInsets.all(AppSpacing.regular),
@@ -209,7 +210,22 @@ class _DetailContent extends ConsumerWidget {
                     ),
                   ),
                 ),
-                const SizedBox(height: AppSpacing.comfortable),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.comfortable),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            color: tokens.surface,
+            borderRadius: AppRadii.profileList,
+            border: Border.all(color: tokens.divider),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.comfortable),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
                 Text('数据源信息', style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: AppSpacing.regular),
                 _DetailMetadataGrid(

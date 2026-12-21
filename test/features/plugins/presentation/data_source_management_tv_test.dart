@@ -124,35 +124,37 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('short large-text TV page scrolls categories and sources using directions', (tester) async {
-    _viewport(tester, const Size(640, 360));
-    await tester.pumpWidget(_host(scale: 1.6));
-    await tester.pumpAndSettle();
-    _focus(tester, 'data-source-filter-all').requestFocus();
-    await tester.pumpAndSettle();
-    for (var i = 0; i < 4; i++) {
-      await _key(tester, LogicalKeyboardKey.arrowDown);
-      expect(tester.takeException(), isNull);
-    }
-    expect(_focus(tester, 'data-source-filter-manga').hasFocus, isTrue);
-    await _key(tester, LogicalKeyboardKey.select);
-    expect(find.text('没有匹配的数据源'), findsOneWidget);
-    await _key(tester, LogicalKeyboardKey.arrowRight);
-    expect(_focus(tester, 'tv-source-reset').hasFocus, isTrue);
-    await _key(tester, LogicalKeyboardKey.select);
-    _focus(tester, 'data-source-filter-all').requestFocus();
-    await tester.pumpAndSettle();
-    await _key(tester, LogicalKeyboardKey.arrowRight);
-    expect(_focus(tester, 'data-source-open-org.mgread.qidian').hasFocus, isTrue);
-    for (var i = 0; i < 5; i++) {
-      await _key(tester, LogicalKeyboardKey.arrowDown);
-      expect(tester.takeException(), isNull);
-    }
-    expect(_focus(tester, 'data-source-open-org.mgread.17k').hasFocus, isTrue);
-    expect(find.byKey(const Key('data-source-open-org.mgread.17k')).hitTestable(), findsOneWidget);
-    expect(find.byKey(const Key('data-source-add')).hitTestable(), findsOneWidget);
-    await _golden(tester, 'tv_data_source_short_large_text');
-  });
+  for (final scale in [1.0, 1.6]) {
+    testWidgets('short TV page scrolls categories and sources using directions (scale $scale)', (tester) async {
+      _viewport(tester, const Size(640, 360));
+      await tester.pumpWidget(_host(scale: scale));
+      await tester.pumpAndSettle();
+      _focus(tester, 'data-source-filter-all').requestFocus();
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 4; i++) {
+        await _key(tester, LogicalKeyboardKey.arrowDown);
+        expect(tester.takeException(), isNull);
+      }
+      expect(_focus(tester, 'data-source-filter-manga').hasFocus, isTrue);
+      await _key(tester, LogicalKeyboardKey.select);
+      expect(find.text('没有匹配的数据源'), findsOneWidget);
+      await _key(tester, LogicalKeyboardKey.arrowRight);
+      expect(_focus(tester, 'tv-source-reset').hasFocus, isTrue);
+      await _key(tester, LogicalKeyboardKey.select);
+      _focus(tester, 'data-source-filter-all').requestFocus();
+      await tester.pumpAndSettle();
+      await _key(tester, LogicalKeyboardKey.arrowRight);
+      expect(_focus(tester, 'data-source-open-org.mgread.qidian').hasFocus, isTrue);
+      for (var i = 0; i < 5; i++) {
+        await _key(tester, LogicalKeyboardKey.arrowDown);
+        expect(tester.takeException(), isNull);
+      }
+      expect(_focus(tester, 'data-source-open-org.mgread.17k').hasFocus, isTrue);
+      expect(find.byKey(const Key('data-source-open-org.mgread.17k')).hitTestable(), findsOneWidget);
+      expect(find.byKey(const Key('data-source-add')).hitTestable(), findsOneWidget);
+      if (scale == 1) await _golden(tester, 'tv_data_source_short');
+    });
+  }
 }
 
 Widget _host({

@@ -25,6 +25,11 @@ void main() {
       await tester.pumpWidget(_host(dark));
       await tester.pumpAndSettle();
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/data_source_management_compact_$mode.png'));
+      await tester.tap(find.byKey(const Key('data-source-open-filters')));
+      await tester.pumpAndSettle();
+      await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/data_source_management_filters_$mode.png'));
+      await tester.tap(find.byKey(const Key('data-source-apply-filters')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('data-source-more')));
       await tester.pumpAndSettle();
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/data_source_management_tools_$mode.png'));
@@ -59,7 +64,7 @@ Widget _host(bool dark) => ProviderScope(
 );
 
 Future<void> _setViewport(WidgetTester tester) async {
-  tester.view.physicalSize = const Size(AppDetailMetrics.viewportWidth, 900);
+  tester.view.physicalSize = const Size(320, 568);
   tester.view.devicePixelRatio = 1;
   addTearDown(() {
     tester.view.resetPhysicalSize();

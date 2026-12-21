@@ -29,7 +29,7 @@ Future<DataSourceImportChoice?> showDataSourceImportSheet(BuildContext context) 
   context: context,
   builder: (context) => _ActionSheet(
     title: '添加数据源',
-    description: '选择来源 → 核对数据源 → 确认安装。',
+    description: '从在线仓库安装，或选择已有的本地文件。',
     children: [
       if (supportsSourceCollectionImport) ...[
         const _ActionGroupLabel('在线安装'),
@@ -37,7 +37,7 @@ Future<DataSourceImportChoice?> showDataSourceImportSheet(BuildContext context) 
           actionKey: const Key('data-source-add-online-repository'),
           icon: Icons.cloud_download_outlined,
           title: '在线插件仓库',
-          subtitle: '浏览数据源，勾选后确认安装或更新',
+          subtitle: '选择要安装或更新的数据源',
           onTap: () => Navigator.pop(context, DataSourceImportChoice.onlineRepository),
         ),
       ],
@@ -46,7 +46,7 @@ Future<DataSourceImportChoice?> showDataSourceImportSheet(BuildContext context) 
         actionKey: const Key('data-source-add-node'),
         icon: Icons.insert_drive_file_outlined,
         title: const bool.fromEnvironment('MGREAD_NATIVE_RUNTIME') ? '本地安装包（原生）' : '本地安装包（Node）',
-        subtitle: const bool.fromEnvironment('MGREAD_NATIVE_RUNTIME') ? '选择提供方给你的 .mgplugin 文件' : '选择 .mgplugin.js 或 .mgplugin 文件',
+        subtitle: const bool.fromEnvironment('MGREAD_NATIVE_RUNTIME') ? '选择 .mgplugin 文件' : '.mgplugin.js 或 .mgplugin',
         onTap: () => Navigator.pop(context, DataSourceImportChoice.node),
       ),
       if (supportsNativeSourceImport)
@@ -54,7 +54,7 @@ Future<DataSourceImportChoice?> showDataSourceImportSheet(BuildContext context) 
           actionKey: const Key('data-source-add-native'),
           icon: Icons.developer_board_outlined,
           title: '本地安装包（原生）',
-          subtitle: '选择适用于当前平台的 .mgplugin 文件',
+          subtitle: '.mgplugin 文件',
           onTap: () => Navigator.pop(context, DataSourceImportChoice.native),
         ),
       if (supportsSourceCollectionImport)
@@ -62,7 +62,7 @@ Future<DataSourceImportChoice?> showDataSourceImportSheet(BuildContext context) 
           actionKey: const Key('data-source-add-collection'),
           icon: Icons.library_add_outlined,
           title: '导入数据源合集',
-          subtitle: '选择 .mgplugins 文件，再勾选要安装的数据源',
+          subtitle: '从 .mgplugins 文件中选择',
           onTap: () => Navigator.pop(context, DataSourceImportChoice.collection),
         ),
     ],
@@ -89,14 +89,15 @@ class DataSourceManagementSheet extends StatelessWidget {
   Widget build(BuildContext context) => _ActionSheet(
     title: '数据源工具',
     description: busy ? '正在处理数据源，完成后可检测、更新或卸载。' : '检查可用性、排查问题或查看使用帮助。',
+    showDescriptionOnPhone: busy,
     children: [
-      const _ActionGroupLabel('更新与检查'),
+      if (canCheckUpdates || canVerify) const _ActionGroupLabel('更新与检查'),
       if (canCheckUpdates)
         _ActionTile(
           actionKey: const Key('data-source-check-updates'),
           icon: Icons.system_update_alt_rounded,
           title: '检查数据源更新',
-          subtitle: '从 GitHub 检查已安装数据源的新版本',
+          subtitle: '核对新版本后确认安装',
           onTap: busy ? null : () => Navigator.pop(context, DataSourceManagementAction.checkUpdates),
         ),
       if (canVerify)
@@ -104,7 +105,7 @@ class DataSourceManagementSheet extends StatelessWidget {
           actionKey: const Key('data-source-verify-all'),
           icon: Icons.playlist_add_check_rounded,
           title: '检测数据源',
-          subtitle: Platform.isWindows || Platform.isMacOS ? '进入检测页，检查已启用的数据源' : '全链路检测需在电脑运行；当前设备请使用运行诊断或搜索验证',
+          subtitle: Platform.isWindows || Platform.isMacOS ? '检查已启用的数据源' : '全链路检测需在电脑运行',
           onTap: busy || !(Platform.isWindows || Platform.isMacOS) ? null : () => Navigator.pop(context, DataSourceManagementAction.verify),
         ),
       const _ActionGroupLabel('帮助与排查'),
@@ -138,11 +139,12 @@ class DataSourceManagementSheet extends StatelessWidget {
 }
 
 class _ActionSheet extends StatelessWidget {
-  const _ActionSheet({required this.title, required this.description, required this.children});
+  const _ActionSheet({required this.title, required this.description, required this.children, this.showDescriptionOnPhone = false});
 
   final String title;
   final String description;
   final List<Widget> children;
+  final bool showDescriptionOnPhone;
 
   @override
   Widget build(BuildContext context) {
@@ -183,17 +185,34 @@ class _ActionSheet extends StatelessWidget {
       top: false,
       child: ConstrainedBox(
         constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.8),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(AppSpacing.comfortable, 0, AppSpacing.comfortable, AppSpacing.comfortable),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.comfortable),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(title, style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: AppSpacing.compact),
-              Text(description, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppThemeTokens.of(context).mutedText)),
-              const SizedBox(height: AppSpacing.regular),
-              ...children,
+              Row(
+                children: [
+                  Expanded(child: Text(title, style: Theme.of(context).textTheme.titleLarge)),
+                  IconButton(tooltip: '关闭', onPressed: () => Navigator.of(context).pop(), icon: const Icon(Icons.close_rounded)),
+                ],
+              ),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.only(bottom: AppSpacing.comfortable),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      if (showDescriptionOnPhone)
+                        Text(
+                          description,
+                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppThemeTokens.of(context).mutedText),
+                        ),
+                      ...children,
+                    ],
+                  ),
+                ),
+              ),
             ],
           ),
         ),
@@ -252,7 +271,10 @@ class _ActionTile extends StatelessWidget {
     }
     return MotionListTile(
       key: actionKey,
-      contentPadding: const EdgeInsets.symmetric(vertical: AppSpacing.unit),
+      contentPadding: EdgeInsets.zero,
+      minTileHeight: 56,
+      minVerticalPadding: AppSpacing.unit,
+      horizontalTitleGap: AppSpacing.regular,
       enabled: onTap != null,
       leading: Icon(icon, color: onTap != null && destructive ? AppThemeTokens.of(context).notification : null),
       title: Text(title, style: TextStyle(color: onTap != null && destructive ? AppThemeTokens.of(context).notification : null)),

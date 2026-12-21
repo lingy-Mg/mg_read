@@ -8,6 +8,8 @@ class _TvDataSourceContent extends StatelessWidget {
     required this.sources,
     required this.visibleCount,
     required this.sourceBuilder,
+    required this.sourceIndex,
+    required this.listScroll,
     required this.filter,
     required this.onFilter,
     required this.statusFilter,
@@ -19,13 +21,15 @@ class _TvDataSourceContent extends StatelessWidget {
     required this.categoryFocus,
     required this.categoryScroll,
     required this.onAdd,
-    required this.importState,
-    required this.removalProgress,
+    required this.progress,
+    required this.onRetry,
   });
 
   final List<DataSourceManagementRowData> sources;
   final int visibleCount;
   final IndexedWidgetBuilder sourceBuilder;
+  final ChildIndexGetter sourceIndex;
+  final ScrollController listScroll;
   final _DataSourceFilter filter;
   final ValueChanged<_DataSourceFilter> onFilter;
   final _DataSourceStatusFilter statusFilter;
@@ -37,8 +41,8 @@ class _TvDataSourceContent extends StatelessWidget {
   final FocusNode categoryFocus;
   final ScrollController categoryScroll;
   final VoidCallback? onAdd;
-  final PluginSourceImportState importState;
-  final PluginSourceRemovalProgress removalProgress;
+  final Widget? progress;
+  final VoidCallback? onRetry;
 
   Future<void> _search(BuildContext context) async {
     final value = await showSourceManagementDialog<String>(
@@ -52,7 +56,7 @@ class _TvDataSourceContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = AppThemeTokens.of(context);
-    final busy = importState.isImporting || removalProgress.isRemoving;
+    final busy = progress != null;
     return LayoutBuilder(
       builder: (context, constraints) {
         final showHint = constraints.maxHeight >= 360;
@@ -66,7 +70,7 @@ class _TvDataSourceContent extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      sources.isEmpty ? '内容从这里开始' : '我的数据源 · ${sources.length}',
+                      sources.isEmpty ? '我的数据源' : '${sources.length} 个数据源 · ${sources.where((source) => source.enabled).length} 个已启用',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleLarge,
@@ -78,7 +82,13 @@ class _TvDataSourceContent extends StatelessWidget {
                       label: query.isEmpty ? '搜索数据源' : '修改搜索：$query',
                       selected: query.isNotEmpty,
                       onPressed: () => _search(context),
-                      child: const Icon(Icons.search_rounded),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.search_rounded),
+                          if (constraints.maxWidth >= 750) ...[const SizedBox(width: 8), const Text('搜索')],
+                        ],
+                      ),
                     ),
                     const SizedBox(width: 12),
                   ],
@@ -87,6 +97,7 @@ class _TvDataSourceContent extends StatelessWidget {
                     focusNode: addFocus,
                     autofocus: sources.isEmpty,
                     onPressed: onAdd,
+                    backgroundColor: onAdd == null ? tokens.surface : tokens.accentSoft,
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -104,11 +115,16 @@ class _TvDataSourceContent extends StatelessWidget {
                   key: const Key('tv-data-source-progress'),
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(color: tokens.featureSurface, borderRadius: AppRadii.detailControl),
-                  child: importState.isImporting
-                      ? _DataSourceImportProgress(state: importState)
-                      : _DataSourceRemovalProgress(progress: removalProgress),
+                  child: progress,
                 ),
                 const SizedBox(height: 12),
+              ],
+              if (!busy && onRetry != null) ...[
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TvFocusable(onPressed: onRetry, child: const Text('列表刷新失败 · 重试')),
+                ),
+                const SizedBox(height: 8),
               ],
               Expanded(
                 child: sources.isEmpty
@@ -125,7 +141,7 @@ class _TvDataSourceContent extends StatelessWidget {
                                 Padding(
                                   padding: const EdgeInsets.only(bottom: 10),
                                   child: Text(
-                                    '${_filterLabel(filter)} · ${statusFilter.label} · $visibleCount 个${query.isEmpty ? '' : ' · “$query”'}',
+                                    '${filter.label} · ${statusFilter.label} · $visibleCount 个${query.isEmpty ? '' : ' · “$query”'}',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
@@ -135,10 +151,11 @@ class _TvDataSourceContent extends StatelessWidget {
                                   child: visibleCount == 0
                                       ? _TvSourceEmpty(onReset: onReset)
                                       : ListView.builder(
-                                          key: ValueKey('tv-source-list-${filter.name}-$query'),
+                                          controller: listScroll,
                                           padding: const EdgeInsets.all(4),
                                           itemCount: visibleCount,
                                           itemBuilder: sourceBuilder,
+                                          findChildIndexCallback: sourceIndex,
                                         ),
                                 ),
                               ],
@@ -153,8 +170,8 @@ class _TvDataSourceContent extends StatelessWidget {
                   busy
                       ? '正在处理，请稍候'
                       : sources.isEmpty
-                      ? '选择「添加数据源」，可从在线仓库安装'
-                      : '方向键选择   ·   确认查看详情   ·   菜单键打开内容操作',
+                      ? '可从在线仓库安装，或导入本地安装包'
+                      : '确认键查看详情   ·   菜单键打开源操作',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
                 ),
@@ -193,7 +210,7 @@ class _TvDataSourceContent extends StatelessWidget {
                   children: [
                     Icon(icon, size: 24),
                     const SizedBox(width: 10),
-                    Expanded(child: Text(_filterLabel(value), maxLines: 1)),
+                    Expanded(child: Text(value.label, maxLines: 1)),
                   ],
                 ),
               ),
@@ -250,14 +267,10 @@ class _TvSourceEmpty extends StatelessWidget {
                       ? '没有匹配的数据源'
                       : busy
                       ? '安装完成后，即可开始浏览'
-                      : '添加一个数据源，开启大屏体验',
+                      : '还没有数据源',
                   textAlign: TextAlign.center,
                   style: theme.textTheme.titleLarge,
                 ),
-                if (!compact && onReset == null) ...[
-                  const SizedBox(height: 12),
-                  Text('电影、剧集、听书与阅读，都在这里', style: theme.textTheme.bodyLarge?.copyWith(color: tokens.mutedText)),
-                ],
                 if (onReset != null) ...[
                   const SizedBox(height: 16),
                   TvFocusable(key: const Key('tv-source-reset'), onPressed: onReset, child: const Text('清除筛选')),
@@ -301,7 +314,7 @@ class _TvSourceSearchDialogState extends State<_TvSourceSearchDialog> {
           autofocus: true,
           textInputAction: TextInputAction.search,
           onSubmitted: (_) => _apply(),
-          decoration: const InputDecoration(hintText: '输入名称或用途', prefixIcon: Icon(Icons.search_rounded)),
+          decoration: const InputDecoration(hintText: '搜名称、标识或网址', prefixIcon: Icon(Icons.search_rounded)),
         ),
       ),
     ),

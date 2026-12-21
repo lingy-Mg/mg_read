@@ -1,5 +1,4 @@
-/// 数据源列表状态所有者：内容类型、运行状态、查询与视图密度。
-/// Runtime 数据与写操作由应用层持有；刷新复用本状态，控件与 TV 焦点在 dispose 释放。
+/// 数据源管理页持有搜索、筛选和列表位置；Runtime 持有目录与写入状态。
 part of 'plugin_runtime_status_page.dart';
 
 class _DataSourceContent extends ConsumerStatefulWidget {
@@ -9,6 +8,7 @@ class _DataSourceContent extends ConsumerStatefulWidget {
     required this.onOpenSourceUrl,
     this.onDiscoverSource,
     this.onSearchSource,
+    this.onRetry,
   });
 
   final List<DataSourceManagementRowData> sources;
@@ -16,31 +16,37 @@ class _DataSourceContent extends ConsumerStatefulWidget {
   final ValueChanged<DataSourceManagementRowData> onOpenSourceUrl;
   final ValueChanged<String>? onDiscoverSource;
   final ValueChanged<String>? onSearchSource;
+  final VoidCallback? onRetry;
 
   @override
   ConsumerState<_DataSourceContent> createState() => _DataSourceContentState();
 }
 
 class _DataSourceContentState extends ConsumerState<_DataSourceContent> {
-  final TextEditingController _searchController = TextEditingController();
-  final FocusNode _addFocus = FocusNode(debugLabel: 'Add data source');
-  final FocusNode _tvCategoryFocus = FocusNode(debugLabel: 'All data sources');
-  final ScrollController _tvCategoryScroll = ScrollController();
+  final _searchController = TextEditingController();
+  final _addFocus = FocusNode(debugLabel: 'Add data source');
+  final _tvCategoryFocus = FocusNode(debugLabel: 'All data sources');
+  final _tvCategoryScroll = ScrollController();
+  final _tvListScroll = ScrollController();
   bool _tvEntryFocused = false;
-  _DataSourceFilter _filter = _DataSourceFilter.all;
-  _DataSourceStatusFilter _statusFilter = _DataSourceStatusFilter.all;
+  _DataSourceFilters _filters = const _DataSourceFilters();
   String _query = '';
-  bool _compactSources = true;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_tvEntryFocused || !TvModeScope.isEnabled(context)) return;
     _tvEntryFocused = true;
+    _focusTvEntry();
+  }
+
+  void _focusTvEntry() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
+      if (!mounted || ModalRoute.isCurrentOf(context) == false) return;
+      if (_tvCategoryScroll.hasClients) _tvCategoryScroll.jumpTo(0);
       requestTvFocus(widget.sources.isEmpty ? _addFocus : _tvCategoryFocus);
     });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   @override
@@ -49,184 +55,230 @@ class _DataSourceContentState extends ConsumerState<_DataSourceContent> {
     _addFocus.dispose();
     _tvCategoryFocus.dispose();
     _tvCategoryScroll.dispose();
+    _tvListScroll.dispose();
     super.dispose();
   }
 
-  Future<void> _setSourceEnabled(DataSourceManagementRowData source, bool enabled) async {
+  void _showMessage(String message, {SnackBarAction? action}) {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.clearSnackBars();
+    messenger.showMotionSnackBar(context, SnackBar(content: Text(message), action: action));
+  }
+
+  Future<void> _setSourceEnabled(DataSourceManagementRowData source, bool enabled, {bool offerUndo = true}) async {
     if (ref.read(pluginRuntimeSourceManagementBusyProvider) || source.isDevelopment) return;
+    final isTv = TvModeScope.isEnabled(context);
     try {
       await ref.read(pluginRuntimeSourceActionProvider.notifier).setEnabled(pluginId: source.id, enabled: enabled);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showMotionSnackBar(context, SnackBar(content: Text('已${enabled ? '启用' : '停用'}“${source.name}”。')));
+      final current = ref.read(pluginRuntimeConnectionProvider).asData?.value;
+      final updated = current == null
+          ? null
+          : pluginManagementSourcesFromConnection(current).where((item) => item.id == source.id).firstOrNull;
+      if (isTv && updated != null && !_filters.status.matches(updated)) _focusTvEntry();
+      _showMessage(
+        '已${enabled ? '启用' : '停用'}“${source.name}”。',
+        action: offerUndo && !isTv
+            ? SnackBarAction(
+                label: '撤销',
+                onPressed: () {
+                  if (!mounted) return;
+                  final latest = ref
+                      .read(pluginRuntimeConnectionProvider)
+                      .asData
+                      ?.value
+                      .plugins
+                      .where((item) => item.id == source.id)
+                      .firstOrNull;
+                  if (latest?.enabled != enabled || ref.read(pluginRuntimeSourceManagementBusyProvider)) {
+                    _showMessage('数据源状态已变化或正在处理，请在列表中重新操作。');
+                    return;
+                  }
+                  _setSourceEnabled(source, !enabled, offerUndo: false);
+                },
+              )
+            : null,
+      );
     } on Object {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showMotionSnackBar(context, const SnackBar(content: Text('数据源状态更新失败，请稍后重试。')));
+      _showMessage('数据源状态更新失败，请稍后重试。');
     }
+  }
+
+  void _setQuery(String query) {
+    setState(() => _query = query);
+    if (_tvListScroll.hasClients) _tvListScroll.jumpTo(0);
+  }
+
+  void _setFilters(_DataSourceFilters filters) {
+    setState(() => _filters = filters);
+    if (_tvListScroll.hasClients) _tvListScroll.jumpTo(0);
+  }
+
+  void _reset() {
+    _searchController.clear();
+    setState(() {
+      _query = '';
+      _filters = _filters.withoutCriteria;
+    });
+    if (_tvListScroll.hasClients) _tvListScroll.jumpTo(0);
+    if (TvModeScope.isEnabled(context)) _focusTvEntry();
+  }
+
+  Future<void> _openFilters() async {
+    FocusScope.of(context).unfocus();
+    final next = await showSourceManagementSheet<_DataSourceFilters>(
+      context: context,
+      builder: (_) => _DataSourceFilterSheet(filters: _filters, sources: widget.sources, query: _query),
+    );
+    if (mounted && next != null) _setFilters(next);
   }
 
   @override
   Widget build(BuildContext context) {
-    final AppThemeTokens tokens = AppThemeTokens.of(context);
-    final Set<String> pendingSourceIds = ref.watch(pluginRuntimeSourceActionProvider);
-    final bool isClearingAll = pendingSourceIds.contains('__all_installed_sources__');
-    final PluginSourceRemovalProgress removalProgress = ref.watch(pluginRuntimeSourceRemovalProgressProvider);
-    final PluginSourceImportState importState = ref.watch(pluginRuntimeSourceImportProvider);
-    final String normalizedQuery = _query.trim().toLowerCase();
-    final List<DataSourceManagementRowData> visibleSources = widget.sources
-        .where((DataSourceManagementRowData source) {
-          final bool matchesFilter = switch (_filter) {
-            _DataSourceFilter.all => true,
-            _DataSourceFilter.novel => source.contentKinds.contains('novel'),
-            _DataSourceFilter.manga => source.contentKinds.contains('manga'),
-            _DataSourceFilter.audio => source.contentKinds.contains('audio'),
-            _DataSourceFilter.video => source.contentKinds.contains('video'),
-          };
-          if (!matchesFilter || !_statusFilter.matches(source)) return false;
-          if (normalizedQuery.isEmpty) return true;
-          return '${source.name} ${source.id} ${source.description} ${source.kindLabel} ${source.sourceUrl ?? ''}'.toLowerCase().contains(
-            normalizedQuery,
-          );
-        })
-        .toList(growable: false);
+    final sources = widget.sources;
+    final pending = ref.watch(pluginRuntimeSourceActionProvider);
+    final removal = ref.watch(pluginRuntimeSourceRemovalProgressProvider);
+    final importing = ref.watch(pluginRuntimeSourceImportProvider);
+    final busy = importing.isImporting || pending.isNotEmpty || removal.isRemoving;
+    final matchingQuery = sources.where((source) => _matchesSourceQuery(source, _query));
+    final visible = matchingQuery.where(_filters.matches).toList(growable: false);
+    final onAdd = busy ? null : _importDataSource;
+    final progress = importing.isImporting
+        ? _DataSourceImportProgress(state: importing)
+        : removal.isRemoving
+        ? _DataSourceRemovalProgress(progress: removal)
+        : null;
+    final indices = {for (var index = 0; index < visible.length; index++) visible[index].id: index};
+    int? sourceIndex(Key key) => key is ValueKey<String> ? indices[key.value] : null;
     Widget sourceRow(BuildContext context, int index) {
-      final source = visibleSources[index];
-      return Container(
-        margin: const EdgeInsets.only(bottom: AppSpacing.regular),
-        decoration: BoxDecoration(
-          color: tokens.surface,
-          borderRadius: AppRadii.detailCard,
-          border: Border.all(color: tokens.divider),
-        ),
-        child: DataSourceManagementRow(
-          compact: _compactSources,
-          source: source,
-          isPending: importState.isImporting || pendingSourceIds.isNotEmpty,
-          onPressed: () => widget.onSourcePressed(source.id),
-          onDiscover: widget.onDiscoverSource == null ? null : () => widget.onDiscoverSource!(source.id),
-          onSearch: widget.onSearchSource == null ? null : () => widget.onSearchSource!(source.id),
-          onOpenSourceUrl: source.sourceUrl == null ? null : () => widget.onOpenSourceUrl(source),
-          onChanged: (enabled) => _setSourceEnabled(source, enabled),
-        ),
+      final source = visible[index];
+      return DataSourceManagementRow(
+        key: ValueKey(source.id),
+        compact: !_filters.showDescriptions,
+        source: source,
+        isPending: pending.contains(source.id),
+        writesLocked: busy,
+        first: index == 0,
+        last: index == visible.length - 1,
+        onPressed: () {
+          if (!TvModeScope.isEnabled(context)) FocusScope.of(context).unfocus();
+          widget.onSourcePressed(source.id);
+        },
+        onDiscover: widget.onDiscoverSource == null ? null : () => widget.onDiscoverSource!(source.id),
+        onSearch: widget.onSearchSource == null ? null : () => widget.onSearchSource!(source.id),
+        onOpenSourceUrl: source.sourceUrl == null ? null : () => widget.onOpenSourceUrl(source),
+        onChanged: (enabled) => _setSourceEnabled(source, enabled),
       );
     }
 
     if (TvModeScope.isEnabled(context)) {
       return _TvDataSourceContent(
-        sources: widget.sources,
-        visibleCount: visibleSources.length,
+        sources: sources,
+        visibleCount: visible.length,
         sourceBuilder: sourceRow,
-        filter: _filter,
-        onFilter: (value) => setState(() => _filter = value),
-        statusFilter: _statusFilter,
-        onStatusFilter: (value) => setState(() => _statusFilter = value),
+        sourceIndex: sourceIndex,
+        listScroll: _tvListScroll,
+        filter: _filters.kind,
+        onFilter: (value) => _setFilters(_filters.copyWith(kind: value)),
+        statusFilter: _filters.status,
+        onStatusFilter: (value) => _setFilters(_filters.copyWith(status: value)),
         query: _query,
-        onQuery: (value) => setState(() {
-          _query = value;
-          _searchController.text = value;
-        }),
-        onReset: () {
-          setState(() {
-            _query = '';
-            _searchController.clear();
-            _filter = _DataSourceFilter.all;
-            _statusFilter = _DataSourceStatusFilter.all;
-          });
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted) return;
-            if (_tvCategoryScroll.hasClients) _tvCategoryScroll.jumpTo(0);
-            requestTvFocus(_tvCategoryFocus);
-          });
-        },
+        onQuery: _setQuery,
+        onReset: _reset,
         addFocus: _addFocus,
         categoryFocus: _tvCategoryFocus,
         categoryScroll: _tvCategoryScroll,
-        onAdd: importState.isImporting || pendingSourceIds.isNotEmpty ? null : _importDataSource,
-        importState: importState,
-        removalProgress: removalProgress,
+        onAdd: onAdd,
+        onRetry: widget.onRetry,
+        progress: progress,
       );
     }
-    return ListView.builder(
-      key: const Key('data-source-management-content'),
+    final bottom = MediaQuery.paddingOf(context).bottom;
+    const gutter = EdgeInsets.symmetric(horizontal: AppSpacing.comfortable);
+    final hasCriteria = _filters.activeCount > 0 || _query.trim().isNotEmpty;
+    final list = CustomScrollView(
+      key: const PageStorageKey('data-source-management-content'),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.fromLTRB(
-        AppDetailMetrics.horizontalPadding,
-        AppSpacing.regular,
-        AppDetailMetrics.horizontalPadding,
-        AppSpacing.section,
-      ),
-      itemCount: visibleSources.length + 2,
-      itemBuilder: (context, index) {
-        if (index == 0) {
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              _DataSourceOverviewCard(
-                addFocusNode: _addFocus,
-                sources: widget.sources,
-                importState: importState,
-                onAddPressed: importState.isImporting || pendingSourceIds.isNotEmpty ? null : _importDataSource,
-                isClearingAll: isClearingAll,
-                removalProgress: removalProgress,
-              ),
-              const SizedBox(height: AppSpacing.comfortable),
-              _DataSourceSearchField(
+      slivers: [
+        if (sources.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: _DataSourceEmptyState(
+              icon: Icons.layers_outlined,
+              title: importing.isImporting ? '正在添加数据源' : '还没有数据源',
+              description: '从在线仓库安装，或导入本地安装包。',
+              action: _AddDataSourceButton(onPressed: onAdd),
+            ),
+          )
+        else ...[
+          SliverPadding(
+            padding: gutter,
+            sliver: SliverToBoxAdapter(
+              child: _DataSourceListControls(
+                total: sources.length,
+                enabled: sources.where((source) => source.enabled).length,
+                visible: visible.length,
+                filtered: hasCriteria,
+                filters: _filters,
                 controller: _searchController,
                 query: _query,
-                onChanged: (String value) => setState(() => _query = value),
-                onClear: () {
+                onQuery: _setQuery,
+                onClearQuery: () {
                   _searchController.clear();
-                  setState(() => _query = '');
+                  _setQuery('');
                 },
+                onFilters: _openFilters,
+                onAdd: onAdd,
               ),
-              const SizedBox(height: AppSpacing.regular),
-              _DataSourceFilterBar(selected: _filter, onSelected: (_DataSourceFilter value) => setState(() => _filter = value)),
-              const SizedBox(height: AppSpacing.regular),
-              _DataSourceStatusBar(
-                sources: widget.sources,
-                selected: _statusFilter,
-                onSelected: (value) => setState(() => _statusFilter = value),
+            ),
+          ),
+          if (visible.isEmpty)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: _DataSourceEmptyState(
+                icon: Icons.search_off_rounded,
+                title: '没有符合条件的数据源',
+                description: '试试其他关键词，或清除筛选查看全部。',
+                action: TextButton(onPressed: _reset, child: const Text('清除筛选')),
               ),
-              const SizedBox(height: AppSpacing.compact),
-              _DataSourceListHeader(
-                visibleCount: visibleSources.length,
-                totalCount: widget.sources.length,
-                compact: _compactSources,
-                onToggle: () => setState(() => _compactSources = !_compactSources),
-              ),
-              const SizedBox(height: AppSpacing.regular),
-              if (widget.sources.isEmpty)
-                const _DataSourceEmptyState(message: '暂无已安装的数据源')
-              else if (visibleSources.isEmpty)
-                _DataSourceEmptyState(
-                  message: '没有符合条件的数据源',
-                  actionLabel: '清除筛选',
-                  onAction: () {
-                    _searchController.clear();
-                    setState(() {
-                      _query = '';
-                      _filter = _DataSourceFilter.all;
-                      _statusFilter = _DataSourceStatusFilter.all;
-                    });
-                  },
-                ),
-            ],
-          );
-        }
-        if (index == visibleSources.length + 1) {
-          return Text(
-            '点击数据源查看详情；开关控制启停，停用会保留数据。',
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.mutedText),
-          );
-        }
-
-        return sourceRow(context, index - 1);
-      },
+            )
+          else
+            SliverPadding(
+              padding: gutter.copyWith(bottom: AppSpacing.section + bottom),
+              sliver: SliverList.builder(itemCount: visible.length, findChildIndexCallback: sourceIndex, itemBuilder: sourceRow),
+            ),
+        ],
+      ],
+    );
+    return Column(
+      children: [
+        if (progress != null || widget.onRetry != null)
+          Padding(
+            padding: gutter,
+            child: _DataSourceNotice(
+              progress: progress,
+              onRetry: progress == null ? widget.onRetry : null,
+              logs: importing.isImporting ? importing.logs : const [],
+            ),
+          ),
+        Expanded(child: list),
+      ],
     );
   }
 }
 
-enum _DataSourceFilter { all, novel, manga, audio, video }
+enum _DataSourceFilter {
+  all('全部'),
+  novel('小说'),
+  manga('漫画'),
+  audio('音频'),
+  video('视频');
+
+  const _DataSourceFilter(this.label);
+  final String label;
+  bool matches(DataSourceManagementRowData source) => this == all || source.contentKinds.contains(name);
+}
 
 enum _DataSourceStatusFilter {
   all('全部状态'),
@@ -244,4 +296,30 @@ enum _DataSourceStatusFilter {
     attention => source.needsAttention,
     development => source.isDevelopment,
   };
+}
+
+class _DataSourceFilters {
+  const _DataSourceFilters({this.kind = _DataSourceFilter.all, this.status = _DataSourceStatusFilter.all, this.showDescriptions = false});
+
+  final _DataSourceFilter kind;
+  final _DataSourceStatusFilter status;
+  final bool showDescriptions;
+
+  int get activeCount => (kind == _DataSourceFilter.all ? 0 : 1) + (status == _DataSourceStatusFilter.all ? 0 : 1);
+  _DataSourceFilters get withoutCriteria => _DataSourceFilters(showDescriptions: showDescriptions);
+  bool matches(DataSourceManagementRowData source) => kind.matches(source) && status.matches(source);
+
+  _DataSourceFilters copyWith({_DataSourceFilter? kind, _DataSourceStatusFilter? status, bool? showDescriptions}) => _DataSourceFilters(
+    kind: kind ?? this.kind,
+    status: status ?? this.status,
+    showDescriptions: showDescriptions ?? this.showDescriptions,
+  );
+}
+
+bool _matchesSourceQuery(DataSourceManagementRowData source, String query) {
+  final normalized = query.trim().toLowerCase();
+  if (normalized.isEmpty) return true;
+  return '${source.name} ${source.id} ${source.description} ${source.kindLabel} ${source.sourceUrl ?? ''}'.toLowerCase().contains(
+    normalized,
+  );
 }

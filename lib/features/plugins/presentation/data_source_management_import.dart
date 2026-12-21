@@ -4,17 +4,29 @@ part of 'plugin_runtime_status_page.dart';
 
 extension _DataSourceImportFlow on _DataSourceContentState {
   Future<void> _importDataSource() async {
+    if (!TvModeScope.isEnabled(context)) FocusScope.of(context).unfocus();
     final choice = await showDataSourceImportSheet(context);
-    if (!mounted ||
-        choice == null ||
-        ref.read(pluginRuntimeSourceImportProvider).isImporting ||
-        ref.read(pluginRuntimeSourceActionProvider).isNotEmpty) {
+    if (!mounted || choice == null || ref.read(pluginRuntimeSourceManagementBusyProvider)) {
       return;
     }
     try {
+      while (mounted && !ref.read(pluginRuntimeSourceManagementBusyProvider)) {
+        if (await _runImport(choice)) break;
+      }
+    } finally {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && TvModeScope.isEnabled(context) && ModalRoute.isCurrentOf(context) != false) requestTvFocus(_addFocus);
+      });
+      WidgetsBinding.instance.ensureVisualUpdate();
+    }
+  }
+
+  // True closes the flow. False repeats the same import choice after an explicit retry.
+  Future<bool> _runImport(DataSourceImportChoice choice) async {
+    try {
       final useOnlineRepository = choice == DataSourceImportChoice.onlineRepository;
       if (choice == DataSourceImportChoice.collection || useOnlineRepository) {
-        if (!supportsSourceCollectionImport) return;
+        if (!supportsSourceCollectionImport) return true;
         List<SourceCollectionCandidate>? candidates;
         final results = await ref.read(pluginRuntimeSourceImportProvider.notifier).importSourceCollection(() async {
           final collection = useOnlineRepository
@@ -33,7 +45,7 @@ extension _DataSourceImportFlow on _DataSourceContentState {
               .read(sourcePluginTransferGatewayProvider)
               .importArtifacts(selection.artifacts, forceUpgradePluginIds: selection.forceUpgradePluginIds);
         }, initialMessage: useOnlineRepository ? '正在读取在线插件仓库' : '正在准备数据源合集');
-        if (!mounted || results == null) return;
+        if (!mounted || results == null) return true;
         await showSourceCollectionImportResults(
           context,
           results,
@@ -44,13 +56,13 @@ extension _DataSourceImportFlow on _DataSourceContentState {
         final imported = await ref
             .read(pluginRuntimeSourceImportProvider.notifier)
             .importLocalPlugin(native: choice == DataSourceImportChoice.native);
-        if (!mounted || !imported) return;
+        if (!mounted || !imported) return true;
         ScaffoldMessenger.of(context).showMotionSnackBar(context, const SnackBar(content: Text('数据源已添加。')));
       }
     } on Object catch (error) {
-      if (!mounted) return;
+      if (!mounted) return true;
       if (choice == DataSourceImportChoice.collection || choice == DataSourceImportChoice.onlineRepository) {
-        await showSourceManagementDialog<void>(
+        final retry = await showSourceManagementDialog<bool>(
           context: context,
           builder: (dialogContext) => SourceManagementDialog(
             title: Text(choice == DataSourceImportChoice.onlineRepository ? '在线插件仓库无法使用' : '数据源合集无法导入'),
@@ -61,17 +73,17 @@ extension _DataSourceImportFlow on _DataSourceContentState {
                   ? 'Runtime 未能完成在线数据源安装，请稍后重试。'
                   : 'Runtime 未能完成合集批量安装，请稍后重试。',
             ),
-            actions: <Widget>[TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('知道了'))],
+            actions: <Widget>[
+              TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: const Text('关闭')),
+              FilledButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: const Text('重试')),
+            ],
           ),
         );
+        return retry != true;
       } else {
         await showPluginImportErrorDialog(context, error);
       }
-    } finally {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && TvModeScope.isEnabled(context) && ModalRoute.of(context)?.isCurrent != false) requestTvFocus(_addFocus);
-      });
-      WidgetsBinding.instance.ensureVisualUpdate();
     }
+    return true;
   }
 }

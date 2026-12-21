@@ -195,6 +195,7 @@ class PluginRuntimeStatusPage extends ConsumerWidget {
                     onOpenSourceUrl: (source) => _openSourceUrl(context, source),
                     onDiscoverSource: onDiscoverSource,
                     onSearchSource: onSearchSource,
+                    onRetry: connection.hasError && !connection.isLoading ? () => ref.invalidate(pluginRuntimeConnectionProvider) : null,
                   ),
                 ),
               ),
@@ -224,8 +225,15 @@ class _DataSourceFailure extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: TextButton(key: const Key('data-source-management-retry'), onPressed: onRetry, child: const Text('数据源暂不可用，点击重试')),
+    const retryKey = Key('data-source-management-retry');
+    final isTv = TvModeScope.isEnabled(context);
+    return _DataSourceEmptyState(
+      icon: Icons.cloud_off_rounded,
+      title: '无法读取数据源',
+      description: '请重试，或在更多管理中查看运行诊断。',
+      action: isTv
+          ? TvFocusable(key: retryKey, autofocus: true, onPressed: onRetry, child: const Text('重试'))
+          : FilledButton(key: retryKey, onPressed: onRetry, child: const Text('重试')),
     );
   }
 }
