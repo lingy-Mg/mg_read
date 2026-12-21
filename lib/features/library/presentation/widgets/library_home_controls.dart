@@ -63,9 +63,7 @@ class _SectionButton extends StatelessWidget {
     return Semantics(
       button: true,
       selected: isSelected,
-      excludeSemantics: true,
       label: label,
-      onTap: () => onSelected(section),
       child: MotionMaterial(
         color: Colors.transparent,
         child: InkWell(
@@ -73,7 +71,7 @@ class _SectionButton extends StatelessWidget {
           borderRadius: AppRadii.pill,
           child: AnimatedContainer(
             duration: AppMotion.effectiveDuration(context, AppMotion.navigationSelection),
-            height: AppSpacing.minimumTouchTarget,
+            height: AppSpacing.sectionControlHeight - AppSpacing.unit,
             constraints: const BoxConstraints(minWidth: 48),
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.compact),
             decoration: BoxDecoration(
