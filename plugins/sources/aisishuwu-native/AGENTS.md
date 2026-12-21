@@ -19,3 +19,6 @@ the receiver's platform and recomputes the transfer descriptor.
 `tools/package.ps1` owns the canonical `sourceUrl` in `manifest.json`; it must
 be an absolute normalized HTTP(S) source homepage with no credentials, query,
 or fragment. The native Runtime validates the URL before installation.
+
+
+仅供测试 后续不要再更新
