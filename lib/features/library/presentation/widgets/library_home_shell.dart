@@ -9,7 +9,7 @@
 /// - 不在 build() 中执行持久化；删除由显式回调在动画后提交。
 /// - 当前滚动控制器只由本壳持有并在销毁时释放。
 /// - 分区筛选局部更新；顶部封面背景覆盖状态栏，交互内容仍按安全区下沿布局。
-/// - 首次空书架没有继续阅读卡片，顶部只保留操作栏和分区前的标准间距。
+/// - 首次空书架用页面标题替代继续阅读背景，分区沿用相同的布局位置。
 /// - 桌面将封面、简介和书架约束在居中的可读宽度内，窄屏仍跟随可用宽度。
 ///
 library;
@@ -198,9 +198,11 @@ class _LibraryHomeShellState extends State<LibraryHomeShell> {
   }
 
   Widget _buildTopSliver(BuildContext context, double pagePadding) {
+    final showWelcomeHeader = _isFirstRunEmpty && !widget.showLoading;
     return SliverToBoxAdapter(
       child: LibraryHomeTopVisual(
         continueReading: widget.data.continueReading,
+        emptyBackgroundColor: showWelcomeHeader ? Colors.transparent : null,
         child: Padding(
           padding: EdgeInsets.fromLTRB(
             pagePadding,
@@ -224,8 +226,9 @@ class _LibraryHomeShellState extends State<LibraryHomeShell> {
                             child: RepaintBoundary(key: const Key('library-stable-reading-surface'), child: _buildReadingSurface(context)),
                           ),
                         Transform.translate(
-                          offset: const Offset(0, -8),
+                          offset: showWelcomeHeader ? Offset.zero : const Offset(0, -8),
                           child: LibraryHomeTopBar(
+                            title: showWelcomeHeader ? '首页' : null,
                             onImportLocal: widget.callbacks.onImportLocal,
                             onRefresh: () {
                               unawaited(_handleRefresh());

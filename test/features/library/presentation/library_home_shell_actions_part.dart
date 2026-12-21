@@ -168,14 +168,17 @@ void _registerLibraryHomeShellActions() {
     expect(find.byKey(const Key('first-run-manage-sources')).hitTestable(), findsOneWidget);
   });
 
-  testWidgets('keeps the first-run section close to the top actions', (WidgetTester tester) async {
+  testWidgets('keeps the empty home heading and actions on the same row below the safe area', (WidgetTester tester) async {
     await _setViewport(tester, const Size(390, 900));
     await tester.pumpWidget(_host(data: LibraryHomeViewData.empty(), topInset: 24));
     await settleWidgetImages(tester);
 
-    final Rect topBar = tester.getRect(find.byType(LibraryHomeTopBar));
-    final Rect heading = tester.getRect(find.byKey(const Key('library-list-heading-row')));
-    expect(topBar.top, 16);
-    expect(heading.top - topBar.bottom, AppSpacing.comfortable);
+    final Finder topBar = find.byType(LibraryHomeTopBar);
+    final Rect title = tester.getRect(find.descendant(of: topBar, matching: find.text('首页')));
+    final Rect more = tester.getRect(find.byKey(const Key('library-top-overflow-trigger')));
+    final Rect sections = tester.getRect(find.byKey(const Key('library-list-heading-row')));
+    expect(title.center.dy, closeTo(more.center.dy, 0.1));
+    expect(more.top, greaterThanOrEqualTo(24));
+    expect(sections.top - tester.getRect(topBar).bottom, AppSpacing.compact);
   });
 }

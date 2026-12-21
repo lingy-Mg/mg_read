@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 
 import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
+import 'package:mg_read/shared/presentation/widgets/app_page_title.dart';
 import 'package:mg_read/features/library/presentation/library_home_view_data.dart';
 
 /// 首页的顶层操作。
@@ -29,6 +30,7 @@ class LibraryHomeTopBar extends StatelessWidget {
     required this.onLayoutModeToggle,
     this.onToggleTheme,
     this.onImportLocal,
+    this.title,
     super.key,
   });
 
@@ -40,6 +42,7 @@ class LibraryHomeTopBar extends StatelessWidget {
   final VoidCallback onPrivacyLibrary;
   final LibraryHomeLayoutMode layoutMode;
   final VoidCallback onLayoutModeToggle;
+  final String? title;
 
   @override
   Widget build(BuildContext context) {
@@ -49,7 +52,7 @@ class LibraryHomeTopBar extends StatelessWidget {
       height: AppSpacing.minimumTouchTarget,
       child: Row(
         children: <Widget>[
-          const Spacer(),
+          if (title case final heading?) Expanded(child: AppPageTitle(title: heading)) else const Spacer(),
           if (AppTheme.darkModeEnabled && toggleTheme != null)
             Padding(
               padding: const EdgeInsets.only(left: AppSpacing.compact),

@@ -24,10 +24,11 @@ import 'package:mg_read/features/library/presentation/widgets/library_book_cover
 
 /// Full-width cover artwork behind the complete home header area.
 class LibraryHomeTopVisual extends StatefulWidget {
-  const LibraryHomeTopVisual({required this.continueReading, required this.child, super.key});
+  const LibraryHomeTopVisual({required this.continueReading, required this.child, this.emptyBackgroundColor, super.key});
 
   final LibraryContinueReadingViewData? continueReading;
   final Widget child;
+  final Color? emptyBackgroundColor;
 
   @override
   State<LibraryHomeTopVisual> createState() => _LibraryHomeTopVisualState();
@@ -47,7 +48,11 @@ class _LibraryHomeTopVisualState extends State<LibraryHomeTopVisual> {
     final AppThemeTokens tokens = AppThemeTokens.of(context);
     final LibraryContinueReadingViewData? data = widget.continueReading;
     if (data == null) {
-      return ColoredBox(key: const Key('library-home-top-backdrop'), color: tokens.featureSurface, child: widget.child);
+      return ColoredBox(
+        key: const Key('library-home-top-backdrop'),
+        color: widget.emptyBackgroundColor ?? tokens.featureSurface,
+        child: widget.child,
+      );
     }
     final double sigma = switch (_style) {
       _BackdropStyle.gentle => 10,
