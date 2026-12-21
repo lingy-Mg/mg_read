@@ -6,22 +6,27 @@ import * as plugin from '../dist/index.mjs';
 
 const first = {
   id: 42, book_no: 810042, title: '测试小说', cover_url: '/api/v1/media/test-cover', category_id: 25,
-  author: { pen_name: '测试作者' }, synopsis: '测试简介', word_count: 5050, chapter_count: 3,
-  has_paid_chapters: true, free_chapter_count: 2, tags: [{ name: '旅途' }],
+  author: { pen_name: '测试作者' }, synopsis: '测试简介', word_count: 5050, chapter_count: 5,
+  has_paid_chapters: true, free_chapter_count: 4, tags: [{ name: '旅途' }],
 };
 const books = [first, { ...first, id: 43, book_no: 810043, title: '另一作品' }];
 const chapters = [
   { chapter_no: 920042, display_title: '第1章 开篇', is_free: true, published_at: '2026-11-26T18:00:00+08:00' },
   { chapter_no: 920043, display_title: '第2章 行程', is_free: true },
   { chapter_no: 920044, title: '第3章 后续', is_free: false, is_unlocked: false },
+  { chapter_no: 920045, title: '第4章 官网章节', is_free: true },
+  { chapter_no: 920046, title: '第5章 官网章节', is_free: true },
 ];
 const request = (target, extra = {}) => ({ target, cursor: null, collectionId: null, pageSize: 1, ...extra });
 const ok = (data) => Response.json({ code: 200, data });
 
-async function fixture(t) {
+async function fixture(t, webview) {
   const requests = [];
   const harness = await createSourceTestHarness({
-    plugin, pluginId: 'org.mgread.aisishuwu', version: '0.2.22',
+    plugin: webview === undefined ? plugin : {
+      ...plugin, activate: (context) => plugin.activate({ ...context, webview }),
+    },
+    pluginId: 'org.mgread.aisishuwu', version: '0.2.24',
     fetch: async (input) => {
       const url = new URL(input);
       requests.push(url);
@@ -49,7 +54,10 @@ async function fixture(t) {
         });
         case '/api/v1/chapters/920043': return ok({ chapter: { book_id: 43, ...chapters[1] }, can_read: true, content: '<p>其他作品</p>' });
         case '/api/v1/chapters/920044': return ok({ chapter: { book_id: 42, ...chapters[2] }, can_read: false, content: '' });
-        case '/api/v1/chapters/920045': return Response.json({ code: 'READER_TICKET_REQUIRED' }, { status: 403 });
+        case '/api/v1/chapters/920045':
+        case '/api/v1/chapters/920046':
+        case '/api/v1/chapters/920048': return Response.json({ code: 'READER_TICKET_REQUIRED' }, { status: 403 });
+        case '/api/v1/chapters/920047': return Response.json({ code: 'ACCESS_DENIED' }, { status: 403 });
         case '/search': return new Response('<div class="filter-line"><span class="filter-label">热门搜索</span><button class="filter-option">旅途</button></div>');
         default: throw new Error(`Unexpected request ${url.pathname}`);
       }
@@ -93,7 +101,7 @@ test('reads one stable public book and its complete catalog with guest access ch
   assert.equal(detail.url, 'https://www.alicesw.com/books/810042');
   assert.equal(detail.access, 'mixed');
   assert.deepEqual(detail.categories, ['科幻']);
-  assert.deepEqual(catalog.items.map(({ order, isLocked }) => [order, isLocked]), [[0, false], [1, false], [2, true]]);
+  assert.deepEqual(catalog.items.map(({ order, isLocked }) => [order, isLocked]), [[0, false], [1, false], [2, true], [3, false], [4, false]]);
   assert.equal(requests.filter((url) => url.pathname === '/api/v1/books/by-no/810042').length, 1);
   const [free, foreign, locked] = catalog.items;
   assert.equal((await plugin.getContent({ id, chapterId: free.id })).text, '第一段\n换行\n\n第二段');
@@ -107,7 +115,7 @@ test('resolves old bookshelf IDs only through same-site book redirects', async (
   const [detail, catalog] = await Promise.all([plugin.getDetail({ id }), plugin.getChapters({ id })]);
   assert.equal(detail.id, id);
   assert.equal(detail.catalogUrl, 'https://www.alicesw.com/books/810042');
-  assert.equal(catalog.items.length, 3);
+  assert.equal(catalog.items.length, 5);
   const firstChapter = await plugin.getContent({ id, chapterId: catalog.items[0].id });
   assert.equal(firstChapter.chapterId, catalog.items[0].id);
   assert.equal(requests.filter((url) => url.pathname === '/novel/42.html').length, 1);
@@ -116,13 +124,67 @@ test('resolves old bookshelf IDs only through same-site book redirects', async (
   await assert.rejects(plugin.getContent({ id, chapterId: 'chapter:legacy' }), /从作品新目录/u);
 });
 
-test('reports the official reading requirement with the browser chapter address', async (t) => {
-  await fixture(t);
+test('reads chapter pages through the shared WebView only when the API requires a reader session', async (t) => {
+  let currentUrl;
+  const events = [];
+  const rendered = new Set();
+  const page = {
+    async navigate(url) {
+      currentUrl = url;
+      events.push(`navigate:${new URL(url).pathname}`);
+    },
+    async executeJavaScript(script) {
+      const url = currentUrl;
+      await new Promise((resolve) => setImmediate(resolve));
+      const loading = !rendered.has(url);
+      rendered.add(url);
+      if (!loading) events.push(`read:${new URL(url).pathname}`);
+      const body = {
+        getClientRects: () => [{}],
+        innerText: '第一段\n\n第二段',
+        closest: () => ({ querySelector: () => ({ textContent: '官网章节' }) }),
+      };
+      const document = {
+        querySelector: () => loading ? null : body,
+        querySelectorAll: () => [],
+      };
+      return new Function('document', 'location', 'getComputedStyle', script)(document, new URL(url), () => ({ visibility: 'visible' }));
+    },
+  };
+  await fixture(t, { async open() { return page; } });
+  const id = 'novel:book:810042';
+  const chapterIds = ['chapter:read:920045', 'chapter:read:920046'];
+  const results = await Promise.all(chapterIds.map((chapterId) => plugin.getContent({ id, chapterId })));
+  assert.deepEqual(results.map((chapter) => chapter.chapterId), chapterIds);
+  assert.ok(results.every((chapter) => chapter.text === '第一段\n\n第二段' && chapter.title === '官网章节'));
+  assert.deepEqual(events, ['navigate:/read/920045', 'read:/read/920045', 'navigate:/read/920046', 'read:/read/920046']);
+  await assert.rejects(plugin.getContent({ id, chapterId: 'chapter:read:920047' }), { code: 'source_access_blocked' });
+  assert.equal(events.length, 4);
+});
+
+test('rejects a chapter outside the catalog and refuses a redirected reader page', async (t) => {
+  let opened = 0;
+  await fixture(t, { async open() {
+    opened++;
+    return {
+      async navigate() {},
+      async executeJavaScript() { return { url: 'https://www.alicesw.com/read/920048', title: '其他作品', text: '正文' }; },
+    };
+  } });
+  const id = 'novel:book:810042';
+  await assert.rejects(plugin.getContent({ id, chapterId: 'chapter:read:920048' }), /目录未包含本章/u);
+  assert.equal(opened, 0);
+  await assert.rejects(plugin.getContent({ id, chapterId: 'chapter:read:920045' }), { code: 'source_access_blocked' });
+  assert.equal(opened, 1);
+});
+
+test('reports the official reading address when WebView is unavailable', async (t) => {
+  await fixture(t, { async open() { throw Object.assign(new Error('WebView unsupported'), { code: 'unsupported' }); } });
   await assert.rejects(
     plugin.getContent({ id: 'novel:book:810042', chapterId: 'chapter:read:920045' }),
     {
       code: 'source_access_blocked',
-      message: /请在官网打开本章/u,
+      message: /要求官网阅读会话.*请在官网打开本章/u,
       detail: /注释：https:\/\/www\.alicesw\.com\/read\/920045$/u,
     },
   );

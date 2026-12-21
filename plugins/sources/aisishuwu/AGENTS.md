@@ -10,6 +10,8 @@
 - 新版官网使用 `/api/v1` 的访客接口。公开书号和章节号分别生成 `novel:book:` 与 `chapter:read:` 身份，内部
   `book_id` 只参与官网请求。分类用 `legacy-*` 的真实映射保留旧 target；新版稳定 ID 与旧站书号分离。
   旧书架作品只通过官网同源详情重定向定位新版作品，并保留请求中的作品 ID。刷新旧作品目录后使用新版章节号。
+- 正文接口返回 `READER_TICKET_REQUIRED` 时，先核对作品目录中的章节身份及访客权限，再用共享 WebView
+  正常打开官网阅读页。串行导航与读取，只提取当前章节路由下官网已渲染的可见正文。
 - 分类与更新/字数/人气排序经 `filters` 组合 target 联动；先追加站点当前页的剩余作品，再按站点分页信息前进。
 - Windows Debug 工作区直载只证明 development Runtime 行为，不能替代 Node 门禁或 Android
   packaged-plugin 安装验收。

@@ -12,7 +12,7 @@ const request = (target, rest = {}) => ({ target, cursor: null, collectionId: nu
 
 test('live discovery, search, full catalog, sample chapters, and covers', { timeout: 120000 }, async (t) => {
   const harness = await createSourceTestHarness({
-    plugin, pluginId: 'org.mgread.aisishuwu', version: '0.2.23', fetch, prefix: 'mgread-aisishuwu-live-',
+    plugin, pluginId: 'org.mgread.aisishuwu', version: '0.2.24', fetch, prefix: 'mgread-aisishuwu-live-',
     resourceProxy: (_request, index) => `http://127.0.0.1:1234/v1/source-resource/${String(index).padStart(360, 'x')}`,
   });
   t.after(harness.cleanup);
@@ -87,9 +87,8 @@ test('live discovery, search, full catalog, sample chapters, and covers', { time
       try {
         content = await plugin.getContent({ id: book.id, chapterId: chapter.id });
       } catch (error) {
-        if (error?.code !== 'source_access_blocked' || !error.message.includes('官网的访问确认')) throw error;
-        assert.ok(error.detail.endsWith(chapter.url));
-        sample.skip('官网要求阅读确认');
+        if (error?.code !== 'source_webview_script_unsupported') throw error;
+        sample.skip('Node 临时宿主无法执行官网阅读页的 WebView 脚本');
         return;
       }
       assert.equal(content.chapterId, chapter.id);
