@@ -1,6 +1,7 @@
 // Run against the actual WebView2 runtime. An MTA caller reproduces the
 // platform-thread state seen after video teardown, without network or media.
 #include "windows_browser_thread.h"
+#include "windows_browser_book_bridge.h"
 
 #include <chrono>
 #include <iostream>
@@ -303,6 +304,11 @@ void CheckHiddenInput(BrowserThread& browser,
 int main(int argc, char** argv) {
   Check(argc == 2, "Pass a writable absolute test profile directory");
   Check(SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)), "MTA init");
+  if (std::string(argv[1]) == "--book-pipe") {
+    const int code = mgread_plugin_runtime::book_test::Run();
+    CoUninitialize();
+    return code;
+  }
   {
     BrowserThread browser;
     std::vector<std::string> sessions;
