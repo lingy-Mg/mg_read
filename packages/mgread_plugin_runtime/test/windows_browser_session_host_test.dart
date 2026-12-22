@@ -546,6 +546,8 @@ void main() {
         expect(platform.showCalls + platform.hideCalls, 0);
         expect(platform.dispatchMouseInputCalls, 0);
         expect(platform.scriptCalls, 0);
+        expect(platform.targets, ['1:capture', '1:text', '1:key', '1:key']);
+        expect(platform.inputDeadlines.toSet(), hasLength(1));
       },
     );
 
@@ -620,6 +622,110 @@ void main() {
         expect(platform.visibleSession, isNotNull);
       },
     );
+
+    test(
+      'failed clicks and changed focus cannot write to the prior editor',
+      () async {
+        await page('open', openHidden);
+        await page('click', clickHidden);
+        await expectLater(
+          page('click', {...clickHidden, 'x': 800}),
+          fails('plugin_execution_failed'),
+        );
+        await expectLater(
+          page('input', typeHidden),
+          fails('interaction_required'),
+        );
+        await page('click', clickHidden);
+        platform.focusMatches = false;
+        await expectLater(
+          page('input', typeHidden),
+          fails('interaction_required'),
+        );
+        expect(platform.hiddenInputs.map((e) => e.method), [
+          'Input.dispatchMouseEvent',
+          'Input.dispatchMouseEvent',
+        ]);
+        platform.focusMatches = true;
+        await page('key', {...hidden, 'key': 'Tab', 'modifiers': <String>[]});
+        expect(platform.targets.last, '3:clear');
+        await page('input', typeHidden);
+        expect(platform.hiddenInputs.last.method, 'Input.insertText');
+      },
+    );
+
+    test(
+      'release cancels a pending focus check and permits the next owner',
+      () async {
+        await page('open', openHidden);
+        await page('click', clickHidden);
+        final gate = platform.holdFocus = Completer<void>();
+        final pending = expectLater(
+          page('input', typeHidden),
+          fails('cancelled'),
+        );
+        await platform.firstFocus.future;
+        await page('release', {'reservation': hidden['reservation']});
+        await pending;
+        const next = '40b808ef-27ef-4cfe-a20f-f745b9af61f0';
+        await page('open', {...openHidden, 'reservation': next});
+        await page('click', {...clickHidden, 'reservation': next});
+        gate.complete();
+        await page('input', {
+          ...typeHidden,
+          'reservation': next,
+          'text': 'new',
+        });
+        expect(platform.hiddenInputs.map((e) => e.method), [
+          'Input.dispatchMouseEvent',
+          'Input.dispatchMouseEvent',
+          'Input.insertText',
+        ]);
+        expect(platform.hiddenInputs.last.press, {'text': 'new'});
+      },
+    );
+
+    test(
+      'a stalled focus callback cannot outlive its page reservation',
+      () async {
+        await page('open', {...openHidden, 'timeoutMs': 600});
+        await page('click', clickHidden);
+        final gate = platform.holdFocus = Completer<void>();
+        await expectLater(
+          page('input', typeHidden).timeout(const Duration(seconds: 2)),
+          fails('timeout'),
+        );
+        expect(platform.firstFocus.isCompleted, isTrue);
+        const next = '40b808ef-27ef-4cfe-a20f-f745b9af61f0';
+        await page('open', {...openHidden, 'reservation': next});
+        gate.complete();
+        await page('input', {
+          ...typeHidden,
+          'reservation': next,
+          'text': 'fresh',
+        });
+        expect(platform.hiddenInputs, hasLength(2));
+        expect(platform.hiddenInputs.last.press, {'text': 'fresh'});
+      },
+    );
+
+    test('cancelling a queued edit revokes just its native action', () async {
+      await page('open', openHidden);
+      final gate = platform.holdInput = Completer<void>();
+      final pending = expectLater(
+        send(_page('page.input', typeHidden), jobId: 'queued'),
+        fails('cancelled'),
+      );
+      await platform.firstInput.future;
+      await host.cancel('queued');
+      await pending;
+      expect(platform.revokedInputs, [platform.inputTokens.single]);
+      gate.complete();
+      await page('input', {...typeHidden, 'text': 'next'});
+      expect(platform.inputTokens.toSet(), hasLength(2));
+      expect(platform.hiddenInputs.single.press, {'text': 'next'});
+      expect(platform.stopCalls, 0);
+    });
 
     test('late viewport reply cannot click in the next reservation', () async {
       await page('open', openHidden);
@@ -1076,6 +1182,15 @@ final class _FakeBrowserPlatform implements WindowsBrowserPlatform {
   final firstLoad = Completer<void>();
   Completer<void>? holdLoad;
   final firstCdp = Completer<void>();
+  final targets = <String>[];
+  final inputDeadlines = <int>[];
+  final inputTokens = <String>[];
+  final revokedInputs = <String>[];
+  final firstInput = Completer<void>();
+  Completer<void>? holdInput;
+  final firstFocus = Completer<void>();
+  Completer<void>? holdFocus;
+  bool focusMatches = true;
   Completer<void>? holdCdp;
   int stopCalls = 0;
   bool hideDuringClick = false;
@@ -1146,12 +1261,40 @@ final class _FakeBrowserPlatform implements WindowsBrowserPlatform {
   }
 
   @override
+  Future<bool> checkHiddenTarget(
+    String sessionId, {
+    required int targetId,
+    required String action,
+    double? x,
+    double? y,
+  }) async {
+    targets.add('$targetId:$action');
+    if (action == 'capture') return x != null && y != null;
+    if (action == 'clear') return true;
+    if (!firstFocus.isCompleted) firstFocus.complete();
+    await holdFocus?.future;
+    return focusMatches;
+  }
+
+  @override
+  Future<void> cancelHiddenInput(String inputToken) async {
+    revokedInputs.add(inputToken);
+  }
+
+  @override
   Future<void> dispatchHiddenInput(
     String sessionId, {
+    required String inputToken,
+    required int deadlineUnixMs,
     required String method,
     required String paramsJson,
     String? releaseParamsJson,
   }) async {
+    inputDeadlines.add(deadlineUnixMs);
+    inputTokens.add(inputToken);
+    if (!firstInput.isCompleted) firstInput.complete();
+    await holdInput?.future;
+    if (revokedInputs.contains(inputToken)) return;
     hiddenInputs.add((
       method: method,
       press: jsonDecode(paramsJson) as Map,

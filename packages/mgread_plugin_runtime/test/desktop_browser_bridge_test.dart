@@ -51,7 +51,21 @@ void main() {
                     'clientHeight': 600,
                   },
                 });
+              case 'checkHiddenTarget':
+                expect(
+                  arguments.keys,
+                  everyElement(
+                    isIn(['sessionId', 'targetId', 'action', 'x', 'y']),
+                  ),
+                );
+                expect(arguments['targetId'], isA<int>());
+                return 'true';
               case 'dispatchHiddenInput':
+                expect(arguments['inputToken'], startsWith('native-fixture:'));
+                expect(
+                  arguments['deadlineUnixMs'],
+                  greaterThan(DateTime.now().millisecondsSinceEpoch),
+                );
                 expect(arguments['sessionId'], 'native-fixture');
                 inputs.add(arguments['method']! as String);
                 return null;

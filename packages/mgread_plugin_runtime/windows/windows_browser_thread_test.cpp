@@ -2,6 +2,7 @@
 // platform-thread state seen after video teardown, without network or media.
 #include "windows_browser_thread.h"
 
+#include <chrono>
 #include <iostream>
 
 namespace {
@@ -76,7 +77,11 @@ void CheckHiddenInput(BrowserThread& browser,
     )JS") == Value("true"), "Input fixture failed");
   }
   const auto& id = sessions.front();
-  const Map session{{Value("sessionId"), Value(id)}};
+  const auto deadline = std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::system_clock::now().time_since_epoch()).count() + 60000;
+  const Map session{{Value("sessionId"), Value(id)},
+                    {Value("inputToken"), Value(id + ":primary")},
+                    {Value("deadlineUnixMs"), Value(static_cast<int64_t>(deadline))}};
   const auto input = [&](const char* method, const char* params,
                          const char* up = nullptr, const char* error = nullptr) {
     Check(Call(browser, "isVisible", session) == Value(false), "Visible input");
@@ -93,13 +98,26 @@ void CheckHiddenInput(BrowserThread& browser,
   };
   const char* down = R"({"type":"mousePressed","x":40,"y":25,"button":"left","buttons":1,"clickCount":1})";
   const char* up = R"({"type":"mouseReleased","x":40,"y":25,"button":"left","buttons":0,"clickCount":1})";
+  const auto target = [&](int id, const char* action, bool expected) {
+    Map args = session;
+    args.emplace(Value("action"), Value(action));
+    args.emplace(Value("targetId"), Value(id));
+    if (std::string(action) == "capture") {
+      args.emplace(Value("x"), Value(40.0));
+      args.emplace(Value("y"), Value(25.0));
+    }
+    const auto result = Call(browser, "checkHiddenTarget", std::move(args));
+    Check(result == Value(expected ? "true" : "false"), action);
+  };
   input("Runtime.evaluate", R"({"expression":"1"})", nullptr, "plugin_execution_failed");
   input("Input.dispatchMouseEvent", down, nullptr, "plugin_execution_failed");
   input("Input.dispatchMouseEvent", down, down, "plugin_execution_failed");
   Call(browser, "dispatchMouseInput", session, "interaction_required");
+  target(1, "capture", true);
   input("Input.dispatchMouseEvent", down, up);
   Check(Script(browser, id, "document.activeElement.id") == Value("\"field\""),
         "Hidden click did not focus the field");
+  target(1, "text", true);
   input("Input.insertText", R"({"text":"中文"})");
   Check(Script(browser, id, "field.value === '中文'") == Value("true"),
         "Chinese text insertion failed");
@@ -148,10 +166,137 @@ void CheckHiddenInput(BrowserThread& browser,
     observed.slice(9).map(e => e[0]+e[1]).join(',') ===
       'keydownArrowLeft,keyupArrowLeft,input'
   )JS") == Value("true"), "Stop dropped a key event or blocked later input");
+  Check(Script(browser, id, "field.style.top='100px';document.activeElement===field") == Value("true"),
+        "Reflow lost focus");
+  target(1, "text", true);
+  Script(browser, id, "field.readOnly=true");
+  target(1, "text", false);
+  target(1, "key", true);
+  Check(Script(browser, id, R"JS(
+    document.body.innerHTML =
+      '<label id="pick" for="one" style="position:fixed;left:0;top:0;width:200px;height:60px">Select</label>' +
+      '<input id="one" style="position:fixed;top:80px"><input id="two" style="position:fixed;top:150px">';
+    pick.addEventListener('click', () => {pick.htmlFor='two'}, {once:true});
+    document.elementFromPoint(40,25) === pick && pick.control === one
+  )JS") == Value("true"), "Missing label target");
+  target(2, "capture", true);
+  target(1, "clear", true);
+  input("Input.dispatchMouseEvent", down, up);
+  Check(Script(browser, id, "pick.control === two && document.activeElement === two")
+            == Value("true"), "Label did not change focus");
+  target(2, "text", false);
+  target(2, "key", false);
+  target(3, "capture", true);
+  target(2, "clear", true);
+  target(3, "text", true);
+  target(3, "clear", true);
+  target(3, "text", false);
+  Map expired = session;
+  expired[Value("deadlineUnixMs")] = Value(int64_t{1});
+  expired.emplace(Value("method"), Value("Input.insertText"));
+  expired.emplace(Value("paramsJson"), Value(R"({"text":"wrong"})"));
+  Call(browser, "dispatchHiddenInput", std::move(expired), "timeout");
+  Check(Script(browser, id, "one.value === '' && two.value === ''") == Value("true"),
+        "Expired input reached a field");
+  // Exercise both possible orderings of caller cancellation vs. STA claim.
+  // The winner must agree with the actual field value and terminal reply.
+  int cancelled = 0;
+  for (int i = 0; i < 20; ++i) {
+    auto token = Value(id + ":race:" + std::to_string(i));
+    Map args = session;
+    args[Value("inputToken")] = token;
+    args.emplace(Value("method"), Value("Input.insertText"));
+    args.emplace(Value("paramsJson"), Value(R"({"text":"x"})"));
+    auto status = std::make_shared<int>(0);
+    browser.Submit(
+        flutter::MethodCall<Value>("dispatchHiddenInput",
+                                   std::make_unique<Value>(std::move(args))),
+        std::make_unique<flutter::MethodResultFunctions<Value>>(
+            [status](const Value*) {
+              Check(*status == 0, "Double completion");
+              *status = 1;
+            },
+            [status](const std::string& code, const std::string&, const Value*) {
+              Check(*status == 0 && code == "cancelled", "Unexpected queued action error");
+              *status = -1;
+            },
+            [] { Check(false, "Missing input dispatch"); }));
+    // For every other attempt let the STA claim the input first. The next
+    // session command is ordered behind it but never waits on its callback.
+    if (i % 2) Call(browser, "isVisible", session);
+    const auto won = Call(browser, "cancelHiddenInput",
+                          {{Value("inputToken"), token}}) == Value(true);
+    const auto start = GetTickCount64();
+    while (*status == 0) {
+      Check(GetTickCount64() - start < 5000, "Input cancellation stalled");
+      Call(browser, "isVisible", session);
+    }
+    Check(*status == (won ? -1 : 1), "Wrong input cancellation result");
+    if (won) ++cancelled;
+  }
+  Check(Script(browser, id, "two.value.length") == Value(std::to_string(20 - cancelled)),
+        "Cancelled text reached the editor");
+  std::cout << "STA races: cancelled=" << cancelled << ", accepted=" << 20 - cancelled
+            << ", field verified." << std::endl;
   for (size_t i = 1; i < sessions.size(); ++i) {
     Check(Script(browser, sessions[i], "field.value === '' && !observed.length")
               == Value("true"), "Cross-source input");
   }
+
+  // Queue all three sources before pumping replies. Each WebView must own
+  // its in-flight action, release and editor, even with identical coordinates.
+  for (const auto& source : sessions) {
+    Check(Script(browser, source, R"JS(
+      document.body.innerHTML =
+        '<input id="parallel" style="position:fixed;left:0;top:0;width:280px;height:60px">';
+      document.elementFromPoint(40,25)===parallel
+    )JS") == Value("true"), "Parallel input fixture failed");
+  }
+  for (int phase = 0; phase < 2; ++phase) {
+    auto completed = std::make_shared<std::vector<bool>>(sessions.size(), false);
+    for (size_t i = 0; i < sessions.size(); ++i) {
+      const auto& source = sessions[i];
+      Map args{{Value("sessionId"), Value(source)},
+               {Value("inputToken"), Value(source + ":parallel:" + std::to_string(phase))},
+               {Value("deadlineUnixMs"), Value(static_cast<int64_t>(deadline))}};
+      if (phase == 0) {
+        args.emplace(Value("method"), Value("Input.dispatchMouseEvent"));
+        args.emplace(Value("paramsJson"), Value(down));
+        args.emplace(Value("releaseParamsJson"), Value(up));
+      } else {
+        args.emplace(Value("method"), Value("Input.insertText"));
+        args.emplace(Value("paramsJson"),
+                     Value("{\"text\":\"owner" + std::to_string(i) + "\"}"));
+      }
+      browser.Submit(
+          flutter::MethodCall<Value>("dispatchHiddenInput",
+                                     std::make_unique<Value>(std::move(args))),
+          std::make_unique<flutter::MethodResultFunctions<Value>>(
+              [i, completed](const Value*) {
+                Check(!completed->at(i), "Duplicate parallel input reply");
+                completed->at(i) = true;
+              },
+              [](const std::string& code, const std::string&, const Value*) {
+                Check(false, code.c_str());
+              },
+              [] { Check(false, "Missing parallel input"); }));
+    }
+    const auto start = GetTickCount64();
+    for (size_t i = 0; i < sessions.size(); ++i) {
+      while (!completed->at(i)) {
+        Check(GetTickCount64() - start < 5000, "Parallel inputs stalled");
+        Check(Call(browser, "isVisible", session) == Value(false), "Unexpected foreground");
+      }
+      if (phase == 0) {
+        Check(Script(browser, sessions[i], "document.activeElement===parallel") ==
+                  Value("true"), "Wrong parallel focus");
+      } else {
+        Check(Script(browser, sessions[i], "parallel.value") ==
+                  Value("\"owner" + std::to_string(i) + "\""), "Wrong editor");
+      }
+    }
+  }
+  std::cout << "Three concurrent native input sequences verified." << std::endl;
 }
 }  // namespace
 

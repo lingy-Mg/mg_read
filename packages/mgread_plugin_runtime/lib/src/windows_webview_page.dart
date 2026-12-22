@@ -13,6 +13,12 @@ extension on WindowsBrowserSessionHost {
     final existing = _sessions[pluginId];
     if (operation == 'page.release') {
       if (existing != null && existing.reservation == request.reservation) {
+        final active = _jobs[existing.activeJobId];
+        if (active != null &&
+            active.hiddenInputReservation == request.reservation) {
+          _abort(active, 'cancelled');
+        }
+        _forgetHiddenTarget(existing);
         existing.headless = false;
         existing.reservation = null;
       }
@@ -34,6 +40,7 @@ extension on WindowsBrowserSessionHost {
     if (debug && request.action == 'exit') {
       _debugPinnedPlugins.remove(pluginId);
       if (existing != null) {
+        _forgetHiddenTarget(existing);
         existing.headless = false;
         existing.visibilityRevision++;
         await _platform.hide(existing.sessionId);
@@ -48,6 +55,11 @@ extension on WindowsBrowserSessionHost {
     final control =
         opening || operation == 'page.show' || operation == 'page.hide';
     _bind(job, session, exclusive: !control);
+    if (request.headless &&
+        !opening &&
+        const {'page.click', 'page.input', 'page.key'}.contains(operation)) {
+      job.hiddenInputReservation = request.reservation;
+    }
     final previousRevision = session.visibilityRevision;
     await _guardBackground(job, session);
     _check(job);
@@ -58,6 +70,10 @@ extension on WindowsBrowserSessionHost {
         throw const WindowsBrowserSessionException('interaction_required');
       }
       if (opening) {
+        if (session.activeJobId != null) {
+          throw const WindowsBrowserSessionException('overloaded');
+        }
+        _forgetHiddenTarget(session);
         session.visibilityRevision++;
         session.pageOpened = true;
         session.reservation = request.reservation;
@@ -68,6 +84,7 @@ extension on WindowsBrowserSessionHost {
       _checkHiddenOwner(job, session, request);
     }
     if (control) {
+      _forgetHiddenTarget(session);
       session.headless = false;
       final revision = ++session.visibilityRevision;
       final pinned = _debugPinnedPlugins.contains(pluginId);
@@ -125,6 +142,7 @@ extension on WindowsBrowserSessionHost {
     }
     switch (operation) {
       case 'page.navigate':
+        _forgetHiddenTarget(session);
         await _navigate(job, session, request.url!);
         return {};
       case 'page.evaluate':
@@ -233,6 +251,46 @@ extension on WindowsBrowserSessionHost {
     }
   }
 
+  void _forgetHiddenTarget(_WindowsBrowserSession session) {
+    final id = session.hiddenTarget;
+    if (id == null) return;
+    session.hiddenTarget = null;
+    session.tapDelivered = false;
+    // Compare IDs in the document too. Late cleanup cannot erase a later tap.
+    _platform
+        .checkHiddenTarget(session.sessionId, targetId: id, action: 'clear')
+        .ignore();
+  }
+
+  Future<void> _verifyHiddenFocus(
+    _WindowsBrowserJob job,
+    _WindowsBrowserSession session,
+    _WindowsPageRequest request,
+  ) async {
+    final id = session.hiddenTarget;
+    if (id == null) return;
+    if (!session.tapDelivered) {
+      throw const WindowsBrowserSessionException('interaction_required');
+    }
+    // Retry observation only, never an edit. A renderer may still be
+    // processing the default action of a native click.
+    final elapsed = Stopwatch()..start();
+    while (elapsed.elapsedMilliseconds < 1500) {
+      _checkHiddenOwner(job, session, request);
+      final matched = await _platform.checkHiddenTarget(
+        session.sessionId,
+        targetId: id,
+        action: request.operation == 'page.input' ? 'text' : 'key',
+      );
+      _checkHiddenOwner(job, session, request);
+      if (session.hiddenTarget != id || elapsed.elapsedMilliseconds >= 1500)
+        break;
+      if (matched) return;
+      await Future<void>.delayed(const Duration(milliseconds: 32));
+    }
+    throw const WindowsBrowserSessionException('interaction_required');
+  }
+
   Future<Map<String, Object?>> _hiddenInput(
     _WindowsBrowserJob job,
     _WindowsBrowserSession session,
@@ -241,8 +299,14 @@ extension on WindowsBrowserSessionHost {
     final String method;
     final Map<String, Object?> press;
     Map<String, Object?>? release;
+    if (request.operation != 'page.click') {
+      await _verifyHiddenFocus(job, session, request);
+    }
     switch (request.operation) {
       case 'page.click':
+        // Even failed viewport checks revoke the previous editor.
+        _forgetHiddenTarget(session);
+        final id = session.hiddenTarget = ++session.nextTargetId;
         final raw = await _platform.callDevToolsProtocolMethod(
           session.sessionId,
           method: 'Page.getLayoutMetrics',
@@ -262,6 +326,17 @@ extension on WindowsBrowserSessionHost {
             request.x! >= width ||
             request.y! >= height)
           _invalid();
+        final captured = await _platform.checkHiddenTarget(
+          session.sessionId,
+          targetId: id,
+          action: 'capture',
+          x: request.x,
+          y: request.y,
+        );
+        _checkHiddenOwner(job, session, request);
+        if (!captured) {
+          throw const WindowsBrowserSessionException('interaction_required');
+        }
         method = 'Input.dispatchMouseEvent';
         final point = {
           'x': request.x,
@@ -299,13 +374,27 @@ extension on WindowsBrowserSessionHost {
     // The native side checks the target HWND again and always pairs down/up.
     // No async gap in Dart between validating ownership and queuing the action.
     _checkHiddenOwner(job, session, request);
-    await _platform.dispatchHiddenInput(
-      session.sessionId,
-      method: method,
-      paramsJson: jsonEncode(press),
-      releaseParamsJson: release == null ? null : jsonEncode(release),
-    );
+    final token = '${session.sessionId}:${++session.nextInputId}';
+    job.pendingInput = token;
+    try {
+      await _platform.dispatchHiddenInput(
+        session.sessionId,
+        inputToken: token,
+        deadlineUnixMs: job.deadlineUnixMs < session.reservedUntil
+            ? job.deadlineUnixMs
+            : session.reservedUntil,
+        method: method,
+        paramsJson: jsonEncode(press),
+        releaseParamsJson: release == null ? null : jsonEncode(release),
+      );
+    } finally {
+      job.pendingInput = null;
+    }
     _checkHiddenOwner(job, session, request);
+    if (request.operation == 'page.click') session.tapDelivered = true;
+    if (request.operation == 'page.key' && request.key == 'Tab') {
+      _forgetHiddenTarget(session);
+    }
     return {};
   }
 

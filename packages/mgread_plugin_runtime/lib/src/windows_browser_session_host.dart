@@ -60,13 +60,25 @@ abstract interface class WindowsBrowserPlatform {
     required double devicePixelRatio,
   });
 
+  /// Observe focus without exposing text, keys or a reservation to the page.
+  Future<bool> checkHiddenTarget(
+    String sessionId, {
+    required int targetId,
+    required String action,
+    double? x,
+    double? y,
+  });
+
   /// One browser action, including its release, stays on the WebView2 STA.
   Future<void> dispatchHiddenInput(
     String sessionId, {
+    required String inputToken,
+    required int deadlineUnixMs,
     required String method,
     required String paramsJson,
     String? releaseParamsJson,
   });
+  Future<void> cancelHiddenInput(String inputToken);
   Future<String> callDevToolsProtocolMethod(
     String sessionId, {
     required String method,
@@ -134,17 +146,45 @@ final class MethodChannelWindowsBrowserPlatform
   });
 
   @override
+  Future<bool> checkHiddenTarget(
+    String sessionId, {
+    required int targetId,
+    required String action,
+    double? x,
+    double? y,
+  }) async =>
+      await _channel.invokeMethod<String>('checkHiddenTarget', {
+        'sessionId': sessionId,
+        'targetId': targetId,
+        'action': action,
+        if (x != null) 'x': x,
+        if (y != null) 'y': y,
+      }) ==
+      'true';
+
+  @override
   Future<void> dispatchHiddenInput(
     String sessionId, {
+    required String inputToken,
+    required int deadlineUnixMs,
     required String method,
     required String paramsJson,
     String? releaseParamsJson,
   }) => _channel.invokeMethod<void>('dispatchHiddenInput', <String, Object?>{
     'sessionId': sessionId,
+    'inputToken': inputToken,
+    'deadlineUnixMs': deadlineUnixMs,
     'method': method,
     'paramsJson': paramsJson,
     if (releaseParamsJson != null) 'releaseParamsJson': releaseParamsJson,
   });
+
+  @override
+  Future<void> cancelHiddenInput(String inputToken) async {
+    await _channel.invokeMethod<bool>('cancelHiddenInput', {
+      'inputToken': inputToken,
+    });
+  }
 
   @override
   Future<void> insertText(String sessionId, String text) =>
@@ -305,8 +345,18 @@ final class WindowsBrowserSessionHost implements RuntimeBrowserSessionHost {
         (!control && _jobs.length >= _maximumPendingRequests)) {
       throw const WindowsBrowserSessionException('overloaded');
     }
-    final operationDeadline =
-        _clock().millisecondsSinceEpoch + request.timeoutMs;
+    var operationDeadline = _clock().millisecondsSinceEpoch + request.timeoutMs;
+    // Bound the timer itself. A stalled native callback may never reach the
+    // ownership check after await, leaving the next reservation locked out.
+    if (page != null && page.headless && operation != 'page.open') {
+      final owner = _sessions[page.pluginId];
+      if (owner != null &&
+          owner.headless &&
+          owner.reservation == page.reservation &&
+          owner.reservedUntil < operationDeadline) {
+        operationDeadline = owner.reservedUntil;
+      }
+    }
     final job = _WindowsBrowserJob(
       jobId,
       deadlineUnixMs < operationDeadline ? deadlineUnixMs : operationDeadline,
@@ -444,6 +494,8 @@ final class WindowsBrowserSessionHost implements RuntimeBrowserSessionHost {
     if (job.abort.isCompleted) return;
     job.error = code;
     job.abort.complete(code);
+    final token = job.pendingInput;
+    if (token != null) _platform.cancelHiddenInput(token).ignore();
     job.client?.close(force: true);
     final pluginId = job.request.pluginId;
     if (!_hasWork(pluginId)) _creating[pluginId]?.abandoned = true;
@@ -1059,6 +1111,10 @@ final class _WindowsBrowserSession {
   int reservedUntil = 0;
   // Revoked on presentation changes, even if the user hides the window again.
   bool headless = false;
+  int nextTargetId = 0;
+  int nextInputId = 0;
+  int? hiddenTarget;
+  bool tapDelivered = false;
 }
 
 final class _WindowsCreation {
@@ -1083,6 +1139,8 @@ final class _WindowsBrowserJob {
   final Completer<void> done = Completer<void>();
   _WindowsBrowserSession? session;
   bool navigating = false;
+  String? hiddenInputReservation;
+  String? pendingInput;
   bool scriptStarted = false;
   String? error;
   HttpClient? client;

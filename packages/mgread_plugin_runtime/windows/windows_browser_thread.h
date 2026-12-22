@@ -7,6 +7,7 @@
 
 #include <deque>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -56,12 +57,44 @@ class BrowserThread {
   }
 
   void Submit(const Call& call, std::unique_ptr<MethodResult> result) {
+    std::string token;
+    if (call.method_name() == "dispatchHiddenInput" ||
+        call.method_name() == "cancelHiddenInput") {
+      token = InputToken(call);
+      if (token.empty()) {
+        result->Error("plugin_execution_failed");
+        return;
+      }
+    }
+    // Do not queue cancellation behind the input it needs to revoke. This
+    // shared flag also covers work already moved to the STA's local batch.
+    if (call.method_name() == "cancelHiddenInput") {
+      if (!wake_) {
+        result->Error("unsupported");
+        return;
+      }
+      bool cancelled = false;
+      {
+        std::lock_guard<std::mutex> lock(mutex_);
+        auto it = pending_inputs_.find(token);
+        if (it != pending_inputs_.end() && it->second) {
+          cancelled = true;
+          it->second = false;
+        }
+      }
+      Post([reply = std::shared_ptr<MethodResult>(std::move(result)), cancelled] {
+        reply->Success(Value(cancelled));
+      });
+      return;
+    }
     auto args = call.arguments()
         ? std::make_unique<Value>(*call.arguments()) : nullptr;
     {
       std::lock_guard<std::mutex> lock(mutex_);
-      if (wake_ && !stopping_ && requests_.size() < 64) {
-        requests_.push_back({call.method_name(), std::move(args), std::move(result)});
+      if (wake_ && !stopping_ && requests_.size() < 64 &&
+          (token.empty() || pending_inputs_.emplace(token, true).second)) {
+        requests_.push_back({call.method_name(), std::move(args),
+                             std::move(result), std::move(token)});
         SetEvent(wake_);
         return;
       }
@@ -74,7 +107,26 @@ class BrowserThread {
     std::string method;
     std::unique_ptr<Value> arguments;
     std::shared_ptr<MethodResult> result;
+    std::string input_token;
   };
+
+  static std::string InputToken(const Call& call) {
+    const auto* args = std::get_if<flutter::EncodableMap>(call.arguments());
+    if (!args) return {};
+    const auto entry = args->find(Value("inputToken"));
+    if (entry == args->end()) return {};
+    const auto* token = std::get_if<std::string>(&entry->second);
+    return token && token->size() <= 128 ? *token : std::string();
+  }
+
+  bool ClaimInput(const std::string& token) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = pending_inputs_.find(token);
+    if (it == pending_inputs_.end()) return false;
+    const bool accepted = it->second;
+    pending_inputs_.erase(it);
+    return accepted;
+  }
 
   static LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM w, LPARAM l) {
     auto* self = reinterpret_cast<BrowserThread*>(
@@ -128,7 +180,9 @@ class BrowserThread {
           batch.swap(requests_);
         }
         for (auto& request : batch) {
-          if (SUCCEEDED(initialized)) {
+          if (!request.input_token.empty() && !ClaimInput(request.input_token)) {
+            Post([result = request.result] { result->Error("cancelled"); });
+          } else if (SUCCEEDED(initialized)) {
             Dispatch(host, std::move(request));
           } else {
             Post([result = request.result] { result->Error("unsupported"); });
@@ -150,6 +204,7 @@ class BrowserThread {
   std::mutex mutex_;
   bool stopping_ = false;
   std::deque<Request> requests_;
+  std::map<std::string, bool> pending_inputs_;
   std::deque<Reply> replies_;
   std::thread worker_;
 };

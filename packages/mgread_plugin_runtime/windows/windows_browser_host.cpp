@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <mutex>
 #include <utility>
@@ -14,6 +15,12 @@ namespace {
 
 constexpr wchar_t kWindowClass[] = L"MgReadBrowserSessionWindow";
 constexpr int kToolbarHeight = 62;
+constexpr UINT_PTR kHiddenInputTimer = 1;
+
+int64_t UnixMillis() {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+             std::chrono::system_clock::now().time_since_epoch()).count();
+}
 constexpr COLORREF kHeaderColor = RGB(255, 255, 255);
 constexpr COLORREF kAddressColor = RGB(244, 247, 251);
 constexpr COLORREF kBorderColor = RGB(226, 232, 240);
@@ -110,6 +117,56 @@ void SafeError(const std::shared_ptr<MethodResult>& result,
   result->Error(code, "The Windows browser session could not complete the operation.");
 }
 
+// Observe DOM identity only. Text and key data never enter this script.
+// A single weak reference follows reflow but cannot match a replacement node.
+std::string HiddenTargetScript(const flutter::EncodableMap& args) {
+  const auto id = FindInt64(args, "targetId");
+  const auto* action = FindString(args, "action");
+  if (!action || id < 1) return {};
+  const std::string prefix = "(()=>{const nonce='" + std::to_string(id) + "';";
+  if (*action == "clear") {
+    return prefix + "const k=Symbol.for('mgread.webview.tap');"
+                    "if(globalThis[k]?.nonce===nonce)delete globalThis[k];return true})()";
+  }
+  if (*action == "capture") {
+    const auto x = FindDouble(args, "x");
+    const auto y = FindDouble(args, "y");
+    if (!std::isfinite(x) || !std::isfinite(y) || x < 0 || y < 0) return {};
+    return prefix + "const x=" + std::to_string(x) + ",y=" + std::to_string(y) +
+        R"JS(;
+        const key=Symbol.for('mgread.webview.tap');
+        delete globalThis[key];
+        let hit=document.elementFromPoint(x,y);
+        while(hit && hit.shadowRoot) {
+          const child=hit.shadowRoot.elementFromPoint(x,y);
+          if(child===hit) return false;
+          hit=child;
+        }
+        if(!hit) return false;
+        let target=hit.closest('label')?.control || hit;
+        while(target.isContentEditable && target.parentElement?.isContentEditable) target=target.parentElement;
+        const editor=target.isContentEditable || target.tagName==='INPUT' || target.tagName==='TEXTAREA';
+        if(!editor) target=target.closest('button,a[href],[tabindex]') || target;
+        globalThis[key]={nonce:nonce,
+          nodes:new WeakSet([target]),allowBody:!editor};
+        return true;
+        })())JS";
+  }
+  if (*action != "text" && *action != "key") return {};
+  return prefix + "const text=" + (*action == "text" ? "true;" : "false;") +
+      R"JS(
+        const saved=globalThis[Symbol.for('mgread.webview.tap')];
+        if(!saved || saved.nonce!==nonce) return false;
+        let active=document.activeElement;
+        while(active?.shadowRoot?.activeElement) active=active.shadowRoot.activeElement;
+        if(!active || active.tagName==='IFRAME' || active.tagName==='FRAME') return false;
+        if(!text && active===document.body && !active.isContentEditable) return saved.allowBody;
+        if(!saved.nodes.has(active)) return false;
+        const editor=active.isContentEditable || active.tagName==='INPUT' || active.tagName==='TEXTAREA';
+        return !text || (editor && !active.disabled && !active.readOnly);
+      })())JS";
+}
+
 // WebView input may belong to a different GUI thread. A hung target must
 // not permanently block the STA's message pump or host shutdown.
 bool SendInputMessage(HWND window, UINT message, WPARAM key, LPARAM data) {
@@ -170,13 +227,61 @@ struct WindowsBrowserHost::Session {
   Microsoft::WRL::ComPtr<ICoreWebView2Environment> environment;
   Microsoft::WRL::ComPtr<ICoreWebView2Controller> controller;
   Microsoft::WRL::ComPtr<ICoreWebView2> webview;
-  std::shared_ptr<MethodResult> hidden_input;
-  int pending_input_replies = 0;
-  bool input_failed = false;
+  struct HiddenInput {
+    std::shared_ptr<MethodResult> result;
+    std::shared_ptr<MethodResult> stop;
+    int64_t deadline;
+    std::wstring method;
+    std::wstring release;
+    bool failed = false;
+  };
+  std::shared_ptr<HiddenInput> hidden_input;
 
-  void CancelHiddenInput() {
-    auto pending = std::move(hidden_input);
-    if (pending) SafeError(pending, "cancelled");
+  void FinishHiddenInput(const char* error = nullptr) {
+    auto action = std::move(hidden_input);
+    if (!action) return;
+    KillTimer(window, kHiddenInputTimer);
+    // A lost press callback must not leave a held button on a live page.
+    // The normal path takes release before submitting it, so it cannot repeat.
+    if (!disposed && !action->release.empty() && webview) {
+      webview->CallDevToolsProtocolMethod(
+          action->method.c_str(), action->release.c_str(),
+          Microsoft::WRL::Callback<ICoreWebView2CallDevToolsProtocolMethodCompletedHandler>(
+              [](HRESULT, LPCWSTR) -> HRESULT { return S_OK; }).Get());
+    }
+    if (action->stop) error = "cancelled";
+    if (error) SafeError(action->result, error);
+    else if (action->failed) SafeError(action->result, "plugin_execution_failed");
+    else action->result->Success();
+    if (action->stop) action->stop->Success();
+  }
+
+  // WebView2 can process CDP messages out of order. Chain the two callbacks
+  // on the owning STA without waiting on Flutter or pumping a nested loop.
+  static void SendHiddenStep(const SessionPtr& session, const std::wstring& params) {
+    const auto action = session->hidden_input;
+    const auto callback = Microsoft::WRL::Callback<
+        ICoreWebView2CallDevToolsProtocolMethodCompletedHandler>(
+        [weak = std::weak_ptr<Session>(session), action](
+            HRESULT error, LPCWSTR value) -> HRESULT {
+          const auto owner = weak.lock();
+          if (!owner || owner->hidden_input != action) return S_OK;
+          if (FAILED(error) || !value) action->failed = true;
+          if (!action->release.empty()) {
+            const auto up = std::exchange(action->release, std::wstring());
+            SendHiddenStep(owner, up);
+          } else {
+            owner->FinishHiddenInput(UnixMillis() >= action->deadline ? "timeout" : nullptr);
+          }
+          return S_OK;
+        });
+    if (FAILED(session->webview->CallDevToolsProtocolMethod(
+            action->method.c_str(), params.c_str(), callback.Get())) &&
+        session->hidden_input == action) {
+      // A synchronous failure did not enqueue a press.
+      action->release.clear();
+      session->FinishHiddenInput("plugin_execution_failed");
+    }
   }
 
   ~Session() {
@@ -277,6 +382,12 @@ struct WindowsBrowserHost::Session {
                        reinterpret_cast<LONG_PTR>(session));
     }
     switch (message) {
+      case WM_TIMER:
+        if (wparam == kHiddenInputTimer && session && session->hidden_input &&
+            UnixMillis() >= session->hidden_input->deadline) {
+          session->FinishHiddenInput("timeout");
+        }
+        return 0;
       case WM_CLOSE:
         ShowWindow(window, SW_HIDE);
         return 0;
@@ -370,9 +481,14 @@ void WindowsBrowserHost::Handle(
     // WM_CLOSE and switching sources hide HWNDs outside the Dart event loop.
     result->Success(flutter::EncodableValue(IsWindowVisible(session->window) != FALSE));
   } else if (call.method_name() == "stop") {
-    session->CancelHiddenInput();
     if (session->webview != nullptr) session->webview->Stop();
-    result->Success();
+    // Drain an accepted pair before acknowledging stop. The STA stays free
+    // to handle other profiles, disposal and the input deadline.
+    if (session->hidden_input && !session->hidden_input->stop) {
+      session->hidden_input->stop = result;
+    } else {
+      result->Success();
+    }
   } else if (call.method_name() == "load") {
     const auto* url = FindString(*arguments, "url");
     const auto wide = url == nullptr ? std::wstring() : Utf8ToWide(*url);
@@ -387,6 +503,13 @@ void WindowsBrowserHost::Handle(
     ExecuteScript(session, *arguments, result);
   } else if (call.method_name() == "callDevToolsProtocolMethod") {
     CallDevToolsProtocolMethod(session, *arguments, result);
+  } else if (call.method_name() == "checkHiddenTarget") {
+    if (IsWindowVisible(session->window)) {
+      SafeError(result, "interaction_required");
+      return;
+    }
+    ExecuteScript(session, {{flutter::EncodableValue("script"),
+                             flutter::EncodableValue(HiddenTargetScript(*arguments))}}, result);
   } else if (call.method_name() == "dispatchHiddenInput") {
     DispatchHiddenInput(session, *arguments, result);
   } else if ((call.method_name() == "dispatchMouseInput" ||
@@ -649,39 +772,29 @@ void WindowsBrowserHost::DispatchHiddenInput(
     return;
   }
 
-  // Both commands enter this WebView2's queue in the same STA turn. A Dart
-  // cancellation or a delayed press callback cannot suppress the release.
-  session->CancelHiddenInput();
-  session->hidden_input = result;
-  session->pending_input_replies = release ? 2 : 1;
-  session->input_failed = false;
-  const auto callback = Microsoft::WRL::Callback<
-      ICoreWebView2CallDevToolsProtocolMethodCompletedHandler>(
-      [weak = std::weak_ptr<Session>(session), result](
-          HRESULT error, LPCWSTR value) -> HRESULT {
-        const auto owner = weak.lock();
-        if (!owner || owner->hidden_input != result) return S_OK;
-        if (FAILED(error) || !value) owner->input_failed = true;
-        if (--owner->pending_input_replies == 0) {
-          owner->hidden_input.reset();
-          if (owner->input_failed) {
-            SafeError(result, "plugin_execution_failed");
-          } else {
-            result->Success();
-          }
-        }
-        return S_OK;
-      });
-  const auto webview = session->webview;
-  if (FAILED(webview->CallDevToolsProtocolMethod(name.c_str(), down.c_str(),
-                                               callback.Get())) ||
-      (release && FAILED(webview->CallDevToolsProtocolMethod(
-                      name.c_str(), up.c_str(), callback.Get())))) {
-    if (session->hidden_input == result) {
-      session->hidden_input.reset();
-      SafeError(result, "plugin_execution_failed");
-    }
+  const auto deadline = FindInt64(arguments, "deadlineUnixMs");
+  const auto now = UnixMillis();
+  if (deadline <= now) {
+    SafeError(result, "timeout");
+    return;
   }
+  if (session->hidden_input) {
+    SafeError(result, "overloaded");
+    return;
+  }
+  if (!SetTimer(session->window, kHiddenInputTimer,
+                static_cast<UINT>(std::min<int64_t>(deadline - now, USER_TIMER_MAXIMUM)),
+                nullptr)) {
+    SafeError(result, "plugin_execution_failed");
+    return;
+  }
+  auto action = std::make_shared<Session::HiddenInput>();
+  action->result = result;
+  action->deadline = deadline;
+  action->method = name;
+  action->release = up;
+  session->hidden_input = action;
+  Session::SendHiddenStep(session, down);
 }
 
 void WindowsBrowserHost::DispatchMouseInput(
@@ -1018,7 +1131,7 @@ void WindowsBrowserHost::DisposeSession(const std::string& session_id) {
   if (found == sessions_.end()) return;
   const auto session = found->second;
   session->disposed = true;
-  session->CancelHiddenInput();
+  session->FinishHiddenInput("cancelled");
   if (foreground_window_ == session->window) foreground_window_ = nullptr;
   plugin_sessions_.erase(session->plugin_id);
   sessions_.erase(found);
@@ -1031,7 +1144,7 @@ void WindowsBrowserHost::DisposeSession(const std::string& session_id) {
 }
 
 void WindowsBrowserHost::ShowSession(const SessionPtr& session) {
-  session->CancelHiddenInput();
+  session->FinishHiddenInput("cancelled");
   if (foreground_window_ != nullptr && foreground_window_ != session->window) {
     ShowWindow(foreground_window_, SW_HIDE);
   }
