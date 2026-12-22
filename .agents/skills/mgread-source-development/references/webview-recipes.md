@@ -92,6 +92,10 @@
   超时与后续任务恢复。不同来源各自命中自己的字段。Windows 与 Android 单独取证。
 - **项目入口**。已构建爱丽丝书屋插件时，Windows 可按 `packages/mgread_plugin_runtime/AGENTS.md` 显式开启
   `MGREAD_LIVE_WEBVIEW_BOOK=aisishuwu`。Android 设备只按授权和仓库设备手册执行，先核验独立包名。
+  在 Android 上用 `integration_test/android_aisishuwu_book_concurrency_test.dart` 验证书架并发。
+  按上述 Runtime 规则选择后端、并发数和串行比对。分别核对预存完成章数、整书下载结果和实际导航次数，
+  下载成功可能掩盖预存失败。用 `MGREAD_ALICE_COLD_REPLAY=true` 分两次运行同一测试包，确认进程
+  确实更换后再判定为冷启动回读。串行比对会额外导航一次全书，统计时单列。
   固定样本用于复现，不能替代从发现到搜索的通用验收。保留首次失败记录，按证据调整后再做有界验证。
 - **交付**。依照[来源测试流程](source-testing-workflow.md)分列 Node、应用 EXE、独立测试宿主和设备结果。
   控制变量的实验要标明改动了什么，缺少正式环境证据时不能宣称已修复。

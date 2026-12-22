@@ -29,6 +29,12 @@
   `alicereadqa` 和 `MGREAD_LIVE_ALICE=true`，按 Android 手册核对 APK 并将单文件插件放入所选后端的导入目录。
   可用 `MGREAD_TEST_ANDROID_NODE_PROCESS=true` 切换独立 Node，增加 `MGREAD_TEST_ALICE_PEER=true` 时同时放入
   `tools/build_android_runtime_fixture.mjs` 生成的插件。可选的应用私有 `files/test-proxy` 只接受回环测试端点。
+  同一套隔离配置可运行 `integration_test/android_aisishuwu_book_concurrency_test.dart`。用
+  `MGREAD_ALICE_WORKERS` 选择整书下载并发数（默认 3，重叠验证至少 2），`MGREAD_ALICE_REFERENCE=true`
+  额外串行读取一遍全集比对摘要。Android 由原生桥持有运行时，`debugDispose()` 不能证明进程退出。
+  需要冷启动验证时增加 `MGREAD_ALICE_COLD_REPLAY=true`，首轮成功后移除本次测试的转发，停止已核验的
+  测试包并确认其进程退出。保留测试包私有数据，用同一 APK 再跑一次，仅从书库回读。核对报告中
+  `coldReplay` 为真、进程号变化和逐章摘要一致，回读成功后用例会清理保留的测试书库。
 - Windows 的 WebView2、窗口与 COM 回调由独立 STA 消息循环持有。Flutter 平台线程的 COM 模式可能在播放视频后改变。
   隐藏输入仅限当前页面任务。Dart 校验占用标识和视口，Windows 以独立输入编号撤销尚未出队的命令。
   STA 复核窗口和最早截止时间。WebView2 不保证 CDP 完成顺序，按下回调异步派发释放，停止、超时和关闭
