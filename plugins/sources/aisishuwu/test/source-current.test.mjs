@@ -174,20 +174,42 @@ test('rejects a chapter outside the catalog and refuses a redirected reader page
   const id = 'novel:book:810042';
   await assert.rejects(plugin.getContent({ id, chapterId: 'chapter:read:920048' }), /目录未包含本章/u);
   assert.equal(opened, 0);
-  await assert.rejects(plugin.getContent({ id, chapterId: 'chapter:read:920045' }), { code: 'source_access_blocked' });
+  await assert.rejects(plugin.getContent({ id, chapterId: 'chapter:read:920045' }), /地址与请求章节不一致/u);
   assert.equal(opened, 1);
 });
 
-test('reports the official reading address when WebView is unavailable', async (t) => {
-  await fixture(t, { async open() { throw Object.assign(new Error('WebView unsupported'), { code: 'unsupported' }); } });
-  await assert.rejects(
-    plugin.getContent({ id: 'novel:book:810042', chapterId: 'chapter:read:920045' }),
-    {
-      code: 'source_access_blocked',
-      message: /要求官网阅读会话.*请在官网打开本章/u,
-      detail: /注释：https:\/\/www\.alicesw\.com\/read\/920045$/u,
+test('keeps host errors distinct from an explicit chapter lock and releases the legacy queue', async (t) => {
+  let code;
+  await fixture(t, { async open() {
+    return { async navigate() { throw Object.assign(new Error('WebView failed'), { code }); } };
+  } });
+  for (code of ['timeout', 'unsupported', 'cancelled', 'interaction_required']) {
+    await assert.rejects(plugin.getContent({ id: 'novel:book:810042', chapterId: 'chapter:read:920045' }), { code });
+  }
+});
+
+test('guest rereads normalize only complete moving reader markers in the official snapshot', async (t) => {
+  const original = '甲\u200b\u200c\u200d\u2063\n\n乙' + '\u200b'.repeat(256);
+  const marker = '\u2063'.repeat(3) + '\u200c\u200b'.repeat(128) + '\u2063'.repeat(3);
+  const samples = [marker + original, original + marker, original + marker.slice(1)];
+  await fixture(t, {
+    async withPage(options, action) {
+      assert.equal(options.network, 'source');
+      let url;
+      return action({
+        async navigate(target) { url = target; },
+        async executeJavaScript(script) {
+          const body = { getClientRects: () => [{}], closest: () => null, innerText: samples.shift() };
+          const dom = { querySelector: () => body, querySelectorAll: () => [] };
+          return new Function('document', 'location', 'getComputedStyle', script)(dom, new URL(url), () => ({ visibility: 'visible' }));
+        },
+      });
     },
-  );
+  });
+  for (const expected of [original, original, original + marker.slice(1)]) {
+    const result = await plugin.getContent({ id: 'novel:book:810042', chapterId: 'chapter:read:920045' });
+    assert.equal(result.text, expected);
+  }
 });
 
 test('uses the host page lease for an official reader chapter when available', async (t) => {

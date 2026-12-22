@@ -24,6 +24,7 @@ final class _AndroidNodeProcessSupervisor
   _WireConnection? _connection;
   Future<_WireConnection>? _startup;
   Uri? _pluginHttpProxy;
+  Uri? _readerProxy;
   bool _disposed = false;
   bool _restarting = false;
   bool _restartAfterExit = false;
@@ -136,7 +137,13 @@ final class _AndroidNodeProcessSupervisor
         onDevelopmentChange: (_) {},
       );
       await candidate.hello();
-      await _applyProxy(candidate);
+      // Settings may change while the private process starts, before callers
+      // can see a live connection. Publish it only after the last route wins.
+      Uri? applied;
+      do {
+        applied = _pluginHttpProxy;
+        await _applyProxy(candidate);
+      } while (!_disposed && applied != _pluginHttpProxy);
       _connection = candidate;
       _starts++;
       return candidate;
@@ -223,18 +230,25 @@ final class _AndroidNodeProcessSupervisor
   }
 
   Future<void> _applyProxy(_WireConnection connection) async {
+    final uri = _pluginHttpProxy;
     final result = _jsonObject(
       await connection.request(
         method: 'runtime.pluginHttpProxy.configure.v1',
-        params: <String, Object?>{'proxyUrl': _pluginHttpProxy?.toString()},
+        params: <String, Object?>{'proxyUrl': uri?.toString()},
       ),
       'Android Node proxy result',
     );
-    if (result['enabled'] != (_pluginHttpProxy != null)) {
+    if (result['enabled'] != (uri != null)) {
       throw const PluginRuntimeException(
         'invalid_response',
         'The Android Node process returned an invalid proxy result.',
       );
+    }
+    if (!_disposed && _pluginHttpProxy == uri && _readerProxy != uri) {
+      _readerProxy = uri;
+      await _channel.invokeMethod<void>('configureReaderProxy', {
+        'proxyUrl': uri?.toString(),
+      });
     }
   }
 

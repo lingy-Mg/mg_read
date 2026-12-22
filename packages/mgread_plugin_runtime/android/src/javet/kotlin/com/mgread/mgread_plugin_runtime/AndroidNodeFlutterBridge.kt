@@ -92,6 +92,10 @@ internal class AndroidNodeFlutterBridge(
                     result.error("unsupported", "No Node library is packaged for the current process.", null)
                 } else process.restart { error, ready -> finish(result, error, ready) }
             }
+            "configureReaderProxy" -> {
+                browser.configureReaderProxy(call.argument<String>("proxyUrl"))
+                result.success(null)
+            }
             "browserStart" -> {
                 val raw = call.argument<String>("request")
                 if (raw == null) result.error("invalid_request", "Missing browser request.", null)

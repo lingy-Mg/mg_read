@@ -11,6 +11,8 @@ const Duration _androidStartupTimeout = Duration(seconds: 30);
 /// Flutter-facing Android supervisor backed by the Runtime-owned Javet host.
 final class _AndroidRuntimeSupervisor
     implements _RuntimeSupervisor, _PluginUpdateStager {
+  int _proxyGeneration = 0;
+  Uri? _readerProxy;
   @override
   Future<void> configureNodeEnvironmentProxy(bool enabled) async {
     if (_disposed) {
@@ -29,6 +31,7 @@ final class _AndroidRuntimeSupervisor
         'The Android Runtime has been closed.',
       );
     }
+    final generation = ++_proxyGeneration;
     final deadline = DateTime.now()
         .add(_androidStartupTimeout)
         .millisecondsSinceEpoch;
@@ -79,6 +82,15 @@ final class _AndroidRuntimeSupervisor
         throw const PluginRuntimeException(
           'invalid_response',
           'The Android Runtime returned an invalid plugin HTTP proxy result.',
+        );
+      }
+      if (!_disposed &&
+          generation == _proxyGeneration &&
+          _readerProxy != proxyUri) {
+        _readerProxy = proxyUri;
+        await _androidRuntimeChannel.invokeMethod<void>(
+          'configureReaderProxy',
+          {'proxyUrl': proxyUri?.toString()},
         );
       }
     } on PluginRuntimeException {

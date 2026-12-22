@@ -16,6 +16,10 @@
 - `browser-work.ts` 按 provider 和 pluginId 协调页面任务，跨热更新上下文共享。`withPage` 回调内的命令
   走局部队列，不能重新申请外层队列。超时、主动取消与关闭均需唤醒等待者，失效任务不得再操作页面。
   新增入口同时覆盖 `browser-work.test.mjs` 和桌面反向桥。新增控制方法同步协议 fixture。
+- `withPage({ network: "source" }, …)` 仅允许隐藏匿名阅读。仅 Android 的 Javet 与 Node 进程在
+  打开、每条页面命令和释放时传同一 `reservation`、`network` 和后台标记，打开时须由宿主确认。
+  代理端点只由宿主管理。桌面沿用原普通隐藏页请求，未选择此选项的插件不受影响。
+  `android-webview-network.test.mjs` 验证两条传输路径、缺少确认及取消时的释放。
 
 - Windows/macOS 的 JS Core 支持 Node 26.10.0 与 Bun 1.4.4；Bun 通过精确版本和 SHA-512 固定的
   官方 `@oven` 分发包暂存，不依赖全局 Bun，不在生产安装 npm 包。构建与开发热更新仍用固定 Node/npm。

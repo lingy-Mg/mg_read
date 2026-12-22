@@ -46,6 +46,12 @@ export const maximumWebViewTimeoutMs = 120_000;
 
 type WebViewCallOptions = PluginWebViewCallOptions;
 
+interface PageLease extends BrowserLease {
+  readonly mode: "headless" | "source" | undefined;
+  readonly binding: { input: "headless"; reservation: string } |
+    { network: "source"; reservation: string } | undefined;
+}
+
 export function createPluginWebViewApi(options: {
   readonly log?: (level: "debug" | "error" | "info" | "warn", message: string) => void;
   readonly pluginId: string;
@@ -58,6 +64,8 @@ export function createPluginWebViewApi(options: {
 }): PluginWebViewApi {
   const log = options.log ?? (() => {});
   const work = browserWork(options.provider, options.pluginId);
+  // Both embedded Javet and the Android Node process use this platform.
+  const android = process.platform === "android";
   type Page = PluginWebViewPage;
   type Action<T> = (page: Page) => T | PromiseLike<T>;
   let handle: { generation: number; page: Page } | undefined;
@@ -65,7 +73,8 @@ export function createPluginWebViewApi(options: {
   return Object.freeze<PluginWebViewApi>({
     async open(callOptions) {
       work.checkIndependent();
-      if ((callOptions as PluginWebViewTaskOptions | undefined)?.input !== undefined) invalid();
+      const task = callOptions as PluginWebViewTaskOptions | undefined;
+      if (task?.input !== undefined || task?.network !== undefined) invalid();
       const visible = visibility(callOptions);
       const generation = await options.withScope(scope => work.queue.run(scope, timeout(callOptions?.timeoutMs),
         async (signal, deadline) => {
@@ -84,12 +93,20 @@ export function createPluginWebViewApi(options: {
       if (typeof action !== "function") invalid();
       const visible = visibility(callOptions);
       const input = callOptions?.input;
+      const network = callOptions?.network;
       if (input !== undefined && (input !== "headless" || visible)) invalid();
+      if (network !== undefined && (network !== "source" || visible || input !== undefined)) invalid();
       return options.withScope(scope => work.queue.run(scope, timeout(callOptions?.timeoutMs), async (signal, deadline) => {
         const reservation = randomUUID();
-        const lease: BrowserLease = {
+        // Only Android selects a network. Desktop still enforces the read-only
+        // callback contract without changing its ordinary hidden-page payload.
+        const route = android && network ? { network, reservation } : undefined;
+        const owner = route ?? { reservation };
+        const lease: PageLease = {
           active: true, owner: work, queue: new BrowserQueue(), controls: new BrowserQueue(),
           scope: { signal, deadlineUnixMs: String(deadline) },
+          mode: input ?? network,
+          binding: input ? { input, reservation } : route,
         };
         const revoke = () => {
           if (!lease.active) return;
@@ -98,17 +115,18 @@ export function createPluginWebViewApi(options: {
           lease.controls.cancel();
           // An expired reservation is harmless. Never wait for an unresponsive
           // provider in the release path or let an old release unpin a new page.
-          void send(scope, "page.release", { reservation }, AbortSignal.timeout(1500), Date.now() + 1500)
+          void send(scope, "page.release", owner, AbortSignal.timeout(1500), Date.now() + 1500)
             .catch(ignoreResult);
         };
         signal.addEventListener("abort", revoke, { once: true });
         try {
-          const opened = await send(scope, "page.open", { visible, reservation, ...(input ? { input } : {}) }, signal, deadline);
+          const opened = await send(scope, "page.open", { visible, ...owner, ...(input ? { input } : {}) }, signal, deadline);
           signal.throwIfAborted();
-          // Old hosts may ignore unknown options. Never run a mutating callback
-          // without explicit confirmation from the owner of this reservation.
+          // Old hosts may ignore unknown options. Require explicit confirmation
+          // before running an input or source-network callback on such a host.
           if (input && (!isRecord(opened) || opened.input !== input)) throw new PluginManagerError("unsupported");
-          const page = makePage(work.generation, lease, input ? reservation : undefined);
+          if (route && (!isRecord(opened) || opened.network !== route.network)) throw new PluginManagerError("unsupported");
+          const page = makePage(work.generation, lease);
           // Assimilate custom thenables inside the lease as well. Otherwise
           // their then() could enqueue work behind the very callback awaiting it.
           return await currentLease.run(lease, async () => await action(page));
@@ -120,7 +138,7 @@ export function createPluginWebViewApi(options: {
     },
   });
 
-  function makePage(generation: number, lease?: BrowserLease, hiddenReservation?: string): Page {
+  function makePage(generation: number, lease?: PageLease): Page {
     function invoke(
       operation: PluginWebViewHostRequest["operation"],
       params: Readonly<Record<string, unknown>>,
@@ -136,7 +154,13 @@ export function createPluginWebViewApi(options: {
           throw new PluginManagerError("cancelled");
         }
         const control = operation === "page.show" || operation === "page.hide";
-        if (control && hiddenReservation) throw new PluginManagerError("interaction_required");
+        if (control && lease?.mode) throw new PluginManagerError("interaction_required");
+        if (lease?.mode === "source") {
+          if (operation === "page.cdp") throw new PluginManagerError("unsupported");
+          if (operation === "page.click" || operation === "page.input" || operation === "page.key") {
+            throw new PluginManagerError("interaction_required");
+          }
+        }
         const closing = operation === "page.close";
         if (closing) {
           if (background(scope)) throw new PluginManagerError("interaction_required");
@@ -156,9 +180,7 @@ export function createPluginWebViewApi(options: {
           }
           if (operation === "page.navigate") work.moved(scope);
           else if (!lease) work.verify(scope);
-          return send(scope, operation, hiddenReservation
-            ? { ...params, input: "headless", reservation: hiddenReservation }
-            : params, signal, deadline);
+          return send(scope, operation, lease?.binding ? { ...params, ...lease.binding } : params, signal, deadline);
         });
       });
     }
@@ -222,7 +244,7 @@ export function createPluginWebViewApi(options: {
     const started = Date.now();
     // The browser must protect a user's foreground page even when a hidden
     // task was initiated by a high-priority reader action.
-    const isBackground = params.input === "headless" || background(scope);
+    const isBackground = params.input === "headless" || params.network === "source" || background(scope);
     if (isBackground && (params.visible === true || operation === "page.show")) {
       throw new PluginManagerError("interaction_required");
     }

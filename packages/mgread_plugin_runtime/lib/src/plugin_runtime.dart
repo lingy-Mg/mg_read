@@ -165,11 +165,10 @@ final class PluginRuntime {
   Future<void> configureNodeEnvironmentProxy(bool enabled) =>
       _supervisor.configureNodeEnvironmentProxy(enabled);
 
-  /// Routes only data-source `ctx.http.fetch` requests through [proxyUri].
-  ///
-  /// Runtime source resources share this direct upstream route. Runtime control
-  /// traffic, WebView and ambient Node.js requests
-  /// keep their existing routing behavior.
+  /// Routes source HTTP requests and source resources through [proxyUri].
+  /// On Android only, an anonymous withPage task may explicitly select this
+  /// network in a separate WebView process. Ordinary pages, browser-session
+  /// HTTP, Runtime control traffic and ambient Node requests are unchanged.
   Future<void> configurePluginHttpProxy(Uri? proxyUri) {
     if (proxyUri != null &&
         (!const <String>{'http', 'https', 'socks5'}.contains(proxyUri.scheme) ||

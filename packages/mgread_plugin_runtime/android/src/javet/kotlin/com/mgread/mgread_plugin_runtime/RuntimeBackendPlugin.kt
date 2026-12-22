@@ -117,6 +117,10 @@ class JavetRuntimeBackendPlugin : FlutterPlugin, MethodChannel.MethodCallHandler
             return
         }
         when (call.method) {
+            "configureReaderProxy" -> {
+                host.configureReaderProxy(call.argument<String>("proxyUrl"))
+                result.success(null)
+            }
             "invoke" -> {
                 val requestId = call.argument<String>("requestId")
                 val method = call.argument<String>("method")

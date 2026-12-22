@@ -35,6 +35,31 @@ async function readPage(context: MgReadPluginContext, url: string): Promise<stri
 WebView 全部公开方法和参数以 `PluginWebViewPage` 为准。Windows WebView2 支持原始命令通道
 `page.cdp`，Android 当前返回 `unsupported`。
 
+### Android 匿名阅读跟随来源 HTTP 网络
+
+只有依赖页面脚本且无需登录的公开内容，才考虑 `withPage({ network: 'source' }, …)`。
+Android 在主程序配置了显式来源 HTTP 代理时按该设置读取，未配置时使用普通页面网络。
+Windows 仍使用普通隐藏页的默认网络。省略 `network` 保持所有平台原有行为。
+插件不能指定代理地址，也不能从选项推断某次请求实际经过了代理。
+
+```ts
+async function readPublicChapter(context: MgReadPluginContext, url: string) {
+  return context.webview.withPage({ network: 'source', timeoutMs: 20_000 }, async page => {
+    await page.navigate(url);
+    await page.waitForSelector('main[data-ready="true"]');
+    if (await page.getUrl() !== new URL(url).href) throw new Error('章节地址已改变');
+    return page.getHtml();
+  });
+}
+```
+
+示例假定站点原地址不变且用 `data-ready` 标记渲染完成。请按真实站点核对章节身份与正文。
+该选项仅对本次独占回调的页面命令生效，不能传给 `open`，不改变 `ctx.http.fetch` 或
+`ctx.browser.session.fetch`。不要依赖跨任务的登录状态或把它当作无痕保证。
+不能与 `visible: true`、`input: 'headless'`、显隐、关闭、点击、输入、按键或原始 CDP 混用。
+当前 Runtime 会要求 Android 宿主确认支持。收到 `unsupported`、`interaction_required`、超时
+或取消后应结束本次请求，不切换网络重新执行。旧 Runtime 可能忽略未知选项。
+
 ### 点击、输入和按键
 
 默认只允许在可见的目标 WebView 中操作。Windows 和 Android 可在一次独占回调中显式申请隐藏输入。

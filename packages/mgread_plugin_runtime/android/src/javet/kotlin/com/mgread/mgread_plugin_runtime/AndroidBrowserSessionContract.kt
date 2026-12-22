@@ -32,6 +32,7 @@ internal data class AndroidBrowserSessionRequest(
     val background: Boolean = false,
     val reservation: String? = null,
     val input: String? = null,
+    val sourceNetwork: Boolean = false,
 ) {
     // Page navigation includes plugin-owned HTTP setup pages. Only the legacy
     // session transport enforces an HTTPS origin across every redirect.
@@ -173,7 +174,13 @@ internal data class AndroidBrowserSessionRequest(
                 require(!value.optBoolean("visible"))
                 value.requiredString("input", 8).also { require(it == "headless") }
             } else null
-            val reservation = if (input != null || operation == "page.release" || (operation == "page.open" && value.has("reservation"))) {
+            val sourceNetwork = value.has("network")
+            if (sourceNetwork) {
+                // A plugin may select the host's existing route, never an endpoint.
+                require(value.opt("network") == "source" && input == null && !value.optBoolean("visible"))
+                require(operation in SOURCE_READER_OPERATIONS)
+            }
+            val reservation = if (sourceNetwork || input != null || operation == "page.release" || (operation == "page.open" && value.has("reservation"))) {
                 value.requiredString("reservation", 36).also { require(RESERVATION_ID.matches(it)) }
             } else null
             val url = when (operation) {
@@ -237,9 +244,10 @@ internal data class AndroidBrowserSessionRequest(
                 transport = "webview",
                 url = url,
                 pageParams = value,
-                background = background || input == "headless",
+                background = background || input == "headless" || sourceNetwork,
                 reservation = reservation,
                 input = input,
+                sourceNetwork = sourceNetwork,
             )
         }
 
@@ -262,6 +270,11 @@ internal data class AndroidBrowserSessionRequest(
     }
 }
 
+private val SOURCE_READER_OPERATIONS = setOf(
+    "page.open", "page.release", "page.navigate", "page.getUrl", "page.evaluate",
+    "page.html", "page.fetch", "page.waitText",
+)
+
 /** All changes are on Android's main thread. HTTP jobs retain the same profile
  * during the transfer without consuming the exclusive DOM/navigation slot. */
 internal class AndroidBrowserSessionWork {
@@ -281,7 +294,12 @@ internal class AndroidBrowserSessionWork {
     }
 
     fun hiddenError(id: String?, now: Long): String? = when {
-        !headless || id == null || id != reservation -> "cancelled"
+        !headless -> "cancelled"
+        else -> reservationError(id, now)
+    }
+
+    fun reservationError(id: String?, now: Long): String? = when {
+        id == null || id != reservation -> "cancelled"
         now >= reservedUntil -> "timeout"
         else -> null
     }

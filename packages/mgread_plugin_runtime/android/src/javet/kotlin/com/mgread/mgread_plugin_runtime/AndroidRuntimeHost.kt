@@ -36,6 +36,7 @@ internal class AndroidRuntimeHost(
     private val engine = AndroidJavetEngine(context, assetRoot, browserHost, onProgress) { artifactTransfer.dispose() }
 
     fun attachActivity(activity: Activity?) = browserHost.attachActivity(activity)
+    fun configureReaderProxy(proxy: String?) = browserHost.configureReaderProxy(proxy)
     fun invoke(requestId: String, method: String, params: Map<String, Any?>, deadlineUnixMs: Long,
                callback: (AndroidRuntimeError?, String?) -> Unit) = engine.invoke(requestId, method, params, deadlineUnixMs, callback)
     fun cancelInvocation(requestId: String) = engine.cancel(requestId)

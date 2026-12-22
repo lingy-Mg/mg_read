@@ -5,6 +5,9 @@
             android:name="com.mgread.mgread_plugin_runtime.AndroidNodeProcessService"
             tools:node="remove" />
         <service
+            android:name="com.mgread.mgread_plugin_runtime.AndroidReaderService"
+            tools:node="remove" />
+        <service
             android:name="com.mgread.mgread_plugin_runtime.NativeRuntimeService"
             android:exported="false"
             android:process=":mgread_native" />

@@ -52,7 +52,7 @@ private enum class ProfileMode {
     SINGLE_FALLBACK,
 }
 
-internal class AndroidBrowserSessionHost(private val context: Context) {
+internal class AndroidBrowserSessionHost(private val context: Context, private val readerProcess: Boolean = false) {
     private class Job(
         val cancelled: AtomicBoolean,
         val deadlineUnixMs: Long,
@@ -61,6 +61,7 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
         @Volatile var connection: HttpURLConnection? = null,
         var expiry: Runnable? = null,
         var openedDialog: Dialog? = null,
+        var remote: AndroidReaderClient? = null,
     )
 
     private class Session(
@@ -91,6 +92,21 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
     private var activity: Activity? = null
     private var foregroundDialog: Dialog? = null
     private var foregroundPluginId: String? = null
+    // Only the main thread owns the connection and page grants. Never install a
+    // process-wide WebView proxy in the app hosting ordinary source pages.
+    private var readerProxy: String? = null
+    private var readerClient: AndroidReaderClient? = null
+    private val readerGrants = mutableMapOf<String, AndroidBrowserSessionWork>()
+
+    fun configureReaderProxy(proxy: String?) {
+        check(!readerProcess && Looper.myLooper() == Looper.getMainLooper())
+        if (readerProxy == proxy) return
+        readerProxy = proxy
+        readerGrants.clear()
+        jobs.values.filter { it.request.sourceNetwork }.forEach { completeError(it, "cancelled") }
+        readerClient?.dispose()
+        readerClient = null
+    }
 
     fun attachActivity(value: Activity?) {
         mainHandler.post {
@@ -109,6 +125,16 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
             completed.complete(id, errorResult("plugin_execution_failed"))
             return id
         }
+        return enqueue(id, request, raw)
+    }
+
+    // The isolated reader has already validated the frame on its IO worker.
+    fun startReader(request: AndroidBrowserSessionRequest): String {
+        check(readerProcess && request.sourceNetwork)
+        return enqueue(UUID.randomUUID().toString(), request, null)
+    }
+
+    private fun enqueue(id: String, request: AndroidBrowserSessionRequest, raw: String?): String {
         Log.i(TAG, "browser_session_start transport=${request.transport} presentation=${request.presentation}")
         val job = Job(
             cancelled = AtomicBoolean(false),
@@ -134,7 +160,15 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
             val expiry = Runnable { completeError(job, "timeout") }
             job.expiry = expiry
             mainHandler.postDelayed(expiry, (job.deadlineUnixMs - System.currentTimeMillis()).coerceAtLeast(0))
-            runCatching { begin(job) }.onFailure { completeError(job, "plugin_execution_failed") }
+            runCatching {
+                if (readerProcess && !request.sourceNetwork) {
+                    completeError(job, "invalid_request")
+                } else if (!readerProcess && request.sourceNetwork) {
+                    beginReader(job, requireNotNull(raw))
+                } else {
+                    begin(job)
+                }
+            }.onFailure { completeError(job, "plugin_execution_failed") }
         }
         return id
     }
@@ -168,6 +202,9 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
         network.shutdownNow()
         mainHandler.post {
             jobs.values.toList().forEach { completeError(it, "cancelled") }
+            readerGrants.clear()
+            readerClient?.dispose()
+            readerClient = null
             hideForeground()
             sessions.values.forEach { session ->
                 detachOffscreen(session)
@@ -176,6 +213,52 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
                 session.webView.destroy()
             }
             sessions.clear()
+        }
+    }
+
+    // Bind the entire callback to one route. After a proxy change, timeout or
+    // foreground takeover an old command cannot resume on a different page.
+    private fun beginReader(job: Job, raw: String) {
+        val request = job.request
+        val id = request.pluginId
+        val token = requireNotNull(request.reservation)
+        val now = System.currentTimeMillis()
+        readerGrants.entries.removeAll { it.value.mayEvict(now) }
+        if (request.operation == "page.release") {
+            if (readerGrants[id]?.releaseReservation(token) != true) {
+                completePageSuccess(job, JSONObject())
+                return
+            }
+            readerGrants.remove(id)
+        } else if (foregroundPluginId == id || id in debugPinnedPlugins) {
+            completeError(job, "interaction_required")
+            return
+        } else if (request.operation == "page.open") {
+            if (id !in readerGrants && readerGrants.size >= MAX_RESIDENT_WEBVIEWS) {
+                completeError(job, "overloaded")
+                return
+            }
+            readerGrants.getOrPut(id) { AndroidBrowserSessionWork() }.reserve(token, job.deadlineUnixMs)
+        } else {
+            val grant = readerGrants[id]
+            if (grant == null || grant.reservationError(token, now) != null) {
+                completeError(job, "cancelled")
+                return
+            }
+        }
+        val route = readerProxy
+        if (route == null) {
+            begin(job)
+            return
+        }
+        val client = readerClient ?: AndroidReaderClient(context).also { readerClient = it }
+        job.remote = client
+        client.start(job.id, raw, route, id) { result ->
+            if (job.remote !== client || jobs[job.id] !== job) return@start
+            job.remote = null
+            if (!isCurrent(job) || jobs.remove(job.id) == null) return@start
+            job.expiry?.let { mainHandler.removeCallbacks(it) }
+            completed.complete(job.id, result)
         }
     }
 
@@ -394,9 +477,17 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
                 session.pageOpened = true
                 request.reservation?.let { session.work.reserve(it, job.deadlineUnixMs) }
                 updateStatus(session, "已打开")
-                completePageSuccess(job, JSONObject())
+                val response = JSONObject()
+                if (request.sourceNetwork) response.put("network", "source")
+                completePageSuccess(job, response)
             }
             return
+        }
+        if (request.sourceNetwork) {
+            session.work.reservationError(request.reservation, System.currentTimeMillis())?.let {
+                completeError(job, it)
+                return
+            }
         }
         if (request.headless) {
             val error = session.work.hiddenError(request.reservation, System.currentTimeMillis())
@@ -877,6 +968,11 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
 
     private fun release(job: Job, failed: Boolean) {
         job.expiry?.let { mainHandler.removeCallbacks(it) }
+        job.remote?.let { client ->
+            job.remote = null
+            client.cancel(job.id)
+            return
+        }
         val session = sessions[job.request.pluginId] ?: return
         if (session.work.release(job.id) && failed) {
             if (job.request.operation == "page.open" && job.request.headless &&
@@ -910,6 +1006,10 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
     private fun showForeground(session: Session, job: Job): Boolean {
         val currentActivity = activity ?: return false
         if (job.request.background || currentActivity.isFinishing || currentActivity.isDestroyed) return false
+        if (readerGrants.remove(session.pluginId) != null) {
+            jobs.values.filter { it.request.pluginId == session.pluginId && it.request.sourceNetwork }
+                .forEach { completeError(it, "interaction_required") }
+        }
         detachOffscreen(session, "interaction_required")
         // An explicit user takeover wins over an in-flight background DOM
         // task. In particular, no delayed navigation may replace the login.

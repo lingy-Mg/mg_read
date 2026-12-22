@@ -29,7 +29,8 @@
 | Android 用户关闭 | 非调试固定 / 调试固定 | 销毁 / 隐藏，下一次使用前重新确认状态 |
 | absent | 普通页面命令 | `unsupported`，不得隐式重建 |
 
-同一 pluginId 不能有多个 session/page。平台状态、Runtime cache 和真实窗口可见性必须一致。
+同一 pluginId 共用一个调度队列。普通页面与 Android 独立阅读进程中的页面各有自己的生命周期，
+不能混用句柄和占用标识。平台状态、Runtime cache 和真实窗口可见性必须一致。
 
 ## 调度、传输与原生边界
 
@@ -65,9 +66,11 @@
   分别检查等待期间取消、运行中取消、旧释放迟到、交接后重新导航和队列恢复。
   读者退出时可取消自己的订阅，其他订阅者仍需拿到同一正文并等待持久化。
 - 分开观察插件 HTTP、宿主会话 HTTP、WebView 导航及页面内部请求。公开的
-  `configurePluginHttpProxy` 只配置来源 HTTP 等数据面，不能据此认定原生 WebView 已走相同网络。
+  `configurePluginHttpProxy` 配置来源 HTTP 等数据面，不更改普通 WebView。
+  Android 仅在 `network: 'source'` 并且已配置来源代理时由 `AndroidReaderClient` 连接非导出
+  `AndroidReaderService`。核对独立进程名、数据目录、异步回调、代理切换、取消和断开重连。
   AndroidX [ProxyController](https://developer.android.com/reference/androidx/webkit/ProxyController)
-  的覆盖设置作用于同一应用进程的所有 WebView，不能用它实现单个来源的路由。网络对照实验只在独立测试进程中进行，
+  的覆盖设置作用于同一应用进程的所有 WebView，禁止在主进程里按来源切换。网络对照实验只在独立测试进程中进行，
   等生效回调后再导航。保留用户原有设置。测试日志不得含代理凭据、页面正文或账户信息。
 
 ## 最小验证

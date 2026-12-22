@@ -212,6 +212,22 @@ class AndroidBrowserSessionContractTest {
     }
 
     @Test
+    fun readerReservationsNeverGrantInputOrLetOldWorkFollowARebind() {
+        val work = AndroidBrowserSessionWork()
+        work.reserve("reader-1", 500)
+        assertNull(work.reservationError("reader-1", 499))
+        assertEquals("cancelled", work.hiddenError("reader-1", 499))
+        assertEquals("timeout", work.reservationError("reader-1", 500))
+        work.reserve("reader-2", 900)
+        assertFalse(work.releaseReservation("reader-1"))
+        assertEquals("cancelled", work.reservationError("reader-1", 501))
+        assertEquals("cancelled", work.reservationError(null, 501))
+        assertNull(work.reservationError("reader-2", 501))
+        assertTrue(work.releaseReservation("reader-2"))
+        assertEquals("cancelled", work.reservationError("reader-2", 502))
+    }
+
+    @Test
     fun asyncPageScriptsUseRevocableJobTokensAndDeleteBothSlots() {
         val jobId = "job-\"quoted"
         val start = androidStartPageAsyncScript(jobId, "return {value:true};")

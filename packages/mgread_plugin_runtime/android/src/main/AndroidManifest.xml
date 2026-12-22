@@ -4,5 +4,9 @@
             android:name="com.mgread.mgread_plugin_runtime.AndroidNodeProcessService"
             android:exported="false"
             android:process=":mgread_node" />
+        <service
+            android:name="com.mgread.mgread_plugin_runtime.AndroidReaderService"
+            android:exported="false"
+            android:process=":mgread_reader" />
     </application>
 </manifest>

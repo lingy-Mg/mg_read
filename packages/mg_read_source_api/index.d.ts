@@ -41,12 +41,18 @@ export interface PluginWebViewOpenOptions extends PluginWebViewCallOptions {
   readonly visible?: boolean;
 }
 
-/** Explicit opt-in for a hidden, exclusive browser input task (Windows and Android).
- * Cannot be combined with visible:true, show() or hide(). Unsupported hosts
- * reject before running the callback. Omit for the usual visible-only input.
- */
 export interface PluginWebViewTaskOptions extends PluginWebViewOpenOptions {
+  /** Opt in to native hidden input for this callback on Windows or Android.
+   * Incompatible with visible:true, show(), hide() and network:"source".
+   * Unsupported hosts reject before running the callback.
+   */
   readonly input?: "headless";
+  /** Hidden anonymous reads only. Android follows the app's explicit source
+   * HTTP network setting when configured. Desktop keeps its usual network.
+   * No visible:true, input, show/hide, close, native input or raw CDP.
+   * Do not depend on login state or retry the callback on unsupported hosts.
+   */
+  readonly network?: "source";
 }
 
 export type PluginWebViewKey =

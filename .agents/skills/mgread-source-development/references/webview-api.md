@@ -38,6 +38,7 @@ import type { MgReadPluginContext, PluginWebViewPage } from '@mgread/source-api'
 | 只需沿用浏览器登录态的 HTTPS 文本请求 | `ctx.browser.session.fetch({ url })` | 宿主 HTTP，不导航、不改变显隐，可与页面任务并行 |
 | 依赖文档上下文、浏览器凭据和 CORS 的请求 | `page.fetch({ url })` | 先导航到可信页面，在该文档中请求 |
 | 动态 DOM、SPA、等待页面渲染或运行页面脚本 | `ctx.webview.withPage(async page => …)` | 同一来源在整个回调内独占一个页面 |
+| 访客可读内容在 Android 上需跟随来源 HTTP 网络 | `ctx.webview.withPage({ network: 'source' }, …)` | 有来源代理时用独立进程，不沿用主页面的登录资料 |
 | 网页必须接收真实浏览器输入 | 可见任务或显式 `withPage({ input: 'headless' }, …)` | 两端均有原生输入，默认隐藏页面没有输入权限 |
 | 登录、人工验证、需要用户接管 | 结束任务并报告 `interaction_required` | 用户在前台处理后，下一次调用重新核实状态 |
 | 维护原有来源 | `ctx.webview.open()`、`ctx.browser.sessionV1` | 保留原入口和原有队列，按下文逐段迁移 |
@@ -86,7 +87,7 @@ async function readChapter(ctx: MgReadPluginContext, url: string, chapterId: str
 
 ## 独占、并发与取消
 
-- `withPage(action)` 与 `withPage({ visible?, timeoutMs?, input? }, action)` 都返回 `Promise<T>`。
+- `withPage(action)` 与 `withPage({ visible?, timeoutMs?, input?, network? }, action)` 都返回 `Promise<T>`。
   回调可返回值或 Promise。默认 `visible: false`，不自动导航，可能复用同来源之前的文档。
   调用必须发生在有效的来源请求中。每次工作都重新取得页面，不在模块初始化或定时器里持有它。
 - 同一宿主按 `pluginId` 调度，同一来源的多个上下文和热重载后的实例共用队列。其他来源各自排队，
@@ -156,6 +157,19 @@ Windows 特有诊断可用 `await page.cdp('Page.getLayoutMetrics')`。跨端功
 不要用原始 CDP 绕开输入、用户接管或凭据保护。
 
 ## 会话 HTTP 和页面请求
+
+### Android 匿名阅读网络
+
+只有已确认无需登录的章节，才考虑将读章示例的选项改成 `{ network: 'source', timeoutMs: 25_000 }`。
+Android 配置了来源 HTTP 代理时，整个任务在单独的 WebView 进程使用这个网络，和主页面的登录资料分开。
+没有配置时仍走普通隐藏页。桌面继续使用默认网页网络。插件不能提供代理地址，也不能把此选项当成清除 Cookie 的手段。
+
+- 只能用于 `withPage`，不能与可见、原生输入、`show/hide`、CDP 或显式关闭混用。
+  仍可导航、等待、读 DOM、执行脚本和用 `page.fetch`。宿主会话 HTTP 是单独的能力，不能假定登录状态相同。
+- 同一来源依旧只有一条调度队列。代理切换会使旧任务失效。Android 新 Runtime 要求原生宿主确认，
+  不支持时结束请求，不能自动改用直连或可见页面重新执行。旧 Runtime 可能忽略未知选项。
+  在单 Profile 设备上，若独立阅读进程已由另一来源占用，该能力可能返回 `unsupported`。
+- 有登录态依赖、用户已购买的章节或交互表单继续用原页面能力。不能给所有书源统一开启匿名网络。
 
 ### 只需要浏览器会话
 

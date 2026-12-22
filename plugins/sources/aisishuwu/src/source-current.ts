@@ -42,6 +42,9 @@ const browseSort = { default: 'updated_at', update_time: 'updated_at', word: 'wo
 const legacyBookRedirectPolicy = { ...detailHtmlCachePolicy, namespace: 'legacy-book-redirect' };
 const readerNavigationTimeoutMs = 15_000;
 const readerRenderTimeoutMs = 8_000;
+// Official reader responses move one invisible run between paragraphs on
+// reload. Match only the observed complete frame, preserving ordinary joiners.
+const readerMarker = /\u2063{3}[\u200b\u200c]{256}\u2063{3}/gu;
 const readerSnapshot = `
 const visible = (element) => element && element.getClientRects().length > 0 &&
   getComputedStyle(element).visibility === 'visible';
@@ -50,7 +53,7 @@ const blocked = Array.from(document.querySelectorAll('dialog[open], [role="dialo
 return {
   url: location.origin + location.pathname,
   title: body?.closest('[class*="page_content__"]')?.querySelector('h2')?.textContent ?? null,
-  text: visible(body) && !blocked ? body.innerText : null,
+  text: visible(body) && !blocked ? body.innerText.replace(${readerMarker}, '') : null,
 };
 `;
 
@@ -184,7 +187,9 @@ export class CurrentAliceSource {
         }
         const browser = this.context.webview;
         if (typeof browser.withPage === 'function') {
-          return browser.withPage({ timeoutMs: 60_000 }, page =>
+          // Only guest chapters can use a separate anonymous browser profile.
+          const route = entry.is_free === true ? { network: 'source' as const } : {};
+          return browser.withPage({ timeoutMs: 60_000, ...route }, page =>
             this.#readOfficialChapter(request.chapterId, readerUrl, entry, page));
         }
         // Older Runtime versions only serialize individual commands.
@@ -201,7 +206,7 @@ export class CurrentAliceSource {
         code: 'source_access_blocked', message: '爱丽丝未向访客开放本章。', annotation: readerUrl,
       });
     }
-    const body = chapterText(data.content);
+    const body = text(chapterText(data.content)?.replace(readerMarker, ''));
     if (body === null) throw new Error('爱丽丝未返回可阅读的章节正文。');
     return {
       chapterId: request.chapterId, contentKind: 'novel', title: text(chapter.display_title) ?? text(chapter.title),
@@ -214,33 +219,26 @@ export class CurrentAliceSource {
   }
 
   async #readOfficialChapter(chapterId: string, readerUrl: string, entry: ApiRecord, current?: PluginWebViewPage): Promise<ChapterContent> {
-    try {
-      const page = current ?? await this.context.webview.open({ visible: false, timeoutMs: readerNavigationTimeoutMs });
-      await page.navigate(readerUrl, { timeoutMs: readerNavigationTimeoutMs });
-      const deadline = Date.now() + readerRenderTimeoutMs;
-      do {
-        const snapshot = requiredRecord(await page.executeJavaScript(readerSnapshot, {
-          timeoutMs: Math.max(1, deadline - Date.now()),
-        }), '官网阅读页面');
-        if (snapshot.url !== readerUrl) break;
-        const body = text(snapshot.text);
-        if (body !== null) {
-          return {
-            chapterId, contentKind: 'novel', title: text(snapshot.title) ?? text(entry.display_title) ?? text(entry.title),
-            updatedAt: sourceDate(entry.published_at), text: body, pages: [],
-          };
-        }
-        await delay(250);
-      } while (Date.now() < deadline);
-    } catch (error) {
-      const code = apiRecord(error)?.code;
-      if (code !== 'unsupported' && code !== 'timeout') throw error;
-    }
-    this.context.errors.raise({
-      code: 'source_access_blocked',
-      message: '爱丽丝的章节接口要求官网阅读会话，应用内未能加载该章节。请在官网打开本章。',
-      annotation: readerUrl,
-    });
+    // Preserve the host's navigation/timeout/cancellation code for the reader.
+    // Only an explicit access denial from the official API is a locked chapter.
+    const page = current ?? await this.context.webview.open({ visible: false, timeoutMs: readerNavigationTimeoutMs });
+    await page.navigate(readerUrl, { timeoutMs: readerNavigationTimeoutMs });
+    const deadline = Date.now() + readerRenderTimeoutMs;
+    do {
+      const snapshot = requiredRecord(await page.executeJavaScript(readerSnapshot, {
+        timeoutMs: Math.max(1, deadline - Date.now()),
+      }), '官网阅读页面');
+      if (snapshot.url !== readerUrl) throw new Error('爱丽丝官网阅读页地址与请求章节不一致。');
+      const body = text(snapshot.text);
+      if (body !== null) {
+        return {
+          chapterId, contentKind: 'novel', title: text(snapshot.title) ?? text(entry.display_title) ?? text(entry.title),
+          updatedAt: sourceDate(entry.published_at), text: body, pages: [],
+        };
+      }
+      await delay(250);
+    } while (Date.now() < deadline);
+    throw new Error('爱丽丝官网阅读页未在期限内显示本章正文，请检查网络或在官网确认页面状态。');
   }
 
   async #bookIdentity(id: string): Promise<{ bookNo: number; siteId: number }> {

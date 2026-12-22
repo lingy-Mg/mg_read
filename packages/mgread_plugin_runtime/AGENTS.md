@@ -19,6 +19,16 @@
   隐藏页被接管时同时撤销旧导航和脚本。页面池已满且有任务在等待时，释放和到期都要唤醒等待者，
   重新检查候选页面归属与可见性。交接回归见 `windows_browser_session_host_test.dart` 和
   `desktop_browser_bridge_test.dart`。
+- Android 的 `network:'source'` 仅允许显式选择的隐藏匿名阅读。Javet 和私有 Node 后端在来源 HTTP 配置成功后
+  同步代理给原生宿主。未配置时仍走普通宿主页，配置后只在非导出的 `:mgread_reader` 进程设置 WebView 代理。
+  该进程初始化独立数据目录并等代理回调后再导航。主进程和阅读进程均校验占用，取消、到期、代理变更或用户接管
+  后不能复用旧标识。旧版单 Profile 进程拒绝第二个请求此能力的来源，不回退到直连或共享登录态。
+  Binder 仅传控制信息和文件描述符，请求与结果通过有大小和时间上限的套接字异步传输，主线程不得等待 IO。
+  回归见 `AndroidReaderProtocolTest` 和 `AndroidBrowserSessionContractTest`。
+- 爱丽丝联网诊断位于 `integration_test/android_aisishuwu_reading_test.dart`。仅在已授权设备上使用隔离后缀
+  `alicereadqa` 和 `MGREAD_LIVE_ALICE=true`，按 Android 手册核对 APK 并将单文件插件放入所选后端的导入目录。
+  可用 `MGREAD_TEST_ANDROID_NODE_PROCESS=true` 切换独立 Node，增加 `MGREAD_TEST_ALICE_PEER=true` 时同时放入
+  `tools/build_android_runtime_fixture.mjs` 生成的插件。可选的应用私有 `files/test-proxy` 只接受回环测试端点。
 - Windows 的 WebView2、窗口与 COM 回调由独立 STA 消息循环持有。Flutter 平台线程的 COM 模式可能在播放视频后改变。
   隐藏输入仅限当前页面任务。Dart 校验占用标识和视口，Windows 以独立输入编号撤销尚未出队的命令。
   STA 复核窗口和最早截止时间。WebView2 不保证 CDP 完成顺序，按下回调异步派发释放，停止、超时和关闭
