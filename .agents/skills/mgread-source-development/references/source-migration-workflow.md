@@ -13,7 +13,10 @@
 ## 转换边界
 
 - 新项目遵守 [source-plugin-contract.md](source-plugin-contract.md)，只使用 `@mgread/source-api` 和公开
-  `ctx.http`、`ctx.webview`、`ctx.resource.proxy`、日志/错误能力。
+  `ctx.http`、`ctx.browser.session`、`ctx.webview`、`ctx.resource.proxy`、日志/错误能力。
+- 旧源依赖浏览器时，先用 [WebView 实战](webview-recipes.md) 重新判断哪些请求需要页面。
+  将连续导航、等待和读取迁至同一次 `withPage`。旧 `open` 队列和 `sessionV1` 兼容边界见
+  [接口手册](webview-api.md)。把脚本模拟点击和赋值改为公开原生输入，分别验证可见与隐藏权限。
 - 保留来源稳定身份与可回传 ID 语义，不把旧框架的内部对象、执行器或宿主状态带入新插件。
 - 选择一个相同 `contentKind`、传输方式和 artifact 模式的真实来源作参考；不要复制一个全能模板。
 - 若旧源依赖公开契约缺口，先把缺口作为独立跨层任务评估；迁移授权不等于授权扩大 Runtime/Flutter 协议。

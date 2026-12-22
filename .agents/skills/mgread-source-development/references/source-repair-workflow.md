@@ -14,8 +14,8 @@
    同时确认后修。
 4. 资源代理：内容链路成功但封面、漫画页图或媒体失败。检查登记的上游 URL、kind、headers 和 Runtime
    数据面；不要把 loopback proxy URL 当作上游地址。
-5. 宿主/安装：`source_webview_*_unsupported`、`interactionRequired`、`plugin_damaged`、`source_not_found`、
-   `source_list_empty` 分别表示临时宿主能力、需要可见交互或实际 EXE 安装状态；不能据此修改来源解析器。
+5. 宿主/安装。区分临时宿主的 `source_webview_*_unsupported`、来源公开的 `interaction_required` 与
+   实际 EXE 的 `plugin_damaged`、`source_not_found`、`source_list_empty`。不能据此修改解析器。
 
 一次 live 失败后保留首次报告；完成有证据的修改后只允许一次有界单源复跑，或在未修改时用一次复跑判断波动。
 站点确实很慢时可依据实测延迟设置有上限的超时，但不能放宽结构断言，也不能把延长等待当成修复。构建或打包
@@ -38,8 +38,9 @@ fixture 并将线上结构标为待复核，不猜入口或替换域名。
 - 图片候选只取页面真实字段，完成 URL 归一化、origin allowlist、去重、顺序和 Referer/Accept 登记。
 - 对确认的访问限制使用当前公开错误契约；`403/429`、挑战页、资源 `404`、瞬时超时和解析失败分别报告。
   没有新证据时不得靠猜文件名、域名或 headers 把外部失败伪装成修复。
-- 隐藏 WebView 仍要求显示验证页时返回 `interactionRequired`；浏览器能看到 DOM 只证明页面事实，不等于 Node
-  临时宿主或真实 App 已通过交互。页面需要脚本时使用公开同会话 API，不读取或导出 Cookie/令牌。
+- 隐藏页确认必须由用户操作时，用 `ctx.errors.raise` 报告 `interaction_required`。不要把导航超时、
+  用户取消、页面未完成或缺少宿主能力统一改写成“访问受限”。先按 [WebView 分段排查](webview-recipes.md)
+  查到首个失败操作，再用 [公开接口](webview-api.md) 修复。浏览器中的 DOM 只证明该浏览器的页面状态。
 
 ## 固化与验证
 

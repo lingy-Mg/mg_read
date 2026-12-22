@@ -118,8 +118,10 @@ MediaKit 静音打开样本；只有取得首帧、进入 playing 且 position �
 - Node 临时宿主无法执行任意脚本、CDP、动态等待或可见交互时，来源结果记为 `partial`，并在
   `limitation.kind=testkitWebViewCapability` 下保留能力、阶段和稳定错误码；不得记为普通来源代码失败。
   EXE 的 `plugin_damaged/source_not_found/source_list_empty` 仍分别记录为安装/启用状态，不能与 Node 能力边界合并。
-- WebView/人工交互受限：记录 `source_webview_interaction_required`，不归为普通解析缺陷；浏览器页面可访问也不能
-  替代 App 可见 WebView 交互。
+- WebView 受限时保留实际错误码和所在层级。区分来源公开的 `interaction_required`、临时宿主的
+  `source_webview_interaction_required` 和真实平台的导航、脚本、焦点、输入错误。
+  按 [WebView 场景验收](webview-recipes.md) 验证所用能力。浏览器访问不能替代 App 内交互，
+  Windows 测试管道也不能替代主程序 EXE CLI 或 Android 设备证据。
 - 单次 live 失败：保留首次报告，只有界复跑一次，不无限重试到绿。
 
 全源必须遇错继续、保留每源首错和中间报告。最终将快速检查、实际检查、各封面表面、正文、漫画页图、

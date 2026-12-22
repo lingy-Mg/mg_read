@@ -3,8 +3,10 @@
 ## 事实入口
 
 - Runtime 调度与传输见 `browser-work.ts`、`plugin-webview-page.ts`、`plugin-browser-session.ts`、`desktop-browser-session.ts`。
-- Android：`AndroidBrowserBootstrap.kt`、`AndroidBrowserSessionContract.kt`、
-  `AndroidBrowserSessionHost.kt`
+- Android 的 Javet 入口从 `AndroidBrowserJavetBridge.kt`、`AndroidBrowserResults.kt` 跟进，
+  私有 Node 进程从 `AndroidNodeBrowserSessionHost` 跟进。共用的页面实现查 `AndroidBrowserSessionHost.kt`、
+  `AndroidBrowserSessionContract.kt`、`AndroidWebViewPagePrimitives.kt`、`AndroidOffscreenPage.kt`。
+  来源作者通常只需[公开接口](webview-api.md)和[场景验收](webview-recipes.md)。
 - Windows Flutter：`windows_browser_session_host.dart`、`windows_webview_page.dart`
 - Windows native：`windows/windows_browser_host.cpp` 与头文件
 - Windows 插件按需启动 `windows/windows_browser_thread.h` 的独立 STA 和异步回包窗口。
@@ -23,6 +25,8 @@
 | hidden | `show` | visible |
 | visible | `hide` 或 Windows 用户关闭窗口 | hidden，页面保留 |
 | hidden/visible | `close` | absent，取消任务并销毁 |
+| 任务结束 | `page.release` | 仅撤销匹配的占用，通常保留文档，解除隐藏输入挂载 |
+| Android 用户关闭 | 非调试固定 / 调试固定 | 销毁 / 隐藏，下一次使用前重新确认状态 |
 | absent | 普通页面命令 | `unsupported`，不得隐式重建 |
 
 同一 pluginId 不能有多个 session/page。平台状态、Runtime cache 和真实窗口可见性必须一致。
@@ -49,6 +53,22 @@
 - Windows 用户关闭窗口只隐藏；脚本 `close` 才销毁。Windows 支持用户主动 F12，来源也可通过公开的
   `page.cdp` 使用 CDP 能力。
 - Android multi-profile 不可用时明确记录 `single_fallback`。
+  多个来源可以各有页面，同一站点的 Cookie 仍可能共用。普通隐藏页通常没有挂到显示器，
+  显式隐藏输入才在本次占用期内挂载。不得通过变更全应用代理或清理全局 Cookie 修复某个来源。
+
+## 排查导航和交接
+
+- Android 依次确认 `browser_session_load_start`、`browser_session_navigation_api` 和
+  `browser_session_complete_error` 中的操作及错误码。先标记旧文档，再发起导航。兼容分支
+  `load_url_fallback` 表示使用 `loadUrl`，本身不代表失败。主文档就绪后，站点仍可能异步填充正文。
+- 验证旧页面在超时、同 URL 重新打开、跨文档跳转、渲染器丢失后的回调不能完成新工作。
+  分别检查等待期间取消、运行中取消、旧释放迟到、交接后重新导航和队列恢复。
+  读者退出时可取消自己的订阅，其他订阅者仍需拿到同一正文并等待持久化。
+- 分开观察插件 HTTP、宿主会话 HTTP、WebView 导航及页面内部请求。公开的
+  `configurePluginHttpProxy` 只配置来源 HTTP 等数据面，不能据此认定原生 WebView 已走相同网络。
+  AndroidX [ProxyController](https://developer.android.com/reference/androidx/webkit/ProxyController)
+  的覆盖设置作用于同一应用进程的所有 WebView，不能用它实现单个来源的路由。网络对照实验只在独立测试进程中进行，
+  等生效回调后再导航。保留用户原有设置。测试日志不得含代理凭据、页面正文或账户信息。
 
 ## 最小验证
 
@@ -56,3 +76,7 @@
 - Windows Flutter：相邻 fake-platform/HTTP、browser host 和 reverse-wire 测试；native 变化再构建 Windows Debug。
 - Android：目标 Kotlin 单测与 Gradle 编译；真实页面只在用户授权后通过允许设备的 Integration Test。
 - 真实验收分别检查显隐/关闭、输入、导航、错误、禁用越界能力、静音和资源清理。Windows 证据不替代 Android。
+- Android 的 `integration_test/android_browser_session_test.dart` 覆盖本地页面与输入守卫。
+  在进入设备步骤时才读仓库 `.agents/references/android-testing.md`，确保独立测试包名经 APK 核验。
+  Windows 的 `mgread_browser_thread_test` 与整书管道构建入口见 `packages/mgread_plugin_runtime/AGENTS.md`。
+  站点实测、临时测试网络与正式配置分别记录。

@@ -1,4 +1,4 @@
 interface:
   display_name: "MgRead 数据源开发"
-  short_description: "开发、修复、迁移、批量检测并验证 MgRead 数据源"
-  default_prompt: "Use $mgread-source-development to keep direct-Node quick checks separate from real MgRead EXE CLI checks and verify the bounded full chain, including discovery child lists, covers, detail, catalog, content, and type-specific media."
+  short_description: "开发与验证 MgRead 数据源，覆盖 WebView 原生交互和并发读取"
+  default_prompt: "请用 $mgread-source-development 开发或修复 MgRead 数据源，按站点需要选择 WebView 会话与原生交互，验证发现、搜索、详情、目录、正文和资源，分列 Node 快速检查、EXE 实际检查和设备测试结果。"
