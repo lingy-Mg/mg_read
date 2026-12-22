@@ -15,6 +15,10 @@
 - `PluginInvocationCancellation` 在 JS 内容调用上携带浏览器排队优先级，提级只调整等待顺序。
   平台在 `page.open` 与匹配的 `page.release` 之间保留页面，过期可回收。可见或调试固定的页面拒绝后台操作。
   会话 HTTP 不占页面操作槽，取消 HTTP 不得停止导航或隐藏窗口。
+- Windows 在等待创建之前记录请求携带的占用标识。释放只撤销同一来源、同一标识的未完成调用。
+  隐藏页被接管时同时撤销旧导航和脚本。页面池已满且有任务在等待时，释放和到期都要唤醒等待者，
+  重新检查候选页面归属与可见性。交接回归见 `windows_browser_session_host_test.dart` 和
+  `desktop_browser_bridge_test.dart`。
 - Windows 的 WebView2、窗口与 COM 回调由独立 STA 消息循环持有。Flutter 平台线程的 COM 模式可能在播放视频后改变。
   隐藏输入仅限当前页面任务。Dart 校验占用标识和视口，Windows 以独立输入编号撤销尚未出队的命令。
   STA 复核窗口和最早截止时间。WebView2 不保证 CDP 完成顺序，按下回调异步派发释放，停止、超时和关闭

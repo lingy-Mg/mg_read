@@ -316,6 +316,7 @@ final class WindowsBrowserSessionHost implements RuntimeBrowserSessionHost {
   final Map<String, _WindowsCreation> _creating = {};
   final Set<String> _debugPinnedPlugins = {};
   int _reserved = 0;
+  Completer<void>? _poolChanged;
   bool _disposed = false;
 
   @override
@@ -409,7 +410,7 @@ final class WindowsBrowserSessionHost implements RuntimeBrowserSessionHost {
       _jobs.remove(jobId);
       job.client?.close(force: true);
       _release(job);
-      job.done.complete();
+      _wakePool();
     }
   }
 
@@ -547,6 +548,14 @@ final class WindowsBrowserSessionHost implements RuntimeBrowserSessionHost {
       (session.reservation == null ||
           session.reservedUntil <= _clock().millisecondsSinceEpoch);
 
+  // A release can free an idle reservation without completing any of the
+  // jobs that were active when a creator started waiting.
+  void _wakePool() {
+    final waiters = _poolChanged;
+    _poolChanged = null;
+    waiters?.complete();
+  }
+
   Future<_WindowsBrowserSession> _sessionFor(
     String pluginId,
     String pluginName,
@@ -585,6 +594,18 @@ final class WindowsBrowserSessionHost implements RuntimeBrowserSessionHost {
     // Reserve before yielding to native creation, so a burst cannot exceed
     // the resident cap. A full pool waits only for an existing owner.
     while (_sessions.length + _reserved >= _maximumResidentWebViews) {
+      // Subscribe before asynchronous visibility checks to avoid losing a
+      // release between taking the candidate snapshot and starting to wait.
+      final changed = _poolChanged ??= Completer<void>();
+      final now = _clock().millisecondsSinceEpoch;
+      int? nextExpiry;
+      for (final session in _sessions.values) {
+        if (session.reservation != null &&
+            session.reservedUntil > now &&
+            (nextExpiry == null || session.reservedUntil < nextExpiry)) {
+          nextExpiry = session.reservedUntil;
+        }
+      }
       final idle = _sessions.values.where(_canEvict).toList()
         ..sort((a, b) => a.lastUsedAt.compareTo(b.lastUsedAt));
       bool reclaimed = false;
@@ -601,20 +622,35 @@ final class WindowsBrowserSessionHost implements RuntimeBrowserSessionHost {
           await _platform.dispose(session.sessionId);
         } finally {
           _reserved--;
+          _wakePool();
         }
         reclaimed = true;
         break;
       }
       if (!reclaimed) {
         if (_sessions.length + _reserved < _maximumResidentWebViews) break;
-        final owners = _jobs.values.where(
+        if (changed.isCompleted) continue;
+        final hasOwner = _jobs.values.any(
           (j) =>
               j.session != null ||
               _creating[j.request.pluginId]?.reserved == true,
         );
-        if (owners.isEmpty)
-          throw const WindowsBrowserSessionException('overloaded');
-        await Future.any(owners.map((job) => job.done.future));
+        if (!hasOwner) throw const WindowsBrowserSessionException('overloaded');
+        // No host call is required between withPage commands. Expiry must
+        // wake a waiting source even if a different page stays busy.
+        final timer = nextExpiry == null
+            ? null
+            : Timer(
+                Duration(
+                  milliseconds: nextExpiry - _clock().millisecondsSinceEpoch,
+                ),
+                _wakePool,
+              );
+        try {
+          await changed.future;
+        } finally {
+          timer?.cancel();
+        }
       }
       _checkCreation(creation);
     }
@@ -647,6 +683,7 @@ final class WindowsBrowserSessionHost implements RuntimeBrowserSessionHost {
     } finally {
       creation.reserved = false;
       _reserved--;
+      _wakePool();
     }
   }
 
@@ -1136,10 +1173,9 @@ final class _WindowsBrowserJob {
   final _WindowsBrowserRequest request;
   final bool background;
   final Completer<String> abort = Completer<String>();
-  final Completer<void> done = Completer<void>();
   _WindowsBrowserSession? session;
   bool navigating = false;
-  String? hiddenInputReservation;
+  String? pageReservation;
   String? pendingInput;
   bool scriptStarted = false;
   String? error;

@@ -727,6 +727,97 @@ void main() {
       expect(platform.stopCalls, 0);
     });
 
+    test(
+      'handoff while creating cannot revive a released reservation',
+      () async {
+        final gate = platform.holdCreate = Completer<void>();
+        final pending = expectLater(
+          page('open', openHidden),
+          fails('cancelled'),
+        );
+        await platform.firstCreate.future;
+        await page('release', {'reservation': hidden['reservation']});
+        gate.complete();
+        await pending.timeout(const Duration(seconds: 1));
+        await expectLater(page('input', typeHidden), fails('unsupported'));
+        expect(platform.hiddenInputs, isEmpty);
+      },
+    );
+
+    test('handoff stops only the matching hidden navigation', () async {
+      await page('open', openHidden);
+      final gate = platform.holdLoad = Completer<void>();
+      final pending = expectLater(
+        page('navigate', {...hidden, 'url': 'https://example.invalid/first'}),
+        fails('cancelled'),
+      );
+      await platform.firstLoad.future;
+      await page('release', {
+        'reservation': hidden['reservation'],
+        'pluginId': 'org.mgread.other',
+      });
+      await page('release', {'reservation': 'stale'});
+      expect(platform.stopCalls, 0);
+      await page('release', {'reservation': hidden['reservation']});
+      await pending.timeout(const Duration(seconds: 1));
+      expect(platform.stopCalls, 1);
+      const next = '40b808ef-27ef-4cfe-a20f-f745b9af61f0';
+      await page('open', {...openHidden, 'reservation': next});
+      gate.complete();
+      await page('getUrl', {...hidden, 'reservation': next});
+      expect(platform.polls, 0);
+      expect(platform.stopCalls, 1);
+    });
+
+    test(
+      'handoff revokes pending script results without stopping navigation',
+      () async {
+        await page('open', openHidden);
+        platform.holdPageResult = true;
+        final pending = expectLater(
+          page('evaluate', {...hidden, 'code': 'return 1;'}),
+          fails('cancelled'),
+        );
+        await platform.firstPageScript.future;
+        await page('release', {'reservation': hidden['reservation']});
+        await pending.timeout(const Duration(seconds: 1));
+        platform.completeHeldPageScript();
+        expect(platform.pageJobActive, isFalse);
+        expect(platform.pageResults, isEmpty);
+        expect(platform.stopCalls, 0);
+      },
+    );
+
+    for (final control in ['page.hide', 'page.open', 'debug']) {
+      test(
+        'control handoff via $control prevents a late hidden navigation',
+        () async {
+          await page('open', openHidden);
+          final gate = platform.holdLoad = Completer<void>();
+          final pending = expectLater(
+            page('navigate', {
+              ...hidden,
+              'url': 'https://example.invalid/late',
+            }),
+            fails('cancelled'),
+          );
+          await platform.firstLoad.future;
+          await send(
+            _page(control, {
+              if (control == 'debug') 'action': 'exit',
+              if (control == 'page.open') 'visible': false,
+            }),
+          );
+          gate.complete();
+          await pending;
+          await page('getUrl');
+          expect(platform.stopCalls, 1);
+          expect(platform.polls, 0);
+          await expectLater(page('input', typeHidden), fails('cancelled'));
+        },
+      );
+    }
+
     test('late viewport reply cannot click in the next reservation', () async {
       await page('open', openHidden);
       final gate = platform.holdCdp = Completer<void>();
@@ -979,6 +1070,71 @@ void main() {
         expect(platform.createCalls, 1);
       },
     );
+    for (final expires in [false, true]) {
+      test(
+        'pool handoff wakes a waiting source on ${expires ? "expiry" : "release"}',
+        () async {
+          await page('open', {'visible': false});
+          for (var i = 0; i < 7; i++) {
+            await page('open', {
+              'visible': false,
+              'pluginId': 'org.mgread.reserved$i',
+              'reservation': 'job$i',
+              if (expires && i == 0) 'timeoutMs': 500,
+            });
+          }
+          final gate = platform.holdCdp = Completer<void>();
+          final busy = page('cdp', {'method': 'Page.enable', 'params': {}});
+          await platform.firstCdp.future;
+          final count = expires ? 1 : 2;
+          final waiting = Future.wait([
+            for (var i = 0; i < count; i++)
+              page('open', {
+                'visible': false,
+                'pluginId': 'org.mgread.waiting$i',
+                'reservation': 'next$i',
+              }),
+          ]);
+          final retired = expectLater(
+            send(
+              _page('page.open', {
+                'visible': false,
+                'pluginId': 'org.mgread.retired',
+              }),
+              jobId: 'retired',
+            ),
+            fails('cancelled'),
+          );
+          await Future<void>.delayed(Duration.zero);
+          expect(platform.createCalls, 8);
+          await host.cancel('retired');
+          await retired;
+          if (!expires) {
+            await Future.wait([
+              for (var i = 0; i < count; i++)
+                page('release', {
+                  'pluginId': 'org.mgread.reserved$i',
+                  'reservation': 'job$i',
+                }),
+            ]);
+          }
+          try {
+            await waiting.timeout(const Duration(seconds: 2));
+            expect(
+              platform.disposed,
+              unorderedEquals([
+                for (var i = 0; i < count; i++)
+                  contains('org.mgread.reserved$i'),
+              ]),
+            );
+            expect(platform.createCalls, 8 + count);
+          } finally {
+            gate.complete();
+            await busy;
+          }
+        },
+      );
+    }
     test(
       'the resident pool never evicts a foreground or pinned page',
       () async {
@@ -1176,7 +1332,8 @@ final class _FakeBrowserPlatform implements WindowsBrowserPlatform {
   final Duration createDelay;
   bool failNextShow;
   bool fetchErrorOnce;
-  final bool holdPageResult;
+  bool holdPageResult;
+  final firstPageScript = Completer<void>();
   final firstCreate = Completer<void>();
   Completer<void>? holdCreate;
   final firstLoad = Completer<void>();
@@ -1360,6 +1517,7 @@ final class _FakeBrowserPlatform implements WindowsBrowserPlatform {
     if (script.contains('__mgreadPageResults??=')) {
       scripts.add(script);
       pageJobActive = true;
+      if (!firstPageScript.isCompleted) firstPageScript.complete();
       pageJobGuarded = script.contains(
         'globalThis.__mgreadPageJobs?.[key]===token',
       );

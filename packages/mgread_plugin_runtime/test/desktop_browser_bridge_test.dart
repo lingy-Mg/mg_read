@@ -20,6 +20,8 @@ void main() {
       var disposeCalls = 0;
       final started = Completer<void>();
       final release = Completer<void>();
+      final focusStarted = Completer<void>();
+      final releaseFocus = Completer<void>();
       final navigations = <String>[];
       final inputs = <String>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -59,6 +61,11 @@ void main() {
                   ),
                 );
                 expect(arguments['targetId'], isA<int>());
+                if (arguments['action'] == 'text' &&
+                    !focusStarted.isCompleted) {
+                  focusStarted.complete();
+                  await releaseFocus.future;
+                }
                 return 'true';
               case 'dispatchHiddenInput':
                 expect(arguments['inputToken'], startsWith('native-fixture:'));
@@ -200,8 +207,49 @@ void main() {
         '/leased-download',
       ]);
       expect(createCalls, 1);
+      // Exercise the real scheduling and cancellation wire while only the
+      // platform callback is held. The next owner must not depend on it.
+      final cancelled = throwsA(
+        isA<PluginRuntimeException>().having(
+          (error) => error.code,
+          'code',
+          'cancelled',
+        ),
+      );
+      final active = PluginInvocationCancellation(
+        priority: PluginInvocationPriority.download,
+      );
+      final stale = PluginInvocationCancellation(
+        priority: PluginInvocationPriority.prefetch,
+      );
+      final held = expectLater(read('headless-input', active), cancelled);
+      await focusStarted.future.timeout(const Duration(seconds: 4));
+      final abandoned = expectLater(read('leased-retired', stale), cancelled);
+      final next = read(
+        'leased-following',
+        PluginInvocationCancellation(
+          priority: PluginInvocationPriority.prefetch,
+        ),
+      );
+      await read('queued-barrier');
+      stale.cancel();
+      await abandoned;
+      await read('cancel-barrier');
+      active.cancel();
+      await held;
+      try {
+        expect(
+          await next.timeout(const Duration(seconds: 4)),
+          '标准插件：leased-following',
+        );
+      } finally {
+        releaseFocus.complete();
+      }
+      expect(navigations, isNot(contains('/leased-retired')));
+      expect(navigations.last, '/leased-following');
       expect(await read('headless-input'), '标准插件：headless-input');
       expect(inputs, [
+        'Input.dispatchMouseEvent',
         'Input.dispatchMouseEvent',
         'Input.insertText',
         'Input.dispatchKeyEvent',

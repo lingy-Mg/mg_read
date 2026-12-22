@@ -12,18 +12,22 @@ extension on WindowsBrowserSessionHost {
     final debug = operation == 'debug';
     final existing = _sessions[pluginId];
     if (operation == 'page.release') {
-      if (existing != null && existing.reservation == request.reservation) {
-        final active = _jobs[existing.activeJobId];
-        if (active != null &&
-            active.hiddenInputReservation == request.reservation) {
-          _abort(active, 'cancelled');
+      // The release can overtake open, before a session even exists. Match
+      // the explicit reservation, never unrelated HTTP or a newer owner.
+      for (final pending in _jobs.values) {
+        if (pending.request.pluginId == pluginId &&
+            pending.pageReservation != null &&
+            pending.pageReservation == request.reservation) {
+          _abort(pending, 'cancelled');
         }
-        _forgetHiddenTarget(existing);
-        existing.headless = false;
+      }
+      if (existing != null && existing.reservation == request.reservation) {
+        _endHiddenPage(existing);
         existing.reservation = null;
       }
       return {};
     }
+    job.pageReservation = request.reservation;
     if (job.background &&
         (request.visible ||
             operation == 'page.show' ||
@@ -40,8 +44,7 @@ extension on WindowsBrowserSessionHost {
     if (debug && request.action == 'exit') {
       _debugPinnedPlugins.remove(pluginId);
       if (existing != null) {
-        _forgetHiddenTarget(existing);
-        existing.headless = false;
+        _endHiddenPage(existing);
         existing.visibilityRevision++;
         await _platform.hide(existing.sessionId);
       }
@@ -55,11 +58,6 @@ extension on WindowsBrowserSessionHost {
     final control =
         opening || operation == 'page.show' || operation == 'page.hide';
     _bind(job, session, exclusive: !control);
-    if (request.headless &&
-        !opening &&
-        const {'page.click', 'page.input', 'page.key'}.contains(operation)) {
-      job.hiddenInputReservation = request.reservation;
-    }
     final previousRevision = session.visibilityRevision;
     await _guardBackground(job, session);
     _check(job);
@@ -84,14 +82,15 @@ extension on WindowsBrowserSessionHost {
       _checkHiddenOwner(job, session, request);
     }
     if (control) {
-      _forgetHiddenTarget(session);
-      session.headless = false;
       final revision = ++session.visibilityRevision;
       final pinned = _debugPinnedPlugins.contains(pluginId);
-      if (request.visible ||
+      final presenting =
+          request.visible ||
           debug ||
           operation == 'page.show' ||
-          (opening && pinned)) {
+          (opening && pinned);
+      _endHiddenPage(session, presenting: presenting);
+      if (presenting) {
         final active = _jobs[session.activeJobId];
         if (active != null && active.background)
           _abort(active, 'interaction_required');
@@ -249,6 +248,22 @@ extension on WindowsBrowserSessionHost {
     if (_clock().millisecondsSinceEpoch >= session.reservedUntil) {
       throw const WindowsBrowserSessionException('timeout');
     }
+  }
+
+  // A visibility change can end a hidden reservation between two awaits in
+  // navigation, fetch or evaluation. Revoke its job before changing the view.
+  void _endHiddenPage(
+    _WindowsBrowserSession session, {
+    bool presenting = false,
+  }) {
+    if (!session.headless) return;
+    final active = _jobs[session.activeJobId];
+    if (active != null && active.pageReservation == session.reservation) {
+      _abort(active, presenting ? 'interaction_required' : 'cancelled');
+    }
+    _forgetHiddenTarget(session);
+    session.headless = false;
+    session.reservation = null;
   }
 
   void _forgetHiddenTarget(_WindowsBrowserSession session) {
