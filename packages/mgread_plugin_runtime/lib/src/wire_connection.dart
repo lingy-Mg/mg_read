@@ -312,7 +312,8 @@ final class _WireConnection {
     if (_closed) {
       return;
     }
-    _closed = true;
+    // The terminal transition also releases resident browser pages, even
+    // when the last content call has already finished.
     _failAllPending();
     await _messages.cancel();
     try {
@@ -326,10 +327,7 @@ final class _WireConnection {
 
   /// Fails all calls immediately after the child monitor observes process exit.
   void markProcessExited() {
-    if (!_closed) {
-      _closed = true;
-      _failAllPending();
-    }
+    _failAllPending();
   }
 
   /// Builds an opaque client-direction ID safe to correlate only in this session.
@@ -555,9 +553,7 @@ final class _WireConnection {
 
   /// Marks this connection terminal and completes every unresolved call once.
   void _failAllPending() {
-    if (_closed && _pending.isEmpty) {
-      return;
-    }
+    if (_closed) return;
     _closed = true;
     final hostJobs = _hostJobs.toList(growable: false);
     _hostJobs.clear();

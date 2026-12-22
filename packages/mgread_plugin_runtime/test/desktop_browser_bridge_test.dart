@@ -17,6 +17,7 @@ void main() {
       const channel = MethodChannel('mgread_plugin_runtime/browser_session');
       var loadedUrl = 'https://example.invalid/';
       var createCalls = 0;
+      var disposeCalls = 0;
       final started = Completer<void>();
       final release = Completer<void>();
       final navigations = <String>[];
@@ -75,7 +76,9 @@ void main() {
               case 'show':
               case 'hide':
               case 'stop':
+                return null;
               case 'dispose':
+                disposeCalls++;
                 return null;
               default:
                 throw PlatformException(code: 'unsupported');
@@ -170,6 +173,13 @@ void main() {
         '/leased-download',
       ]);
       expect(createCalls, 1);
+      await runtime.debugDispose();
+      await Future<void>.delayed(Duration.zero);
+      expect(
+        disposeCalls,
+        1,
+        reason: 'An idle connection still owns its resident page.',
+      );
     },
     skip: !Platform.isWindows,
   );
