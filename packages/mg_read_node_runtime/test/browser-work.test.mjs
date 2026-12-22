@@ -82,6 +82,31 @@ test('nested entry, legacy handles and leaked scoped pages cannot wait on their 
   assert.equal(await api.withPage(() => 42), 42);
 });
 
+test('source network tasks share the normal lease and do not retain it on cancellation', async () => {
+  const started = Promise.withResolvers(), resume = Promise.withResolvers();
+  const { api, create, session, scopes, calls } = setup(r => ({ network: r.network, html: 'next' }));
+  const owner = new AbortController();
+  let page;
+  const reading = scopes.run(scope(owner.signal), () => api.withPage({ network: 'source' }, async current => {
+    page = current;
+    await assert.rejects(create().withPage(() => 0), { code: 'invalid_request' });
+    await assert.rejects(api.open(), { code: 'invalid_request' });
+    await assert.rejects(session(), { code: 'invalid_request' });
+    started.resolve();
+    await resume.promise;
+  }));
+  await started.promise;
+  const queued = create().withPage(next => next.getHtml());
+  assert.equal(await create('org.test.other').withPage(() => 'other'), 'other');
+  assert.equal(calls.filter(r => r.pluginId === 'org.test.a').length, 1);
+  owner.abort();
+  await assert.rejects(reading, { code: 'cancelled' });
+  assert.equal(await queued, 'next');
+  await assert.rejects(page.navigate('https://fixture.invalid/stale'), { code: 'cancelled' });
+  assert.ok(!calls.some(r => r.operation === 'page.navigate'));
+  resume.resolve();
+});
+
 test('deadline includes waiting, queued abort unlinks immediately and no abandoned job reaches host', async () => {
   const { api, scopes, calls } = setup();
   const hold = Promise.withResolvers();

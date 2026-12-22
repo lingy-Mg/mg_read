@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { DesktopBrowserSessionBroker } from "../dist/desktop-browser-session.js";
+import { createPluginWebViewApi } from "../dist/plugin-webview-page.js";
 
 function request(signal = new AbortController().signal) {
   return {
@@ -32,6 +33,37 @@ function session() {
     close() { this.isClosed = true; },
   };
 }
+
+test("desktop source-network reads keep the ordinary hidden browser wire contract", async () => {
+  const broker = new DesktopBrowserSessionBroker("boot:desktop");
+  const host = session();
+  host.sendText = raw => {
+    const request = JSON.parse(raw);
+    host.sent.push(request.params);
+    broker.handleIncoming(host, { ...request, type: "host_response", result: { html: "ok" } });
+  };
+  broker.attach(host);
+  const api = createPluginWebViewApi({
+    pluginId: "org.mgread.fixture", pluginName: "Fixture", provider: broker,
+    withScope: action => action({ signal: new AbortController().signal, deadlineUnixMs: String(Date.now() + 2000) }),
+  });
+  for (const options of [{}, { network: "source" }]) {
+    assert.equal(await api.withPage(options, async page => {
+      await page.navigate("https://fixture.invalid/");
+      return page.getHtml();
+    }), "ok");
+    const requests = host.sent.splice(0);
+    const { reservation } = requests[0];
+    assert.ok(reservation);
+    const base = { pluginId: "org.mgread.fixture", pluginName: "Fixture", version: 1 };
+    assert.deepEqual(requests.map(({ timeoutMs, ...rest }) => rest), [
+      { ...base, operation: "page.open", visible: false, reservation },
+      { ...base, operation: "page.navigate", url: "https://fixture.invalid/" },
+      { ...base, operation: "page.html" },
+      { ...base, operation: "page.release", reservation },
+    ]);
+  }
+});
 
 test("desktop broker correlates one bounded host response without credentials", async () => {
   const broker = new DesktopBrowserSessionBroker("boot:fixture");

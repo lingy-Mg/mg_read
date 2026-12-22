@@ -37,6 +37,31 @@ test("open reuses one handle and sends no session key", async () => {
   assert.equal("sessionKey" in calls[0], false);
 });
 
+test("the source network is opt-in, scoped to hidden reads, and never accepts a proxy endpoint", async () => {
+  const { api, calls } = fixture(() => ({}));
+  const unexpected = () => assert.fail("invalid network task ran");
+  await assert.rejects(api.open({ network: "source" }), { code: "invalid_request" });
+  for (const options of [
+    { network: "source", input: "headless" },
+    { network: "source", visible: true },
+    { network: "http://proxy.invalid:8123" },
+    { network: { source: true } },
+    { network: null },
+  ]) {
+    await assert.rejects(api.withPage(options, unexpected), { code: "invalid_request" });
+  }
+  assert.equal(calls.length, 0);
+  await api.withPage({ network: "source", visible: false }, async page => {
+    for (const action of [
+      () => page.show(), () => page.hide(), () => page.click({ x: 1, y: 1 }),
+      () => page.inputText("text"), () => page.key({ key: "Enter" }),
+    ]) await assert.rejects(action(), { code: "interaction_required" });
+    await assert.rejects(page.close(), { code: "invalid_request" });
+    await assert.rejects(page.cdp("Page.getLayoutMetrics"), { code: "unsupported" });
+  });
+  assert.deepEqual(calls.map(r => r.operation), ["page.open", "page.release"]);
+});
+
 test("headless input is scoped, ordered, and never synthesized inside the document", async () => {
   const { api, calls } = fixture(r => r.operation === "page.open" ? { input: "headless" } : {});
   let expired;
