@@ -88,6 +88,46 @@ class AndroidBrowserSessionContractTest {
     }
 
     @Test
+    fun headlessOpenAndInputAreUnsupportedEvenWithAnExistingPageOrMatchingReservation() {
+        val reservation = "55555555-5555-4555-8555-555555555555"
+        for (operation in listOf("page.open", "page.click", "page.input", "page.key")) {
+            val request = htmlRequest().copy(operation = operation, reservation = reservation)
+            assertNull(request.platformError)
+            assertNull(request.copy(presentation = "visible").platformError)
+            assertEquals("unsupported", request.copy(input = "headless", background = true).platformError)
+            assertEquals("unsupported", request.copy(input = "headless", presentation = "visible").platformError)
+        }
+    }
+
+    @Test
+    fun visibleInputCanTapToFocusButKeysAndTextCannotStealFocus() {
+        for (operation in listOf("page.click", "page.input", "page.key")) {
+            assertFalse(androidPageInputAllowed(operation, visible = false, focused = true))
+            assertTrue(androidPageInputAllowed(operation, visible = true, focused = true))
+            assertEquals(operation == "page.click", androidPageInputAllowed(operation, visible = true, focused = false))
+        }
+    }
+
+    @Test
+    fun nativeTapUsesTheZoomedViewportAndRejectsClippedOrInvalidCoordinates() {
+        fun point(x: Double, y: Double, scale: Float = 2.5f) =
+            androidWebViewTapPoint(x, y, scale, left = 10, top = 5, right = 300, bottom = 200)
+
+        assertEquals(10f to 5f, point(4.0, 2.0))
+        assertEquals(20f to 10f, point(4.0, 2.0, 5f))
+        assertNull(point(3.999, 2.0))
+        assertNull(point(4.0, 1.999))
+        assertNull(point(120.0, 2.0))
+        assertNull(point(4.0, 80.0))
+        assertNull(point(119.99999999, 2.0))
+        assertNull(point(Double.NaN, 2.0))
+        assertNull(point(4.0, Double.POSITIVE_INFINITY))
+        assertNull(point(4.0, 2.0, 0f))
+        assertNull(point(4.0, 2.0, Float.NaN))
+        assertNull(point(4.0, 2.0, Float.POSITIVE_INFINITY))
+    }
+
+    @Test
     fun profileHttpCanRunBesideOneExclusivePageWithoutReleasingIt() {
         val work = AndroidBrowserSessionWork()
         val page = htmlRequest().copy(operation = "page.navigate")

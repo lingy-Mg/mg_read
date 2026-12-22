@@ -35,6 +35,30 @@ async function readPage(context: MgReadPluginContext, url: string): Promise<stri
 WebView 全部公开方法和参数以 `PluginWebViewPage` 为准。Windows WebView2 支持原始命令通道
 `page.cdp`，Android 当前返回 `unsupported`。
 
+### 点击、输入和按键
+
+默认只允许在可见的目标 WebView 中操作。Windows 还可在一次独占回调中显式申请隐藏输入。
+下面假定来源已经确认搜索框位于视口左上角的指定位置，坐标单位为 CSS 像素。
+
+```ts
+await context.webview.withPage({ input: 'headless', timeoutMs: 15_000 }, async page => {
+  await page.navigate(url);
+  await page.waitForSelector('input[type=search]');
+  await page.click({ x: 80, y: 32 });
+  await page.inputText(query);
+  await page.key({ key: 'Enter' });
+});
+```
+
+隐藏模式使用 WebView2 的浏览器输入通道。输入操作不会用页面脚本合成事件或移动系统鼠标。
+`waitForSelector` 只等待元素出现，不保证坐标命中。文本提交到当前焦点，按键单独发送。
+来源应核对焦点和提交后的结果，不要盲目重放有副作用的操作。浏览器派发事件无法保证站点放行。
+
+只有 `withPage` 可申请 `input: 'headless'`，不可同时要求显示页面，也不可在回调中切换显隐。
+当前 Android 宿主和无法确认支持的宿主返回 `unsupported`。页面已显示或被调试固定时返回
+`interaction_required`。用户接管、任务结束、取消或超时后权限失效。需要登录或人工验证时结束回调，
+交由用户在前台操作。
+
 需要用户操作时可调用 `context.errors.raise("interaction_required")`。已识别的访问受限可单独报告给 App。
 
 ```ts

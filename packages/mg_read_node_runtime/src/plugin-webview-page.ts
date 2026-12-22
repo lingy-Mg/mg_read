@@ -21,6 +21,7 @@ import type {
   PluginWebViewKey,
   PluginWebViewPage,
   PluginWebViewOpenOptions,
+  PluginWebViewTaskOptions,
 } from "@mgread/source-api";
 import {
   browserSessionErrorCode,
@@ -64,6 +65,7 @@ export function createPluginWebViewApi(options: {
   return Object.freeze<PluginWebViewApi>({
     async open(callOptions) {
       work.checkIndependent();
+      if ((callOptions as PluginWebViewTaskOptions | undefined)?.input !== undefined) invalid();
       const visible = visibility(callOptions);
       const generation = await options.withScope(scope => work.queue.run(scope, timeout(callOptions?.timeoutMs),
         async (signal, deadline) => {
@@ -75,12 +77,14 @@ export function createPluginWebViewApi(options: {
       if (handle?.generation !== generation) handle = { generation, page: makePage(generation) };
       return handle.page;
     },
-    async withPage<T>(first: PluginWebViewOpenOptions | Action<T>, second?: Action<T>): Promise<T> {
+    async withPage<T>(first: PluginWebViewTaskOptions | Action<T>, second?: Action<T>): Promise<T> {
       work.checkIndependent();
       const callOptions = typeof first === "function" ? undefined : first;
       const action = typeof first === "function" ? first : second;
       if (typeof action !== "function") invalid();
       const visible = visibility(callOptions);
+      const input = callOptions?.input;
+      if (input !== undefined && (input !== "headless" || visible)) invalid();
       return options.withScope(scope => work.queue.run(scope, timeout(callOptions?.timeoutMs), async (signal, deadline) => {
         const reservation = randomUUID();
         const lease: BrowserLease = {
@@ -99,9 +103,12 @@ export function createPluginWebViewApi(options: {
         };
         signal.addEventListener("abort", revoke, { once: true });
         try {
-          await send(scope, "page.open", { visible, reservation }, signal, deadline);
+          const opened = await send(scope, "page.open", { visible, reservation, ...(input ? { input } : {}) }, signal, deadline);
           signal.throwIfAborted();
-          const page = makePage(work.generation, lease);
+          // Old hosts may ignore unknown options. Never run a mutating callback
+          // without explicit confirmation from the owner of this reservation.
+          if (input && (!isRecord(opened) || opened.input !== input)) throw new PluginManagerError("unsupported");
+          const page = makePage(work.generation, lease, input ? reservation : undefined);
           // Assimilate custom thenables inside the lease as well. Otherwise
           // their then() could enqueue work behind the very callback awaiting it.
           return await currentLease.run(lease, async () => await action(page));
@@ -113,7 +120,7 @@ export function createPluginWebViewApi(options: {
     },
   });
 
-  function makePage(generation: number, lease?: BrowserLease): Page {
+  function makePage(generation: number, lease?: BrowserLease, hiddenReservation?: string): Page {
     function invoke(
       operation: PluginWebViewHostRequest["operation"],
       params: Readonly<Record<string, unknown>>,
@@ -129,6 +136,7 @@ export function createPluginWebViewApi(options: {
           throw new PluginManagerError("cancelled");
         }
         const control = operation === "page.show" || operation === "page.hide";
+        if (control && hiddenReservation) throw new PluginManagerError("interaction_required");
         const closing = operation === "page.close";
         if (closing) {
           if (background(scope)) throw new PluginManagerError("interaction_required");
@@ -148,7 +156,9 @@ export function createPluginWebViewApi(options: {
           }
           if (operation === "page.navigate") work.moved(scope);
           else if (!lease) work.verify(scope);
-          return send(scope, operation, params, signal, deadline);
+          return send(scope, operation, hiddenReservation
+            ? { ...params, input: "headless", reservation: hiddenReservation }
+            : params, signal, deadline);
         });
       });
     }
@@ -210,13 +220,17 @@ export function createPluginWebViewApi(options: {
     if (!options.provider) throw new PluginManagerError("unsupported");
     const timeoutMs = Math.max(1, deadline - Date.now());
     const started = Date.now();
-    const isBackground = background(scope);
+    // The browser must protect a user's foreground page even when a hidden
+    // task was initiated by a high-priority reader action.
+    const isBackground = params.input === "headless" || background(scope);
     if (isBackground && (params.visible === true || operation === "page.show")) {
       throw new PluginManagerError("interaction_required");
     }
     // A fixed, bounded DOM wait. Never interpolate selector text as script.
-    const payload = params.selector === undefined ? params : {
-      code: "const end=Date.now()+" + timeoutMs + ";while(!document.querySelector(" + params.selector +
+    const { selector, ...rest } = params;
+    const payload = selector === undefined ? params : {
+      ...rest,
+      code: "const end=Date.now()+" + timeoutMs + ";while(!document.querySelector(" + selector +
         ")){if(Date.now()>=end)return null;await new Promise(r=>setTimeout(r,60))}return location.href;",
     };
     const request = Object.freeze({

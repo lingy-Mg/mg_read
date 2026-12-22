@@ -31,6 +31,7 @@ internal data class AndroidBrowserSessionRequest(
     val pageParams: JSONObject? = null,
     val background: Boolean = false,
     val reservation: String? = null,
+    val input: String? = null,
 ) {
     // Page navigation includes plugin-owned HTTP setup pages. Only the legacy
     // session transport enforces an HTTPS origin across every redirect.
@@ -38,6 +39,10 @@ internal data class AndroidBrowserSessionRequest(
     val profileHttp: Boolean get() = operation == "request" && transport == "http"
     val isControl: Boolean get() = operation == "page.close" || operation == "page.hide" ||
         operation == "page.show" || operation == "page.release" || operation == "debug"
+
+    // A hidden Android WebView is detached and cannot own a native IME.
+    // Reject this capability before checking capacity or touching a resident page.
+    val platformError: String? get() = if (input == "headless") "unsupported" else null
 
     fun acceptsDocument(previous: String?, current: String, marked: Boolean): Boolean {
         if (!current.startsWith("https://") && !current.startsWith("http://")) return false
@@ -165,7 +170,11 @@ internal data class AndroidBrowserSessionRequest(
             val timeoutMs = value.optLong("timeoutMs", -1L)
             require(timeoutMs in 1L..MAX_TIMEOUT_MILLIS)
             val pluginName = value.requiredString("pluginName", 128)
-            val reservation = if (operation == "page.release" || (operation == "page.open" && value.has("reservation"))) {
+            val input = if (value.has("input")) {
+                require(operation == "page.open" || operation == "page.click" || operation == "page.input" || operation == "page.key")
+                value.requiredString("input", 8).also { require(it == "headless") }
+            } else null
+            val reservation = if (input != null || operation == "page.release" || (operation == "page.open" && value.has("reservation"))) {
                 value.requiredString("reservation", 36).also { require(RESERVATION_ID.matches(it)) }
             } else null
             val url = when (operation) {
@@ -231,6 +240,7 @@ internal data class AndroidBrowserSessionRequest(
                 pageParams = value,
                 background = background,
                 reservation = reservation,
+                input = input,
             )
         }
 

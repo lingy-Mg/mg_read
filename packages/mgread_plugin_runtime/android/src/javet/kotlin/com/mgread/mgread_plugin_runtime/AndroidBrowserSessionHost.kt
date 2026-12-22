@@ -17,6 +17,7 @@ import android.app.Activity
 import android.app.Dialog
 import android.content.Context
 import android.content.MutableContextWrapper
+import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -70,6 +71,7 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
         val webView: WebView,
         val work: AndroidBrowserSessionWork = AndroidBrowserSessionWork(),
         var pageOpened: Boolean = false,
+        var viewportScale: Float? = null,
         var lastUsedAt: Long = System.currentTimeMillis(),
         var statusView: TextView? = null,
         var urlView: TextView? = null,
@@ -103,6 +105,10 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
         }
         val request = runCatching { AndroidBrowserSessionRequest.parse(raw) }.getOrElse {
             completed.complete(id, errorResult("plugin_execution_failed"))
+            return id
+        }
+        request.platformError?.let { code ->
+            completed.complete(id, errorResult(code))
             return id
         }
         Log.i(TAG, "browser_session_start transport=${request.transport} presentation=${request.presentation}")
@@ -334,6 +340,11 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
     }
 
     private fun clientFor(session: Session): WebViewClient = object : WebViewClient() {
+        override fun onScaleChanged(view: WebView, oldScale: Float, newScale: Float) {
+            // Android reports the CSS-to-view scale including device density.
+            if (view === session.webView) session.viewportScale = newScale
+        }
+
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             if (session.work.page?.let { jobs[it] }?.request?.operation?.startsWith("page.") == true) {
                 return request.url.scheme != "https" && request.url.scheme != "http"
@@ -401,18 +412,7 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
             )
             "page.fetch" -> startPageAsyncScript(job, session, androidPageFetchBody(request.pageParams!!))
             "page.cdp" -> completeError(job, "unsupported")
-            "page.click" -> performPageClick(job, session)
-            "page.input" -> {
-                if (!isPageVisible(session)) completeError(job, "interaction_required")
-                else if (!commitNativeText(session.webView, request.pageParams!!.getString("text"))) {
-                    completeError(job, "plugin_execution_failed")
-                } else completePageSuccess(job, JSONObject())
-            }
-            "page.key" -> {
-                if (!isPageVisible(session)) completeError(job, "interaction_required")
-                else if (!androidDispatchNativeKey(session.webView, request.pageParams!!)) completeError(job, "plugin_execution_failed")
-                else completePageSuccess(job, JSONObject())
-            }
+            "page.click", "page.input", "page.key" -> performPageInput(job, session)
             "page.waitText" -> pollPageText(job, session)
             "page.getUrl" -> completePageSuccess(job, JSONObject().put("url", session.webView.url.orEmpty()))
             else -> completeError(job, "unsupported")
@@ -486,23 +486,22 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
         }
     }
 
-    private fun performPageClick(job: Job, session: Session) {
-        if (!isPageVisible(session)) {
+    private fun performPageInput(job: Job, session: Session) {
+        if (!isCurrent(job, session)) return
+        val operation = job.request.operation
+        val view = session.webView
+        if (!androidPageInputAllowed(operation, isPageVisible(session), view.hasFocus())) {
             completeError(job, "interaction_required")
             return
         }
-        session.webView.evaluateJavascript("window.devicePixelRatio||1") { raw ->
-            if (!isCurrent(job, session)) return@evaluateJavascript
-            if (!isPageVisible(session)) {
-                completeError(job, "interaction_required")
-                return@evaluateJavascript
-            }
-            val ratio = raw?.toDoubleOrNull() ?: Double.NaN
-            val value = job.request.pageParams!!
-            if (!dispatchWebViewTap(session.webView, value.getDouble("x"), value.getDouble("y"), ratio)) {
-                completeError(job, "plugin_execution_failed")
-            } else completePageSuccess(job, JSONObject())
+        val value = requireNotNull(job.request.pageParams)
+        val accepted = when (operation) {
+            "page.click" -> dispatchWebViewTap(session, value.getDouble("x"), value.getDouble("y"))
+            "page.input" -> commitNativeText(view, value.getString("text"))
+            "page.key" -> androidDispatchNativeKey(view, value)
+            else -> false
         }
+        if (accepted) completePageSuccess(job, JSONObject()) else completeError(job, "plugin_execution_failed")
     }
 
     private fun completePageSuccess(job: Job, response: JSONObject) {
@@ -628,8 +627,7 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
                 }
                 val x = response.optDouble("x", Double.NaN)
                 val y = response.optDouble("y", Double.NaN)
-                val devicePixelRatio = response.optDouble("devicePixelRatio", Double.NaN)
-                if (!dispatchWebViewTap(session.webView, x, y, devicePixelRatio)) {
+                if (!dispatchWebViewTap(session, x, y)) {
                     completeError(job, "unsupported")
                     return@evaluateJavascript
                 }
@@ -646,7 +644,6 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
                 response.remove("y")
                 response.remove("width")
                 response.remove("height")
-                response.remove("devicePixelRatio")
             }
             completePageSuccess(job, response)
         }
@@ -843,25 +840,22 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
     private fun interactionTargetScript(request: AndroidBrowserSessionRequest): String {
         val selector = JSONObject.quote(request.selector)
         return """
-            (() => { try { const e=document.querySelector($selector); if(!e) return JSON.stringify({accepted:false,action:'${request.action}'}); const r=e.getBoundingClientRect(); if(!Number.isFinite(r.x)||!Number.isFinite(r.y)||r.width<=0||r.height<=0) return JSON.stringify({accepted:false,action:'${request.action}'}); return JSON.stringify({accepted:true,action:'${request.action}',x:r.x+r.width/2,y:r.y+r.height/2,width:r.width,height:r.height,devicePixelRatio:window.devicePixelRatio||1}); } catch (_) { return JSON.stringify({accepted:false,action:'${request.action}'}); } })()
+            (() => { try { const e=document.querySelector($selector); if(!e) return JSON.stringify({accepted:false,action:'${request.action}'}); const r=e.getBoundingClientRect(); if(!Number.isFinite(r.x)||!Number.isFinite(r.y)||r.width<=0||r.height<=0) return JSON.stringify({accepted:false,action:'${request.action}'}); return JSON.stringify({accepted:true,action:'${request.action}',x:r.x+r.width/2,y:r.y+r.height/2,width:r.width,height:r.height}); } catch (_) { return JSON.stringify({accepted:false,action:'${request.action}'}); } })()
         """.trimIndent()
     }
 
-    private fun dispatchWebViewTap(
-        webView: WebView,
-        cssX: Double,
-        cssY: Double,
-        devicePixelRatio: Double,
-    ): Boolean {
-        if (!cssX.isFinite() || !cssY.isFinite() || !devicePixelRatio.isFinite() ||
-            devicePixelRatio <= 0.0 || devicePixelRatio > 8.0 ||
-            !webView.isAttachedToWindow
-        ) return false
-        val x = (cssX * devicePixelRatio).toFloat()
-        val y = (cssY * devicePixelRatio).toFloat()
-        if (!x.isFinite() || !y.isFinite() || x < 0f || y < 0f ||
-            x >= webView.width || y >= webView.height
-        ) return false
+    private fun dispatchWebViewTap(session: Session, cssX: Double, cssY: Double): Boolean {
+        val webView = session.webView
+        val visible = Rect()
+        if (!isPageVisible(session) || !webView.getLocalVisibleRect(visible)) return false
+        // getLocalVisibleRect uses scrolled content coordinates, MotionEvent
+        // and the source API both target the viewport.
+        visible.offset(-webView.scrollX, -webView.scrollY)
+        if (!visible.intersect(0, 0, webView.width, webView.height)) return false
+        val (x, y) = androidWebViewTapPoint(
+            cssX, cssY, session.viewportScale ?: webView.resources.displayMetrics.density,
+            visible.left, visible.top, visible.right, visible.bottom,
+        ) ?: return false
         val now = android.os.SystemClock.uptimeMillis()
         val down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0)
         val up = MotionEvent.obtain(now, now + 16L, MotionEvent.ACTION_UP, x, y, 0)

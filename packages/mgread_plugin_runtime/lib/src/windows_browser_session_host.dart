@@ -59,6 +59,14 @@ abstract interface class WindowsBrowserPlatform {
     required double y,
     required double devicePixelRatio,
   });
+
+  /// One browser action, including its release, stays on the WebView2 STA.
+  Future<void> dispatchHiddenInput(
+    String sessionId, {
+    required String method,
+    required String paramsJson,
+    String? releaseParamsJson,
+  });
   Future<String> callDevToolsProtocolMethod(
     String sessionId, {
     required String method,
@@ -123,6 +131,19 @@ final class MethodChannelWindowsBrowserPlatform
     'x': x,
     'y': y,
     'devicePixelRatio': devicePixelRatio,
+  });
+
+  @override
+  Future<void> dispatchHiddenInput(
+    String sessionId, {
+    required String method,
+    required String paramsJson,
+    String? releaseParamsJson,
+  }) => _channel.invokeMethod<void>('dispatchHiddenInput', <String, Object?>{
+    'sessionId': sessionId,
+    'method': method,
+    'paramsJson': paramsJson,
+    if (releaseParamsJson != null) 'releaseParamsJson': releaseParamsJson,
   });
 
   @override
@@ -290,7 +311,7 @@ final class WindowsBrowserSessionHost implements RuntimeBrowserSessionHost {
       jobId,
       deadlineUnixMs < operationDeadline ? deadlineUnixMs : operationDeadline,
       request,
-      raw['background'] == true,
+      raw['background'] == true || page?.headless == true,
     );
     _check(job);
     _jobs[jobId] = job;
@@ -1036,6 +1057,8 @@ final class _WindowsBrowserSession {
   // bounded by the original deadline, never extended by another operation.
   String? reservation;
   int reservedUntil = 0;
+  // Revoked on presentation changes, even if the user hides the window again.
+  bool headless = false;
 }
 
 final class _WindowsCreation {

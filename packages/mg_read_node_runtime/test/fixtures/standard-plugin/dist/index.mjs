@@ -98,6 +98,14 @@ export async function discover(_request) {
 }
 
 export async function search(request) {
+  if (request.query === "headless-input") {
+    await context.webview.withPage({ input: "headless" }, async page => {
+      await page.click({ x: 35, y: 25 });
+      await page.inputText("测试输入");
+      await page.key({ key: "Enter" });
+    });
+    return { items: [contentSummary(request.query)], nextCursor: null, totalCount: 1 };
+  }
   if (request.query.startsWith("leased-")) {
     if ("browserTicket" in request || "browserPriority" in request) throw new Error("private scheduling metadata");
     const name = await context.webview.withPage({ timeoutMs: 5000 }, async page => {

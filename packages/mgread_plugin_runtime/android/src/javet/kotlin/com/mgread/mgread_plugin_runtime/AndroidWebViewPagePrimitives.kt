@@ -162,6 +162,32 @@ private fun androidQuoteJavaScriptString(value: String): String = buildString(va
     append('"')
 }
 
+/** A click can give the target focus. Text and keys require existing focus. */
+internal fun androidPageInputAllowed(operation: String, visible: Boolean, focused: Boolean): Boolean =
+    visible && when (operation) {
+        "page.click" -> true
+        "page.input", "page.key" -> focused
+        else -> false
+    }
+
+/** Reject out-of-bounds coordinates instead of snapping them to a different
+ * control. Recheck after Float conversion, the precision used by MotionEvent. */
+internal fun androidWebViewTapPoint(
+    cssX: Double,
+    cssY: Double,
+    scale: Float,
+    left: Int,
+    top: Int,
+    right: Int,
+    bottom: Int,
+): Pair<Float, Float>? {
+    if (!scale.isFinite() || scale <= 0f || !cssX.isFinite() || !cssY.isFinite() || cssX < 0 || cssY < 0) return null
+    val x = cssX * scale
+    val y = cssY * scale
+    if (x < left || y < top || x >= right || y >= bottom || x.toFloat() >= right || y.toFloat() >= bottom) return null
+    return x.toFloat() to y.toFloat()
+}
+
 internal fun androidDispatchNativeKey(webView: WebView, value: JSONObject): Boolean {
     val code = androidKeyCode(value.getString("key")) ?: return false
     var meta = 0

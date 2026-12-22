@@ -484,6 +484,161 @@ void main() {
       isA<WindowsBrowserSessionException>().having((e) => e.code, 'code', code),
     );
 
+    const hidden = {
+      'input': 'headless',
+      'reservation': '65366aab-5e63-4116-b478-9b4be61a266f',
+    };
+    const openHidden = {...hidden, 'visible': false};
+    const clickHidden = {...hidden, 'x': 45.5, 'y': 12};
+    const typeHidden = {...hidden, 'text': '中文 👋 "test"'};
+
+    test(
+      'hidden input uses browser coordinates and atomic press/release pairs',
+      () async {
+        expect(await page('open', openHidden), {'input': 'headless'});
+        await page('click', clickHidden);
+        await page('input', typeHidden);
+        await page('key', {
+          ...hidden,
+          'key': 'Enter',
+          'modifiers': ['control', 'shift'],
+        });
+        await page('key', {
+          ...hidden,
+          'key': 'ArrowUp',
+          'modifiers': <String>[],
+        });
+        expect(platform.cdpCalls, ['Page.getLayoutMetrics:{}']);
+        final calls = platform.hiddenInputs;
+        expect(calls.map((e) => e.method), [
+          'Input.dispatchMouseEvent',
+          'Input.insertText',
+          'Input.dispatchKeyEvent',
+          'Input.dispatchKeyEvent',
+        ]);
+        expect(calls.first.press, {
+          'type': 'mousePressed',
+          'x': 45.5,
+          'y': 12,
+          'button': 'left',
+          'buttons': 1,
+          'clickCount': 1,
+        });
+        expect(calls.first.release, {
+          ...calls.first.press,
+          'type': 'mouseReleased',
+          'buttons': 0,
+        });
+        expect(calls[1].press, {'text': typeHidden['text']});
+        expect(calls[1].release, isNull);
+        expect(calls[2].press, {
+          'type': 'keyDown',
+          'key': 'Enter',
+          'code': 'Enter',
+          'windowsVirtualKeyCode': 13,
+          'modifiers': 10,
+          'text': '\r',
+        });
+        expect(calls[2].release?['type'], 'keyUp');
+        expect(calls[2].release?.containsKey('text'), false);
+        expect(calls.last.press['type'], 'rawKeyDown');
+        expect(calls.last.press['windowsVirtualKeyCode'], 38);
+        expect(platform.showCalls + platform.hideCalls, 0);
+        expect(platform.dispatchMouseInputCalls, 0);
+        expect(platform.scriptCalls, 0);
+      },
+    );
+
+    test(
+      'headless permission must be requested explicitly and expires on release',
+      () async {
+        await expectLater(
+          page('open', {'input': 'headless', 'visible': false}),
+          fails('plugin_execution_failed'),
+        );
+        await expectLater(
+          page('open', {...openHidden, 'visible': true}),
+          fails('plugin_execution_failed'),
+        );
+        expect(platform.createCalls, 0);
+        await page('open', {
+          'visible': false,
+          'reservation': hidden['reservation'],
+        });
+        await expectLater(page('input', typeHidden), fails('cancelled'));
+        await page('open', openHidden);
+        await expectLater(
+          page('input', {
+            ...typeHidden,
+            'reservation': 'c53ed463-f842-4e45-94c7-d231510d1670',
+          }),
+          fails('cancelled'),
+        );
+        await expectLater(
+          page('input', {'text': 'legacy'}),
+          fails('interaction_required'),
+        );
+        await expectLater(
+          page('click', {...clickHidden, 'x': 800}),
+          fails('plugin_execution_failed'),
+        );
+        await expectLater(
+          page('click', {...clickHidden, 'y': 600}),
+          fails('plugin_execution_failed'),
+        );
+        await page('release', {'reservation': hidden['reservation']});
+        await expectLater(page('input', typeHidden), fails('cancelled'));
+        expect(platform.hiddenInputs, isEmpty);
+      },
+    );
+
+    test(
+      'presenting a page interrupts pending input and hiding cannot revive it',
+      () async {
+        await page('open', openHidden);
+        final gate = platform.holdCdp = Completer<void>();
+        final pending = expectLater(
+          page('click', clickHidden),
+          fails('interaction_required'),
+        );
+        await platform.firstCdp.future;
+        await send(_page('debug', {'action': 'enter'}));
+        await pending;
+        await expectLater(
+          page('open', openHidden),
+          fails('interaction_required'),
+        );
+        await send(_page('debug', {'action': 'exit'}));
+        gate.complete();
+        await expectLater(page('input', typeHidden), fails('cancelled'));
+        expect(platform.hiddenInputs, isEmpty);
+        await page('open', {'visible': true});
+        await expectLater(
+          page('open', openHidden),
+          fails('interaction_required'),
+        );
+        expect(platform.visibleSession, isNotNull);
+      },
+    );
+
+    test('late viewport reply cannot click in the next reservation', () async {
+      await page('open', openHidden);
+      final gate = platform.holdCdp = Completer<void>();
+      final pending = expectLater(
+        send(_page('page.click', clickHidden), jobId: 'old'),
+        fails('cancelled'),
+      );
+      await platform.firstCdp.future;
+      await host.cancel('old');
+      await pending;
+      const next = '40b808ef-27ef-4cfe-a20f-f745b9af61f0';
+      await page('open', {...openHidden, 'reservation': next});
+      await page('release', {'reservation': hidden['reservation']});
+      gate.complete();
+      await page('input', {...typeHidden, 'reservation': next});
+      expect(platform.hiddenInputs.single.method, 'Input.insertText');
+    });
+
     test(
       'only open creates pages and reusing hidden actually hides the previous window',
       () async {
@@ -935,6 +1090,8 @@ final class _FakeBrowserPlatform implements WindowsBrowserPlatform {
   int disposeCalls = 0;
   int showCalls = 0;
   int dispatchMouseInputCalls = 0;
+  int scriptCalls = 0;
+  final hiddenInputs = <({String method, Map press, Map? release})>[];
   final List<String> cdpCalls = <String>[];
   int hideCalls = 0;
   final List<String> insertedTexts = <String>[];
@@ -981,7 +1138,27 @@ final class _FakeBrowserPlatform implements WindowsBrowserPlatform {
     required double y,
     required double devicePixelRatio,
   }) async {
+    if (hideDuringClick) {
+      visibleSession = null;
+      throw PlatformException(code: 'interaction_required');
+    }
     dispatchMouseInputCalls += 1;
+  }
+
+  @override
+  Future<void> dispatchHiddenInput(
+    String sessionId, {
+    required String method,
+    required String paramsJson,
+    String? releaseParamsJson,
+  }) async {
+    hiddenInputs.add((
+      method: method,
+      press: jsonDecode(paramsJson) as Map,
+      release: releaseParamsJson == null
+          ? null
+          : jsonDecode(releaseParamsJson) as Map,
+    ));
   }
 
   @override
@@ -993,6 +1170,11 @@ final class _FakeBrowserPlatform implements WindowsBrowserPlatform {
     cdpCalls.add('$method:$paramsJson');
     if (!firstCdp.isCompleted) firstCdp.complete();
     await holdCdp?.future;
+    if (method == 'Page.getLayoutMetrics') {
+      return jsonEncode({
+        'cssVisualViewport': {'clientWidth': 800, 'clientHeight': 600},
+      });
+    }
     return jsonEncode(<String, Object?>{'protocol': 'accepted'});
   }
 
@@ -1010,6 +1192,7 @@ final class _FakeBrowserPlatform implements WindowsBrowserPlatform {
 
   @override
   Future<String> executeScript(String sessionId, String script) async {
+    scriptCalls++;
     if (script == 'document.readyState') return jsonEncode('complete');
     if (script.startsWith('window.__mgreadNavigationNonce=')) {
       nonce = jsonDecode(script.split(';').first.split('=').last) as String;
@@ -1028,10 +1211,6 @@ final class _FakeBrowserPlatform implements WindowsBrowserPlatform {
     }
     if (script == 'location.href')
       return jsonEncode('https://example.com/page');
-    if (script == 'window.devicePixelRatio||1') {
-      if (hideDuringClick) visibleSession = null;
-      return jsonEncode(1);
-    }
     if (script.contains('const html=document.documentElement')) {
       return jsonEncode(jsonEncode({'html': htmlBody}));
     }

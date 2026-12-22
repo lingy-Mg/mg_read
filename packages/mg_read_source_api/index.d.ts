@@ -41,6 +41,14 @@ export interface PluginWebViewOpenOptions extends PluginWebViewCallOptions {
   readonly visible?: boolean;
 }
 
+/** Explicit opt-in for a hidden, exclusive browser input task (Windows WebView2).
+ * Cannot be combined with visible:true, show() or hide(). Unsupported hosts
+ * reject before running the callback. Omit for the usual visible-only input.
+ */
+export interface PluginWebViewTaskOptions extends PluginWebViewOpenOptions {
+  readonly input?: "headless";
+}
+
 export type PluginWebViewKey =
   | "Enter" | "Tab" | "Escape"
   | "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight"
@@ -79,7 +87,9 @@ export interface PluginWebViewPage {
   getHtml(options?: PluginWebViewCallOptions): Promise<string>;
   /** Browser-session response bodies are bounded to 10 MiB of UTF-8. */
   fetch(request: PluginWebViewFetchRequest): Promise<PluginWebViewFetchResponse>;
+  /** Browser input at CSS viewport coordinates, without DOM event synthesis. */
   click(request: { readonly x: number; readonly y: number; readonly timeoutMs?: number }): Promise<void>;
+  /** Commit text to the currently focused editor. Does not select a field or submit. */
   inputText(text: string, options?: PluginWebViewCallOptions): Promise<void>;
   key(request: {
     readonly key: PluginWebViewKey;
@@ -103,7 +113,7 @@ export interface PluginWebViewApi {
   open(options?: PluginWebViewOpenOptions): Promise<PluginWebViewPage>;
   /** Exclusive from open through callback completion. Do not nest or retain the scoped page. */
   withPage<T>(action: (page: PluginWebViewPage) => T | PromiseLike<T>): Promise<T>;
-  withPage<T>(options: PluginWebViewOpenOptions, action: (page: PluginWebViewPage) => T | PromiseLike<T>): Promise<T>;
+  withPage<T>(options: PluginWebViewTaskOptions, action: (page: PluginWebViewPage) => T | PromiseLike<T>): Promise<T>;
 }
 
 export interface PluginBrowserHttpSession {

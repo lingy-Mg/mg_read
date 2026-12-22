@@ -21,6 +21,7 @@ void main() {
       final started = Completer<void>();
       final release = Completer<void>();
       final navigations = <String>[];
+      final inputs = <String>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
             final arguments =
@@ -41,6 +42,18 @@ void main() {
               case 'isVisible':
                 return false;
               case 'updateStatus':
+                return null;
+              case 'callDevToolsProtocolMethod':
+                expect(arguments['method'], 'Page.getLayoutMetrics');
+                return jsonEncode({
+                  'cssVisualViewport': {
+                    'clientWidth': 800,
+                    'clientHeight': 600,
+                  },
+                });
+              case 'dispatchHiddenInput':
+                expect(arguments['sessionId'], 'native-fixture');
+                inputs.add(arguments['method']! as String);
                 return null;
               case 'executeScript':
                 final script = arguments['script']! as String;
@@ -171,6 +184,13 @@ void main() {
         '/leased-first',
         '/leased-selected',
         '/leased-download',
+      ]);
+      expect(createCalls, 1);
+      expect(await read('headless-input'), '标准插件：headless-input');
+      expect(inputs, [
+        'Input.dispatchMouseEvent',
+        'Input.insertText',
+        'Input.dispatchKeyEvent',
       ]);
       expect(createCalls, 1);
       await runtime.debugDispose();

@@ -13,6 +13,7 @@ extension on WindowsBrowserSessionHost {
     final existing = _sessions[pluginId];
     if (operation == 'page.release') {
       if (existing != null && existing.reservation == request.reservation) {
+        existing.headless = false;
         existing.reservation = null;
       }
       return {};
@@ -33,6 +34,7 @@ extension on WindowsBrowserSessionHost {
     if (debug && request.action == 'exit') {
       _debugPinnedPlugins.remove(pluginId);
       if (existing != null) {
+        existing.headless = false;
         existing.visibilityRevision++;
         await _platform.hide(existing.sessionId);
       }
@@ -46,9 +48,27 @@ extension on WindowsBrowserSessionHost {
     final control =
         opening || operation == 'page.show' || operation == 'page.hide';
     _bind(job, session, exclusive: !control);
+    final previousRevision = session.visibilityRevision;
     await _guardBackground(job, session);
     _check(job);
+    if (request.headless) {
+      // A hidden task never hides or takes over an existing foreground window.
+      if (previousRevision != session.visibilityRevision ||
+          _debugPinnedPlugins.contains(pluginId)) {
+        throw const WindowsBrowserSessionException('interaction_required');
+      }
+      if (opening) {
+        session.visibilityRevision++;
+        session.pageOpened = true;
+        session.reservation = request.reservation;
+        session.reservedUntil = job.deadlineUnixMs;
+        session.headless = true;
+        return {'input': 'headless'};
+      }
+      _checkHiddenOwner(job, session, request);
+    }
     if (control) {
+      session.headless = false;
       final revision = ++session.visibilityRevision;
       final pinned = _debugPinnedPlugins.contains(pluginId);
       if (request.visible ||
@@ -95,6 +115,14 @@ extension on WindowsBrowserSessionHost {
       '${request.pluginName}正在进行探测 - ${_pageOperationLabel(operation)}',
     );
     _check(job);
+    if (request.headless) {
+      _checkHiddenOwner(job, session, request);
+      if (operation == 'page.click' ||
+          operation == 'page.input' ||
+          operation == 'page.key') {
+        return _hiddenInput(job, session, request);
+      }
+    }
     switch (operation) {
       case 'page.navigate':
         await _navigate(job, session, request.url!);
@@ -137,23 +165,12 @@ extension on WindowsBrowserSessionHost {
       case 'page.click':
         await _requireVisible(job, session);
         _check(job);
-        final ratio = jsonDecode(
-          await _platform.executeScript(
-            session.sessionId,
-            'window.devicePixelRatio||1',
-          ),
-        );
-        if (ratio is! num || !ratio.isFinite || ratio <= 0) {
-          throw const WindowsBrowserSessionException('plugin_execution_failed');
-        }
-        _check(job);
-        await _requireVisible(job, session);
-        _check(job);
         await _platform.dispatchMouseInput(
           session.sessionId,
           x: request.x!,
           y: request.y!,
-          devicePixelRatio: ratio.toDouble(),
+          // Native DPI and controller zoom are authoritative, not page script.
+          devicePixelRatio: 0,
         );
         return <String, Object?>{};
       case 'page.input':
@@ -198,6 +215,98 @@ extension on WindowsBrowserSessionHost {
         return <String, Object?>{'url': url is String ? url : ''};
     }
     throw const WindowsBrowserSessionException('unsupported');
+  }
+
+  void _checkHiddenOwner(
+    _WindowsBrowserJob job,
+    _WindowsBrowserSession session,
+    _WindowsPageRequest request,
+  ) {
+    _check(job);
+    if (!session.headless ||
+        session.reservation != request.reservation ||
+        session.activeJobId != job.id) {
+      throw const WindowsBrowserSessionException('cancelled');
+    }
+    if (_clock().millisecondsSinceEpoch >= session.reservedUntil) {
+      throw const WindowsBrowserSessionException('timeout');
+    }
+  }
+
+  Future<Map<String, Object?>> _hiddenInput(
+    _WindowsBrowserJob job,
+    _WindowsBrowserSession session,
+    _WindowsPageRequest request,
+  ) async {
+    final String method;
+    final Map<String, Object?> press;
+    Map<String, Object?>? release;
+    switch (request.operation) {
+      case 'page.click':
+        final raw = await _platform.callDevToolsProtocolMethod(
+          session.sessionId,
+          method: 'Page.getLayoutMetrics',
+          paramsJson: '{}',
+        );
+        _checkHiddenOwner(job, session, request);
+        final metrics = jsonDecode(raw);
+        final viewport = metrics is Map ? metrics['cssVisualViewport'] : null;
+        if (viewport is! Map)
+          throw const WindowsBrowserSessionException('unsupported');
+        final width = viewport['clientWidth'];
+        final height = viewport['clientHeight'];
+        if (width is! num ||
+            height is! num ||
+            !width.isFinite ||
+            !height.isFinite ||
+            request.x! >= width ||
+            request.y! >= height)
+          _invalid();
+        method = 'Input.dispatchMouseEvent';
+        final point = {
+          'x': request.x,
+          'y': request.y,
+          'button': 'left',
+          'clickCount': 1,
+        };
+        press = {'type': 'mousePressed', ...point, 'buttons': 1};
+        release = {'type': 'mouseReleased', ...point, 'buttons': 0};
+      case 'page.input':
+        method = 'Input.insertText';
+        press = {'text': request.text!};
+      case 'page.key':
+        method = 'Input.dispatchKeyEvent';
+        final key = request.key!;
+        final modifiers = request.modifiers;
+        final event = {
+          'key': key,
+          'code': key,
+          'windowsVirtualKeyCode': _virtualKeys[key]!,
+          'modifiers':
+              (modifiers.contains('alt') ? 1 : 0) |
+              (modifiers.contains('control') ? 2 : 0) |
+              (modifiers.contains('shift') ? 8 : 0),
+        };
+        press = {
+          'type': key == 'Enter' ? 'keyDown' : 'rawKeyDown',
+          ...event,
+          if (key == 'Enter') 'text': '\r',
+        };
+        release = {'type': 'keyUp', ...event};
+      default:
+        _invalid();
+    }
+    // The native side checks the target HWND again and always pairs down/up.
+    // No async gap in Dart between validating ownership and queuing the action.
+    _checkHiddenOwner(job, session, request);
+    await _platform.dispatchHiddenInput(
+      session.sessionId,
+      method: method,
+      paramsJson: jsonEncode(press),
+      releaseParamsJson: release == null ? null : jsonEncode(release),
+    );
+    _checkHiddenOwner(job, session, request);
+    return {};
   }
 
   Future<void> _requireVisible(
@@ -373,10 +482,27 @@ function(key,value){
 }
 """;
 
+const _virtualKeys = <String, int>{
+  'Enter': 13,
+  'Tab': 9,
+  'Escape': 27,
+  'ArrowUp': 38,
+  'ArrowDown': 40,
+  'ArrowLeft': 37,
+  'ArrowRight': 39,
+  'PageUp': 33,
+  'PageDown': 34,
+  'Home': 36,
+  'End': 35,
+  'Backspace': 8,
+  'Delete': 46,
+};
+
 final class _WindowsPageRequest {
   const _WindowsPageRequest({
     this.action,
     this.reservation,
+    required this.headless,
     required this.body,
     required this.cdpMethod,
     required this.cdpParams,
@@ -400,6 +526,7 @@ final class _WindowsPageRequest {
 
   final String? action;
   final String? reservation;
+  final bool headless;
   final String? body;
   final String? cdpMethod;
   final Map<String, Object?> cdpParams;
@@ -467,11 +594,29 @@ final class _WindowsPageRequest {
     double? y;
     var modifiers = <String>[];
     String? action;
+    final headless = value['input'] == 'headless';
+    if (value.containsKey('input') &&
+        (!headless ||
+            const {
+              'debug',
+              'page.show',
+              'page.hide',
+              'page.close',
+              'page.release',
+            }.contains(operation))) {
+      _invalid();
+    }
     final reservation =
-        operation == 'page.release' ||
+        headless ||
+            operation == 'page.release' ||
             (operation == 'page.open' && value['reservation'] != null)
         ? _required(value, 'reservation', 64)
         : null;
+    if (headless &&
+        !RegExp(
+          r'^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$',
+        ).hasMatch(reservation!))
+      _invalid();
     if (operation == 'debug') {
       action = _required(value, 'action', 8);
       if (!const {'show', 'enter', 'exit'}.contains(action)) _invalid();
@@ -479,6 +624,7 @@ final class _WindowsPageRequest {
     if (operation == 'page.open') {
       if (value['visible'] is! bool) _invalid();
       visible = value['visible']! as bool;
+      if (visible && headless) _invalid();
     } else if (operation == 'page.navigate' || operation == 'page.fetch') {
       url = _httpUrl(_required(value, 'url', 4096));
     }
@@ -524,22 +670,7 @@ final class _WindowsPageRequest {
     }
     if (operation == 'page.key') {
       key = _required(value, 'key', 16);
-      const keys = <String>{
-        'Enter',
-        'Tab',
-        'Escape',
-        'ArrowUp',
-        'ArrowDown',
-        'ArrowLeft',
-        'ArrowRight',
-        'PageUp',
-        'PageDown',
-        'Home',
-        'End',
-        'Backspace',
-        'Delete',
-      };
-      if (!keys.contains(key)) _invalid();
+      if (!_virtualKeys.containsKey(key)) _invalid();
       final rawModifiers = value['modifiers'];
       if (rawModifiers is! List<Object?>) _invalid();
       modifiers = <String>[
@@ -555,6 +686,7 @@ final class _WindowsPageRequest {
     return _WindowsPageRequest(
       action: action,
       reservation: reservation,
+      headless: headless,
       body: body,
       cdpMethod: cdpMethod,
       cdpParams: cdpParams,

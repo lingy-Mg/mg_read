@@ -16,7 +16,8 @@ void Check(bool success, const char* detail) {
   }
 }
 
-Value Call(BrowserThread& browser, const char* method, Map args) {
+Value Call(BrowserThread& browser, const char* method, Map args,
+           const char* expected_error = nullptr) {
   const auto caller = GetCurrentThreadId();
   bool done = false;
   Value output;
@@ -26,11 +27,15 @@ Value Call(BrowserThread& browser, const char* method, Map args) {
           [&](const Value* value) {
             Check(caller == GetCurrentThreadId(), "Reply on the wrong thread");
             Check(!done, "Duplicate reply");
+            Check(!expected_error, "Expected a method error");
             if (value) output = *value;
             done = true;
           },
-          [](const std::string& code, const std::string&, const Value*) {
-            Check(false, code.c_str());
+          [&](const std::string& code, const std::string&, const Value*) {
+            Check(caller == GetCurrentThreadId(), "Error on the wrong thread");
+            Check(!done, "Duplicate error");
+            Check(expected_error && code == expected_error, code.c_str());
+            done = true;
           },
           [] { Check(false, "Unknown method"); }));
   Check(!done, "Synchronous browser call");
@@ -46,6 +51,107 @@ Value Call(BrowserThread& browser, const char* method, Map args) {
     }
   }
   return output;
+}
+
+Value Script(BrowserThread& browser, const std::string& session,
+             const char* script) {
+  return Call(browser, "executeScript", {{Value("sessionId"), Value(session)},
+                                         {Value("script"), Value(script)}});
+}
+
+void CheckHiddenInput(BrowserThread& browser,
+                      const std::vector<std::string>& sessions) {
+  // about:blank in isolated profiles. No focus(), event synthesis or external
+  // resources. Only real WebView2 input may change the value and event log.
+  for (const auto& id : sessions) {
+    Check(Script(browser, id, R"JS(
+      document.body.innerHTML =
+        '<input id="field" style="position:fixed;left:0;top:0;width:280px;height:60px">';
+      window.observed = [];
+      for (const name of ['mousedown','mouseup','click','input','keydown','keyup']) {
+        document.addEventListener(name, e => observed.push(
+          [name, e.key || '', e.isTrusted, e.target.id]));
+      }
+      document.getElementById('field').getBoundingClientRect().width > 100
+    )JS") == Value("true"), "Input fixture failed");
+  }
+  const auto& id = sessions.front();
+  const Map session{{Value("sessionId"), Value(id)}};
+  const auto input = [&](const char* method, const char* params,
+                         const char* up = nullptr, const char* error = nullptr) {
+    Check(Call(browser, "isVisible", session) == Value(false), "Visible input");
+    Map args = session;
+    args.emplace(Value("method"), Value(method));
+    args.emplace(Value("paramsJson"), Value(params));
+    if (up) args.emplace(Value("releaseParamsJson"), Value(up));
+    const auto reply = Call(browser, "dispatchHiddenInput", std::move(args), error);
+    Check(reply == Value(), "Unexpected input reply");
+    Check(Call(browser, "isVisible", session) == Value(false), "Window revealed");
+    DWORD foreground = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &foreground);
+    Check(foreground != GetCurrentProcessId(), "Browser stole foreground focus");
+  };
+  const char* down = R"({"type":"mousePressed","x":40,"y":25,"button":"left","buttons":1,"clickCount":1})";
+  const char* up = R"({"type":"mouseReleased","x":40,"y":25,"button":"left","buttons":0,"clickCount":1})";
+  input("Runtime.evaluate", R"({"expression":"1"})", nullptr, "plugin_execution_failed");
+  input("Input.dispatchMouseEvent", down, nullptr, "plugin_execution_failed");
+  input("Input.dispatchMouseEvent", down, down, "plugin_execution_failed");
+  Call(browser, "dispatchMouseInput", session, "interaction_required");
+  input("Input.dispatchMouseEvent", down, up);
+  Check(Script(browser, id, "document.activeElement.id") == Value("\"field\""),
+        "Hidden click did not focus the field");
+  input("Input.insertText", R"({"text":"中文"})");
+  Check(Script(browser, id, "field.value === '中文'") == Value("true"),
+        "Chinese text insertion failed");
+  input("Input.dispatchKeyEvent",
+        R"({"type":"keyDown","key":"Enter","code":"Enter","windowsVirtualKeyCode":13,"text":"\r"})",
+        R"({"type":"keyUp","key":"Enter","code":"Enter","windowsVirtualKeyCode":13})");
+  input("Input.dispatchKeyEvent",
+        R"({"type":"rawKeyDown","key":"Backspace","code":"Backspace","windowsVirtualKeyCode":8})",
+        R"({"type":"keyUp","key":"Backspace","code":"Backspace","windowsVirtualKeyCode":8})");
+  const auto log = Script(browser, id, "observed");
+  if (auto raw = std::get_if<std::string>(&log)) std::cout << *raw << std::endl;
+  Check(Script(browser, id, R"JS(
+    field.value === '中' &&
+    observed.every(e => e[2] && e[3] === 'field') &&
+    observed.map(e => e[0]+e[1]).join(',') ===
+      'mousedown,mouseup,click,input,keydownEnter,keyupEnter,keydownBackspace,input,keyupBackspace'
+  )JS") == Value("true"), "Wrong event order, trust, target or key behavior");
+
+  // Stop may win the race with WebView2's reply. The submitted key must still
+  // be released exactly once, and the next command must not wait for a lock.
+  auto replied = std::make_shared<bool>(false);
+  Map arrow = session;
+  arrow.emplace(Value("method"), Value("Input.dispatchKeyEvent"));
+  arrow.emplace(Value("paramsJson"), Value(
+      R"({"type":"rawKeyDown","key":"ArrowLeft","code":"ArrowLeft","windowsVirtualKeyCode":37,"modifiers":0})"));
+  arrow.emplace(Value("releaseParamsJson"), Value(
+      R"({"type":"keyUp","key":"ArrowLeft","code":"ArrowLeft","windowsVirtualKeyCode":37,"modifiers":0})"));
+  browser.Submit(
+      flutter::MethodCall<Value>("dispatchHiddenInput",
+                                 std::make_unique<Value>(std::move(arrow))),
+      std::make_unique<flutter::MethodResultFunctions<Value>>(
+          [replied](const Value*) {
+            Check(!*replied, "Duplicate key reply");
+            *replied = true;
+          },
+          [replied](const std::string& code, const std::string&, const Value*) {
+            Check(!*replied && code == "cancelled", "Wrong key cancellation");
+            *replied = true;
+          },
+          [] { Check(false, "Unknown input method"); }));
+  Call(browser, "stop", session);
+  input("Input.insertText", R"({"text":"文"})");
+  Check(*replied, "Stop left a pending key reply");
+  Check(Script(browser, id, R"JS(
+    field.value === '文中' && observed.slice(9).every(e => e[2]) &&
+    observed.slice(9).map(e => e[0]+e[1]).join(',') ===
+      'keydownArrowLeft,keyupArrowLeft,input'
+  )JS") == Value("true"), "Stop dropped a key event or blocked later input");
+  for (size_t i = 1; i < sessions.size(); ++i) {
+    Check(Script(browser, sessions[i], "field.value === '' && !observed.length")
+              == Value("true"), "Cross-source input");
+  }
 }
 }  // namespace
 
@@ -68,6 +174,7 @@ int main(int argc, char** argv) {
           {Value("script"), Value("window.fixture = " + std::to_string(i))}});
       Check(raw == Value(std::to_string(i)), "Script failed");
     }
+    CheckHiddenInput(browser, sessions);
     for (int i = 0; i < 3; ++i) {
       const auto raw = Call(browser, "executeScript", {
           {Value("sessionId"), Value(sessions[i])},

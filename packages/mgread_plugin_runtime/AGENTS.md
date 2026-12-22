@@ -16,6 +16,8 @@
   平台在 `page.open` 与匹配的 `page.release` 之间保留页面，过期可回收。可见或调试固定的页面拒绝后台操作。
   会话 HTTP 不占页面操作槽，取消 HTTP 不得停止导航或隐藏窗口。
 - Windows 的 WebView2、窗口与 COM 回调由独立 STA 消息循环持有。Flutter 平台线程的 COM 模式可能在播放视频后改变。
+  隐藏输入仅限当前页面任务。Dart 校验占用标识和视口，原生复核窗口状态，并在同一轮 STA 派发按下和释放。
+  Android 隐藏页面未挂载，不接受隐藏输入。两端的常规点击使用原生缩放信息。
   两端通过队列异步传递调用和结果，不能让 STA 同步回调 Flutter 或跨线程建立窗口所有权。
   原生回归用 `cmake --build build/windows/x64 --config Release --target mgread_browser_thread_test` 单独构建。
   将同配置的 `runner/Release` 加入进程 PATH，运行 `plugins/mgread_plugin_runtime/Release/mgread_browser_thread_test.exe`

@@ -53,8 +53,10 @@ async function readDocument(context: MgReadPluginContext, url: string) {
 ## 人工交互
 
 - 新接口不提供 `sessionKey`、原生对象、窗口句柄、内部 job ID 或 wire envelope。
-- 原生 `click/inputText/key` 只作用于可见目标 WebView；隐藏、关闭或不可见时返回
-  `interaction_required` 或 `unsupported`，不得退化为 OS 全局输入。
+- `click/inputText/key` 默认只作用于可见目标 WebView。Windows 需要隐藏输入时显式调用
+  `withPage({ input: 'headless' }, async page => { ... })`，按 CSS 视口坐标点击，向当前焦点输入或发送按键。
+  不支持的平台返回 `unsupported`。禁止和 `visible:true`、`show/hide` 混用，不得退化为 DOM 伪造事件或 OS 全局输入。
+  只有本次回调获得权限。用户接管即失效。需要人工验证时退出回调，通知用户在前台完成。
 - 日志记录 WebView 操作阶段和结果。
 
 ## 最小验证

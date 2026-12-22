@@ -42,6 +42,9 @@ class WindowsBrowserHost {
   void CallDevToolsProtocolMethod(
       const SessionPtr& session, const flutter::EncodableMap& arguments,
       std::shared_ptr<MethodResult> result);
+  void DispatchHiddenInput(const SessionPtr& session,
+                           const flutter::EncodableMap& arguments,
+                           std::shared_ptr<MethodResult> result);
   void DispatchMouseInput(const SessionPtr& session,
                           const flutter::EncodableMap& arguments,
                           std::shared_ptr<MethodResult> result);
