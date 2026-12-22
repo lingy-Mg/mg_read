@@ -41,7 +41,7 @@ export interface PluginWebViewOpenOptions extends PluginWebViewCallOptions {
   readonly visible?: boolean;
 }
 
-/** Explicit opt-in for a hidden, exclusive browser input task (Windows WebView2).
+/** Explicit opt-in for a hidden, exclusive browser input task (Windows and Android).
  * Cannot be combined with visible:true, show() or hide(). Unsupported hosts
  * reject before running the callback. Omit for the usual visible-only input.
  */

@@ -36,9 +36,10 @@
 - 宿主会话 HTTP 可与页面并行，不导航或影响显隐。取消时只断开本次传输。
 - deadline 包含排队与执行；timeout/cancel/navigation/close 都清理结果键，迟到 Promise 不能写入永久表。
 - JSON 明确编码一次并在进入控制面前检查 UTF-8 大小；超限稳定失败或走专用数据面，不能靠 WS 断线限流。
-- 常规输入限制在可见目标 WebView，原生换算 CSS 视口坐标。Windows 的 `input:'headless'` 仅限宿主确认的
-  隐藏页面任务，各步携带同一 reservation，显示、释放或到期后不再接受。宿主检查 CSS 视口，STA 复核窗口
-  隐藏后成对提交按下和释放。Android 未挂载的隐藏页不支持该模式。不得用页面 JS 模拟输入或发送全局按键。
+- 常规输入限制在可见目标 WebView，原生换算 CSS 视口坐标。`input:'headless'` 仅限宿主确认的
+  隐藏页面任务，各步携带同一 reservation，显示、释放或到期后不再接受。Windows 宿主检查 CSS 视口，
+  STA 复核窗口隐藏后成对提交按下和释放。Android 仅在占用期间挂载私有虚拟显示，直接派发
+  MotionEvent、InputConnection 和 KeyEvent，禁止用页面 JS 模拟输入或发送全局按键。
 - 宿主原生阻止新窗口、外部协议、下载、文件选择、权限、对话框和全屏；静音能力必须由真实平台证据证明。
 - Windows 用户关闭窗口只隐藏；脚本 `close` 才销毁。Windows 支持用户主动 F12，来源也可通过公开的
   `page.cdp` 使用 CDP 能力。

@@ -88,15 +88,33 @@ class AndroidBrowserSessionContractTest {
     }
 
     @Test
-    fun headlessOpenAndInputAreUnsupportedEvenWithAnExistingPageOrMatchingReservation() {
+    fun headlessRequiresAHiddenPageEvenIfCallerOmitsBackground() {
         val reservation = "55555555-5555-4555-8555-555555555555"
-        for (operation in listOf("page.open", "page.click", "page.input", "page.key")) {
-            val request = htmlRequest().copy(operation = operation, reservation = reservation)
-            assertNull(request.platformError)
-            assertNull(request.copy(presentation = "visible").platformError)
-            assertEquals("unsupported", request.copy(input = "headless", background = true).platformError)
-            assertEquals("unsupported", request.copy(input = "headless", presentation = "visible").platformError)
+        for (operation in listOf("page.open", "page.click", "page.input", "page.key", "page.evaluate", "page.navigate")) {
+            val request = htmlRequest().copy(operation = operation, reservation = reservation, input = "headless")
+            assertNull(request.admissionError(true, false, false))
+            assertEquals("interaction_required", request.admissionError(true, true, false))
+            assertEquals("interaction_required", request.admissionError(true, false, true))
+            assertEquals("interaction_required", request.copy(presentation = "visible").admissionError(true, false, false))
         }
+    }
+
+    @Test
+    fun onlyTheCurrentExplicitReservationCanUseOffscreenInput() {
+        val work = AndroidBrowserSessionWork()
+        work.reserve("legacy", 50)
+        assertEquals("cancelled", work.hiddenError("legacy", 10))
+        work.reserve("new", 100, hiddenInput = true)
+        assertFalse(work.releaseReservation("legacy"))
+        assertEquals("cancelled", work.hiddenError("legacy", 10))
+        assertEquals("cancelled", work.hiddenError(null, 10))
+        assertNull(work.hiddenError("new", 99))
+        assertEquals("timeout", work.hiddenError("new", 100))
+        assertTrue(work.releaseReservation("new"))
+        assertEquals("cancelled", work.hiddenError("new", 10))
+        work.reserve("other", 100, hiddenInput = true)
+        work.drain()
+        assertEquals("cancelled", work.hiddenError("other", 10))
     }
 
     @Test

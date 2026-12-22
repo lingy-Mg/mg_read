@@ -110,8 +110,8 @@ plugins/sources/                    真实数据源及其他能力参考实现
 - `ctx.webview` 每个数据源只有一个宿主页。多步页面操作使用 `withPage` 独占整个回调，禁止回调重入和跨回调复用句柄。
   兼容入口 `open` 和会导航的 `sessionV1` 共用同源调度。显隐有独立控制通道，关闭会撤销在途和排队任务。
   截止时间包含排队和执行。后台任务不能抢占可见页面。`ctx.browser.session.fetch` 复用宿主会话，不导航或切换显隐。
-- `click/inputText/key` 默认只操作可见的目标 WebView。Windows 可通过 `withPage({input:'headless'}, fn)`
-  显式申请本次隐藏页面的浏览器输入。宿主确认后才运行回调，用户接管即失效。Android 当前拒绝隐藏输入。
+- `click/inputText/key` 默认只操作可见的目标 WebView。Windows 和 Android 可通过 `withPage({input:'headless'}, fn)`
+  显式申请本次隐藏页面的浏览器输入。宿主确认后才运行回调，用户接管即失效。Android 只在回调期间挂载私有虚拟显示。
   输入由目标浏览器或原生控件派发，不使用 DOM 脚本模拟或系统全局输入。
 - `ctx.webview` 提供 Windows WebView2 专用的原始 `page.cdp(method, params)` 通道，Android 返回
   `unsupported`。

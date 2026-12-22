@@ -4,7 +4,8 @@
  * One plugin ID owns at most one resident WebView. When the installed WebView
  * supports multi-profile, that WebView receives an isolated profile; older
  * WebViews use the app's single default WebView profile and emit an explicit
- * fallback warning. Hidden sessions never attach a View; visible requests use
+ * fallback warning. Hidden sessions stay detached unless withPage explicitly
+ * reserves a private display for native input. Visible requests use
  * one global foreground dialog. Pinned sessions keep their WebView until
  * debug exit. Profile HTTP never takes the page slot or moves the dialog.
  * Supporting JavaScript is host-authored; ctx.webview's explicit script body is
@@ -72,6 +73,7 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
         val work: AndroidBrowserSessionWork = AndroidBrowserSessionWork(),
         var pageOpened: Boolean = false,
         var viewportScale: Float? = null,
+        var offscreen: AndroidOffscreenPage? = null,
         var lastUsedAt: Long = System.currentTimeMillis(),
         var statusView: TextView? = null,
         var urlView: TextView? = null,
@@ -105,10 +107,6 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
         }
         val request = runCatching { AndroidBrowserSessionRequest.parse(raw) }.getOrElse {
             completed.complete(id, errorResult("plugin_execution_failed"))
-            return id
-        }
-        request.platformError?.let { code ->
-            completed.complete(id, errorResult(code))
             return id
         }
         Log.i(TAG, "browser_session_start transport=${request.transport} presentation=${request.presentation}")
@@ -172,6 +170,7 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
             jobs.values.toList().forEach { completeError(it, "cancelled") }
             hideForeground()
             sessions.values.forEach { session ->
+                detachOffscreen(session)
                 (session.webView.parent as? ViewGroup)?.removeView(session.webView)
                 session.webView.stopLoading()
                 session.webView.destroy()
@@ -193,7 +192,9 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
             return
         }
         if (request.operation == "page.release") {
-            existing?.work?.releaseReservation(requireNotNull(request.reservation))
+            if (existing != null && existing.work.releaseReservation(requireNotNull(request.reservation))) {
+                detachOffscreen(existing)
+            }
             completePageSuccess(job, JSONObject())
             return
         }
@@ -204,6 +205,7 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
             return
         }
         if (request.operation == "debug" && request.pageParams?.optString("action") == "exit") {
+            existing?.let { detachOffscreen(it) }
             debugPinnedPlugins.remove(id)
             if (foregroundPluginId == id) hideForeground()
             completePageSuccess(job, JSONObject().put("accepted", true).put("action", "exit").put("version", 1))
@@ -217,6 +219,7 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
                 if (showForeground(existing, job)) completePageSuccess(job, JSONObject())
                 else completeError(job, "interaction_required")
             } else {
+                detachOffscreen(existing)
                 if (existing.pluginId !in debugPinnedPlugins && foregroundPluginId == existing.pluginId) hideForeground()
                 completePageSuccess(job, JSONObject())
             }
@@ -378,6 +381,11 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
     private fun beginPage(job: Job, session: Session) {
         val request = job.request
         if (request.operation == "page.open") {
+            detachOffscreen(session)
+            if (request.headless) {
+                openOffscreen(job, session)
+                return
+            }
             val visible = request.presentation == "visible" || request.pluginId in debugPinnedPlugins
             if (visible && !showForeground(session, job)) {
                 completeError(job, "interaction_required")
@@ -388,6 +396,16 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
                 updateStatus(session, "已打开")
                 completePageSuccess(job, JSONObject())
             }
+            return
+        }
+        if (request.headless) {
+            val error = session.work.hiddenError(request.reservation, System.currentTimeMillis())
+            if (error != null || session.offscreen?.ready() != true) {
+                completeError(job, error ?: "cancelled")
+                return
+            }
+        } else if (session.offscreen != null) {
+            completeError(job, "overloaded")
             return
         }
         if (!session.work.acquire(job.id, request)) {
@@ -417,6 +435,47 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
             "page.getUrl" -> completePageSuccess(job, JSONObject().put("url", session.webView.url.orEmpty()))
             else -> completeError(job, "unsupported")
         }
+    }
+
+    private fun openOffscreen(job: Job, session: Session) {
+        if (!session.work.acquire(job.id, job.request)) {
+            completeError(job, "overloaded")
+            return
+        }
+        val id = requireNotNull(job.request.reservation)
+        val page = AndroidOffscreenPage(id, session.webView, mainHandler) {
+            if (session.offscreen?.reservation == id) detachOffscreen(session, "timeout")
+        }
+        session.offscreen = page
+        session.work.reserve(id, job.deadlineUnixMs, hiddenInput = true)
+        try {
+            page.attach(context, session.contextWrapper, job.deadlineUnixMs)
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "browser_offscreen_attach_failed kind=${error.javaClass.simpleName}")
+            detachOffscreen(session, "unsupported")
+            return
+        }
+        // Window attachment and layout are asynchronous. Never block the UI
+        // thread or report a usable viewport before layout has completed.
+        fun ready() {
+            if (!isCurrent(job, session) || session.offscreen !== page) return
+            if (!page.ready()) {
+                mainHandler.postDelayed({ ready() }, 16)
+                return
+            }
+            session.pageOpened = true
+            completePageSuccess(job, JSONObject().put("input", "headless"))
+        }
+        mainHandler.post { ready() }
+    }
+
+    private fun detachOffscreen(session: Session, reason: String = "cancelled") {
+        val page = session.offscreen ?: return
+        session.offscreen = null
+        session.work.releaseReservation(page.reservation)
+        session.work.page?.let { jobs[it] }?.takeIf { it.request.headless }?.let { completeError(it, reason) }
+        page.close()
+        session.contextWrapper.baseContext = context.applicationContext
     }
 
     private fun beginDebug(job: Job, session: Session) {
@@ -490,18 +549,69 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
         if (!isCurrent(job, session)) return
         val operation = job.request.operation
         val view = session.webView
-        if (!androidPageInputAllowed(operation, isPageVisible(session), view.hasFocus())) {
+        val hidden = job.request.headless
+        val attached = if (hidden) session.offscreen?.ready() == true else isPageVisible(session)
+        if (!androidPageInputAllowed(operation, attached, view.hasFocus())) {
             completeError(job, "interaction_required")
             return
         }
         val value = requireNotNull(job.request.pageParams)
+        if (hidden && operation == "page.input") {
+            commitOffscreenText(job, session, value.getString("text"), System.currentTimeMillis() + 1500)
+            return
+        }
         val accepted = when (operation) {
-            "page.click" -> dispatchWebViewTap(session, value.getDouble("x"), value.getDouble("y"))
+            "page.click" -> dispatchWebViewTap(session, value.getDouble("x"), value.getDouble("y"), hidden)
             "page.input" -> commitNativeText(view, value.getString("text"))
             "page.key" -> androidDispatchNativeKey(view, value)
             else -> false
         }
+        // Do not wait for a visual frame here. Some WebView versions suppress
+        // presentation callbacks on a private display even after a valid tap.
         if (accepted) completePageSuccess(job, JSONObject()) else completeError(job, "plugin_execution_failed")
+    }
+
+    /** A touch is acknowledged before Chromium finishes focusing its editor.
+     * Wait only for an input connection, never replay a submitted text edit.
+     * Chromium can also use a dedicated IME looper. Neither thread waits on
+     * the other while the reservation is held.
+     */
+    private fun commitOffscreenText(job: Job, session: Session, text: String, waitUntil: Long) {
+        if (!isCurrent(job, session)) return
+        val now = System.currentTimeMillis()
+        val error = session.work.hiddenError(job.request.reservation, now)
+        val view = session.webView
+        if (error != null || session.offscreen?.ready() != true || !view.hasFocus()) {
+            completeError(job, error ?: "interaction_required")
+            return
+        }
+        val connection = runCatching { view.onCreateInputConnection(EditorInfo()) }.getOrElse {
+            completeError(job, "plugin_execution_failed")
+            return
+        }
+        if (connection == null) {
+            if (now < waitUntil) {
+                mainHandler.postDelayed({ commitOffscreenText(job, session, text, waitUntil) }, 32)
+            } else {
+                Log.i(TAG, "browser_offscreen_no_editor")
+                completeError(job, "interaction_required")
+            }
+            return
+        }
+        val handler = connection.handler ?: mainHandler
+        val submitted = handler.post {
+            if (job.cancelled.get() || disposed.get() || System.currentTimeMillis() >= job.deadlineUnixMs) return@post
+            val accepted = runCatching { connection.commitText(text, 1) }.getOrElse {
+                Log.w(TAG, "browser_commit_failed kind=${it.javaClass.simpleName}")
+                false
+            }
+            mainHandler.post {
+                if (isCurrent(job, session)) {
+                    if (accepted) completePageSuccess(job, JSONObject()) else completeError(job, "plugin_execution_failed")
+                }
+            }
+        }
+        if (!submitted) completeError(job, "cancelled")
     }
 
     private fun completePageSuccess(job: Job, response: JSONObject) {
@@ -700,7 +810,7 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
         job.cancelled.set(true)
         job.connection?.disconnect()
         release(job, failed = true)
-        Log.i(TAG, "browser_session_complete_error code=$reason")
+        Log.i(TAG, "browser_session_complete_error operation=${job.request.operation} code=$reason")
         completed.complete(job.id, errorResult(reason))
     }
 
@@ -735,6 +845,7 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
     private fun showForeground(session: Session, job: Job): Boolean {
         val currentActivity = activity ?: return false
         if (job.request.background || currentActivity.isFinishing || currentActivity.isDestroyed) return false
+        detachOffscreen(session, "interaction_required")
         // An explicit user takeover wins over an in-flight background DOM
         // task. In particular, no delayed navigation may replace the login.
         session.work.page?.let { jobs[it] }?.let { active ->
@@ -798,6 +909,7 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
 
     private fun closePage(session: Session, reason: String, rendererGone: Boolean = false) {
         if (sessions[session.pluginId] !== session) return
+        detachOffscreen(session, reason)
         if (foregroundPluginId == session.pluginId) hideForeground()
         sessions.remove(session.pluginId)
         debugPinnedPlugins.remove(session.pluginId)
@@ -844,10 +956,13 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
         """.trimIndent()
     }
 
-    private fun dispatchWebViewTap(session: Session, cssX: Double, cssY: Double): Boolean {
+    private fun dispatchWebViewTap(session: Session, cssX: Double, cssY: Double, hidden: Boolean = false): Boolean {
         val webView = session.webView
         val visible = Rect()
-        if (!isPageVisible(session) || !webView.getLocalVisibleRect(visible)) return false
+        if (hidden) {
+            if (session.offscreen?.ready() != true) return false
+        } else if (!isPageVisible(session)) return false
+        if (!webView.getLocalVisibleRect(visible)) return false
         // getLocalVisibleRect uses scrolled content coordinates, MotionEvent
         // and the source API both target the viewport.
         visible.offset(-webView.scrollX, -webView.scrollY)

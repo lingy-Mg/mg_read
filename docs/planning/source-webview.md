@@ -9,7 +9,7 @@
   强刷替换旧请求。宿主尚未提供独立的账号变更代次，同一网关内站点自行切号无法自动识别。
 - `withPage` 覆盖整段页面操作，配套 `waitForSelector` 和不导航的 `browser.session.fetch`。
   仓库内 13 个使用页面的 JS 来源保留旧宿主路径。原始 CDP 公开范围维持原契约。
-- Windows 可在 `withPage({input:'headless'}, fn)` 内调用 `click/inputText/key`。授权与页面占用标识、
+- Windows 和 Android 可在 `withPage({input:'headless'}, fn)` 内调用 `click/inputText/key`。授权与页面占用标识、
   来源和期限绑定，前台接管后立即失效。普通调用保持可见页面限制。详见 [输入示例](../../packages/mg_read_source_api/README.md#点击输入和按键)。
 - Windows 与 Android 宿主保护前台页面，区分临时显示和调试固定，支持退出调试。
   下载遇到 `interaction_required` 暂停，完成站点操作后手动恢复。站点登录及账号切换仍由来源负责。

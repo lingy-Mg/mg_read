@@ -40,9 +40,7 @@ internal data class AndroidBrowserSessionRequest(
     val isControl: Boolean get() = operation == "page.close" || operation == "page.hide" ||
         operation == "page.show" || operation == "page.release" || operation == "debug"
 
-    // A hidden Android WebView is detached and cannot own a native IME.
-    // Reject this capability before checking capacity or touching a resident page.
-    val platformError: String? get() = if (input == "headless") "unsupported" else null
+    val headless: Boolean get() = input == "headless"
 
     fun acceptsDocument(previous: String?, current: String, marked: Boolean): Boolean {
         if (!current.startsWith("https://") && !current.startsWith("http://")) return false
@@ -59,7 +57,7 @@ internal data class AndroidBrowserSessionRequest(
         if (!hasPage && operation.startsWith("page.") && operation != "page.open" && operation != "page.close") {
             return "unsupported"
         }
-        if (background) {
+        if (background || headless) {
             if (presentation == "visible" || operation == "page.show" || operation == "debug") return "interaction_required"
             if (!profileHttp && (foreground || pinned)) return "interaction_required"
         }
@@ -171,7 +169,8 @@ internal data class AndroidBrowserSessionRequest(
             require(timeoutMs in 1L..MAX_TIMEOUT_MILLIS)
             val pluginName = value.requiredString("pluginName", 128)
             val input = if (value.has("input")) {
-                require(operation == "page.open" || operation == "page.click" || operation == "page.input" || operation == "page.key")
+                require(operation != "debug" && operation !in setOf("page.show", "page.hide", "page.close", "page.release"))
+                require(!value.optBoolean("visible"))
                 value.requiredString("input", 8).also { require(it == "headless") }
             } else null
             val reservation = if (input != null || operation == "page.release" || (operation == "page.open" && value.has("reservation"))) {
@@ -238,7 +237,7 @@ internal data class AndroidBrowserSessionRequest(
                 transport = "webview",
                 url = url,
                 pageParams = value,
-                background = background,
+                background = background || input == "headless",
                 reservation = reservation,
                 input = input,
             )
@@ -271,16 +270,27 @@ internal class AndroidBrowserSessionWork {
     private val http = mutableSetOf<String>()
     private var reservation: String? = null
     private var reservedUntil = 0L
+    private var headless = false
 
     // A withPage callback can be between commands while another plugin opens
     // its page. Only its matching release, expiry or close may end the hold.
-    fun reserve(id: String, deadlineUnixMs: Long) {
+    fun reserve(id: String, deadlineUnixMs: Long, hiddenInput: Boolean = false) {
         reservation = id
         reservedUntil = deadlineUnixMs
+        headless = hiddenInput
     }
 
-    fun releaseReservation(id: String) {
-        if (reservation == id) reservation = null
+    fun hiddenError(id: String?, now: Long): String? = when {
+        !headless || id == null || id != reservation -> "cancelled"
+        now >= reservedUntil -> "timeout"
+        else -> null
+    }
+
+    fun releaseReservation(id: String): Boolean {
+        if (reservation != id) return false
+        reservation = null
+        headless = false
+        return true
     }
 
     fun mayEvict(now: Long): Boolean = idle && (reservation == null || now >= reservedUntil)
@@ -309,6 +319,7 @@ internal class AndroidBrowserSessionWork {
     fun drain(): List<String> {
         val ids = listOfNotNull(page) + http
         reservation = null
+        headless = false
         http.clear()
         page = null
         return ids
