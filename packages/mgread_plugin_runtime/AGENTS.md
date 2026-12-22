@@ -35,8 +35,10 @@
   将同配置的 `runner/Release` 加入进程 PATH，运行 `plugins/mgread_plugin_runtime/Release/mgread_browser_thread_test.exe`
   并传入独立的测试配置目录绝对路径。测试进程以 MTA 发起真实 WebView2 页面请求，不使用用户浏览器配置。
 - 整书下载与书架预存的联网回归位于根应用 `test/features/reader/data/windows_webview_book_concurrency_test.dart`。
-  先构建上述 Release 测试程序，只有本次测试进程显式设置 `MGREAD_LIVE_WEBVIEW_BOOK=1` 时才访问
-  Standard Ebooks。测试自动使用 `--book-pipe` 转发 Flutter 消息并等待原生释放，临时书库和配置随测试清理。
+  先构建上述 Release 测试程序，仅在本次测试进程中设置 `MGREAD_LIVE_WEBVIEW_BOOK=1` 访问 Standard Ebooks，
+  或设置 `MGREAD_LIVE_WEBVIEW_BOOK=aisishuwu` 使用本地构建好的爱丽丝书屋单文件插件访问官网。
+  后者在临时目录校验入口文件摘要，要求样本目录完整且访客可读，按章对比 WebView2 正文和离线书库。
+  测试自动使用 `--book-pipe` 转发 Flutter 消息并等待原生释放，临时书库和配置随测试清理。
   默认离线测试跳过该用例，正式插件不包含管道入口。
 
 - Windows x64/macOS arm64 同包包含固定 Node 26.10.0 和 Bun 1.4.4；默认 Node，

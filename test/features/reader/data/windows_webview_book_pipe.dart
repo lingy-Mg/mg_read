@@ -10,12 +10,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const bookPlugin = 'org.mgread.webview-book-check';
+const alicePlugin = 'org.mgread.aisishuwu';
 const _catalog = 'https://standardebooks.org/ebooks/lewis-carroll/alices-adventures-in-wonderland/john-tenniel/text';
 const _channel = 'mgread_plugin_runtime/browser_session';
 const _codec = StandardMethodCodec();
 
 class BookWebViewPipe {
-  BookWebViewPipe._(this._process, this._root) {
+  BookWebViewPipe._(this._process, this._root, this._pluginId) {
     _process.stdout.listen(
       _onBytes,
       onDone: () {
@@ -28,7 +29,7 @@ class BookWebViewPipe {
     _process.stderr.transform(utf8.decoder).listen(stderr.write);
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMessageHandler(_channel, _send);
   }
-  static Future<BookWebViewPipe> start(Directory root) async {
+  static Future<BookWebViewPipe> start(Directory root, {required String pluginId}) async {
     final build = Directory('build/windows/x64').absolute;
     final executable = File.fromUri(build.uri.resolve('plugins/mgread_plugin_runtime/Release/mgread_browser_thread_test.exe'));
     final dll = Directory.fromUri(build.uri.resolve('runner/Release/'));
@@ -37,11 +38,14 @@ class BookWebViewPipe {
       ['--book-pipe'],
       environment: {'PATH': '${dll.path};${Platform.environment['PATH']}'},
     );
-    return BookWebViewPipe._(process, root);
+    return BookWebViewPipe._(process, root, pluginId);
   }
 
   final Process _process;
   final Directory _root;
+  final String _pluginId;
+  final _chapterByUrl = <String, String>{};
+  String? _secondUrl;
   final _requests = <int, Completer<ByteData>>{};
   var _id = 0;
   var _bytes = Uint8List(0);
@@ -54,6 +58,23 @@ class BookWebViewPipe {
   final disposalAcknowledged = Completer<void>();
   int visibilityChecks = 0;
   bool _closed = false;
+
+  void configureChapters(List<String> ids) {
+    for (final id in ids) {
+      final String url;
+      if (_pluginId == alicePlugin) {
+        final match = RegExp(r'^chapter:read:(\d+)$').firstMatch(id);
+        if (match == null) throw StateError('Invalid Alice chapter id');
+        url = 'https://www.alicesw.com/read/${match[1]}';
+      } else {
+        if (!RegExp(r'^chapter-\d+$').hasMatch(id)) throw StateError('Invalid chapter id');
+        url = '$_catalog/$id';
+      }
+      if (_chapterByUrl.containsKey(url)) throw StateError('Duplicate chapter');
+      _chapterByUrl[url] = id;
+      if (id == ids[1]) _secondUrl = url;
+    }
+  }
 
   void _onBytes(List<int> chunk) {
     final bytes = Uint8List(_bytes.length + chunk.length)
@@ -77,17 +98,16 @@ class BookWebViewPipe {
     if (call.method == 'show') throw StateError('Foreground request denied');
     if (call.method == 'create') {
       final path = Directory(args['profilePath'] as String).absolute.path;
-      if (args['pluginId'] != bookPlugin || !path.startsWith(_root.absolute.path + Platform.pathSeparator)) {
+      if (args['pluginId'] != _pluginId || !path.startsWith(_root.absolute.path + Platform.pathSeparator)) {
         throw StateError('Unexpected WebView2 profile');
       }
       created++;
     }
     if (call.method == 'load') {
       final url = args['url'] as String;
-      if (url != _catalog && !{for (var n = 1; n <= 12; n++) '$_catalog/chapter-$n'}.contains(url)) {
-        throw StateError('Unexpected navigation');
-      }
-      visits.add(Uri.parse(url).pathSegments.last);
+      final chapter = _pluginId == bookPlugin && url == _catalog ? 'text' : _chapterByUrl[url];
+      if (chapter == null) throw StateError('Unexpected navigation');
+      visits.add(chapter);
       stdout.writeln('WebView2 loading ${visits.last}');
     }
     final id = ++_id;
@@ -114,7 +134,7 @@ class BookWebViewPipe {
       visibilityChecks++;
       expect(result, false);
     }
-    if (call.method == 'load' && args['url'] == '$_catalog/chapter-2' && !secondStarted.isCompleted) {
+    if (call.method == 'load' && args['url'] == _secondUrl && !secondStarted.isCompleted) {
       // Hold only the acknowledgement after native Navigate, so the real
       // prefetch is still subscribed when the download workers enter.
       secondStarted.complete();
@@ -124,9 +144,13 @@ class BookWebViewPipe {
       final encoded = jsonDecode(result);
       if (encoded is String && encoded.startsWith('{"ok":true,')) {
         final value = jsonDecode(encoded)['response']?['value'];
-        if (value is Map && value['chapterId'] is String && value['text'] is String) {
-          final chapter = value['chapterId'] as String;
-          final text = value['text'] as String;
+        if (value is Map && value['text'] is String) {
+          final alice = _pluginId == alicePlugin;
+          final chapter = alice ? _chapterByUrl[value['url']] : value['chapterId'];
+          final raw = value['text'] as String;
+          final text = alice ? raw.trim() : raw;
+          if (text.isEmpty) return reply;
+          if (chapter is! String || chapter != visits.last) throw StateError('Wrong page returned');
           chapters[chapter] = sha256.convert(utf8.encode(text)).toString();
           stdout.writeln('WebView2 read $chapter ${text.length} characters');
         }
