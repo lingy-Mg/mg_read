@@ -33,6 +33,7 @@
       "plugins.uninstall.v1",
       "plugins.uninstallAll.v1",
       "plugins.webview.debug.v1",
+      "runtime.browser.promote.v1",
       "plugins.transfer.list.v2",
       "plugins.transfer.plan.v2",
       "plugins.transfer.offers.v1",

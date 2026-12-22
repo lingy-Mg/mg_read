@@ -14,6 +14,7 @@
 import { contentLimits } from './content-limits.js';
 import { Buffer } from "node:buffer";
 
+import { background, BrowserQueue, browserWork, currentLease } from "./browser-work.js";
 import { PluginManagerError } from "./plugin-manager-contract.js";
 
 export const maximumBrowserRequestBytes = 64 * 1024;
@@ -83,6 +84,7 @@ export type PluginBrowserHostRequest = (PluginBrowserSessionRequest & {
 
 export type PluginWebViewOperation =
   | "page.open"
+  | "page.release"
   | "page.show"
   | "page.hide"
   | "page.close"
@@ -107,7 +109,7 @@ export interface PluginWebViewHostRequest {
   readonly [key: string]: unknown;
 }
 
-export type PluginWebViewDebugAction = "enter" | "show";
+export type PluginWebViewDebugAction = "enter" | "show" | "exit";
 
 export interface PluginWebViewDebugRequest {
   readonly action: PluginWebViewDebugAction;
@@ -178,35 +180,9 @@ export async function requestPluginBrowserSession(
 ): Promise<PluginBrowserSessionResponse> {
   if (provider === undefined) throw new PluginManagerError("unsupported");
   const validated = validateRequest(request);
-  const remainingMs = Number(deadlineUnixMs) - Date.now();
-  if (invocationSignal.aborted) throw new PluginManagerError("cancelled");
-  if (!Number.isFinite(remainingMs) || remainingMs <= 0) {
-    throw new PluginManagerError("timeout");
-  }
-  const timeoutSignal = AbortSignal.timeout(
-    Math.max(1, Math.min(validated.timeoutMs, remainingMs)),
-  );
-  const signal = AbortSignal.any([invocationSignal, timeoutSignal]);
-  try {
-    const response = await provider.request(Object.freeze({
-      ...validated,
-      pluginId,
-      signal,
-      operation: "request",
-    }));
-    const hostErrorCode = browserSessionErrorCode(response);
-    if (hostErrorCode !== undefined) throw new PluginManagerError(hostErrorCode);
-    return validateResponse(response, validated);
-  } catch (error) {
-    if (error instanceof PluginManagerError) throw error;
-    if (isPluginBrowserSessionError(error)) {
-      throw new PluginManagerError(error.code);
-    }
-    if (signal.aborted) {
-      throw new PluginManagerError(invocationSignal.aborted ? "cancelled" : "timeout");
-    }
-    throw new PluginManagerError("plugin_execution_failed");
-  }
+  const response = await sendBrowserRequest(provider, pluginId, { ...validated, operation: "request" },
+    invocationSignal, deadlineUnixMs);
+  return validateResponse(response, validated);
 }
 
 export async function requestPluginBrowserInteraction(
@@ -218,33 +194,41 @@ export async function requestPluginBrowserInteraction(
 ): Promise<PluginBrowserSessionInteractionResponse> {
   if (provider === undefined) throw new PluginManagerError("unsupported");
   const validated = validateInteractionRequest(request);
-  const remainingMs = Number(deadlineUnixMs) - Date.now();
-  if (invocationSignal.aborted) throw new PluginManagerError("cancelled");
-  if (!Number.isFinite(remainingMs) || remainingMs <= 0) {
-    throw new PluginManagerError("timeout");
-  }
-  const timeoutSignal = AbortSignal.timeout(
-    Math.max(1, Math.min(validated.timeoutMs, remainingMs)),
-  );
-  const signal = AbortSignal.any([invocationSignal, timeoutSignal]);
-  try {
-    const response = await provider.request(Object.freeze({
-      ...validated,
-      operation: "interaction",
-      pluginId,
-      signal,
-    }));
-    return validateInteractionResponse(response, validated.action);
-  } catch (error) {
-    if (error instanceof PluginManagerError) throw error;
-    if (isPluginBrowserSessionError(error)) {
-      throw new PluginManagerError(error.code);
+  const response = await sendBrowserRequest(provider, pluginId, { ...validated, operation: "interaction" },
+    invocationSignal, deadlineUnixMs);
+  return validateInteractionResponse(response, validated.action);
+}
+
+async function sendBrowserRequest(
+  provider: PluginBrowserSessionProvider, pluginId: string,
+  value: (PluginBrowserSessionRequest & { operation: "request" }) |
+    (PluginBrowserSessionInteractionRequest & { operation: "interaction" }),
+  invocationSignal: AbortSignal, deadlineUnixMs: string,
+): Promise<unknown> {
+  const work = browserWork(provider, pluginId);
+  const scope = { signal: invocationSignal, deadlineUnixMs };
+  const independentHttp = value.operation === "request" && value.transport === "http" && value.presentation === "hidden";
+  if (!independentHttp) work.checkIndependent();
+  const lease = currentLease.getStore();
+  if (lease?.owner === work && !lease.active) throw new PluginManagerError("cancelled");
+  const queue = independentHttp ? new BrowserQueue() : work.queue;
+  return queue.run(lease?.owner === work ? lease.scope : scope, value.timeoutMs, async (signal, deadline) => {
+    if (background(scope) && value.presentation === "visible") throw new PluginManagerError("interaction_required");
+    if (value.operation === "interaction" || value.transport !== "http") work.moved(scope);
+    try {
+      const response = await provider.request(Object.freeze({
+        ...value, signal, pluginId, timeoutMs: Math.max(1, deadline - Date.now()),
+        ...(background(scope) ? { background: true } : {}),
+      }));
+      const code = browserSessionErrorCode(response);
+      if (code) throw new PluginManagerError(code);
+      return response;
+    } catch (error) {
+      if (error instanceof PluginManagerError) throw error;
+      if (isPluginBrowserSessionError(error)) throw new PluginManagerError(error.code);
+      throw new PluginManagerError("plugin_execution_failed");
     }
-    if (signal.aborted) {
-      throw new PluginManagerError(invocationSignal.aborted ? "cancelled" : "timeout");
-    }
-    throw new PluginManagerError("plugin_execution_failed");
-  }
+  });
 }
 
 export async function requestPluginWebViewDebug(
@@ -258,7 +242,7 @@ export async function requestPluginWebViewDebug(
   if (provider === undefined) throw new PluginManagerError("unsupported");
   if (!/^[a-z0-9]+(?:[._-][a-z0-9]+)+$/u.test(pluginId) ||
       pluginName.length === 0 || pluginName.length > 128 ||
-      (action !== "enter" && action !== "show")) invalid();
+      (action !== "enter" && action !== "show" && action !== "exit")) invalid();
   const remainingMs = Number(deadlineUnixMs) - Date.now();
   if (invocationSignal.aborted) throw new PluginManagerError("cancelled");
   if (!Number.isFinite(remainingMs) || remainingMs <= 0) throw new PluginManagerError("timeout");

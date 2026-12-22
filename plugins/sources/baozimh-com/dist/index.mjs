@@ -6850,7 +6850,13 @@ var BaozimhSource = class {
     return this.#accessBlocked();
   }
   async #htmlFromWebView(url, verificationUrl) {
-    const page = await this.context.webview.open({ visible: false, timeoutMs: 3e4 });
+    const browser = this.context.webview;
+    if (typeof browser.withPage === "function") {
+      return browser.withPage({ timeoutMs: 12e4 }, (page) => this.#readPage(page, url, verificationUrl));
+    }
+    return this.#readPage(await browser.open({ visible: false, timeoutMs: 3e4 }), url, verificationUrl);
+  }
+  async #readPage(page, url, verificationUrl) {
     if (verificationUrl !== null) {
       await page.navigate(verificationUrl.toString(), { timeoutMs: 45e3 });
       const challengePage = await page.getHtml({ timeoutMs: 2e4 });

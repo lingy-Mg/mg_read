@@ -233,7 +233,10 @@ function summary(value: Listing) {
 }
 
 function withPage<T>(action: (page: PluginWebViewPage) => Promise<T>): Promise<T> {
-  const run = pageQueue.then(async () => action(await requireContext().webview.open({ visible: false, timeoutMs: 30_000 })));
+  const browser = requireContext().webview;
+  if (typeof browser.withPage === "function") return browser.withPage({ visible: false, timeoutMs: 120_000 }, action);
+  // Older Runtime versions only serialize individual commands.
+  const run = pageQueue.then(async () => action(await browser.open({ visible: false, timeoutMs: 30_000 })));
   pageQueue = run.then(() => undefined, () => undefined);
   return run;
 }

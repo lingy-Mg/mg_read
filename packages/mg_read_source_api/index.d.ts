@@ -37,6 +37,10 @@ export interface PluginWebViewCallOptions {
   readonly timeoutMs?: number;
 }
 
+export interface PluginWebViewOpenOptions extends PluginWebViewCallOptions {
+  readonly visible?: boolean;
+}
+
 export type PluginWebViewKey =
   | "Enter" | "Tab" | "Escape"
   | "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight"
@@ -87,6 +91,8 @@ export interface PluginWebViewPage {
     readonly scope?: "text" | "html";
     readonly timeoutMs: number;
   }): Promise<{ readonly url: string }>;
+  /** Wait for a DOM match in the current document. No implicit navigation. */
+  waitForSelector(selector: string, options?: PluginWebViewCallOptions): Promise<{ readonly url: string }>;
   getUrl(options?: PluginWebViewCallOptions): Promise<string>;
   show(options?: PluginWebViewCallOptions): Promise<void>;
   hide(options?: PluginWebViewCallOptions): Promise<void>;
@@ -94,7 +100,27 @@ export interface PluginWebViewPage {
 }
 
 export interface PluginWebViewApi {
-  open(options?: { readonly visible?: boolean; readonly timeoutMs?: number }): Promise<PluginWebViewPage>;
+  open(options?: PluginWebViewOpenOptions): Promise<PluginWebViewPage>;
+  /** Exclusive from open through callback completion. Do not nest or retain the scoped page. */
+  withPage<T>(action: (page: PluginWebViewPage) => T | PromiseLike<T>): Promise<T>;
+  withPage<T>(options: PluginWebViewOpenOptions, action: (page: PluginWebViewPage) => T | PromiseLike<T>): Promise<T>;
+}
+
+export interface PluginBrowserHttpSession {
+  /** Host-owned HTTPS session. Never navigates the page or exposes credentials. */
+  fetch(request: {
+    readonly url: string;
+    readonly method?: "GET" | "POST";
+    readonly headers?: Readonly<Record<string, string>>;
+    readonly body?: string | null;
+    readonly timeoutMs?: number;
+    readonly maxResponseBytes?: number;
+  }): Promise<{
+    readonly status: number;
+    readonly finalUrl: string;
+    readonly headers: Readonly<Record<string, string>>;
+    readonly body: string;
+  }>;
 }
 
 export interface PluginBrowserSessionV1 {
@@ -106,6 +132,7 @@ export interface PluginBrowserSessionV1 {
 
 /** Stable failures that a source may intentionally surface to the host. */
 export type PluginPublicErrorCode =
+  | "interaction_required"
   | "source_access_blocked"
   | "source_media_resolution_failed";
 
@@ -188,6 +215,7 @@ export interface MgReadPluginContext {
     fetch(input: string | URL, init?: PluginHttpRequestInit): Promise<Response>;
   };
   readonly browser: {
+    readonly session: PluginBrowserHttpSession;
     readonly sessionV1: PluginBrowserSessionV1;
   };
   readonly webview: PluginWebViewApi;

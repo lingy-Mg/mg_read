@@ -6927,14 +6927,21 @@ var BzSource = class {
     return Object.freeze({ chapterId, contentKind: "novel", title: null, updatedAt: null, text: text3, pages: Object.freeze([]) });
   }
   #browser(url, method, body) {
+    const browser = this.context.webview;
+    if (typeof browser.withPage === "function") {
+      return browser.withPage({ timeoutMs: browserTimeoutMs }, async (page) => {
+        if (this.#readyPromise && new URL(await page.getUrl() || "about:blank").origin !== origin) this.#readyPromise = void 0;
+        return this.#browserNow(url, method, body, page);
+      });
+    }
     const operation = this.#browserTail.then(() => this.#browserNow(url, method, body));
     this.#browserTail = operation.then(() => void 0, () => void 0);
     return operation;
   }
-  async #browserNow(url, method, body) {
+  async #browserNow(url, method, body, current) {
     let stage = "page_open";
     try {
-      const page = await this.#page();
+      const page = current ?? await this.#page();
       stage = "ready";
       await this.#ready(page);
       stage = "initial_fetch";

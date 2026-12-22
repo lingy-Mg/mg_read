@@ -5,6 +5,9 @@
 `packages/mg_read_node_runtime`、数据源 typecheck、直接测试和 `mgread-source-development` 技能文档。
 数据源通过 `@mgread/source-api` 的 `import type` 引用，禁止在来源目录复制 Context 或 WebView 子集。
 
+页面回调 `withPage` 的句柄只在回调内有效。兼容旧宿主的来源通过方法存在性判断选择原有路径，
+不得在新接口抛错后重新执行旧路径。`browser.session.fetch` 由宿主管理 HTTPS 会话，无页面导航。
+
 `PluginChaptersRequest` 定义可选视频整组加载；源导出 `deferredGroups = true` 后由 Node Runtime 协商
 `supportsDeferredGroups`。未协商时保持完整目录；缺省 deferred 等同 false，禁止把普通空组当作待加载。
 

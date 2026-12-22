@@ -2,7 +2,7 @@
 
 ## 事实入口
 
-- Runtime provider/broker：`plugin-browser-session.ts`、`desktop-browser-session.ts`
+- Runtime 调度与传输见 `browser-work.ts`、`plugin-webview-page.ts`、`plugin-browser-session.ts`、`desktop-browser-session.ts`。
 - Android：`AndroidBrowserBootstrap.kt`、`AndroidBrowserSessionContract.kt`、
   `AndroidBrowserSessionHost.kt`
 - Windows Flutter：`windows_browser_session_host.dart`、`windows_webview_page.dart`
@@ -17,17 +17,21 @@
 | 状态 | 操作 | 结果 |
 | --- | --- | --- |
 | absent | `open(visible)` | 创建 hidden 或 visible |
-| hidden/visible | `open(visible)` | 复用页面并应用请求的可见性 |
+| hidden/visible | `open(visible)` | 复用页面，保护调试固定和用户可见状态，拒绝后台抢占 |
 | hidden | `show` | visible |
 | visible | `hide` 或 Windows 用户关闭窗口 | hidden，页面保留 |
 | hidden/visible | `close` | absent，取消任务并销毁 |
-| absent | 除 `open/close` 外操作 | `unsupported` |
+| absent | 普通页面命令 | `unsupported`，不得隐式重建 |
 
 同一 pluginId 不能有多个 session/page。平台状态、Runtime cache 和真实窗口可见性必须一致。
 
 ## 调度、传输与原生边界
 
-- 每页一个普通 FIFO；控制操作不受普通 pending 阻塞。`close` 必须取消普通槽。
+- 页面任务按来源调度，同级 FIFO，长时间等待自动提级。`withPage` 内使用独立命令队列，禁止嵌套申请外层调度。
+  `show/hide` 走控制旁路。`close` 取消在途及排队工作。释放回调不等待宿主确认。
+- `page.open` 携带的 reservation 在命令间隙也阻止回收。`page.release` 仅释放匹配的标识，丢失释放时以期限兜底。
+  后台不可操作可见或调试固定页面。`debug.show` 仅显示，`enter` 固定，`exit` 取消固定并隐藏。
+- 宿主会话 HTTP 可与页面并行，不导航或影响显隐。取消时只断开本次传输。
 - deadline 包含排队与执行；timeout/cancel/navigation/close 都清理结果键，迟到 Promise 不能写入永久表。
 - JSON 明确编码一次并在进入控制面前检查 UTF-8 大小；超限稳定失败或走专用数据面，不能靠 WS 断线限流。
 - 原生输入转换 CSS viewport 坐标并严格限制在可见内容区；文本和按键只发送到目标 WebView 当前焦点。

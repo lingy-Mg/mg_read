@@ -255,7 +255,9 @@ function summary(value) {
   });
 }
 function withPage(action) {
-  const run = pageQueue.then(async () => action(await requireContext().webview.open({ visible: false, timeoutMs: 3e4 })));
+  const browser = requireContext().webview;
+  if (typeof browser.withPage === "function") return browser.withPage({ visible: false, timeoutMs: 12e4 }, action);
+  const run = pageQueue.then(async () => action(await browser.open({ visible: false, timeoutMs: 3e4 })));
   pageQueue = run.then(() => void 0, () => void 0);
   return run;
 }

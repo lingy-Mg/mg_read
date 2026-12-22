@@ -189,3 +189,22 @@ test('reports the official reading address when WebView is unavailable', async (
     },
   );
 });
+
+test('uses the host page lease for an official reader chapter when available', async (t) => {
+  let count = 0;
+  await fixture(t, {
+    async open() { throw new Error('legacy page should not be acquired'); },
+    async withPage(options, read) {
+      count++;
+      assert.ok(options.timeoutMs > 0);
+      let url;
+      return read({
+        async navigate(value) { url = value; },
+        async executeJavaScript() { return { url, text: '会话内正文', title: '章节' }; },
+      });
+    },
+  });
+  const result = await plugin.getContent({ id: 'novel:book:810042', chapterId: 'chapter:read:920045' });
+  assert.equal(result.text, '会话内正文');
+  assert.equal(count, 1);
+});

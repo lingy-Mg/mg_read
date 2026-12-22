@@ -83,6 +83,24 @@ test("desktop broker reports unsupported until a negotiated Flutter host attache
   assert.throws(() => broker.request(request()), (error) => error?.code === "unsupported");
 });
 
+test("only an exact late reply to a cancelled job is ignored", async () => {
+  const broker = new DesktopBrowserSessionBroker("boot:test");
+  const host = session();
+  broker.attach(host);
+  const stop = new AbortController();
+  const pending = broker.request(request(stop.signal));
+  const other = broker.request(request());
+  const reply = index => ({ ...host.sent[index], type: "host_response", result: { ok: true } });
+  stop.abort();
+  await assert.rejects(pending, { code: "cancelled" });
+  assert.equal(broker.handleIncoming(host, reply(0)), true);
+  assert.equal(host.isClosed, false);
+  broker.handleIncoming(host, reply(1));
+  assert.equal((await other).ok, true);
+  broker.handleIncoming(host, reply(0));
+  assert.equal(host.isClosed, true);
+});
+
 test("desktop broker forwards only a scoped WebView interaction", async () => {
   const broker = new DesktopBrowserSessionBroker("boot:fixture");
   const host = session();

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:novel_reader_ui/novel_reader_ui.dart';
@@ -239,6 +240,45 @@ void main() {
     controller.dispose();
   });
 
+  testWidgets(
+    'scheduled preload is promoted in place and released on disposal',
+    (WidgetTester tester) async {
+      final controller = TextReaderController();
+      final source = _ScheduledDataSource();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TextReaderView(
+            bookId: 'priority',
+            dataSource: source,
+            stateStore: const _VerticalStateStore(),
+            chapterPreloadCount: 1,
+            controller: controller,
+          ),
+        ),
+      );
+      await _waitForLoads(tester, source, 2);
+      expect(source.priorities['chapter-1'], [ReaderChapterPriority.adjacent]);
+      final navigation = controller.openChapter('chapter-1');
+      await tester.pump();
+      expect(source.loadCount('chapter-1'), 1);
+      expect(source.priorities['chapter-1'], [
+        ReaderChapterPriority.adjacent,
+        ReaderChapterPriority.foreground,
+      ]);
+      source.release('chapter-1');
+      await navigation;
+      await _waitForLoads(tester, source, 3);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      expect(source.priorities['chapter-2'], [
+        ReaderChapterPriority.adjacent,
+        null,
+      ]);
+      source.release('chapter-2');
+      controller.dispose();
+    },
+  );
+
   testWidgets('slow preload pauses outside the foreground', (
     WidgetTester tester,
   ) async {
@@ -287,6 +327,25 @@ Future<void> _waitForLoads(
     await tester.pump();
   }
   expect(source.loaded.length, greaterThanOrEqualTo(count));
+}
+
+final class _ScheduledDataSource extends _TrackingDataSource
+    implements ScheduledTextReaderDataSource {
+  _ScheduledDataSource()
+    : super(chapterCount: 4, blockedChapterIds: {'chapter-1', 'chapter-2'});
+
+  final priorities = <String, List<ReaderChapterPriority?>>{};
+
+  @override
+  Future<TextChapterContent> loadScheduledChapter(
+    String bookId,
+    String chapterId,
+    ValueListenable<ReaderChapterPriority?> priority,
+  ) {
+    final history = priorities[chapterId] = [priority.value];
+    priority.addListener(() => history.add(priority.value));
+    return loadChapterContent(bookId, chapterId);
+  }
 }
 
 final class _TrackingDataSource implements TextReaderDataSource {

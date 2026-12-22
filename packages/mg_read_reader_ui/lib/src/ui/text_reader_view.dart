@@ -196,8 +196,7 @@ class _TextReaderViewState extends State<TextReaderView>
   final ValueNotifier<int> _catalogRevision = ValueNotifier<int>(0);
   final LinkedHashMap<String, TextChapterContent> _chapterCache =
       LinkedHashMap<String, TextChapterContent>();
-  final Map<String, Future<TextChapterContent>> _chapterLoads =
-      <String, Future<TextChapterContent>>{};
+  final Map<String, _ChapterLoad> _chapterLoads = <String, _ChapterLoad>{};
   final Set<int> _slowPreloadAttemptedIndexes = <int>{};
   final Random _slowPreloadRandom = Random();
   final Map<String, GlobalKey> _paragraphKeys = <String, GlobalKey>{};
@@ -677,6 +676,7 @@ class _TextReaderViewState extends State<TextReaderView>
       _layoutCache.clear();
       _cancelAdjacentPreparation();
       _cancelSlowChapterPreload();
+      _releaseChapterLoads(backgroundOnly: true);
     }
   }
 

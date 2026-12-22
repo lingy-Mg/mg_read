@@ -1,10 +1,9 @@
 /** Rank cards are client-rendered. Own one bounded public WebView operation and always release the page. */
-import type { MgReadPluginContext } from '@mgread/source-api';
+import type { MgReadPluginContext, PluginWebViewPage } from '@mgread/source-api';
 export const rankings = [['0','人气榜'],['1','完结榜'],['2','新番榜']] as const;
 export async function rankingHtml(context: MgReadPluginContext, origin: string, sort: string) {
   if (!rankings.some(([id])=>id===sort)) throw new Error('Discovery target is invalid.');
-  const page = await context.webview.open({visible:false,timeoutMs:20000});
-  try {
+  const read = async (page: PluginWebViewPage) => {
     await page.navigate(origin+'/rank/',{timeoutMs:20000});
     await page.waitForText({text:'class="num"',scope:'html',timeoutMs:20000});
     if (sort !== '0') {
@@ -19,5 +18,8 @@ export async function rankingHtml(context: MgReadPluginContext, origin: string, 
       if (!changed) throw new Error('Ranking did not finish loading.');
     }
     return await page.getHtml({timeoutMs:10000});
-  } finally { await page.close(); }
+  };
+  if (typeof context.webview.withPage === 'function') return context.webview.withPage({timeoutMs: 90_000}, read);
+  const page = await context.webview.open({visible:false,timeoutMs:20000});
+  try { return await read(page); } finally { await page.close(); }
 }

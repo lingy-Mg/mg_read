@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/uaa-novel",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "UAA 小说：公开书库、搜索、完整目录及游客章节。",
   "type": "module",

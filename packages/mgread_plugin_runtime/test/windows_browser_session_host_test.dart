@@ -9,6 +9,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter/services.dart';
 import 'package:mgread_plugin_runtime/src/windows_browser_session_host.dart';
 
+import 'test_paths.dart';
+
 void main() {
   test(
     'Windows browser accepts a 10 MiB response budget and rejects one byte more',
@@ -407,7 +409,7 @@ void main() {
     expect(platform.pageJobActive, isFalse);
 
     platform.completeHeldPageScript();
-    expect(platform.pageResult, isNull);
+    expect(platform.pageResults, isEmpty);
   });
 
   test(
@@ -450,6 +452,412 @@ void main() {
       expect(platform.hideCalls, 0);
     },
   );
+  group('Windows page lifecycle', () {
+    late Directory root;
+    late _FakeBrowserPlatform platform;
+    late WindowsBrowserSessionHost host;
+    var id = 0;
+    setUp(() async {
+      root = await Directory.systemTemp.createTemp('mgread-windows-lifecycle-');
+      platform = _FakeBrowserPlatform();
+      host = WindowsBrowserSessionHost(root, platform: platform);
+    });
+    tearDown(() async {
+      await host.dispose();
+      await root.delete(recursive: true);
+    });
+    Future<Map<String, Object?>> send(
+      Map<String, Object?> request, {
+      String? jobId,
+    }) => host.request(
+      jobId: jobId ?? 'test:${++id}',
+      deadlineUnixMs: DateTime.now()
+          .add(const Duration(seconds: 10))
+          .millisecondsSinceEpoch,
+      raw: request,
+    );
+    Future<Map<String, Object?>> page(
+      String name, [
+      Map<String, Object?> args = const {},
+    ]) => send(_page('page.$name', args));
+    Matcher fails(String code) => throwsA(
+      isA<WindowsBrowserSessionException>().having((e) => e.code, 'code', code),
+    );
+
+    test(
+      'only open creates pages and reusing hidden actually hides the previous window',
+      () async {
+        await expectLater(page('getUrl'), fails('unsupported'));
+        expect(platform.createCalls, 0);
+        await page('open', {'visible': true});
+        await page('open', {'visible': false});
+        expect(platform.hideCalls, 1);
+        await expectLater(
+          page('input', {'text': 'blocked'}),
+          fails('interaction_required'),
+        );
+        await page('close');
+        await page('close');
+        await expectLater(page('getUrl'), fails('unsupported'));
+        expect(platform.createCalls, 1);
+        expect(platform.disposeCalls, 1);
+        await page('open', {'visible': false});
+        expect(platform.createCalls, 2);
+      },
+    );
+    test(
+      'close while creating discards stale owner before reopening',
+      () async {
+        final gate = platform.holdCreate = Completer<void>();
+        final first = expectLater(
+          page('open', {'visible': true}),
+          fails('cancelled'),
+        );
+        await platform.firstCreate.future;
+        await page('close');
+        await first;
+        final second = page('open', {'visible': false});
+        // No global creation mutex. A different source can open immediately.
+        await page('open', {'visible': false, 'pluginId': 'org.mgread.other'});
+        gate.complete();
+        await second;
+        expect(platform.createCalls, 3);
+        expect(platform.showCalls, 0);
+        expect(platform.disposed, hasLength(1));
+        expect(platform.disposed.single, contains('org.mgread.fixture'));
+        await page('getUrl');
+      },
+    );
+    test(
+      'close cancels an outstanding platform callback and ignores late results',
+      () async {
+        await page('open', {'visible': false});
+        final pending = platform.holdCdp = Completer<void>();
+        final old = expectLater(
+          page('cdp', {'method': 'Page.enable', 'params': {}}),
+          fails('cancelled'),
+        );
+        await platform.firstCdp.future;
+        await page('close');
+        await old;
+        await page('open', {'visible': false});
+        pending.complete();
+        await page('getUrl');
+        expect(platform.createCalls, 2);
+      },
+    );
+    test(
+      'cancelling navigation releases only its own slot even when load is stalled',
+      () async {
+        await page('open', {'visible': false});
+        final gate = platform.holdLoad = Completer<void>();
+        final first = expectLater(
+          send(
+            _page('page.navigate', {'url': 'https://example.com/1'}),
+            jobId: 'navigation',
+          ),
+          fails('cancelled'),
+        );
+        await platform.firstLoad.future;
+        await host.cancel('navigation');
+        await first;
+        expect(platform.stopCalls, 1);
+        await page('getUrl');
+        gate.complete();
+        await page('getUrl');
+        expect(platform.polls, 0);
+        expect(platform.stopCalls, 1);
+      },
+    );
+    test(
+      'old complete document with a matching nonce cannot satisfy navigation',
+      () async {
+        platform.stalePolls = 1;
+        await page('open', {'visible': false});
+        await page('navigate', {'url': 'https://example.com/page'});
+        expect(platform.polls, 2);
+      },
+    );
+    test(
+      'one-shot debug show, pin and exit have distinct visibility semantics',
+      () async {
+        await send(_page('debug', {'action': 'show'}));
+        await page('hide');
+        expect(platform.visibleSession, isNull);
+        await send(_page('debug', {'action': 'enter'}));
+        await page('hide');
+        expect(platform.visibleSession, isNotNull);
+        await send(_page('debug', {'action': 'exit'}));
+        expect(platform.visibleSession, isNull);
+        await page('open', {'visible': false});
+        expect(platform.visibleSession, isNull);
+        expect(platform.createCalls, 1);
+      },
+    );
+    test(
+      'background cannot surface, displace, hide, destroy or navigate a foreground page',
+      () async {
+        const bg = {'background': true};
+        await expectLater(
+          page('open', {...bg, 'visible': true}),
+          fails('interaction_required'),
+        );
+        expect(platform.createCalls, 0);
+        await page('open', {'visible': true});
+        for (final op in ['show', 'hide', 'close', 'getUrl']) {
+          await expectLater(page(op, bg), fails('interaction_required'));
+        }
+        await expectLater(
+          page('open', {...bg, 'visible': false}),
+          fails('interaction_required'),
+        );
+        await expectLater(
+          page('navigate', {...bg, 'url': 'https://example.com/2'}),
+          fails('interaction_required'),
+        );
+        await expectLater(
+          send({..._request(presentation: 'hidden', transport: 'html'), ...bg}),
+          fails('interaction_required'),
+        );
+        expect(platform.loadedUrls, isEmpty);
+        expect(platform.hideCalls, 0);
+        expect(platform.disposeCalls, 0);
+        await page('hide');
+        await page('navigate', {...bg, 'url': 'https://example.com/2'});
+      },
+    );
+    test(
+      'foreground cancels a background navigation before presenting the page',
+      () async {
+        await page('open', {'visible': false});
+        final gate = platform.holdLoad = Completer<void>();
+        final first = expectLater(
+          page('navigate', {
+            'url': 'https://example.com/1',
+            'background': true,
+          }),
+          fails('interaction_required'),
+        );
+        await platform.firstLoad.future;
+        await page('show');
+        await first;
+        gate.complete();
+        expect(platform.stopCalls, 1);
+        expect(platform.visibleSession, isNotNull);
+      },
+    );
+    test(
+      'native visibility is rechecked after a manual close or foreground switch',
+      () async {
+        await page('open', {'visible': true});
+        platform.hideDuringClick = true;
+        await expectLater(
+          page('click', {'x': 1, 'y': 2}),
+          fails('interaction_required'),
+        );
+        expect(platform.dispatchMouseInputCalls, 0);
+        await page('show');
+        await page('open', {'visible': true, 'pluginId': 'org.mgread.other'});
+        await expectLater(
+          page('input', {'text': 'x'}),
+          fails('interaction_required'),
+        );
+        expect(platform.insertedTexts, isEmpty);
+      },
+    );
+    test(
+      'withPage reservations protect idle gaps, reject stale release, and expire',
+      () async {
+        await host.dispose();
+        var now = DateTime.now();
+        host = WindowsBrowserSessionHost(
+          root,
+          platform: platform,
+          clock: () => now,
+        );
+        await page('release', {'reservation': 'missing'});
+        expect(platform.createCalls, 0);
+        await page('open', {'visible': false, 'reservation': 'old'});
+        await page('open', {'visible': false, 'reservation': 'current'});
+        await page('release', {'reservation': 'old'});
+        for (var i = 0; i < 7; i++) {
+          await page('open', {
+            'visible': false,
+            'pluginId': 'org.mgread.reserved$i',
+            'reservation': 'job$i',
+          });
+        }
+        await expectLater(
+          page('open', {'visible': false, 'pluginId': 'org.mgread.next'}),
+          fails('overloaded'),
+        );
+        expect(platform.disposed, isEmpty);
+        await page('release', {'reservation': 'current', 'background': true});
+        await page('open', {
+          'visible': false,
+          'pluginId': 'org.mgread.next',
+          'reservation': 'next',
+        });
+        expect(platform.disposed.single, contains('org.mgread.fixture'));
+        now = now.add(const Duration(seconds: 6));
+        await page('open', {'visible': false});
+        expect(platform.disposed, hasLength(2));
+      },
+    );
+    test(
+      'stalled callback respects the command budget and frees the page',
+      () async {
+        await page('open', {'visible': false});
+        final stalled = platform.holdCdp = Completer<void>();
+        await expectLater(
+          page('cdp', {'method': 'Page.enable', 'params': {}, 'timeoutMs': 50}),
+          fails('timeout'),
+        );
+        await page('getUrl');
+        stalled.complete();
+        expect(platform.createCalls, 1);
+      },
+    );
+    test(
+      'the resident pool never evicts a foreground or pinned page',
+      () async {
+        await page('open', {'visible': true});
+        for (var i = 0; i < 8; i++) {
+          await page('open', {
+            'visible': false,
+            'pluginId': 'org.mgread.other$i',
+          });
+        }
+        expect(platform.disposed, hasLength(1));
+        expect(platform.disposed.single, contains('other0'));
+        await page('input', {'text': 'x'});
+        expect(platform.insertedTexts, ['x']);
+      },
+    );
+    test(
+      'session HTTP is independent of an active page and its visibility',
+      () async {
+        await host.dispose();
+        final client = _FakeHttpClient(
+          _FakeRequest(_FakeResponse(200, _FakeHeaders(), utf8.encode('ok'))),
+        );
+        host = WindowsBrowserSessionHost(
+          root,
+          platform: platform,
+          httpClientFactory: () => client,
+        );
+        await page('open', {'visible': true});
+        final pending = platform.holdCdp = Completer<void>();
+        final first = page('cdp', {'method': 'Page.enable', 'params': {}});
+        await platform.firstCdp.future;
+        final response = await send({
+          ..._request(presentation: 'hidden', transport: 'http'),
+          'background': true,
+          'timeoutMs': 100,
+        });
+        expect(response['body'], 'ok');
+        expect(platform.loadedUrls, isEmpty);
+        expect(platform.showCalls, 1);
+        expect(platform.hideCalls, 0);
+        pending.complete();
+        await first;
+      },
+    );
+    test('close bypasses saturation and cancels pending creates', () async {
+      final gate = platform.holdCreate = Completer<void>();
+      final all = List.generate(
+        16,
+        (_) =>
+            expectLater(page('open', {'visible': false}), fails('cancelled')),
+      );
+      await platform.firstCreate.future;
+      await expectLater(page('open', {'visible': false}), fails('overloaded'));
+      await page('close');
+      await Future.wait(all);
+      gate.complete();
+      await page('open', {'visible': false});
+      expect(platform.createCalls, 2);
+    });
+    test(
+      'HTML and fetch enforce the UTF-8 budget before wire serialization',
+      () async {
+        const limit = 10 * 1024 * 1024;
+        await page('open', {'visible': false});
+        platform.htmlBody = 'é' * (limit ~/ 2);
+        expect((await page('html'))['html'], hasLength(limit ~/ 2));
+        platform.htmlBody += 'a';
+        await expectLater(page('html'), fails('overloaded'));
+        platform.responseBody = platform.htmlBody;
+        await expectLater(
+          page('fetch', {
+            'url': 'https://example.com/api',
+            'method': 'GET',
+            'headers': {},
+            'responseType': 'text',
+          }),
+          fails('overloaded'),
+        );
+        await page('getUrl');
+        expect(platform.createCalls, 1);
+      },
+    );
+    test(
+      'real emitted JavaScript rejects lossy JSON, preserves null and bounds the encoded value',
+      () async {
+        await page('open', {'visible': false});
+        final scripts = <String>[];
+        for (final code in [
+          'return [null, {nested: 2}, false, "text"];',
+          'return null;',
+          'return {x:undefined};',
+          'return [NaN];',
+          'return {value:Infinity};',
+          'return {value:()=>false};',
+          'return new Date();',
+          'return "z".repeat(10*1024*1024);',
+        ]) {
+          await page('evaluate', {'code': code});
+          scripts.add(platform.scripts.last);
+        }
+        final node = File.fromUri(
+          nodeRuntimeRepositoryRoot.uri.resolve(
+            Platform.isMacOS
+                ? 'tools/node-v26.10.0-darwin-arm64/bin/node'
+                : 'tools/node-v26.10.0-win-x64/node.exe',
+          ),
+        );
+        final process = await Process.start(node.path, [
+          '--input-type=module',
+          '-',
+        ]);
+        final out = process.stdout.transform(utf8.decoder).join();
+        final errors = process.stderr.transform(utf8.decoder).join();
+        process.stdin.writeln('globalThis.window=globalThis;');
+        for (final script in scripts) {
+          process.stdin.writeln('$script;');
+        }
+        process.stdin.writeln(
+          'await new Promise(resolve=>setImmediate(resolve));console.log(JSON.stringify(Object.values(globalThis.__mgreadPageResults).map(s=>JSON.parse(s))));',
+        );
+        await process.stdin.close();
+        expect(await process.exitCode, 0, reason: await errors);
+        final responses = (jsonDecode(await out) as List).cast<Map>();
+        expect(responses[0]['response']['value'], [
+          null,
+          {'nested': 2},
+          false,
+          'text',
+        ]);
+        expect(responses[1]['response'], {'value': null});
+        expect(
+          responses.skip(2).take(5).map((r) => r['code']),
+          everyElement('plugin_execution_failed'),
+        );
+        expect(responses.last['code'], 'overloaded');
+      },
+      skip: !Platform.isWindows && !Platform.isMacOS,
+    );
+  });
 }
 
 Map<String, Object?> _page(
@@ -491,7 +899,7 @@ Map<String, Object?> _interactionRequest(String action, {String? text}) =>
       'sessionKey': 'fixture',
       'url': 'https://example.com/protected',
       'selector': '#fixture-control',
-      'presentation': 'hidden',
+      'presentation': action == 'coordinates' ? 'hidden' : 'visible',
       'timeoutMs': 5000,
       if (text != null) 'text': text,
     };
@@ -508,6 +916,21 @@ final class _FakeBrowserPlatform implements WindowsBrowserPlatform {
   bool failNextShow;
   bool fetchErrorOnce;
   final bool holdPageResult;
+  final firstCreate = Completer<void>();
+  Completer<void>? holdCreate;
+  final firstLoad = Completer<void>();
+  Completer<void>? holdLoad;
+  final firstCdp = Completer<void>();
+  Completer<void>? holdCdp;
+  int stopCalls = 0;
+  bool hideDuringClick = false;
+  int stalePolls = 0;
+  int polls = 0;
+  String? nonce;
+  String? visibleSession;
+  final disposed = <String>[];
+  final scripts = <String>[];
+  String htmlBody = '<html><body>live</body></html>';
   int createCalls = 0;
   int disposeCalls = 0;
   int showCalls = 0;
@@ -518,14 +941,14 @@ final class _FakeBrowserPlatform implements WindowsBrowserPlatform {
   final List<String> dispatchedKeys = <String>[];
   final List<String> loadedUrls = <String>[];
   final List<Map<String, Object?>> writtenCookies = <Map<String, Object?>>[];
-  Map<String, Object?>? pageResult;
+  final pageResults = <String, Map<String, Object?>>{};
   bool pageJobActive = false;
   bool pageJobGuarded = false;
   String responseBody = 'fixture-browser-body';
 
   void completeHeldPageScript() {
     if (pageJobActive || !pageJobGuarded) {
-      pageResult = <String, Object?>{'value': 'late'};
+      pageResults['late'] = <String, Object?>{'value': 'late'};
     }
   }
 
@@ -535,13 +958,21 @@ final class _FakeBrowserPlatform implements WindowsBrowserPlatform {
     required String pluginName,
     required String profilePath,
   }) async {
+    if (!firstCreate.isCompleted) {
+      firstCreate.complete();
+      await holdCreate?.future;
+    }
     await Future<void>.delayed(createDelay);
     createCalls += 1;
-    return 'native:$pluginId';
+    return 'native:$pluginId:$createCalls';
   }
 
   @override
-  Future<void> dispose(String sessionId) async => disposeCalls += 1;
+  Future<void> dispose(String sessionId) async {
+    disposed.add(sessionId);
+    if (visibleSession == sessionId) visibleSession = null;
+    disposeCalls++;
+  }
 
   @override
   Future<void> dispatchMouseInput(
@@ -560,6 +991,8 @@ final class _FakeBrowserPlatform implements WindowsBrowserPlatform {
     required String paramsJson,
   }) async {
     cdpCalls.add('$method:$paramsJson');
+    if (!firstCdp.isCompleted) firstCdp.complete();
+    await holdCdp?.future;
     return jsonEncode(<String, Object?>{'protocol': 'accepted'});
   }
 
@@ -579,45 +1012,57 @@ final class _FakeBrowserPlatform implements WindowsBrowserPlatform {
   Future<String> executeScript(String sessionId, String script) async {
     if (script == 'document.readyState') return jsonEncode('complete');
     if (script.startsWith('window.__mgreadNavigationNonce=')) {
-      return jsonEncode(true);
+      nonce = jsonDecode(script.split(';').first.split('=').last) as String;
+      return jsonEncode(loadedUrls.lastOrNull ?? 'about:blank');
     }
     if (script.contains('readyState:document.readyState') &&
         script.contains('__mgreadNavigationNonce')) {
+      polls++;
       return jsonEncode(
-        jsonEncode(<String, Object?>{'readyState': 'complete', 'nonce': null}),
+        jsonEncode(<String, Object?>{
+          'readyState': 'complete',
+          'nonce': polls <= stalePolls ? nonce : null,
+          'href': loadedUrls.last,
+        }),
       );
     }
     if (script == 'location.href')
       return jsonEncode('https://example.com/page');
-    if (script == 'window.devicePixelRatio||1') return jsonEncode(1);
-    if (script ==
-        "JSON.stringify({html:document.documentElement?.outerHTML??''})") {
-      return jsonEncode(
-        jsonEncode(<String, Object?>{'html': '<html><body>live</body></html>'}),
-      );
+    if (script == 'window.devicePixelRatio||1') {
+      if (hideDuringClick) visibleSession = null;
+      return jsonEncode(1);
+    }
+    if (script.contains('const html=document.documentElement')) {
+      return jsonEncode(jsonEncode({'html': htmlBody}));
     }
     if (script.contains('__mgreadPageResults??=')) {
+      scripts.add(script);
       pageJobActive = true;
       pageJobGuarded = script.contains(
         'globalThis.__mgreadPageJobs?.[key]===token',
       );
       if (!holdPageResult) {
-        pageResult = script.contains('new AsyncFunction')
+        pageResults[sessionId] = script.contains('new AsyncFunction')
             ? <String, Object?>{
                 'value': <String, Object?>{'ok': true},
               }
-            : <String, Object?>{};
+            : <String, Object?>{
+                'status': fetchErrorOnce ? 403 : 200,
+                'finalUrl': 'https://example.com/protected',
+                'headers': {'content-type': 'text/html'},
+                'body': fetchErrorOnce ? '403 Forbidden' : responseBody,
+              };
+        fetchErrorOnce = false;
       }
       return jsonEncode(true);
     }
-    if (script.startsWith('(() => {delete globalThis.__mgreadPageJobs?.[')) {
+    if (script.contains('?.abort();delete globalThis.__mgreadPageJobs?.[')) {
       pageJobActive = false;
-      pageResult = null;
+      pageResults.remove(sessionId);
       return jsonEncode(true);
     }
     if (script.contains('__mgreadPageResults?.')) {
-      final result = pageResult;
-      pageResult = null;
+      final result = pageResults.remove(sessionId);
       if (result != null) pageJobActive = false;
       return jsonEncode(
         result == null
@@ -665,33 +1110,6 @@ final class _FakeBrowserPlatform implements WindowsBrowserPlatform {
         }),
       );
     }
-    if (script.contains('__mgreadFetchResults?.')) {
-      if (fetchErrorOnce) {
-        fetchErrorOnce = false;
-        return jsonEncode(
-          jsonEncode(<String, Object?>{
-            'ok': true,
-            'response': <String, Object?>{
-              'status': 403,
-              'finalUrl': 'https://example.com/protected',
-              'headers': <String, String>{'content-type': 'text/html'},
-              'body': '403 Forbidden',
-            },
-          }),
-        );
-      }
-      return jsonEncode(
-        jsonEncode(<String, Object?>{
-          'ok': true,
-          'response': <String, Object?>{
-            'status': 200,
-            'finalUrl': 'https://example.com/protected',
-            'headers': <String, String>{'content-type': 'text/html'},
-            'body': responseBody,
-          },
-        }),
-      );
-    }
     if (script.contains('document.documentElement?.outerHTML')) {
       return jsonEncode(
         jsonEncode(<String, Object?>{
@@ -717,10 +1135,20 @@ final class _FakeBrowserPlatform implements WindowsBrowserPlatform {
   ];
 
   @override
-  Future<void> hide(String sessionId) async => hideCalls += 1;
+  Future<void> hide(String sessionId) async {
+    if (visibleSession == sessionId) visibleSession = null;
+    hideCalls++;
+  }
 
   @override
-  Future<void> load(String sessionId, String url) async => loadedUrls.add(url);
+  Future<bool> isVisible(String sessionId) async => visibleSession == sessionId;
+
+  @override
+  Future<void> load(String sessionId, String url) async {
+    loadedUrls.add(url);
+    if (!firstLoad.isCompleted) firstLoad.complete();
+    await holdLoad?.future;
+  }
 
   @override
   Future<void> setCookie(String sessionId, Map<String, Object?> cookie) async =>
@@ -733,10 +1161,13 @@ final class _FakeBrowserPlatform implements WindowsBrowserPlatform {
       failNextShow = false;
       throw PlatformException(code: 'unsupported');
     }
+    visibleSession = sessionId;
   }
 
   @override
-  Future<void> stop(String sessionId) async {}
+  Future<void> stop(String sessionId) async {
+    stopCalls++;
+  }
 
   @override
   Future<void> updateStatus(String sessionId, String status) async {}

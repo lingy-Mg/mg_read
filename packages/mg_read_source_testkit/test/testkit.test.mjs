@@ -118,6 +118,18 @@ test('creates an isolated host and records bounded resource metadata', async (t)
   assert.equal(fetchHeaders[1].get('user-agent'), 'source-specific');
   assert.deepEqual(harness.summary(), { resources: 1, logs: 1 });
   const webview = await activatedContext.webview.open();
+  let scoped;
+  await activatedContext.webview.withPage(async page => {
+    scoped = page;
+    await assert.rejects(activatedContext.webview.withPage(() => {}), { code: 'invalid_request' });
+    await assert.rejects(page.close(), { code: 'invalid_request' });
+    await page.navigate('https://fixture.invalid/test');
+    assert.equal(await page.getHtml(), 'ok');
+  });
+  await assert.rejects(scoped.getHtml(), { code: 'cancelled' });
+  await assert.rejects(activatedContext.webview.withPage({ timeoutMs: 20 }, () => new Promise(() => {})), { code: 'timeout' });
+  assert.equal(await activatedContext.webview.withPage(() => 'next'), 'next');
+  assert.equal((await activatedContext.browser.session.fetch({ url: 'https://fixture.invalid/data' })).body, 'ok');
   const boundaries = [
     [() => webview.executeJavaScript('return document.title;'), 'source_webview_script_unsupported', 'webview.evaluate'],
     [() => webview.cdp('Page.enable'), 'source_webview_cdp_unsupported', 'webview.cdp'],
@@ -125,6 +137,7 @@ test('creates an isolated host and records bounded resource metadata', async (t)
     [() => webview.inputText('fixture'), 'source_webview_interaction_required', 'webview.inputText'],
     [() => webview.key({ key: 'Enter' }), 'source_webview_interaction_required', 'webview.key'],
     [() => webview.waitForText({ text: 'ready', timeoutMs: 1_000 }), 'source_webview_wait_unsupported', 'webview.waitText'],
+    [() => webview.waitForSelector('main'), 'source_webview_wait_unsupported', 'webview.waitSelector'],
     [() => webview.show(), 'source_webview_interaction_required', 'webview.show'],
   ];
   for (const [operation, code, stage] of boundaries) {

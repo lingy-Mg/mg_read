@@ -151,9 +151,13 @@ export class Connection {
       const address = server.address();
       if (!address || typeof address === 'string') throw new DavError('无法打开本机连接窗口。');
       host = '127.0.0.1:' + address.port;
-      const page = await this.ctx.webview.open({ visible: true });
-      await page.navigate('http://' + host + path);
-      await page.show();
+      const browser = this.ctx.webview;
+      const show = async (page: import('@mgread/source-api').PluginWebViewPage) => {
+        await page.navigate('http://' + host + path);
+        await page.show();
+      };
+      if (typeof browser.withPage === 'function') await browser.withPage({ visible: true, timeoutMs: 60_000 }, show);
+      else await show(await browser.open({ visible: true }));
     } catch (error) {
       close();
       throw error;

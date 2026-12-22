@@ -672,6 +672,18 @@ test("browser.session.v1 is bounded, host-owned, and preserves stable failures",
   assert.equal(calls[0].transport, "webview");
   assert.equal(calls[0].signal.aborted, false);
 
+  const search = query => manager.search("org.mgread.runtime.fixture", { query, cursor: null, pageSize: 20 },
+    new AbortController().signal, String(Date.now() + 5_000));
+  const fetched = await search("browser-fetch");
+  assert.equal(fetched.items[0].title, "标准插件：fixture-browser-body");
+  assert.equal(calls[1].transport, "http");
+  assert.equal(calls[1].presentation, "hidden");
+  assert.equal(calls[1].interaction, "silent");
+  assert.equal(calls[1].method, "GET");
+  await assert.rejects(search("browser-insecure"), { code: "invalid_request" });
+  await assert.rejects(search("browser-manual"), { code: "interaction_required" });
+  assert.equal(calls.length, 2);
+
   await assert.rejects(
     manager.search("org.mgread.runtime.fixture", { query: "browser-cookie", cursor: null, pageSize: 20 }, new AbortController().signal, String(Date.now() + 5_000)),
     (error) => error?.code === "invalid_request",

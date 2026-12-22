@@ -217,18 +217,22 @@ function loginState(code) {
   return "unknown";
 }
 async function requestBrowserJson(url, timeoutMs = 3e4) {
-  const raw = await requireContext().browser.sessionV1.request({
-    version: 1,
-    sessionKey: BROWSER_SESSION_KEY,
+  const browser = requireContext().browser;
+  const request = {
     url,
     method: "GET",
     headers: { Accept: "application/json, text/plain, */*" },
     body: null,
-    interaction: "silent",
-    presentation: "hidden",
-    transport: "http",
     timeoutMs,
     maxResponseBytes: 2 * 1024 * 1024
+  };
+  const raw = typeof browser.session?.fetch === "function" ? await browser.session.fetch(request) : await browser.sessionV1.request({
+    ...request,
+    version: 1,
+    sessionKey: BROWSER_SESSION_KEY,
+    interaction: "silent",
+    presentation: "hidden",
+    transport: "http"
   });
   if (!isObject(raw) || typeof raw.status !== "number" || raw.status < 200 || raw.status >= 400 || typeof raw.body !== "string") {
     return { code: null, data: null };
@@ -522,7 +526,9 @@ function replaceCover(value) {
   return `https://p6-novel.byteimg.com/origin${url.pathname.replace(/~.*$/u, "")}`;
 }
 function withPage(action) {
-  const run = pageQueue.then(async () => action(await requireContext().webview.open({ visible: true, timeoutMs: 3e4 })));
+  const browser = requireContext().webview;
+  if (typeof browser.withPage === "function") return browser.withPage({ visible: true, timeoutMs: 12e4 }, action);
+  const run = pageQueue.then(async () => action(await browser.open({ visible: true, timeoutMs: 3e4 })));
   pageQueue = run.then(() => void 0, () => void 0);
   return run;
 }

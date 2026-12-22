@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/xchina-photo",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "private": true,
   "description": "MgRead mixed xChina source for photo albums, fiction and videos.",
   "type": "module",

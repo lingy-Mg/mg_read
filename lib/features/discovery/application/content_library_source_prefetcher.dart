@@ -14,6 +14,8 @@ import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/discovery/application/persisted_source_detail.dart';
 import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
 import 'package:mg_read/features/discovery/application/source_manga_projection.dart';
+import 'package:mg_read/features/reader/data/novel_chapter_reads.dart';
+import 'package:mg_read/features/reader/data/novel_chapter_request.dart';
 
 typedef MangaShelfWarmOperation =
     Future<int> Function({required LibraryItem item, required List<PluginChapterSummary> chapters, required int followingChapterCount});
@@ -43,6 +45,7 @@ final class ContentLibrarySourcePrefetcher {
   final MangaShelfWarmOperation? _mangaWarm;
   final DiagnosticsManager? _diagnostics;
   final Map<String, Future<void>> _active = <String, Future<void>>{};
+  final Map<String, PluginInvocationCancellation> _initial = {};
   final Map<String, Completer<void>> _readable = <String, Completer<void>>{};
   final Map<String, ContentLibraryPrefetchedNovelChapter> _prepared = <String, ContentLibraryPrefetchedNovelChapter>{};
 
@@ -58,7 +61,8 @@ final class ContentLibrarySourcePrefetcher {
     // the otherwise-unobserved completer future.
     unawaited(readable.future.catchError((Object error, StackTrace stack) {}));
     _readable[key] = readable;
-    final task = _run(item, source, readable, initialDetail: initialDetail, initialCatalog: initialCatalog);
+    final priority = _initial[key] = PluginInvocationCancellation(priority: PluginInvocationPriority.prefetch);
+    final task = _run(item, source, readable, priority, initialDetail: initialDetail, initialCatalog: initialCatalog);
     _active[key] = task;
     unawaited(
       task.then<void>(
@@ -74,6 +78,7 @@ final class ContentLibrarySourcePrefetcher {
   /// available. Optional detail projection work continues in the background.
   Future<void> prepareForReading(LibraryItem item) {
     start(item);
+    _initial[item.id.value]?.promote(PluginInvocationPriority.foreground);
     return _readable[item.id.value]?.future ?? Future<void>.value();
   }
 
@@ -88,7 +93,8 @@ final class ContentLibrarySourcePrefetcher {
   Future<void> _run(
     LibraryItem item,
     LibraryItemSource source,
-    Completer<void> readable, {
+    Completer<void> readable,
+    PluginInvocationCancellation priority, {
     PluginContentDetail? initialDetail,
     PluginChaptersResult? initialCatalog,
   }) async {
@@ -108,7 +114,13 @@ final class ContentLibrarySourcePrefetcher {
           : null;
       final seededCatalog = initialCatalog?.pluginId == source.pluginId ? initialCatalog : null;
       final detailFuture = seededDetail == null ? _loadDetail(source) : Future<PluginContentDetail?>.value(seededDetail);
-      final catalogResult = seededCatalog ?? await _gateway.getChapters(pluginId: source.pluginId, id: source.remoteContentId);
+      final catalogResult =
+          seededCatalog ??
+          await runCancellableSourceRequest<PluginChaptersResult>(
+            _gateway,
+            priority,
+            () => _gateway.getChapters(pluginId: source.pluginId, id: source.remoteContentId),
+          );
       if (catalogResult.items.isEmpty) {
         if (!readable.isCompleted) {
           readable.completeError(StateError('Source catalog is empty.'));
@@ -119,27 +131,17 @@ final class ContentLibrarySourcePrefetcher {
         return;
       }
 
-      final firstContent = _gateway.getContent(
-        pluginId: source.pluginId,
-        id: source.remoteContentId,
-        chapterId: catalogResult.items.first.id,
-      );
-      final catalogWrite = switch (item.kind) {
-        ContentKind.novel => _library.syncNovelCatalog(itemId: item.id, chapters: _toNovelCatalog(catalogResult.items)),
-        ContentKind.manga => _library.syncMangaCatalog(itemId: item.id, chapters: _toMangaCatalog(catalogResult.items)),
-        ContentKind.audio || ContentKind.video => throw StateError('Media does not use reader prefetch.'),
-      };
-      final results = await Future.wait<Object>(<Future<Object>>[catalogWrite, firstContent]);
-      catalogCount = results[0] as int;
-      final content = results[1] as PluginChapterContent;
       final chapterId = catalogResult.items.first.id;
       switch (item.kind) {
         case ContentKind.novel:
-          if (content.contentKind != PluginContentKind.novel || content.text == null || content.text!.isEmpty) {
-            throw StateError('Source first chapter is not readable novel content.');
-          }
-          final persistence = _library.cacheNovelChapter(itemId: item.id, remoteChapterId: chapterId, text: content.text!);
-          final prepared = ContentLibraryPrefetchedNovelChapter(chapterId: chapterId, text: content.text!, persistence: persistence);
+          final catalogWrite = _library.syncNovelCatalog(itemId: item.id, chapters: _toNovelCatalog(catalogResult.items));
+          final first = await NovelChapterReads.forLibrary(
+            _library,
+            _gateway,
+          ).load(item, chapterId, subscriber: priority, catalogReady: catalogWrite);
+          catalogCount = await catalogWrite;
+          final persistence = first.persistence;
+          final prepared = ContentLibraryPrefetchedNovelChapter(chapterId: chapterId, text: first.content.text!, persistence: persistence);
           _prepared[item.id.value] = prepared;
           unawaited(
             persistence.then<void>(
@@ -151,12 +153,21 @@ final class ContentLibrarySourcePrefetcher {
               },
             ),
           );
+          if (!readable.isCompleted) readable.complete();
           await persistence;
           cachedChapterCount = 1;
-          if (!readable.isCompleted) readable.complete();
-          cachedChapterCount += await _warmFollowingNovelChapters(item, source, catalogResult.items);
+          cachedChapterCount += await _warmFollowingNovelChapters(item, catalogResult.items);
         case ContentKind.manga:
-          final projection = projectSourceMangaChapter(content, chapterId);
+          final results = await Future.wait<Object>([
+            _library.syncMangaCatalog(itemId: item.id, chapters: _toMangaCatalog(catalogResult.items)),
+            runCancellableSourceRequest(
+              _gateway,
+              priority,
+              () => _gateway.getContent(pluginId: source.pluginId, id: source.remoteContentId, chapterId: chapterId),
+            ),
+          ]);
+          catalogCount = results.first as int;
+          final projection = projectSourceMangaChapter(results.last as PluginChapterContent, chapterId);
           final session = await _library.openMangaReaderSession(item.id);
           final entry = await session?.itemByRemoteIdentity(chapterId);
           if (entry == null) throw StateError('Synchronized manga chapter is unavailable.');
@@ -248,6 +259,7 @@ final class ContentLibrarySourcePrefetcher {
       // source and preserves whatever catalog/body data already committed.
     } finally {
       _readable.remove(item.id.value);
+      _initial.remove(item.id.value);
     }
   }
 
@@ -259,20 +271,20 @@ final class ContentLibrarySourcePrefetcher {
     return settings.get(AppSettingKeys.novelPreloadChapterCount);
   }
 
-  Future<int> _warmFollowingNovelChapters(LibraryItem item, LibraryItemSource source, List<PluginChapterSummary> chapters) async {
+  Future<int> _warmFollowingNovelChapters(LibraryItem item, List<PluginChapterSummary> chapters) async {
     var cached = 0;
+    final reads = NovelChapterReads.forLibrary(_library, _gateway);
+    final background = PluginInvocationCancellation(priority: PluginInvocationPriority.prefetch);
     final int end = (1 + _followingChapterCount).clamp(1, chapters.length);
     for (var index = 1; index < end; index++) {
-      if (await _library.getLibraryItem(item.id) == null) break;
+      if ((await _library.getLibraryItem(item.id))?.state != 'active') break;
       final chapter = chapters[index];
       try {
-        final content = await _gateway.getContent(pluginId: source.pluginId, id: source.remoteContentId, chapterId: chapter.id);
-        if (content.contentKind != PluginContentKind.novel || content.text == null || content.text!.isEmpty) {
-          continue;
-        }
-        await _library.cacheNovelChapter(itemId: item.id, remoteChapterId: chapter.id, text: content.text!);
+        final read = await reads.load(item, chapter.id, subscriber: background);
+        await read.persistence;
         cached++;
-      } on Object {
+      } on Object catch (error) {
+        if (chapterNeedsInteraction(error)) break;
         // Shelf warming is best effort per chapter. A later reader preload can
         // retry one failed chapter without discarding the chapters already saved.
       }
@@ -282,7 +294,11 @@ final class ContentLibrarySourcePrefetcher {
 
   Future<PluginContentDetail?> _loadDetail(LibraryItemSource source) async {
     try {
-      return await _gateway.getDetail(pluginId: source.pluginId, id: source.remoteContentId);
+      return await runCancellableSourceRequest(
+        _gateway,
+        PluginInvocationCancellation(priority: PluginInvocationPriority.prefetch),
+        () => _gateway.getDetail(pluginId: source.pluginId, id: source.remoteContentId),
+      );
     } on Object {
       return null;
     }

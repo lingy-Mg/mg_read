@@ -219,6 +219,7 @@ void main() {
 
     expect(find.text('进入 WebView 调试'), findsOneWidget);
     expect(find.text('显示 WebView'), findsOneWidget);
+    expect(find.text('退出 WebView 调试'), findsOneWidget);
     await tester.tap(find.text('进入 WebView 调试'));
     await tester.pumpAndSettle();
 

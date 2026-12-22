@@ -69,9 +69,22 @@ export class DiyibanzhuSource {
         url = next;
     } const text = lines.join('\n\n'); if (text === '')
         throw new Error('Chapter text is empty.'); return Object.freeze({ chapterId, contentKind: 'novel', title: null, updatedAt: null, text, pages: Object.freeze([]) }); }
-    #browser(url, method, body) { const operation = this.#browserTail.then(() => this.#browserNow(url, method, body)); this.#browserTail = operation.then(() => undefined, () => undefined); return operation; }
-    async #browserNow(url, method, body) { let stage = 'page_open'; try {
-        const page = await this.#page();
+    #browser(url, method, body) {
+        const browser = this.context.webview;
+        if (typeof browser.withPage === 'function') {
+            return browser.withPage({ timeoutMs: browserTimeoutMs }, async (page) => {
+                // A newly created page can replace an idle one after host eviction.
+                if (this.#readyPromise && new URL((await page.getUrl()) || 'about:blank').origin !== origin)
+                    this.#readyPromise = undefined;
+                return this.#browserNow(url, method, body, page);
+            });
+        }
+        const operation = this.#browserTail.then(() => this.#browserNow(url, method, body));
+        this.#browserTail = operation.then(() => undefined, () => undefined);
+        return operation;
+    }
+    async #browserNow(url, method, body, current) { let stage = 'page_open'; try {
+        const page = current ?? await this.#page();
         stage = 'ready';
         await this.#ready(page);
         stage = 'initial_fetch';

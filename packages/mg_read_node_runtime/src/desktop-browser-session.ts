@@ -40,6 +40,9 @@ interface PendingHostRequest {
 export class DesktopBrowserSessionBroker implements PluginBrowserSessionProvider {
   readonly #bootId: string;
   readonly #pending = new Map<string, PendingHostRequest>();
+  // A reply can already be in flight when host_cancel crosses it. Only
+  // forgive the first exact match on the same authenticated connection.
+  readonly #cancelled = new Map<string, { session: ServerWebSocketSession; traceId: string; until: number }>();
   #host: ServerWebSocketSession | undefined;
 
   constructor(bootId: string) {
@@ -52,6 +55,7 @@ export class DesktopBrowserSessionBroker implements PluginBrowserSessionProvider
 
   detach(session: ServerWebSocketSession): void {
     if (this.#host === session) this.#host = undefined;
+    for (const [id, done] of this.#cancelled) if (done.session === session) this.#cancelled.delete(id);
     for (const [id, pending] of this.#pending) {
       if (pending.session !== session) continue;
       this.#pending.delete(id);
@@ -64,7 +68,8 @@ export class DesktopBrowserSessionBroker implements PluginBrowserSessionProvider
     if (session === undefined || session.isClosed) {
       throw new PluginBrowserSessionError("unsupported");
     }
-    if (this.#pending.size >= maximumPendingHostRequests) {
+    const control = ["page.hide", "page.show", "page.close", "page.release", "debug"].includes(request.operation);
+    if (this.#pending.size >= maximumPendingHostRequests + (control ? 4 : 0)) {
       throw new PluginBrowserSessionError("overloaded");
     }
     if (request.signal.aborted) {
@@ -89,7 +94,7 @@ export class DesktopBrowserSessionBroker implements PluginBrowserSessionProvider
       method: "host.browserSession.v1",
       traceId,
       deadlineUnixMs: String(Date.now() + request.timeoutMs),
-      params,
+      params: "background" in request && request.background === true ? { ...params, background: true } : params,
     });
     if (Buffer.byteLength(envelope, "utf8") > maxWebSocketControlFrameBytes) {
       throw new PluginBrowserSessionError("overloaded");
@@ -98,6 +103,8 @@ export class DesktopBrowserSessionBroker implements PluginBrowserSessionProvider
     return new Promise<unknown>((resolve, reject) => {
       const onAbort = (): void => {
         if (!this.#pending.delete(id)) return;
+        this.#cancelled.set(id, { session, traceId, until: Date.now() + 120_000 });
+        if (this.#cancelled.size > 256) this.#cancelled.delete(this.#cancelled.keys().next().value!);
         try {
           session.sendText(JSON.stringify({
             v: protocolVersion,
@@ -142,6 +149,12 @@ export class DesktopBrowserSessionBroker implements PluginBrowserSessionProvider
     }
     const id = typeof value.id === "string" ? value.id : "";
     const pending = this.#pending.get(id);
+    const cancelled = this.#cancelled.get(id);
+    if (!pending && cancelled?.session === session && cancelled.until >= Date.now() &&
+        value.v === protocolVersion && value.bootId === this.#bootId && value.traceId === cancelled.traceId) {
+      this.#cancelled.delete(id);
+      return true;
+    }
     if (
       pending === undefined ||
       pending.session !== session ||

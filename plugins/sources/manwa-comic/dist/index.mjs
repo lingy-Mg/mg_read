@@ -44726,12 +44726,11 @@ import { Writable as Writable2, finished } from "node:stream";
 var rankings = [["0", "人气榜"], ["1", "完结榜"], ["2", "新番榜"]];
 async function rankingHtml(context2, origin, sort) {
   if (!rankings.some(([id]) => id === sort)) throw new Error("Discovery target is invalid.");
-  const page = await context2.webview.open({ visible: false, timeoutMs: 2e4 });
-  try {
-    await page.navigate(origin + "/rank/", { timeoutMs: 2e4 });
-    await page.waitForText({ text: 'class="num"', scope: "html", timeoutMs: 2e4 });
+  const read = async (page2) => {
+    await page2.navigate(origin + "/rank/", { timeoutMs: 2e4 });
+    await page2.waitForText({ text: 'class="num"', scope: "html", timeoutMs: 2e4 });
     if (sort !== "0") {
-      const changed = await page.executeJavaScript(`return new Promise(resolve=>{
+      const changed = await page2.executeJavaScript(`return new Promise(resolve=>{
         const link=()=>document.querySelector('a.main[href*="/comic/"]')?.getAttribute('href');
         const previous=link(), button=document.querySelector('.tab[data-sort="${sort}"]');
         if(!button){resolve(false);return;}
@@ -44741,7 +44740,12 @@ async function rankingHtml(context2, origin, sort) {
       });`, { timeoutMs: 18e3 });
       if (!changed) throw new Error("Ranking did not finish loading.");
     }
-    return await page.getHtml({ timeoutMs: 1e4 });
+    return await page2.getHtml({ timeoutMs: 1e4 });
+  };
+  if (typeof context2.webview.withPage === "function") return context2.webview.withPage({ timeoutMs: 9e4 }, read);
+  const page = await context2.webview.open({ visible: false, timeoutMs: 2e4 });
+  try {
+    return await read(page);
   } finally {
     await page.close();
   }

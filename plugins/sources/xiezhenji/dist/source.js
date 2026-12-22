@@ -36,8 +36,21 @@ export class XiezhenjiSource {
     async content(id, chapterId) { const base = decodeId(id); const page = parseChapterPage(base, chapterId); const url = galleryPageUrl(base, page); const html = await this.#cached(url, detailPolicy); const images = parseImages(html, url); if (images.length === 0)
         throw new Error('Gallery images are missing.'); return Object.freeze({ chapterId, contentKind: 'manga', title: `第${page}页`, updatedAt: null, text: null, pages: Object.freeze(images.map((image, index) => Object.freeze({ id: `image:${page}-${index + 1}`, index, url: this.#proxy(image, url), mimeType: mime(image), width: null, height: null }))) }); }
     async #cached(url, policy) { return this.#cache.getOrFetchText(url, policy, () => this.#html(url)); }
-    #html(url) { const operation = this.#browserTail.then(() => this.#browserHtml(url)); this.#browserTail = operation.then(() => undefined, () => undefined); return operation; }
-    async #browserHtml(url) { const page = await this.#page(); await this.#ready(page); let response = await page.fetch({ url: url.toString(), method: 'GET', headers: { accept: 'text/html,application/xhtml+xml' }, body: null, responseType: 'text', timeoutMs: browserTimeoutMs }); if (needsVerification(response.status, response.body)) {
+    #html(url) {
+        const browser = this.context.webview;
+        if (typeof browser.withPage === 'function') {
+            return browser.withPage({ timeoutMs: browserTimeoutMs }, async (page) => {
+                // A newly created page can replace an idle one after host eviction.
+                if (this.#readyPromise && new URL((await page.getUrl()) || 'about:blank').origin !== origin)
+                    this.#readyPromise = undefined;
+                return this.#browserHtml(url, page);
+            });
+        }
+        const operation = this.#browserTail.then(() => this.#browserHtml(url));
+        this.#browserTail = operation.then(() => undefined, () => undefined);
+        return operation;
+    }
+    async #browserHtml(url, current) { const page = current ?? await this.#page(); await this.#ready(page); let response = await page.fetch({ url: url.toString(), method: 'GET', headers: { accept: 'text/html,application/xhtml+xml' }, body: null, responseType: 'text', timeoutMs: browserTimeoutMs }); if (needsVerification(response.status, response.body)) {
         this.#readyPromise = undefined;
         await this.#verify(page);
         this.#readyPromise = Promise.resolve();

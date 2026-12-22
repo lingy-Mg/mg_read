@@ -225,19 +225,21 @@ function loginState(code: number | null): LoginState {
 type BrowserJsonResponse = { readonly code: number | null; readonly data: Json | null };
 
 async function requestBrowserJson(url: string, timeoutMs = 30_000): Promise<BrowserJsonResponse> {
-  const raw = await requireContext().browser.sessionV1.request({
-    version: 1,
-    sessionKey: BROWSER_SESSION_KEY,
+  const browser = requireContext().browser;
+  const request = {
     url,
-    method: 'GET',
+    method: 'GET' as const,
     headers: { Accept: 'application/json, text/plain, */*' },
     body: null,
-    interaction: 'silent',
-    presentation: 'hidden',
-    transport: 'http',
     timeoutMs,
     maxResponseBytes: 2 * 1024 * 1024,
-  }) as PluginJsonValue;
+  };
+  const raw = typeof browser.session?.fetch === 'function'
+    ? await browser.session.fetch(request)
+    : await browser.sessionV1.request({
+        ...request, version: 1, sessionKey: BROWSER_SESSION_KEY,
+        interaction: 'silent', presentation: 'hidden', transport: 'http',
+      });
   if (!isObject(raw) || typeof raw.status !== 'number' || raw.status < 200 || raw.status >= 400 || typeof raw.body !== 'string') {
     return { code: null, data: null };
   }
@@ -523,7 +525,10 @@ function stripHtml(value: string): string { return plainText(value); }
 function decode(value: string): string { return value.replaceAll('&nbsp;', ' ').replaceAll('&lt;', '<').replaceAll('&gt;', '>').replaceAll('&amp;', '&').replaceAll('&quot;', '"').replaceAll('&#39;', "'").replaceAll('&apos;', "'"); }
 function replaceCover(value: string): string { if (!safeUrl(value)) return ''; const url = new URL(value); return `https://p6-novel.byteimg.com/origin${url.pathname.replace(/~.*$/u, '')}`; }
 function withPage<T>(action: (page: import('@mgread/source-api').PluginWebViewPage) => Promise<T>): Promise<T> {
-  const run = pageQueue.then(async () => action(await requireContext().webview.open({ visible: true, timeoutMs: 30_000 })));
+  const browser = requireContext().webview;
+  if (typeof browser.withPage === "function") return browser.withPage({ visible: true, timeoutMs: 120_000 }, action);
+  // Older Runtime versions only serialize individual commands.
+  const run = pageQueue.then(async () => action(await browser.open({ visible: true, timeoutMs: 30_000 })));
   pageQueue = run.then(() => undefined, () => undefined);
   return run;
 }

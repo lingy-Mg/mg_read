@@ -88,12 +88,23 @@ export class BzSource {
     const text = lines.join('\n\n'); if (text === '') throw new Error('Chapter text is empty.'); return Object.freeze({ chapterId, contentKind: 'novel' as const, title: null, updatedAt: null, text, pages: Object.freeze([]) });
   }
 
-  #browser(url: URL, method: 'GET' | 'POST', body: string | null) { const operation = this.#browserTail.then(() => this.#browserNow(url, method, body)); this.#browserTail = operation.then(() => undefined, () => undefined); return operation; }
-
-  async #browserNow(url: URL, method: 'GET' | 'POST', body: string | null) {
+  #browser(url: URL, method: 'GET' | 'POST', body: string | null) {
+    const browser = this.context.webview;
+    if (typeof browser.withPage === 'function') {
+      return browser.withPage({ timeoutMs: browserTimeoutMs }, async page => {
+        // A newly created page can replace an idle one after host eviction.
+        if (this.#readyPromise && new URL((await page.getUrl()) || 'about:blank').origin !== origin) this.#readyPromise = undefined;
+        return this.#browserNow(url, method, body, page);
+      });
+    }
+    const operation = this.#browserTail.then(() => this.#browserNow(url, method, body));
+    this.#browserTail = operation.then(() => undefined, () => undefined);
+    return operation;
+  }
+  async #browserNow(url: URL, method: 'GET' | 'POST', body: string | null, current?: PluginWebViewPage) {
     let stage: BrowserStage = 'page_open';
     try {
-      const page = await this.#page(); stage = 'ready'; await this.#ready(page); stage = 'initial_fetch';
+      const page = current ?? await this.#page(); stage = 'ready'; await this.#ready(page); stage = 'initial_fetch';
       let response = await this.#fetchWithDiagnostics(page, url, method, body, 'initial');
       if (needsVerification(response.status, response.body)) {
         this.context.log.warn('source_browser_verification_required'); this.#readyPromise = undefined; stage = 'verification';

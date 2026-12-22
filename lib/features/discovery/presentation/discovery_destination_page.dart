@@ -433,11 +433,12 @@ Future<void> _selectDiscoverySource(
               action: switch (action) {
                 DiscoverySourceWebViewAction.enterDebug => PluginWebViewDebugAction.enter,
                 DiscoverySourceWebViewAction.show => PluginWebViewDebugAction.show,
+                DiscoverySourceWebViewAction.exitDebug => PluginWebViewDebugAction.exit,
               },
             );
       } on AppError {
         if (context.mounted) {
-          ScaffoldMessenger.of(context).showMotionSnackBar(context, const SnackBar(content: Text('WebView 调试窗口打开失败，请稍后重试。')));
+          ScaffoldMessenger.of(context).showMotionSnackBar(context, const SnackBar(content: Text('WebView 窗口操作失败，请稍后重试。')));
         }
       }
     case null:

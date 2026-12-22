@@ -117,6 +117,20 @@ Microsoft::WRL::ComPtr<T> Query(Microsoft::WRL::ComPtr<ICoreWebView2> webview) {
   return result;
 }
 
+HWND FocusedWebViewTarget(HWND input) {
+  // The child that owns keyboard focus may be on a WebView2 GUI thread.
+  // Never redirect focus to the browser from the address bar or another app.
+  GUITHREADINFO info{};
+  info.cbSize = sizeof(info);
+  if (!GetGUIThreadInfo(0, &info) || info.hwndFocus == nullptr ||
+      !IsWindowVisible(info.hwndFocus)) {
+    return nullptr;
+  }
+  return info.hwndFocus == input || IsChild(input, info.hwndFocus)
+             ? info.hwndFocus
+             : nullptr;
+}
+
 HWND FindWebViewWindow(HWND parent) {
   for (HWND child = GetWindow(parent, GW_CHILD); child != nullptr;
        child = GetWindow(child, GW_HWNDNEXT)) {
@@ -335,6 +349,9 @@ void WindowsBrowserHost::Handle(
   } else if (call.method_name() == "hide") {
     ShowWindow(session->window, SW_HIDE);
     result->Success();
+  } else if (call.method_name() == "isVisible") {
+    // WM_CLOSE and switching sources hide HWNDs outside the Dart event loop.
+    result->Success(flutter::EncodableValue(IsWindowVisible(session->window) != FALSE));
   } else if (call.method_name() == "stop") {
     if (session->webview != nullptr) session->webview->Stop();
     result->Success();
@@ -352,6 +369,12 @@ void WindowsBrowserHost::Handle(
     ExecuteScript(session, *arguments, result);
   } else if (call.method_name() == "callDevToolsProtocolMethod") {
     CallDevToolsProtocolMethod(session, *arguments, result);
+  } else if ((call.method_name() == "dispatchMouseInput" ||
+              call.method_name() == "insertText" ||
+              call.method_name() == "dispatchKey") &&
+             (!IsWindowVisible(session->window) || IsIconic(session->window) ||
+              GetForegroundWindow() != session->window)) {
+    SafeError(result, "interaction_required");
   } else if (call.method_name() == "dispatchMouseInput") {
     DispatchMouseInput(session, *arguments, result);
   } else if (call.method_name() == "insertText") {
@@ -563,7 +586,7 @@ void WindowsBrowserHost::DispatchMouseInput(
     SafeError(result, "plugin_execution_failed");
     return;
   }
-  if (session->input_window == nullptr || !IsWindow(session->input_window)) {
+  if (session->input_window == nullptr || !IsChild(session->window, session->input_window)) {
     session->input_window = FindWebViewWindow(session->window);
   }
   if (session->input_window == nullptr) {
@@ -594,7 +617,7 @@ void WindowsBrowserHost::InsertText(
     SafeError(result, "plugin_execution_failed");
     return;
   }
-  if (session->input_window == nullptr || !IsWindow(session->input_window)) {
+  if (session->input_window == nullptr || !IsChild(session->window, session->input_window)) {
     session->input_window = FindWebViewWindow(session->window);
   }
   if (session->input_window == nullptr) {
@@ -606,9 +629,13 @@ void WindowsBrowserHost::InsertText(
     SafeError(result, "plugin_execution_failed");
     return;
   }
-  SetFocus(session->input_window);
+  const HWND target = FocusedWebViewTarget(session->input_window);
+  if (target == nullptr) {
+    SafeError(result, "interaction_required");
+    return;
+  }
   for (const wchar_t character : wide) {
-    SendMessage(session->input_window, WM_CHAR,
+    SendMessage(target, WM_CHAR,
                 static_cast<WPARAM>(character), 1);
   }
   result->Success();
@@ -623,7 +650,7 @@ void WindowsBrowserHost::DispatchKey(
     SafeError(result, "plugin_execution_failed");
     return;
   }
-  if (session->input_window == nullptr || !IsWindow(session->input_window)) {
+  if (session->input_window == nullptr || !IsChild(session->window, session->input_window)) {
     session->input_window = FindWebViewWindow(session->window);
   }
   if (session->input_window == nullptr) {
@@ -650,14 +677,18 @@ void WindowsBrowserHost::DispatchKey(
     if (*modifier == "control") modifier_keys.push_back(VK_CONTROL);
     if (*modifier == "shift") modifier_keys.push_back(VK_SHIFT);
   }
-  SetFocus(session->input_window);
-  for (const auto modifier : modifier_keys) {
-    SendMessage(session->input_window, WM_KEYDOWN, modifier, 1);
+  const HWND target = FocusedWebViewTarget(session->input_window);
+  if (target == nullptr) {
+    SafeError(result, "interaction_required");
+    return;
   }
-  SendMessage(session->input_window, WM_KEYDOWN, found->second, 1);
-  SendMessage(session->input_window, WM_KEYUP, found->second, 1 | (1LL << 30) | (1LL << 31));
+  for (const auto modifier : modifier_keys) {
+    SendMessage(target, WM_KEYDOWN, modifier, 1);
+  }
+  SendMessage(target, WM_KEYDOWN, found->second, 1);
+  SendMessage(target, WM_KEYUP, found->second, 1 | (1LL << 30) | (1LL << 31));
   for (auto iterator = modifier_keys.rbegin(); iterator != modifier_keys.rend(); ++iterator) {
-    SendMessage(session->input_window, WM_KEYUP, *iterator, 1 | (1LL << 30) | (1LL << 31));
+    SendMessage(target, WM_KEYUP, *iterator, 1 | (1LL << 30) | (1LL << 31));
   }
   result->Success();
 }

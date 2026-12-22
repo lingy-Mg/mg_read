@@ -35,4 +35,12 @@ export async function exercisePublicSourceApi(
   await page.show();
   await page.hide();
   await page.close();
+  const html: string = await context.webview.withPage({ timeoutMs: 10000 }, async current => {
+    await current.navigate('https://example.com');
+    await current.waitForSelector('main');
+    return current.getHtml();
+  });
+  void html;
+  await context.webview.withPage(current => current.getUrl());
+  await context.browser.session.fetch({ url: 'https://example.com' });
 }

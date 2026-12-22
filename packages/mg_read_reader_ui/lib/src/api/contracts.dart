@@ -39,6 +39,21 @@ abstract interface class TextReaderDataSource {
   );
 }
 
+/// Ordered from most urgent to least urgent.
+enum ReaderChapterPriority { foreground, adjacent, prefetch }
+
+/// Optional scheduling support. A host can promote a prefetch when the user
+/// navigates to it without starting a second request. A null priority releases
+/// this view's interest (timeout, cancellation or completion). Other consumers
+/// of the same chapter may still need the underlying request.
+abstract interface class ScheduledTextReaderDataSource {
+  Future<TextChapterContent> loadScheduledChapter(
+    String bookId,
+    String chapterId,
+    ValueListenable<ReaderChapterPriority?> priority,
+  );
+}
+
 /// Optional host capability for refreshing a durable catalog after an
 /// external background append. The reader keeps its current chapter and
 /// silently replaces only catalog metadata.

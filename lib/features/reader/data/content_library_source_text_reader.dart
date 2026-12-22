@@ -7,9 +7,10 @@
 /// cannot keep later page turns attached to the same Future indefinitely.
 library;
 
-import 'package:mg_read/core/content_limits.dart';
 import 'dart:async';
 import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
 
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:novel_reader_ui/novel_reader_ui.dart';
@@ -27,6 +28,7 @@ import 'package:mg_read/features/reader/application/shelf_reader_launch_coordina
 import 'package:mg_read/features/reader/data/bounded_reader_session_cache.dart';
 import 'package:mg_read/features/reader/data/content_library_text_reader_state_store.dart';
 import 'package:mg_read/features/reader/data/novel_chapter_request.dart';
+import 'package:mg_read/features/reader/data/novel_chapter_reads.dart';
 
 /// Opens a shelf novel with app-owned reading state and a typed source gateway.
 ///
@@ -166,15 +168,12 @@ final class ContentLibrarySourceTextReader implements LibraryReaderLauncher, Loc
         }
       }
       if (!reusedInFlight) {
-        final remote = await _resolve(
+        final chapter = await _resolve(
           ReaderLaunchFailureReason.sourceContentKind,
-          () => _gateway.getContent(pluginId: source.pluginId, id: source.remoteContentId, chapterId: target!.remoteIdentity),
+          () => NovelChapterReads.forLibrary(_library, _gateway).load(item, target!.remoteIdentity),
         );
-        if (remote.contentKind != PluginContentKind.novel || remote.text == null) {
-          throw _failure(ReaderLaunchFailureReason.sourceContentKind, AppErrorCode.unsupported);
-        }
-        initialWrite = session.cacheChapter(entry: target, text: remote.text!);
-        content = NovelChapterContent(text: remote.text!);
+        initialWrite = chapter.persistence;
+        content = NovelChapterContent(text: chapter.content.text!);
       }
       preparationKind = ReaderLaunchPreparationKind.network;
       networkStopwatch.stop();
@@ -226,22 +225,19 @@ final class ContentLibrarySourceTextReader implements LibraryReaderLauncher, Loc
           )
           .toList(growable: false),
     );
-    final contentFuture = _resolve(
+    final chapter = await _resolve(
       ReaderLaunchFailureReason.sourceContentKind,
-      () => _gateway.getContent(pluginId: source.pluginId, id: source.remoteContentId, chapterId: requestedChapterId),
+      () => NovelChapterReads.forLibrary(_library, _gateway).load(item, requestedChapterId, catalogReady: catalogFuture),
     );
-    final results = await Future.wait<Object>(<Future<Object>>[catalogFuture, contentFuture]);
     final localSession = await _library.openNovelReaderSession(item.id);
     if (localSession == null) {
       throw StateError('Catalog append was not committed.');
     }
-    final initialEntry = await localSession.itemByRemoteIdentity(requestedChapterId) ?? localSession.initialChapter;
-    final initialContent = results[1] as PluginChapterContent;
-    if (initialContent.contentKind != PluginContentKind.novel || initialContent.text == null) {
-      throw _failure(ReaderLaunchFailureReason.sourceContentKind, AppErrorCode.unsupported);
-    }
+    final initialEntry = await localSession.itemByRemoteIdentity(requestedChapterId);
+    if (initialEntry == null) throw StateError('Requested chapter no longer exists.');
+    final initialContent = chapter.content;
     networkStopwatch.stop();
-    final initialWrite = localSession.cacheChapter(entry: initialEntry, text: initialContent.text!);
+    final initialWrite = chapter.persistence;
     return _buildSessionRequest(
       item: item,
       source: source,
@@ -416,8 +412,7 @@ final class _SessionNovelChapterAccess
   final Set<String> _readChapterIds = <String>{};
   final Set<String> _cachedChapterIds = <String>{};
   final Set<String> _failedChapterIds = <String>{};
-  final Map<String, Future<PluginChapterContent>> _loading = <String, Future<PluginChapterContent>>{};
-  final Map<String, Future<ChapterCacheItemResult>> _cacheLoading = <String, Future<ChapterCacheItemResult>>{};
+  late final _reads = NovelChapterReads.forLibrary(library, gateway);
   final Map<String, Future<void>> _writing = <String, Future<void>>{};
 
   Future<NovelReaderSession?> refreshSession() async {
@@ -427,54 +422,23 @@ final class _SessionNovelChapterAccess
     return refreshed;
   }
 
-  Future<PluginChapterContent> load(String chapterId) async {
-    final content = await _load(chapterId);
-    final text = content.text;
-    if (text != null) _memoryByRemoteId[chapterId] = text;
-    return content;
-  }
-
-  Future<PluginChapterContent> _load(String chapterId) {
-    final active = _loading[chapterId];
-    if (active != null) return active;
-    final task = _loadAndCache(chapterId).timeout(const Duration(seconds: ContentLimits.contentTimeoutSeconds));
-    _loading[chapterId] = task;
-    return task.whenComplete(() {
-      if (identical(_loading[chapterId], task)) _loading.remove(chapterId);
-    });
-  }
-
-  Future<PluginChapterContent> _loadAndCache(String chapterId) async {
+  Future<PluginChapterContent> load(String chapterId, [PluginInvocationCancellation? subscriber]) async {
     final entry = await session.itemByRemoteIdentity(chapterId);
-    if (entry == null) {
-      throw ArgumentError.value(chapterId, 'chapterId', 'Unknown chapter.');
-    }
+    if (entry == null) throw ArgumentError.value(chapterId, 'chapterId', 'Unknown chapter.');
     final memory = _memoryByRemoteId[chapterId];
     if (memory != null) return _pluginContent(entry, memory);
-    final cached = await session.readContent(entry);
-    if (cached case NovelChapterContent(:final text)) {
-      return _pluginContent(entry, text);
-    }
     try {
-      final remote = await requestNovelChapter(
-        () => gateway.getContent(pluginId: source.pluginId, id: source.remoteContentId, chapterId: chapterId),
-        gateway: gateway,
-      );
-      if (remote.contentKind != PluginContentKind.novel || remote.text == null) {
-        throw StateError('The source chapter is not a text-reader chapter.');
-      }
-      // The validated remote text is already usable. A cache-write failure
-      // must not turn it into a reader failure.
-      try {
-        await _trackWrite(chapterId, session.cacheChapter(entry: entry, text: remote.text!));
-        _cachedChapterIds.add(chapterId);
-      } on Object {
-        // Keep reading; a later request can retry the cache write.
-      }
+      final read = await _reads.load(item, chapterId, subscriber: subscriber);
+      _memoryByRemoteId[chapterId] = read.content.text!;
       _failedChapterIds.remove(chapterId);
-      return remote;
+      if (read.fromDisk) {
+        _cachedChapterIds.add(chapterId);
+      } else {
+        _trackInitialWrite(chapterId, read.persistence);
+      }
+      return read.content;
     } on Object {
-      _failedChapterIds.add(chapterId);
+      if (subscriber?.isCancelled != true) _failedChapterIds.add(chapterId);
       rethrow;
     }
   }
@@ -482,44 +446,15 @@ final class _SessionNovelChapterAccess
   @override
   Future<TextChapterContent> refreshChapter(String bookId, String chapterId) async {
     _requireBook(bookId);
-    final activeLoad = _loading[chapterId];
-    if (activeLoad != null) {
-      try {
-        await activeLoad;
-      } on Object {
-        // A forced remote read is still allowed after an earlier load failed.
-      }
-    }
-    final activeCache = _cacheLoading[chapterId];
-    if (activeCache != null) {
-      try {
-        await activeCache;
-      } on Object {
-        // Continue with the explicit refresh.
-      }
-    }
-    final activeWrite = _writing[chapterId];
-    if (activeWrite != null) {
-      try {
-        await activeWrite;
-      } on Object {
-        // Continue with the explicit refresh.
-      }
-    }
     final entry = await session.itemByRemoteIdentity(chapterId);
     if (entry == null) throw ArgumentError.value(chapterId, 'chapterId', 'Unknown chapter.');
-    final remote = await requestNovelChapter(
-      () => gateway.getContent(pluginId: source.pluginId, id: source.remoteContentId, chapterId: chapterId),
-      gateway: gateway,
-    );
-    if (remote.contentKind != PluginContentKind.novel || remote.text == null) {
-      throw StateError('The source chapter is not a text-reader chapter.');
-    }
-    await _trackWrite(chapterId, session.refreshChapter(entry: entry, text: remote.text!));
-    _memoryByRemoteId[chapterId] = remote.text!;
+    final refreshed = await _reads.load(item, chapterId, refresh: true);
+    await _trackWrite(chapterId, refreshed.persistence);
+    final text = refreshed.content.text!;
+    _memoryByRemoteId[chapterId] = text;
     _cachedChapterIds.add(chapterId);
     _failedChapterIds.remove(chapterId);
-    return _SessionTextReaderDataSource.chapterContentFor(entry, NovelChapterContent(text: remote.text!), title: remote.title);
+    return _SessionTextReaderDataSource.chapterContentFor(entry, NovelChapterContent(text: text), title: refreshed.content.title);
   }
 
   Future<void> _trackWrite(String chapterId, Future<void> write) {
@@ -589,61 +524,46 @@ final class _SessionNovelChapterAccess
     if (request.chapterCount > session.catalogCount) {
       throw RangeError.range(request.chapterCount, 0, session.catalogCount, 'request.chapterCount');
     }
+    final subscription = PluginInvocationCancellation(priority: PluginInvocationPriority.download);
     tasks.start(
       bookTitle: item.title,
       total: request.chapterCount,
       concurrency: request.concurrency,
       delay: request.delay,
-      cacheChapter: _cacheChapterAtIndex,
+      cacheChapter: (index) => _cacheChapterAtIndex(index, subscription),
+      verificationSource: (pluginId: source.pluginId, pluginName: item.sourceName ?? source.pluginId),
+      onCancel: subscription.cancel,
     );
   }
 
-  Future<ChapterCacheItemResult> _cacheChapterAtIndex(int index) async {
+  Future<ChapterCacheItemResult> _cacheChapterAtIndex(int index, PluginInvocationCancellation subscription) async {
     final entry = await session.itemAtIndex(index);
     if (entry == null) throw RangeError.index(index, List<void>.filled(session.catalogCount, null));
-    final chapterId = entry.remoteIdentity;
-    final activeCache = _cacheLoading[chapterId];
-    if (activeCache != null) return activeCache;
-    final task = _persistChapter(entry);
-    _cacheLoading[chapterId] = task;
-    return task.whenComplete(() => _cacheLoading.remove(chapterId));
-  }
-
-  Future<ChapterCacheItemResult> _persistChapter(CatalogEntry entry) async {
     final chapterId = entry.remoteIdentity;
     if (entry.contentStatus == 'ready' || _cachedChapterIds.contains(chapterId)) {
       return ChapterCacheItemResult.alreadyCached;
     }
-    final cached = await session.readContent(entry);
-    if (cached is NovelChapterContent) {
-      _cachedChapterIds.add(chapterId);
-      return ChapterCacheItemResult.alreadyCached;
-    }
-    final memory = _memoryByRemoteId[chapterId];
-    if (memory != null) {
-      await session.cacheChapter(entry: entry, text: memory);
-      _cachedChapterIds.add(chapterId);
-      _failedChapterIds.remove(chapterId);
-      return ChapterCacheItemResult.downloaded;
-    }
-    final activeReaderLoad = _loading[chapterId];
-    if (activeReaderLoad != null) {
-      await activeReaderLoad;
-      if (_cachedChapterIds.contains(chapterId)) {
+    try {
+      final writing = _writing[chapterId];
+      if (writing != null) {
+        await writing;
         return ChapterCacheItemResult.alreadyCached;
       }
-    }
-    try {
-      final remote = await gateway.getContent(pluginId: source.pluginId, id: source.remoteContentId, chapterId: chapterId);
-      if (remote.contentKind != PluginContentKind.novel || remote.text == null) {
-        throw StateError('The source chapter is not a text-reader chapter.');
+      if (subscription.isCancelled) throw cancelledChapterRequest;
+      final memory = _memoryByRemoteId[chapterId];
+      if (memory != null) {
+        await _trackWrite(chapterId, session.refreshChapter(entry: entry, text: memory));
+      } else {
+        final read = await _reads.load(item, chapterId, subscriber: subscription);
+        await read.persistence;
+        if (read.fromDisk) return ChapterCacheItemResult.alreadyCached;
       }
-      await session.cacheChapter(entry: entry, text: remote.text!);
       _cachedChapterIds.add(chapterId);
       _failedChapterIds.remove(chapterId);
       return ChapterCacheItemResult.downloaded;
-    } on Object {
-      _failedChapterIds.add(chapterId);
+    } on Object catch (error) {
+      if (chapterNeedsInteraction(error)) return ChapterCacheItemResult.interactionRequired;
+      if (!subscription.isCancelled) _failedChapterIds.add(chapterId);
       rethrow;
     }
   }
@@ -652,10 +572,7 @@ final class _SessionNovelChapterAccess
     if (entry.contentStatus == 'ready' || _cachedChapterIds.contains(entry.remoteIdentity)) {
       return ReaderChapterAvailability.downloaded;
     }
-    if (_loading.containsKey(entry.remoteIdentity)) {
-      return ReaderChapterAvailability.downloading;
-    }
-    if (_writing.containsKey(entry.remoteIdentity)) {
+    if (_reads.isLoading(item, entry.remoteIdentity) || _writing.containsKey(entry.remoteIdentity)) {
       return ReaderChapterAvailability.downloading;
     }
     if (_failedChapterIds.contains(entry.remoteIdentity)) {
@@ -673,7 +590,7 @@ final class _SessionNovelChapterAccess
   }
 }
 
-final class _SessionTextReaderDataSource implements TextReaderDataSource, ReaderCatalogRefreshDataSource {
+final class _SessionTextReaderDataSource implements TextReaderDataSource, ReaderCatalogRefreshDataSource, ScheduledTextReaderDataSource {
   _SessionTextReaderDataSource({
     required this.library,
     required this.item,
@@ -740,9 +657,15 @@ final class _SessionTextReaderDataSource implements TextReaderDataSource, Reader
   }
 
   @override
-  Future<TextChapterContent> loadChapterContent(String bookId, String chapterId) async {
+  Future<TextChapterContent> loadChapterContent(String bookId, String chapterId) => _loadChapter(bookId, chapterId);
+
+  @override
+  Future<TextChapterContent> loadScheduledChapter(String bookId, String chapterId, ValueListenable<ReaderChapterPriority?> priority) =>
+      runReaderChapterLoad(priority, (owner) => _loadChapter(bookId, chapterId, owner));
+
+  Future<TextChapterContent> _loadChapter(String bookId, String chapterId, [PluginInvocationCancellation? subscriber]) async {
     _requireBook(bookId);
-    final content = await chapterAccess.load(chapterId);
+    final content = await chapterAccess.load(chapterId, subscriber);
     final entry = await session.itemByRemoteIdentity(chapterId);
     return chapterContentFor(
       entry,

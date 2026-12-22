@@ -2,8 +2,7 @@ import { base } from './identity.js';
 let queue = Promise.resolve();
 export function resetChapterSession() { queue = Promise.resolve(); }
 export function readSessionChapter(context, path) {
-    const run = queue.then(async () => {
-        const page = await context.webview.open({ visible: false, timeoutMs: 15000 });
+    const read = async (page) => {
         await page.navigate(base + path, { timeoutMs: 20000 });
         const ready = await page.executeJavaScript(`return (async()=>{
       for(let i=0;i<20;i++){
@@ -17,7 +16,10 @@ export function readSessionChapter(context, path) {
             context.errors.raise({ code: 'source_access_blocked', message: '小黄书章节需要在来源页面完成访问验证后重试。' });
         }
         return page.getHtml({ timeoutMs: 10000 });
-    });
+    };
+    if (typeof context.webview.withPage === 'function')
+        return context.webview.withPage({ timeoutMs: 60_000 }, read);
+    const run = queue.then(async () => read(await context.webview.open({ visible: false, timeoutMs: 15000 })));
     queue = run.catch(() => undefined);
     return run;
 }

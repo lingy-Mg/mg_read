@@ -103,7 +103,7 @@ internal class AndroidNodeFlutterBridge(
                 else result.success(browser.poll(id))
             }
             "browserCancel" -> {
-                call.argument<String>("id")?.let(browser::cancel)
+                call.argument<String>("id")?.let(browser::stopPolling)
                 result.success(null)
             }
             "importLocal" -> {

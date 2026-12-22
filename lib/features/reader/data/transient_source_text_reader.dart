@@ -2,6 +2,7 @@
 /// 正文失败保留来源、书籍和章节身份以及原始原因，供阅读器展示与复制。
 library;
 
+import 'package:flutter/foundation.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:novel_reader_ui/novel_reader_ui.dart';
 
@@ -70,7 +71,7 @@ final class TransientSourceTextReader {
   }
 }
 
-final class _TransientSourceTextReaderDataSource implements TextReaderDataSource {
+final class _TransientSourceTextReaderDataSource implements TextReaderDataSource, ScheduledTextReaderDataSource {
   _TransientSourceTextReaderDataSource({
     required this.detail,
     required PluginChaptersResult catalog,
@@ -149,13 +150,19 @@ final class _TransientSourceTextReaderDataSource implements TextReaderDataSource
   }
 
   @override
-  Future<TextChapterContent> loadChapterContent(String bookId, String chapterId) async {
+  Future<TextChapterContent> loadChapterContent(String bookId, String chapterId) => _load(bookId, chapterId);
+
+  @override
+  Future<TextChapterContent> loadScheduledChapter(String bookId, String chapterId, ValueListenable<ReaderChapterPriority?> priority) =>
+      runReaderChapterLoad(priority, (owner) => _load(bookId, chapterId, owner));
+
+  Future<TextChapterContent> _load(String bookId, String chapterId, [PluginInvocationCancellation? owner]) async {
     _requireBook(bookId);
     final chapter = _chapterByIndex[_indexByChapterId[chapterId]];
     if (chapter == null) throw ArgumentError.value(chapterId, 'chapterId');
     final PluginChapterContent content;
     try {
-      content = await requestNovelChapter(() => _loadChapterContent(chapterId), gateway: gateway);
+      content = await requestNovelChapter(() => _loadChapterContent(chapterId), gateway: gateway, owner: owner);
     } on ReaderFailure {
       rethrow;
     } on Object catch (error) {

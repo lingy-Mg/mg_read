@@ -2,8 +2,7 @@ export const rankings = [['0', '人气榜'], ['1', '完结榜'], ['2', '新番�
 export async function rankingHtml(context, origin, sort) {
     if (!rankings.some(([id]) => id === sort))
         throw new Error('Discovery target is invalid.');
-    const page = await context.webview.open({ visible: false, timeoutMs: 20000 });
-    try {
+    const read = async (page) => {
         await page.navigate(origin + '/rank/', { timeoutMs: 20000 });
         await page.waitForText({ text: 'class="num"', scope: 'html', timeoutMs: 20000 });
         if (sort !== '0') {
@@ -19,6 +18,12 @@ export async function rankingHtml(context, origin, sort) {
                 throw new Error('Ranking did not finish loading.');
         }
         return await page.getHtml({ timeoutMs: 10000 });
+    };
+    if (typeof context.webview.withPage === 'function')
+        return context.webview.withPage({ timeoutMs: 90_000 }, read);
+    const page = await context.webview.open({ visible: false, timeoutMs: 20000 });
+    try {
+        return await read(page);
     }
     finally {
         await page.close();

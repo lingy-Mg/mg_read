@@ -12,6 +12,10 @@
 
 ## Package 所有权
 
+- `PluginInvocationCancellation` 在 JS 内容调用上携带浏览器排队优先级，提级只调整等待顺序。
+  平台在 `page.open` 与匹配的 `page.release` 之间保留页面，过期可回收。可见或调试固定的页面拒绝后台操作。
+  会话 HTTP 不占页面操作槽，取消 HTTP 不得停止导航或隐藏窗口。
+
 - Windows x64/macOS arm64 同包包含固定 Node 26.10.0 和 Bun 1.4.4；默认 Node，
   `DesktopRuntimeSettings` 在组合根读取选择，App 冷重启后生效，两个 JS 后端共用数据根且一次只启动一个。
   ready/HTTP/hello 必须校验实际引擎及版本，Bun 的 `nodeVersion` 只表示兼容层；不得伪造 Node 版本。

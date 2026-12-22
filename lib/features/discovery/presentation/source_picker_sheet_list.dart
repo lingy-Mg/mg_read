@@ -521,6 +521,10 @@ List<PopupMenuEntry<_SourcePickerAction>> _sourcePickerActionItems(bool pinned) 
       child: MotionListTile(leading: Icon(Icons.open_in_browser_rounded), title: Text('进入 WebView 调试')),
     ),
     const PopupMenuItem<_SourcePickerAction>(
+      value: _SourcePickerAction.exitDebug,
+      child: MotionListTile(leading: Icon(Icons.close_rounded), title: Text('退出 WebView 调试')),
+    ),
+    const PopupMenuItem<_SourcePickerAction>(
       value: _SourcePickerAction.show,
       child: MotionListTile(leading: Icon(Icons.visibility_rounded), title: Text('显示 WebView')),
     ),
@@ -542,9 +546,11 @@ void _handleSourcePickerAction(
       WidgetsBinding.instance.ensureVisualUpdate();
     case _SourcePickerAction.enterDebug:
       onAction(DiscoverySourceWebViewAction.enterDebug);
+    case _SourcePickerAction.exitDebug:
+      onAction(DiscoverySourceWebViewAction.exitDebug);
     case _SourcePickerAction.show:
       onAction(DiscoverySourceWebViewAction.show);
   }
 }
 
-enum _SourcePickerAction { togglePin, enterDebug, show }
+enum _SourcePickerAction { togglePin, enterDebug, exitDebug, show }

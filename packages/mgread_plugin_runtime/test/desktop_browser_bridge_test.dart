@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -16,6 +17,9 @@ void main() {
       const channel = MethodChannel('mgread_plugin_runtime/browser_session');
       var loadedUrl = 'https://example.invalid/';
       var createCalls = 0;
+      final started = Completer<void>();
+      final release = Completer<void>();
+      final navigations = <String>[];
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(channel, (call) async {
             final arguments =
@@ -27,6 +31,15 @@ void main() {
                 return 'native-fixture';
               case 'load':
                 loadedUrl = arguments['url']! as String;
+                navigations.add(Uri.parse(loadedUrl).path);
+                if (loadedUrl.endsWith('leased-first')) {
+                  started.complete();
+                  await release.future;
+                }
+                return null;
+              case 'isVisible':
+                return false;
+              case 'updateStatus':
                 return null;
               case 'executeScript':
                 final script = arguments['script']! as String;
@@ -34,7 +47,16 @@ void main() {
                   return jsonEncode('complete');
                 }
                 if (script == 'location.href') return jsonEncode(loadedUrl);
-                if (script.contains('__mgreadFetchResults?.')) {
+                if (script.contains('readyState:document.readyState')) {
+                  return jsonEncode(
+                    jsonEncode({
+                      'readyState': 'complete',
+                      'nonce': null,
+                      'href': loadedUrl,
+                    }),
+                  );
+                }
+                if (script.contains('__mgreadPageResults?.')) {
                   return jsonEncode(
                     jsonEncode(<String, Object?>{
                       'ok': true,
@@ -106,6 +128,47 @@ void main() {
       );
 
       expect(result.items.single.title, '标准插件：browser-200');
+      Future<String> read(
+        String query, [
+        PluginInvocationCancellation? token,
+      ]) async {
+        final response = await runtime.invoke(
+          SourceSearchInvocation(
+            pluginId: 'org.mgread.runtime.fixture',
+            query: query,
+          ),
+          cancellation: token,
+        );
+        return response.items.single.title;
+      }
+
+      final first = read('leased-first');
+      await started.future.timeout(const Duration(seconds: 4));
+      final download = read(
+        'leased-download',
+        PluginInvocationCancellation(
+          priority: PluginInvocationPriority.download,
+        ),
+      );
+      final token = PluginInvocationCancellation(
+        priority: PluginInvocationPriority.prefetch,
+      );
+      final selected = read('leased-selected', token);
+      // An ordinary call acts as a barrier while the first navigation is held.
+      await read('barrier');
+      token.promote(PluginInvocationPriority.foreground);
+      await read('promotion-sent');
+      release.complete();
+      expect(await Future.wait([first, download, selected]), [
+        '标准插件：leased-first',
+        '标准插件：leased-download',
+        '标准插件：leased-selected',
+      ]);
+      expect(navigations.skip(1), [
+        '/leased-first',
+        '/leased-selected',
+        '/leased-download',
+      ]);
       expect(createCalls, 1);
     },
     skip: !Platform.isWindows,

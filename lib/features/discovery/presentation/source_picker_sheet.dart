@@ -53,7 +53,7 @@ final class DiscoverySourceDebugRequested extends DiscoverySourcePickerResult {
   const DiscoverySourceDebugRequested();
 }
 
-enum DiscoverySourceWebViewAction { enterDebug, show }
+enum DiscoverySourceWebViewAction { enterDebug, show, exitDebug }
 
 final class DiscoverySourceWebViewActionRequested extends DiscoverySourcePickerResult {
   const DiscoverySourceWebViewActionRequested({required this.sourceId, required this.action});

@@ -157,7 +157,10 @@ async function navigate(page: Page, url: URL, marker: string) {
   if (/<title[^>]*>[^<]*(?:Just a moment|Access denied|安全验证)/iu.test(text)) blocked('来源需要浏览器验证，请完成验证后重试。'); return text;
 }
 function withPage<T>(action: (page: Page) => Promise<T>): Promise<T> {
-  const task = queue.then(async () => action(await ctx().webview.open({ visible: false, timeoutMs: 20000 })));
+  const browser = ctx().webview;
+  if (typeof browser.withPage === "function") return browser.withPage({ visible: false, timeoutMs: 120_000 }, action);
+  // Older Runtime versions only serialize individual commands.
+  const task = queue.then(async () => action(await browser.open({ visible: false, timeoutMs: 20000 })));
   queue = task.then(() => undefined, () => undefined); return task;
 }
 function sourceUrl(raw: string) { try { const url = new URL(raw, SITE); return url.origin === SITE && !url.username && !url.password ? url : null; } catch { return null; } }

@@ -38,15 +38,25 @@ internal fun androidPageFetchBody(value: JSONObject): String {
     val headers = value.getJSONObject("headers").toString()
     val body = if (value.isNull("body")) "null" else JSONObject.quote(value.getString("body"))
     val readBody = when (value.getString("responseType")) {
-        "json" -> "await response.json()"
-        "base64" -> "btoa(Array.from(new Uint8Array(await response.arrayBuffer()),b=>String.fromCharCode(b)).join(''))"
+        "json" -> "JSON.parse(checkSize(await response.text()))"
+        "base64" -> """
+            await (async () => {
+              const bytes = new Uint8Array(await response.arrayBuffer());
+              if (Math.ceil(bytes.length / 3) * 4 > $MAX_RESPONSE_BYTES) throw overloaded;
+              let binary = '';
+              for (let i = 0; i < bytes.length; i += 16384) {
+                binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
+              }
+              return btoa(binary);
+            })()
+        """.trimIndent()
         else -> "await response.text()"
     }
     return """
         const response=await fetch(${JSONObject.quote(value.getString("url"))},{
           method:${JSONObject.quote(value.getString("method"))},
           headers:JSON.parse(${JSONObject.quote(headers)}),body:$body,
-          credentials:'include',redirect:'follow'
+          credentials:'include',redirect:'follow',signal:token.signal
         });
         const headers={}; response.headers.forEach((v,k)=>headers[k]=v);
         const responseBody=$readBody;
@@ -54,23 +64,57 @@ internal fun androidPageFetchBody(value: JSONObject): String {
     """.trimIndent()
 }
 
-internal fun androidStartPageAsyncScript(jobId: String, body: String): String {
+internal fun androidStartPageAsyncScript(
+    jobId: String,
+    body: String,
+    maximumBytes: Int = MAX_RESPONSE_BYTES,
+): String {
     val key = androidQuoteJavaScriptString(jobId)
     return """
         (() => {
           globalThis.__mgreadPageResults ??= Object.create(null);
           globalThis.__mgreadPageJobs ??= Object.create(null);
           const key = $key;
-          const token = {};
+          const token = new AbortController();
           globalThis.__mgreadPageJobs[key] = token;
           (async () => {
             let json;
+            const overloaded = {};
+            const checkSize = value => {
+              if (value.length > $maximumBytes || new TextEncoder().encode(value).length > $maximumBytes) throw overloaded;
+              return value;
+            };
+            // Validate before stringify can turn non-finite numbers into null,
+            // drop members or invoke custom serializers.
+            const ancestors = new WeakSet();
+            const validate = (value, depth = 0) => {
+              if (value === null || typeof value === 'string' || typeof value === 'boolean' || Number.isFinite(value)) return;
+              if (typeof value !== 'object' || ancestors.has(value) || depth > 128) throw new Error('not_json');
+              const array = Array.isArray(value);
+              const proto = Object.getPrototypeOf(value);
+              if (array ? proto !== Array.prototype : proto !== Object.prototype && proto !== null) throw new Error('not_json');
+              const keys = Reflect.ownKeys(value);
+              if (array && keys.length !== value.length + 1) throw new Error('not_json');
+              ancestors.add(value);
+              for (let i = 0; i < keys.length; ++i) {
+                const name = keys[i];
+                if (array && name === 'length') continue;
+                if (typeof name !== 'string' || (array && name !== String(i))) throw new Error('not_json');
+                const field = Object.getOwnPropertyDescriptor(value, name);
+                if (!field.enumerable || !('value' in field)) throw new Error('not_json');
+                validate(field.value, depth + 1);
+              }
+              ancestors.delete(value);
+            };
             try {
               const response = await (async () => { $body })();
+              validate(response);
+              const evaluating = Object.prototype.hasOwnProperty.call(response, 'value');
+              const data = evaluating ? response.value : response.html ?? response.body;
+              checkSize(!evaluating && typeof data === 'string' ? data : JSON.stringify(data));
               json = JSON.stringify({ok:true,response});
-              if (json === undefined) throw new Error('not_json');
-            } catch (_) {
-              json = JSON.stringify({ok:false,code:'plugin_execution_failed'});
+            } catch (error) {
+              json = JSON.stringify({ok:false,code:error === overloaded ? 'overloaded' : 'plugin_execution_failed'});
             }
             if (globalThis.__mgreadPageJobs?.[key] === token) {
               globalThis.__mgreadPageResults[key] = json;
@@ -84,14 +128,16 @@ internal fun androidStartPageAsyncScript(jobId: String, body: String): String {
 internal fun androidPollPageAsyncScript(jobId: String): String {
     val key = androidQuoteJavaScriptString(jobId)
     return "(() => {const r=globalThis.__mgreadPageResults?.[$key];" +
-        "if(r===undefined)return null;delete globalThis.__mgreadPageResults[$key];" +
+        "if(r===undefined)return globalThis.__mgreadPageJobs?.[$key] ? null : " +
+        "JSON.stringify({ok:false,code:'cancelled'});delete globalThis.__mgreadPageResults[$key];" +
         "delete globalThis.__mgreadPageJobs?.[$key];return r;})()"
 }
 
 internal fun androidExpirePageAsyncScript(jobId: String): String {
     val key = androidQuoteJavaScriptString(jobId)
-    return "(() => {delete globalThis.__mgreadPageJobs?.[$key];" +
-        "delete globalThis.__mgreadPageResults?.[$key];return true;})()"
+    return "(() => {const token=globalThis.__mgreadPageJobs?.[$key];" +
+        "delete globalThis.__mgreadPageJobs?.[$key];" +
+        "delete globalThis.__mgreadPageResults?.[$key];token?.abort();return true;})()"
 }
 
 private fun androidQuoteJavaScriptString(value: String): String = buildString(value.length + 2) {
@@ -131,7 +177,9 @@ internal fun androidDispatchNativeKey(webView: WebView, value: JSONObject): Bool
     val now = android.os.SystemClock.uptimeMillis()
     val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0, meta)
     val up = KeyEvent(now, now + 16L, KeyEvent.ACTION_UP, code, 0, meta)
-    return webView.requestFocus(View.FOCUS_DOWN) && webView.dispatchKeyEvent(down) && webView.dispatchKeyEvent(up)
+    if (!webView.hasFocus()) return false
+    val accepted = webView.dispatchKeyEvent(down)
+    return webView.dispatchKeyEvent(up) && accepted
 }
 
 private fun androidKeyCode(key: String): Int? = when (key) {

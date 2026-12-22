@@ -280,7 +280,14 @@ function chapterItem(share: Share, file: CloudFile, order: number) { const id = 
 function decodeChapter(value: string): Chapter { const encoded = /^wanou-chapter:([A-Za-z0-9_-]+)$/u.exec(value)?.[1]; if (encoded === undefined) throw new Error('Chapter ID is invalid.'); try { const parsed = JSON.parse(decodeText(encoded)) as unknown; if (!isRecord(parsed) || !isRecord(parsed.share) || !isRecord(parsed.file)) throw new Error(); const provider = parsed.share.provider; if (provider !== 'baidu' && provider !== 'quark' && provider !== 'uc') throw new Error(); const url = firstString(parsed.share.url); const id = firstString(parsed.share.id); const name = firstString(parsed.file.name); const fileId = firstString(parsed.file.id); if (url === '' || id === '' || name === '' || fileId === '') throw new Error(); return { share: { provider, url, id, passcode: firstString(parsed.share.passcode) }, file: { id: fileId, name, path: firstString(parsed.file.path), size: number(parsed.file.size), token: nullable(firstString(parsed.file.token)) } }; } catch { throw new Error('Chapter ID is invalid.'); } }
 function contentUrl(value: string): string { const encoded = /^wanou:([A-Za-z0-9_-]+)$/u.exec(value)?.[1]; if (encoded === undefined) throw new Error('Content ID is invalid.'); const url = safeUrl(decodeText(encoded)); if (!url.startsWith(site)) throw new Error('Content ID is invalid.'); return url; }
 function categoryUrl(id: string, page: number): string { return page === 1 ? `${site}/vodshow/${id}-----------.html` : `${site}/vodshow/${id}--------${page}---.html`; }
-function withPage<T>(action: (page: PluginWebViewPage) => Promise<T>): Promise<T> { const run = pageQueue.then(async () => action(await requireContext().webview.open({ visible: false, timeoutMs: 30_000 }))); pageQueue = run.then(() => undefined, () => undefined); return run; }
+function withPage<T>(action: (page: PluginWebViewPage) => Promise<T>): Promise<T> {
+  const browser = requireContext().webview;
+  if (typeof browser.withPage === "function") return browser.withPage({ visible: false, timeoutMs: 120_000 }, action);
+  // Older Runtime versions only serialize individual commands.
+  const run = pageQueue.then(async () => action(await browser.open({ visible: false, timeoutMs: 30_000 })));
+  pageQueue = run.then(() => undefined, () => undefined);
+  return run;
+}
 function providerLabel(provider: Provider): string { return provider === 'quark' ? '夸克网盘' : provider === 'uc' ? '优汐网盘' : '百度网盘'; }
 function loginHint(provider: Provider): string { return `${providerLabel(provider)}（请先在发现页的“网盘登录”完成登录）`; }
 function isVideo(name: string, value: Json): boolean { const extension = /\.([a-z0-9]+)(?:$|[?#])/iu.exec(name)?.[1]?.toLowerCase() ?? ''; return videoExtensions.has(extension) || /video/iu.test(firstString(value.obj_category, value.category, value.file_type)); }

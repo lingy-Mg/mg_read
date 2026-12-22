@@ -1,7 +1,17 @@
 # 数据源 WebView 设计评审与改造提案
 
-本文记录当前实现的离线评审和建议的目标行为。现行契约仍以 [Runtime 与平台宿主](../core.md#runtime-与平台宿主)
-和 [Source API](../../packages/mg_read_source_api/index.d.ts) 为准。下文新增接口均为提案。
+本文保留改造前的复现结果和设计依据。现行契约见 [Runtime 与平台宿主](../core.md#runtime-与平台宿主)
+和 [Source API](../../packages/mg_read_source_api/index.d.ts)。
+
+## 本次落地范围
+
+- 书架小说按资料库、网关、条目、插件与版本、作品和章节合并在途请求。前台可提级，下载等待落盘。
+  强刷替换旧请求。宿主尚未提供独立的账号变更代次，同一网关内站点自行切号无法自动识别。
+- `withPage` 覆盖整段页面操作，配套 `waitForSelector` 和不导航的 `browser.session.fetch`。
+  仓库内 13 个使用页面的 JS 来源保留旧宿主路径。原始 CDP 公开范围维持原契约。
+- Windows 与 Android 宿主保护前台页面，区分临时显示和调试固定，支持退出调试。
+  下载遇到 `interaction_required` 暂停，完成站点操作后手动恢复。站点登录及账号切换仍由来源负责。
+- 下方目标中的统一账号失效通知、独立能力协商和自动引导验证仍属后续设计。离线测试不能证明真实站点或设备行为。
 
 ## 结论
 

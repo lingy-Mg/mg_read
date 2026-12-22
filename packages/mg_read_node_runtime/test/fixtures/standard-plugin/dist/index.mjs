@@ -98,9 +98,24 @@ export async function discover(_request) {
 }
 
 export async function search(request) {
+  if (request.query.startsWith("leased-")) {
+    if ("browserTicket" in request || "browserPriority" in request) throw new Error("private scheduling metadata");
+    const name = await context.webview.withPage({ timeoutMs: 5000 }, async page => {
+      await page.navigate("https://example.invalid/" + request.query);
+      return new URL(await page.getUrl()).pathname.slice(1);
+    });
+    return { items: [contentSummary(name)], nextCursor: null, totalCount: 1 };
+  }
   if (request.query === "browser-cookie") {
     await context.browser.sessionV1.request({ version: 1, sessionKey: "fixture", url: "https://example.invalid/protected", method: "GET", headers: { cookie: "forbidden" }, body: null, interaction: "silent", presentation: "hidden", transport: "http", timeoutMs: 5_000, maxResponseBytes: 4_096 });
   }
+  if (request.query === "browser-fetch" || request.query === "browser-insecure") {
+    const url = request.query === "browser-fetch" ? "https://example.invalid/data" : "http://example.invalid/data";
+    const response = await context.browser.session.fetch({ url });
+    if (Object.keys(response).sort().join(",") !== "body,finalUrl,headers,status") throw new Error("private session fields");
+    return { items: [contentSummary(response.body)], nextCursor: null, totalCount: 1 };
+  }
+  if (request.query === "browser-manual") context.errors.raise("interaction_required");
   if (request.query === "browser-session") {
     const response = await context.browser.sessionV1.request({
       version: 1,

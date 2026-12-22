@@ -3,201 +3,255 @@ part of 'windows_browser_session_host.dart';
 /// Single-page ctx.webview state machine kept separate from legacy v1 HTTP flow.
 /// Async page jobs use revocable realm tokens so late promises cannot leak results.
 extension on WindowsBrowserSessionHost {
-  Future<Map<String, Object?>> _requestPage({
-    required String jobId,
-    required int deadlineUnixMs,
-    required Map<String, Object?> raw,
-  }) async {
-    final request = _WindowsPageRequest.parse(raw);
-    if (_jobs.length >= _maximumPendingRequests) {
-      throw const WindowsBrowserSessionException('overloaded');
+  Future<Map<String, Object?>> _requestPage(
+    _WindowsBrowserJob job,
+    _WindowsPageRequest request,
+  ) async {
+    final pluginId = request.pluginId;
+    final operation = request.operation;
+    final debug = operation == 'debug';
+    final existing = _sessions[pluginId];
+    if (operation == 'page.release') {
+      if (existing != null && existing.reservation == request.reservation) {
+        existing.reservation = null;
+      }
+      return {};
     }
-    if (request.operation == 'page.close') {
-      final session = _sessions.remove(request.pluginId);
-      if (session != null) await _platform.dispose(session.sessionId);
-      return <String, Object?>{};
+    if (job.background &&
+        (request.visible ||
+            operation == 'page.show' ||
+            debug ||
+            _debugPinnedPlugins.contains(pluginId))) {
+      throw const WindowsBrowserSessionException('interaction_required');
     }
-    if (request.operation == 'page.show' || request.operation == 'page.hide') {
-      final session = _sessions[request.pluginId];
-      if (session == null)
-        throw const WindowsBrowserSessionException('unsupported');
-      if (request.operation == 'page.show') {
+    if (operation == 'page.close') {
+      if (existing != null) await _guardBackground(job, existing);
+      _check(job);
+      await _closePage(pluginId, except: job.id);
+      return {};
+    }
+    if (debug && request.action == 'exit') {
+      _debugPinnedPlugins.remove(pluginId);
+      if (existing != null) {
+        existing.visibilityRevision++;
+        await _platform.hide(existing.sessionId);
+      }
+      return {'accepted': true, 'version': 1, 'action': request.action};
+    }
+    final opening = operation == 'page.open' || debug;
+    if (!opening && (existing == null || !existing.pageOpened)) {
+      throw const WindowsBrowserSessionException('unsupported');
+    }
+    final session = existing ?? await _sessionFor(pluginId, request.pluginName);
+    final control =
+        opening || operation == 'page.show' || operation == 'page.hide';
+    _bind(job, session, exclusive: !control);
+    await _guardBackground(job, session);
+    _check(job);
+    if (control) {
+      final revision = ++session.visibilityRevision;
+      final pinned = _debugPinnedPlugins.contains(pluginId);
+      if (request.visible ||
+          debug ||
+          operation == 'page.show' ||
+          (opening && pinned)) {
+        final active = _jobs[session.activeJobId];
+        if (active != null && active.background)
+          _abort(active, 'interaction_required');
+        final action = debug && request.action == 'enter'
+            ? 'WebView 调试'
+            : opening
+            ? '已打开'
+            : '已显示';
         await _platform.updateStatus(
           session.sessionId,
-          '${request.pluginName}正在进行探测 - 已显示',
+          '${request.pluginName}正在进行探测 - $action',
         );
+        _check(job);
+        if (revision != session.visibilityRevision)
+          throw const WindowsBrowserSessionException('cancelled');
         await _platform.show(session.sessionId);
-        session.visible = true;
-      } else {
-        if (_debugPinnedPlugins.contains(request.pluginId)) {
-          session.visible = true;
-          return <String, Object?>{};
-        }
-        await _platform.hide(session.sessionId);
-        session.visible = false;
+        _check(job);
+        if (debug && request.action == 'enter')
+          _debugPinnedPlugins.add(pluginId);
+      } else if (!pinned &&
+          (!opening || await _platform.isVisible(session.sessionId))) {
+        _check(job);
+        if (revision == session.visibilityRevision)
+          await _platform.hide(session.sessionId);
       }
-      return <String, Object?>{};
+      _check(job);
+      if (opening) session.pageOpened = true;
+      if (operation == 'page.open') {
+        session.reservation = request.reservation;
+        session.reservedUntil = job.deadlineUnixMs;
+      }
+      return debug
+          ? {'accepted': true, 'version': 1, 'action': request.action}
+          : {};
     }
-    var session = await _sessionFor(request.pluginId, request.pluginName);
-    if (request.operation == 'page.open') {
-      if (request.visible || _debugPinnedPlugins.contains(request.pluginId)) {
-        await _platform.updateStatus(
+    await _platform.updateStatus(
+      session.sessionId,
+      '${request.pluginName}正在进行探测 - ${_pageOperationLabel(operation)}',
+    );
+    _check(job);
+    switch (operation) {
+      case 'page.navigate':
+        await _navigate(job, session, request.url!);
+        return {};
+      case 'page.evaluate':
+        return await _runPageScript(
+          job,
+          session,
+          "const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;"
+          "const value=await new AsyncFunction(${jsonEncode(request.code)}).call(window);return {value};",
+        );
+      case 'page.cdp':
+        final raw = await _platform.callDevToolsProtocolMethod(
           session.sessionId,
-          '${request.pluginName}正在进行探测 - 已打开',
+          method: request.cdpMethod!,
+          paramsJson: jsonEncode(request.cdpParams),
         );
-        await _platform.show(session.sessionId);
-        session.visible = true;
-      }
-      return <String, Object?>{};
-    }
-    if (session.activeJobId != null) {
-      throw const WindowsBrowserSessionException('overloaded');
-    }
-    final legacyRequest = _WindowsBrowserRequest.pagePlaceholder(request);
-    final job = _WindowsBrowserJob(jobId, deadlineUnixMs, legacyRequest);
-    _jobs[jobId] = job;
-    session.activeJobId = jobId;
-    session.lastUsedAt = _clock();
-    try {
-      await _platform.updateStatus(
-        session.sessionId,
-        '${request.pluginName}正在进行探测 - ${_pageOperationLabel(request.operation)}',
-      );
-      switch (request.operation) {
-        case 'page.navigate':
-          // Navigate() only enqueues a WebView2 navigation. A blank or prior
-          // document can already be `complete`, so readyState alone may let a
-          // caller parse stale content before the requested document exists.
-          final navigationNonce = '${jobId}:${_clock().microsecondsSinceEpoch}';
+        _check(job);
+        _limitUtf8(raw);
+        final value = jsonDecode(raw);
+        if (!_isJsonValue(value)) _invalid();
+        return {'value': value};
+      case 'page.html':
+        final result = _decodeScriptObject(
           await _platform.executeScript(
             session.sessionId,
-            'window.__mgreadNavigationNonce=${jsonEncode(navigationNonce)};true',
-          );
-          await _platform.load(session.sessionId, request.url!);
-          while (true) {
-            _check(job);
-            final state = _decodeScriptObject(
-              await _platform.executeScript(
-                session.sessionId,
-                'JSON.stringify({readyState:document.readyState,nonce:window.__mgreadNavigationNonce??null})',
-              ),
-            );
-            if (state != null &&
-                state['nonce'] != navigationNonce &&
-                (state['readyState'] == 'interactive' ||
-                    state['readyState'] == 'complete')) {
-              return <String, Object?>{};
-            }
-            await Future<void>.delayed(_pollDelay);
-          }
-        case 'page.evaluate':
-          return await _runPageScript(
-            job,
-            session,
-            "const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;"
-            "const value=await new AsyncFunction(${jsonEncode(request.code)}).call(window);return {value};",
-          );
-        case 'page.cdp':
-          final raw = await _platform.callDevToolsProtocolMethod(
+            """(() => {const html=document.documentElement?.outerHTML??'';
+              return JSON.stringify(new TextEncoder().encode(html).byteLength>$_maximumResponseBytes
+                ? {error:'overloaded'} : {html});})()""",
+          ),
+        );
+        if (result?['error'] == 'overloaded')
+          throw const WindowsBrowserSessionException('overloaded');
+        final html = result?['html'];
+        if (html is! String) _invalid();
+        _limitUtf8(html);
+        return {'html': html};
+      case 'page.fetch':
+        return await _runPageScript(job, session, _pageFetchBody(request));
+      case 'page.click':
+        await _requireVisible(job, session);
+        _check(job);
+        final ratio = jsonDecode(
+          await _platform.executeScript(
             session.sessionId,
-            method: request.cdpMethod!,
-            paramsJson: jsonEncode(request.cdpParams),
-          );
-          try {
-            return <String, Object?>{'value': jsonDecode(raw)};
-          } on FormatException {
-            throw const WindowsBrowserSessionException(
-              'plugin_execution_failed',
-            );
-          }
-        case 'page.html':
-          final result = _decodeScriptObject(
+            'window.devicePixelRatio||1',
+          ),
+        );
+        if (ratio is! num || !ratio.isFinite || ratio <= 0) {
+          throw const WindowsBrowserSessionException('plugin_execution_failed');
+        }
+        _check(job);
+        await _requireVisible(job, session);
+        _check(job);
+        await _platform.dispatchMouseInput(
+          session.sessionId,
+          x: request.x!,
+          y: request.y!,
+          devicePixelRatio: ratio.toDouble(),
+        );
+        return <String, Object?>{};
+      case 'page.input':
+        await _requireVisible(job, session);
+        _check(job);
+        await _platform.insertText(session.sessionId, request.text!);
+        return <String, Object?>{};
+      case 'page.key':
+        await _requireVisible(job, session);
+        _check(job);
+        await _platform.dispatchKey(
+          session.sessionId,
+          key: request.key!,
+          modifiers: request.modifiers,
+        );
+        return <String, Object?>{};
+      case 'page.waitText':
+        final expression = request.scope == 'html'
+            ? "document.documentElement?.outerHTML??''"
+            : "document.documentElement?.innerText??''";
+        while (true) {
+          _check(job);
+          final matched = jsonDecode(
             await _platform.executeScript(
               session.sessionId,
-              "JSON.stringify({html:document.documentElement?.outerHTML??''})",
+              "(() => ($expression).includes(${jsonEncode(request.text)}))()",
             ),
           );
-          if (result == null || result['html'] is! String) {
-            throw const WindowsBrowserSessionException(
-              'plugin_execution_failed',
-            );
-          }
-          return result;
-        case 'page.fetch':
-          return await _runPageScript(job, session, _pageFetchBody(request));
-        case 'page.click':
-          if (!session.visible)
-            throw const WindowsBrowserSessionException('interaction_required');
-          final ratio = jsonDecode(
-            await _platform.executeScript(
-              session.sessionId,
-              'window.devicePixelRatio||1',
-            ),
-          );
-          if (ratio is! num || !ratio.isFinite || ratio <= 0) {
-            throw const WindowsBrowserSessionException(
-              'plugin_execution_failed',
-            );
-          }
-          await _platform.dispatchMouseInput(
-            session.sessionId,
-            x: request.x!,
-            y: request.y!,
-            devicePixelRatio: ratio.toDouble(),
-          );
-          return <String, Object?>{};
-        case 'page.input':
-          if (!session.visible)
-            throw const WindowsBrowserSessionException('interaction_required');
-          await _platform.insertText(session.sessionId, request.text!);
-          return <String, Object?>{};
-        case 'page.key':
-          if (!session.visible)
-            throw const WindowsBrowserSessionException('interaction_required');
-          await _platform.dispatchKey(
-            session.sessionId,
-            key: request.key!,
-            modifiers: request.modifiers,
-          );
-          return <String, Object?>{};
-        case 'page.waitText':
-          final expression = request.scope == 'html'
-              ? "document.documentElement?.outerHTML??''"
-              : "document.documentElement?.innerText??''";
-          while (true) {
+          if (matched == true) {
             _check(job);
-            final matched = jsonDecode(
-              await _platform.executeScript(
-                session.sessionId,
-                "(() => ($expression).includes(${jsonEncode(request.text)}))()",
-              ),
+            final url = jsonDecode(
+              await _platform.executeScript(session.sessionId, 'location.href'),
             );
-            if (matched == true) {
-              final url = jsonDecode(
-                await _platform.executeScript(
-                  session.sessionId,
-                  'location.href',
-                ),
-              );
-              return <String, Object?>{'url': url is String ? url : ''};
-            }
-            await Future<void>.delayed(_pollDelay);
+            return <String, Object?>{'url': url is String ? url : ''};
           }
-        case 'page.getUrl':
-          final url = jsonDecode(
-            await _platform.executeScript(session.sessionId, 'location.href'),
-          );
-          return <String, Object?>{'url': url is String ? url : ''};
+          await Future<void>.delayed(_pollDelay);
+        }
+      case 'page.getUrl':
+        final url = jsonDecode(
+          await _platform.executeScript(session.sessionId, 'location.href'),
+        );
+        return <String, Object?>{'url': url is String ? url : ''};
+    }
+    throw const WindowsBrowserSessionException('unsupported');
+  }
+
+  Future<void> _requireVisible(
+    _WindowsBrowserJob job,
+    _WindowsBrowserSession session,
+  ) async {
+    if (!await _platform.isVisible(session.sessionId)) {
+      throw const WindowsBrowserSessionException('interaction_required');
+    }
+    _check(job);
+  }
+
+  Future<void> _navigate(
+    _WindowsBrowserJob job,
+    _WindowsBrowserSession session,
+    String url, {
+    String? expectedOrigin,
+  }) async {
+    // WebView2 Navigate only enqueues navigation. The previous document may
+    // already be complete. Accept a changed document, or a same-document
+    // fragment navigation once the target URL actually changed.
+    final nonce = '${job.id}:${_clock().microsecondsSinceEpoch}';
+    final before = jsonDecode(
+      await _platform.executeScript(
+        session.sessionId,
+        'window.__mgreadNavigationNonce=${jsonEncode(nonce)};location.href',
+      ),
+    );
+    _check(job);
+    job.navigating = true;
+    await _platform.load(session.sessionId, url);
+    while (true) {
+      _check(job);
+      final state = _decodeScriptObject(
+        await _platform.executeScript(
+          session.sessionId,
+          'JSON.stringify({readyState:document.readyState,nonce:window.__mgreadNavigationNonce??null,href:location.href})',
+        ),
+      );
+      _check(job);
+      final href = state?['href'];
+      if (state != null &&
+          href is String &&
+          (href.startsWith('https://') || href.startsWith('http://')) &&
+          (state['nonce'] != nonce ||
+              (before != href && href == url && Uri.parse(url).hasFragment)) &&
+          (state['readyState'] == 'complete' ||
+              state['readyState'] == 'interactive')) {
+        job.navigating = false;
+        if (expectedOrigin != null && _origin(href) != expectedOrigin)
+          _invalid();
+        return;
       }
-      throw const WindowsBrowserSessionException('unsupported');
-    } on TimeoutException {
-      throw const WindowsBrowserSessionException('timeout');
-    } finally {
-      if (_pageAsyncOperations.contains(request.operation)) {
-        await _expirePageScriptResult(session, jobId);
-      }
-      _jobs.remove(jobId);
-      if (session.activeJobId == jobId) session.activeJobId = null;
+      await Future<void>.delayed(_pollDelay);
     }
   }
 
@@ -207,16 +261,53 @@ extension on WindowsBrowserSessionHost {
     String body,
   ) async {
     final key = jsonEncode(job.id);
-    await _platform.executeScript(
-      session.sessionId,
-      """(() => {globalThis.__mgreadPageResults??=Object.create(null);globalThis.__mgreadPageJobs??=Object.create(null);const key=$key;const token={};globalThis.__mgreadPageJobs[key]=token;(async()=>{let json;try{const response=await(async()=>{$body})();json=JSON.stringify({ok:true,response});if(json===undefined)throw new Error('not_json');}catch(_){json=JSON.stringify({ok:false,code:'plugin_execution_failed'});}if(globalThis.__mgreadPageJobs?.[key]===token){globalThis.__mgreadPageResults[key]=json;}})();return true;})()""",
-    );
+    final limit = job.request.maxResponseBytes;
+    final evaluating = job.request.operation == 'page.evaluate';
+    job.scriptStarted = true;
+    await _platform.executeScript(session.sessionId, """(() => {
+        globalThis.__mgreadPageResults??=Object.create(null);
+        globalThis.__mgreadPageJobs??=Object.create(null);
+        const key=$key;
+        const token=new AbortController();
+        globalThis.__mgreadPageJobs[key]=token;
+        (async()=>{
+          let json;
+          const overloaded={};
+          const checkSize=value=>{
+            if(value.length>$limit || new TextEncoder().encode(value).byteLength>$limit) throw overloaded;
+            return value;
+          };
+          try {
+            const response=await(async()=>{$body})();
+            const field='${evaluating ? 'value' : 'body'}';
+            const payload=response[field];
+            const textBody=!$evaluating && typeof payload==='string';
+            if(textBody) checkSize(payload);
+            const encoded=JSON.stringify(payload, $_strictJsonReplacer);
+            if(!textBody) checkSize(encoded);
+            // Reuse the exact validated JSON. Only the host creates metadata.
+            delete response[field];
+            const meta=JSON.stringify(response).slice(1,-1);
+            json='{"ok":true,"response":{'+(meta?meta+',':'')+'"'+field+'":'+encoded+'}}';
+          } catch(error) {
+            json=JSON.stringify({ok:false,code:error===overloaded?'overloaded':'plugin_execution_failed'});
+          }
+          if(globalThis.__mgreadPageJobs?.[key]===token) {
+            globalThis.__mgreadPageResults[key]=json;
+          }
+        })();
+        return true;
+      })()""");
     while (true) {
       _check(job);
-      final raw = await _platform.executeScript(
-        session.sessionId,
-        "(() => {const r=globalThis.__mgreadPageResults?.[$key];if(r===undefined)return null;delete globalThis.__mgreadPageResults[$key];delete globalThis.__mgreadPageJobs?.[$key];return r;})()",
-      );
+      final raw = await _platform.executeScript(session.sessionId, """(() => {
+          if(!globalThis.__mgreadPageJobs?.[$key])return JSON.stringify({ok:false,code:'cancelled'});
+          const r=globalThis.__mgreadPageResults?.[$key];
+          if(r===undefined)return null;
+          delete globalThis.__mgreadPageResults[$key];
+          delete globalThis.__mgreadPageJobs?.[$key];
+          return r;
+        })()""");
       final encoded = jsonDecode(raw);
       if (encoded is String) {
         final result = jsonDecode(encoded);
@@ -227,7 +318,16 @@ extension on WindowsBrowserSessionHost {
                 : 'plugin_execution_failed',
           );
         }
-        return _stringMap(result['response']);
+        job.scriptStarted = false;
+        final response = _stringMap(result['response']);
+        final field = evaluating ? 'value' : 'body';
+        final payload = response[field];
+        if (!response.containsKey(field) || !_isJsonValue(payload)) _invalid();
+        _limitUtf8(
+          !evaluating && payload is String ? payload : jsonEncode(payload),
+          limit,
+        );
+        return response;
       }
       await Future<void>.delayed(_pollDelay);
     }
@@ -241,7 +341,7 @@ extension on WindowsBrowserSessionHost {
     try {
       await _platform.executeScript(
         session.sessionId,
-        "(() => {delete globalThis.__mgreadPageJobs?.[$key];delete globalThis.__mgreadPageResults?.[$key];return true;})()",
+        "(() => {globalThis.__mgreadPageJobs?.[$key]?.abort();delete globalThis.__mgreadPageJobs?.[$key];delete globalThis.__mgreadPageResults?.[$key];return true;})()",
       );
     } on Object {
       // A concurrently closed or crashed page has already discarded its realm.
@@ -249,14 +349,34 @@ extension on WindowsBrowserSessionHost {
   }
 }
 
-const _pageAsyncOperations = <String>{
-  'page.evaluate',
-  'page.fetch',
-  'page.html',
-};
+void _limitUtf8(String value, [int limit = _maximumResponseBytes]) {
+  if (value.length > limit || utf8.encode(value).length > limit)
+    throw const WindowsBrowserSessionException('overloaded');
+}
+
+// JSON.stringify silently drops undefined properties and replaces non-finite
+// numbers with null. Reject them while the original values are still available.
+const _strictJsonReplacer = """
+function(key,value){
+  const property=Object.getOwnPropertyDescriptor(this,key);
+  if (!property || !property.enumerable || !('value' in property)) throw new Error('not_json');
+  const raw=property.value;
+  if (raw===null || typeof raw==='boolean' || typeof raw==='string' || Number.isFinite(raw)) return value;
+  if (typeof raw!=='object' || raw!==value) throw new Error('not_json');
+  if (Array.isArray(raw)) {
+    if(Object.getPrototypeOf(raw)!==Array.prototype || Reflect.ownKeys(raw).length!==raw.length+1) throw new Error('not_json');
+  } else {
+    const proto=Object.getPrototypeOf(raw);
+    if ((proto!==null && proto!==Object.prototype) || Reflect.ownKeys(raw).length!==Object.keys(raw).length) throw new Error('not_json');
+  }
+  return value;
+}
+""";
 
 final class _WindowsPageRequest {
   const _WindowsPageRequest({
+    this.action,
+    this.reservation,
     required this.body,
     required this.cdpMethod,
     required this.cdpParams,
@@ -278,6 +398,8 @@ final class _WindowsPageRequest {
     required this.y,
   });
 
+  final String? action;
+  final String? reservation;
   final String? body;
   final String? cdpMethod;
   final Map<String, Object?> cdpParams;
@@ -304,7 +426,9 @@ final class _WindowsPageRequest {
       _invalid();
     final operation = _required(value, 'operation', 32);
     const operations = <String>{
+      'debug',
       'page.open',
+      'page.release',
       'page.show',
       'page.hide',
       'page.close',
@@ -342,6 +466,16 @@ final class _WindowsPageRequest {
     double? x;
     double? y;
     var modifiers = <String>[];
+    String? action;
+    final reservation =
+        operation == 'page.release' ||
+            (operation == 'page.open' && value['reservation'] != null)
+        ? _required(value, 'reservation', 64)
+        : null;
+    if (operation == 'debug') {
+      action = _required(value, 'action', 8);
+      if (!const {'show', 'enter', 'exit'}.contains(action)) _invalid();
+    }
     if (operation == 'page.open') {
       if (value['visible'] is! bool) _invalid();
       visible = value['visible']! as bool;
@@ -419,6 +553,8 @@ final class _WindowsPageRequest {
       if (modifiers.toSet().length != modifiers.length) _invalid();
     }
     return _WindowsPageRequest(
+      action: action,
+      reservation: reservation,
       body: body,
       cdpMethod: cdpMethod,
       cdpParams: cdpParams,
@@ -522,13 +658,23 @@ double? _finiteNumber(Object? value) {
 
 String _fetchScript(_WindowsBrowserJob job) {
   final request = job.request;
-  final key = jsonEncode(job.id);
   final url = jsonEncode(request.url);
   final method = jsonEncode(request.method);
   final headers = jsonEncode(jsonEncode(request.headers));
   final body = request.body == null ? 'null' : jsonEncode(request.body);
   final origin = jsonEncode(request.origin);
-  return """(() => {globalThis.__mgreadFetchResults ??= Object.create(null);const key=$key;(async()=>{try{const response=await fetch($url,{method:$method,headers:JSON.parse($headers),body:$body,credentials:'include',redirect:'follow'});const body=await response.text();if(new TextEncoder().encode(body).byteLength>${request.maxResponseBytes}){globalThis.__mgreadFetchResults[key]=JSON.stringify({ok:false,code:'overloaded'});return;}const finalUrl=new URL(response.url);if(finalUrl.origin!==$origin)throw new Error('cross_origin');const headers={};for(const name of ['cache-control','content-type','etag','expires','last-modified']){const value=response.headers.get(name);if(value!==null)headers[name]=value.slice(0,1024);}globalThis.__mgreadFetchResults[key]=JSON.stringify({ok:true,response:{status:response.status,finalUrl:response.url,headers,body}});}catch(_){globalThis.__mgreadFetchResults[key]=JSON.stringify({ok:false,code:'plugin_execution_failed'});}})();return 'started';})()""";
+  return """
+    const response=await fetch($url,{method:$method,headers:JSON.parse($headers),body:$body,
+      credentials:'include',redirect:'follow',signal:token.signal});
+    const finalUrl=new URL(response.url);
+    if(finalUrl.origin!==$origin) throw new Error('cross_origin');
+    const headers={};
+    for(const name of ['cache-control','content-type','etag','expires','last-modified']){
+      const value=response.headers.get(name);
+      if(value!==null) headers[name]=value.slice(0,1024);
+    }
+    return {status:response.status,finalUrl:response.url,headers,body:await response.text()};
+  """;
 }
 
 String _pageHtmlScript(_WindowsBrowserJob job) {
@@ -543,13 +689,23 @@ String _interactionTargetScript(_WindowsBrowserRequest request) {
 
 String _pageFetchBody(_WindowsPageRequest request) {
   final readBody = switch (request.responseType) {
-    'json' => 'await response.json()',
+    'json' => 'JSON.parse(checkSize(await response.text()))',
     'base64' =>
-      "btoa(Array.from(new Uint8Array(await response.arrayBuffer()),b=>String.fromCharCode(b)).join(''))",
+      """
+      await (async()=>{
+        const bytes=new Uint8Array(await response.arrayBuffer());
+        if(Math.ceil(bytes.length/3)*4>$_maximumResponseBytes) throw overloaded;
+        let binary='';
+        for(let offset=0;offset<bytes.length;offset+=16384){
+          binary+=String.fromCharCode(...bytes.subarray(offset,offset+16384));
+        }
+        return btoa(binary);
+      })()
+    """,
     _ => 'await response.text()',
   };
   return """
-    const response=await fetch(${jsonEncode(request.url)},{method:${jsonEncode(request.method)},headers:JSON.parse(${jsonEncode(jsonEncode(request.headers))}),body:${request.body == null ? 'null' : jsonEncode(request.body)},credentials:'include',redirect:'follow'});
+    const response=await fetch(${jsonEncode(request.url)},{method:${jsonEncode(request.method)},headers:JSON.parse(${jsonEncode(jsonEncode(request.headers))}),body:${request.body == null ? 'null' : jsonEncode(request.body)},credentials:'include',redirect:'follow',signal:token.signal});
     const headers={};response.headers.forEach((v,k)=>headers[k]=v);
     const body=$readBody;return {status:response.status,url:response.url,headers,body};
   """;

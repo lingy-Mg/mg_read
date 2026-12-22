@@ -3,11 +3,86 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
+import 'package:mg_read/features/plugins/application/plugin_runtime_connection.dart';
 import 'package:mg_read/features/reader/application/chapter_cache_task_controller.dart';
 import 'package:mg_read/features/reader/presentation/chapter_cache_task_bar.dart';
 
+class _WindowGateway implements PluginRuntimeGateway {
+  final opened = <(String, String, PluginWebViewDebugAction)>[];
+  final shown = Completer<void>();
+
+  @override
+  Future<void> controlSourceWebView({required String pluginId, required String pluginName, required PluginWebViewDebugAction action}) {
+    opened.add((pluginId, pluginName, action));
+    return shown.future;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
+  testWidgets('one manual retry resumes the blocked chapters and a paused job can be cancelled', (tester) async {
+    final gateway = _WindowGateway();
+    final container = ProviderContainer(overrides: [pluginRuntimeGatewayProvider.overrideWithValue(gateway)]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: Scaffold(body: ChapterCacheTaskBar())),
+      ),
+    );
+    final controller = container.read(chapterCacheTaskControllerProvider.notifier);
+    final started = <int>[];
+    var blocked = true;
+    var cancelled = 0;
+    void start() {
+      controller.start(
+        bookTitle: '需验证',
+        verificationSource: (pluginId: 'org.test.source', pluginName: '测试来源'),
+        total: 3,
+        concurrency: 2,
+        delay: Duration.zero,
+        onCancel: () => cancelled++,
+        cacheChapter: (index) async {
+          started.add(index);
+          return blocked ? ChapterCacheItemResult.interactionRequired : ChapterCacheItemResult.downloaded;
+        },
+      );
+    }
+
+    start();
+    await tester.pumpAndSettle();
+    expect(started, [0, 1]);
+    expect(find.textContaining('已暂停'), findsOneWidget);
+    expect(find.text('继续'), findsOneWidget);
+    expect(gateway.opened, isEmpty);
+    await tester.tap(find.byTooltip('去验证'));
+    await tester.pump();
+    await controller.showVerification();
+    expect(gateway.opened, [('org.test.source', '测试来源', PluginWebViewDebugAction.show)]);
+    gateway.shown.complete();
+    await tester.pumpAndSettle();
+    expect(started, [0, 1]);
+    blocked = false;
+    await tester.tap(find.text('继续'));
+    await tester.pumpAndSettle();
+    expect(started, [0, 1, 0, 1, 2]);
+    expect(container.read(chapterCacheTaskControllerProvider)?.cached, 3);
+    expect(container.read(chapterCacheTaskControllerProvider)?.failed, 0);
+
+    blocked = true;
+    start();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('global-chapter-cache-close')));
+    await tester.pumpAndSettle();
+    expect(cancelled, 1);
+    expect(started.length, 7);
+    expect(container.read(chapterCacheTaskControllerProvider), isNull);
+  });
+
   test('runs only the selected concurrency and reports completed progress', () async {
     final container = ProviderContainer();
     addTearDown(container.dispose);

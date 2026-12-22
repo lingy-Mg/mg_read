@@ -107,8 +107,10 @@ test('Fanqie discovery home shows only profile fields returned by the browser se
   await plugin.activate({
     log: { info() {}, warn() {} },
     resource: { proxy(value) { proxied.push(value); return 'http://127.0.0.1/avatar'; } },
-    browser: { sessionV1: { async request(request) {
+    browser: { session: { async fetch(request) {
       assert.equal(request.url, 'https://fanqienovel.com/api/user/info/v2');
+      assert.equal('sessionKey' in request, false);
+      assert.equal('transport' in request, false);
       assert.equal('cookie' in request.headers, false);
       return { version: 1, status: 200, body: JSON.stringify({ code: 0, data: userData }), headers: {}, finalUrl: request.url };
     } } },

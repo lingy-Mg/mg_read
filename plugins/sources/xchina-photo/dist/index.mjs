@@ -44866,8 +44866,7 @@ function resetChapterSession() {
   queue = Promise.resolve();
 }
 function readSessionChapter(context2, path) {
-  const run = queue.then(async () => {
-    const page2 = await context2.webview.open({ visible: false, timeoutMs: 15e3 });
+  const read = async (page2) => {
     await page2.navigate(base + path, { timeoutMs: 2e4 });
     const ready = await page2.executeJavaScript(`return (async()=>{
       for(let i=0;i<20;i++){
@@ -44881,7 +44880,9 @@ function readSessionChapter(context2, path) {
       context2.errors.raise({ code: "source_access_blocked", message: "小黄书章节需要在来源页面完成访问验证后重试。" });
     }
     return page2.getHtml({ timeoutMs: 1e4 });
-  });
+  };
+  if (typeof context2.webview.withPage === "function") return context2.webview.withPage({ timeoutMs: 6e4 }, read);
+  const run = queue.then(async () => read(await context2.webview.open({ visible: false, timeoutMs: 15e3 })));
   queue = run.catch(() => void 0);
   return run;
 }

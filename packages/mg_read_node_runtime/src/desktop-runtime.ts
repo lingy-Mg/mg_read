@@ -46,6 +46,7 @@ import { RuntimeDebugHttpServer, RuntimeDebugLogBuffer, type RuntimeDebugHttpSta
 import { createRuntimeDebugHttpServer } from "./debug-http-bridge.js";
 import { DesktopBrowserSessionBroker } from "./desktop-browser-session.js";
 import { requestPluginWebViewDebug, type PluginWebViewDebugRequest } from "./plugin-browser-session.js";
+import { bindBrowserPriority, type BrowserPriority } from "./browser-work.js";
 import { readDebugHttpEnabled } from "./debug-http-control.js";
 import { RuntimeDebugHttpSettings } from "./debug-http-settings.js";
 import { ConfigurablePluginHttpClient } from "./plugin-http-client.js";
@@ -118,6 +119,7 @@ const RUNTIME_CONTROL_METHOD = Object.freeze({
   pluginsUninstall: "plugins.uninstall.v1",
   pluginsUninstallAll: "plugins.uninstallAll.v1",
   pluginWebViewDebug: "plugins.webview.debug.v1",
+  promoteBrowserWork: "runtime.browser.promote.v1",
   pluginsTransferList: "plugins.transfer.list.v2",
   pluginsTransferPlan: "plugins.transfer.plan.v2",
   pluginsTransferOffers: "plugins.transfer.offers.v1",
@@ -151,6 +153,7 @@ const RUNTIME_CONTROL_CAPABILITIES = Object.freeze([
   RUNTIME_CONTROL_METHOD.pluginsUninstall,
   RUNTIME_CONTROL_METHOD.pluginsUninstallAll,
   RUNTIME_CONTROL_METHOD.pluginWebViewDebug,
+  RUNTIME_CONTROL_METHOD.promoteBrowserWork,
   RUNTIME_CONTROL_METHOD.pluginsTransferList,
   RUNTIME_CONTROL_METHOD.pluginsTransferPlan,
   RUNTIME_CONTROL_METHOD.pluginsTransferOffers,
@@ -180,6 +183,7 @@ export type EmbeddedRuntimeResult =
  * Runtime internals; Flutter callers must use the Runtime Facade instead.
  */
 export class DesktopRuntime {
+  readonly #scheduled = new Map<string, BrowserPriority>();
   /** Immutable per-process identity; never reused by a restart. */
   readonly #bootId = randomUUID();
 
@@ -924,6 +928,16 @@ export class DesktopRuntime {
         );
       case RUNTIME_CONTROL_METHOD.pluginWebViewDebug:
         return this.#dispatchPluginWebViewDebug(request, cancellation);
+      case RUNTIME_CONTROL_METHOD.promoteBrowserWork: {
+        const { ticket, priority } = request.params;
+        if (typeof ticket !== "string" || typeof priority !== "number" || !Number.isInteger(priority) ||
+            priority < 0 || priority > 3 || Object.keys(request.params).length !== 2) {
+          return { error: this.#requestError(request, "invalid_request", "Invalid priority update.") };
+        }
+        const scheduled = this.#scheduled.get(ticket);
+        if (scheduled) scheduled.value = Math.min(scheduled.value, priority);
+        return { result: { accepted: scheduled !== undefined } };
+      }
       case RUNTIME_CONTROL_METHOD.pluginsTransferList:
       case RUNTIME_CONTROL_METHOD.pluginsTransferPlan:
       case RUNTIME_CONTROL_METHOD.pluginsTransferOffers:
@@ -936,8 +950,27 @@ export class DesktopRuntime {
       case RUNTIME_CONTROL_METHOD.sourceSearchSuggestions:
       case RUNTIME_CONTROL_METHOD.sourceGetDetail:
       case RUNTIME_CONTROL_METHOD.sourceGetChapters:
-      case RUNTIME_CONTROL_METHOD.sourceGetContent:
-        return dispatchSourceContent(request, this.#pluginManager, this.#requestError.bind(this), cancellation);
+      case RUNTIME_CONTROL_METHOD.sourceGetContent: {
+        // Private Facade metadata must never be forwarded to a source.
+        const { browserTicket, browserPriority, ...params } = request.params;
+        if (browserTicket === undefined && browserPriority === undefined) {
+          return dispatchSourceContent(request, this.#pluginManager, this.#requestError.bind(this), cancellation);
+        }
+        if (typeof browserTicket !== "string" || !/^[a-zA-Z0-9:._-]{1,128}$/u.test(browserTicket) ||
+            this.#scheduled.has(browserTicket) || typeof browserPriority !== "number" ||
+            !Number.isInteger(browserPriority) || browserPriority < 0 || browserPriority > 3) {
+          return { error: this.#requestError(request, "invalid_request", "Invalid browser scheduling metadata.") };
+        }
+        const priority = { value: browserPriority };
+        this.#scheduled.set(browserTicket, priority);
+        const signal = AbortSignal.any([cancellation]);
+        bindBrowserPriority(signal, priority);
+        try {
+          return await dispatchSourceContent({ ...request, params }, this.#pluginManager, this.#requestError.bind(this), signal);
+        } finally {
+          this.#scheduled.delete(browserTicket);
+        }
+      }
       case RUNTIME_CONTROL_METHOD.sourceResourceResolve:
         return dispatchSourceResourceResolve(request, this.#pluginManager, this.#requestError.bind(this));
       case RUNTIME_CONTROL_METHOD.sourceResourceDecode:
@@ -986,7 +1019,7 @@ export class DesktopRuntime {
       Object.keys(request.params).length !== 3 ||
       typeof params.pluginId !== "string" ||
       typeof params.pluginName !== "string" ||
-      (params.action !== "enter" && params.action !== "show")
+      (params.action !== "enter" && params.action !== "show" && params.action !== "exit")
     ) {
       return {
         error: this.#requestError(request, "invalid_request", "The source WebView debug request is invalid."),

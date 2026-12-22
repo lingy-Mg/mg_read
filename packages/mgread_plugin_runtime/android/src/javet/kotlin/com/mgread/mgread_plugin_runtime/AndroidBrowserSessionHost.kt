@@ -5,8 +5,8 @@
  * supports multi-profile, that WebView receives an isolated profile; older
  * WebViews use the app's single default WebView profile and emit an explicit
  * fallback warning. Hidden sessions never attach a View; visible requests use
- * one global foreground dialog. Debug sessions stay pinned: hide and
- * window-close gestures only hide the dialog and preserve the WebView.
+ * one global foreground dialog. Pinned sessions keep their WebView until
+ * debug exit. Profile HTTP never takes the page slot or moves the dialog.
  * Supporting JavaScript is host-authored; ctx.webview's explicit script body is
  * JSON encoded into a revocable async wrapper and returns only JSON values.
  * Timeout and cancellation delete both the job token and any completed result.
@@ -23,7 +23,6 @@ import android.os.Looper
 import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
-import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
@@ -52,22 +51,25 @@ private enum class ProfileMode {
 }
 
 internal class AndroidBrowserSessionHost(private val context: Context) {
-    private data class Job(
+    private class Job(
         val cancelled: AtomicBoolean,
         val deadlineUnixMs: Long,
         val id: String,
         val request: AndroidBrowserSessionRequest,
         @Volatile var connection: HttpURLConnection? = null,
+        var expiry: Runnable? = null,
+        var openedDialog: Dialog? = null,
     )
 
-    private data class Session(
+    private class Session(
         val contextWrapper: MutableContextWrapper,
         val cookieManager: CookieManager,
         val pluginId: String,
         var pluginName: String,
         val profileMode: ProfileMode,
         val webView: WebView,
-        var activeJobId: String? = null,
+        val work: AndroidBrowserSessionWork = AndroidBrowserSessionWork(),
+        var pageOpened: Boolean = false,
         var lastUsedAt: Long = System.currentTimeMillis(),
         var statusView: TextView? = null,
         var urlView: TextView? = null,
@@ -104,23 +106,32 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
             return id
         }
         Log.i(TAG, "browser_session_start transport=${request.transport} presentation=${request.presentation}")
-        if (jobs.size >= MAX_PENDING_REQUESTS) {
-            completed.complete(id, errorResult("overloaded"))
-            return id
-        }
         val job = Job(
             cancelled = AtomicBoolean(false),
             deadlineUnixMs = System.currentTimeMillis() + request.timeoutMs,
             id = id,
             request = request,
         )
-        jobs[id] = job
-        mainHandler.post { begin(job) }
-        mainHandler.postDelayed({
-            if (isCurrent(job) && System.currentTimeMillis() >= job.deadlineUnixMs) {
-                completeError(job, "timeout")
+        // Never leave a saturated normal queue unable to receive close/cancel.
+        synchronized(jobs) {
+            val capacity = if (request.isControl) MAX_PENDING_REQUESTS + CONTROL_RESERVE else MAX_PENDING_REQUESTS
+            if (disposed.get() || jobs.size >= capacity) {
+                completed.complete(id, errorResult(if (disposed.get()) "unsupported" else "overloaded"))
+                return id
             }
-        }, request.timeoutMs)
+            jobs[id] = job
+        }
+        mainHandler.post {
+            if (disposed.get() || job.cancelled.get()) {
+                completeError(job, "cancelled")
+                return@post
+            }
+            if (!isCurrent(job)) return@post
+            val expiry = Runnable { completeError(job, "timeout") }
+            job.expiry = expiry
+            mainHandler.postDelayed(expiry, (job.deadlineUnixMs - System.currentTimeMillis()).coerceAtLeast(0))
+            runCatching { begin(job) }.onFailure { completeError(job, "plugin_execution_failed") }
+        }
         return id
     }
 
@@ -136,9 +147,15 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
     fun cancel(id: String) {
         jobs[id]?.let { job ->
             job.cancelled.set(true)
-            job.connection?.disconnect()
             mainHandler.post { completeError(job, "cancelled") }
         }
+    }
+
+    /** The independent Node adapter stops polling after browserCancel. Javet
+     * instead needs the terminal cancellation to settle its Promise. */
+    fun stopPolling(id: String) {
+        cancel(id)
+        mainHandler.post { completed.take(id) }
     }
 
     fun dispose() {
@@ -160,17 +177,33 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
     private fun begin(job: Job) {
         if (!isCurrent(job)) return
         Log.i(TAG, "browser_session_begin transport=${job.request.transport}")
-        if (job.request.operation == "page.close") {
-            sessions[job.request.pluginId]?.let { session ->
-                val activeJob = session.activeJobId?.let { jobs[it] }
-                closePage(session)
-                activeJob?.let { completeError(it, "cancelled") }
-            }
+        val request = job.request
+        val id = request.pluginId
+        val existing = sessions[id]
+        // A resident WebView may exist solely for legacy profile HTTP. It
+        // cannot silently turn an expired page handle into an open page.
+        request.admissionError(existing?.pageOpened == true, foregroundPluginId == id, id in debugPinnedPlugins)?.let {
+            completeError(job, it)
+            return
+        }
+        if (request.operation == "page.release") {
+            existing?.work?.releaseReservation(requireNotNull(request.reservation))
             completePageSuccess(job, JSONObject())
             return
         }
+        if (job.request.operation == "page.close") {
+            debugPinnedPlugins.remove(id)
+            if (existing != null) closePage(existing, "cancelled")
+            completePageSuccess(job, JSONObject())
+            return
+        }
+        if (request.operation == "debug" && request.pageParams?.optString("action") == "exit") {
+            debugPinnedPlugins.remove(id)
+            if (foregroundPluginId == id) hideForeground()
+            completePageSuccess(job, JSONObject().put("accepted", true).put("action", "exit").put("version", 1))
+            return
+        }
         if (job.request.operation == "page.show" || job.request.operation == "page.hide") {
-            val existing = sessions[job.request.pluginId]
             if (existing == null) {
                 completeError(job, "unsupported")
             } else if (job.request.operation == "page.show") {
@@ -199,6 +232,7 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
             completeError(job, "unsupported")
             return
         } ?: return
+        if (!isCurrent(job)) return
         if (session.profileMode != profileMode) {
             Log.w(
                 TAG,
@@ -216,38 +250,46 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
             beginPage(job, session)
             return
         }
-        if (session.activeJobId != null) {
+        if (!session.work.acquire(job.id, request)) {
             completeError(job, "overloaded")
             return
         }
-        session.activeJobId = job.id
-        session.lastUsedAt = System.currentTimeMillis()
-        if (job.request.presentation == "visible" && !showForeground(session, job)) {
-            completeError(job, "interaction_required")
+        if (request.profileHttp) {
+            performHttp(job, session)
             return
+        }
+        session.lastUsedAt = System.currentTimeMillis()
+        if (job.request.presentation == "visible" && foregroundPluginId != id) {
+            if (!showForeground(session, job)) {
+                completeError(job, "interaction_required")
+                return
+            }
+            job.openedDialog = foregroundDialog
         }
         loadPage(job, session)
     }
 
     private fun sessionFor(job: Job, profileMode: ProfileMode): Session? {
         sessions[job.request.pluginId]?.let {
-            it.pluginName = job.request.pluginName
+            if (job.request.pageParams != null) it.pluginName = job.request.pluginName
             Log.i(TAG, "browser_session_reuse plugin_id=${job.request.pluginId}")
             return it
         }
         if (sessions.size >= MAX_RESIDENT_WEBVIEWS) {
+            val now = System.currentTimeMillis()
             val evicted = sessions.values
-                .filter { it.activeJobId == null }
+                .filter {
+                    it.work.mayEvict(now) &&
+                        foregroundPluginId != it.pluginId && it.pluginId !in debugPinnedPlugins
+                }
                 .minByOrNull { it.lastUsedAt }
             if (evicted == null) {
                 completeError(job, "overloaded")
                 return null
             }
-            (evicted.webView.parent as? ViewGroup)?.removeView(evicted.webView)
-            evicted.webView.destroy()
-            sessions.remove(evicted.pluginId)
+            closePage(evicted, "cancelled")
         }
-        val wrapper = MutableContextWrapper(activity ?: context)
+        val wrapper = MutableContextWrapper(context.applicationContext)
         val webView = WebView(wrapper)
         if (profileMode == ProfileMode.ISOLATED) {
             WebViewCompat.setProfile(webView, profileName(job.request.pluginId))
@@ -293,16 +335,16 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
 
     private fun clientFor(session: Session): WebViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            if (session.activeJobId?.let { jobs[it] }?.request?.operation?.startsWith("page.") == true) {
+            if (session.work.page?.let { jobs[it] }?.request?.operation?.startsWith("page.") == true) {
                 return request.url.scheme != "https" && request.url.scheme != "http"
             }
-            val job = session.activeJobId?.let { jobs[it] } ?: return request.url.scheme != "https" && request.url.scheme != "http"
+            val job = session.work.page?.let { jobs[it] } ?: return request.url.scheme != "https" && request.url.scheme != "http"
             return runCatching { originOf(request.url.toString()) != job.request.origin }
                 .getOrDefault(true)
         }
 
         override fun onPageFinished(view: WebView, url: String) {
-            session.urlView?.text = url
+            if (sessions[session.pluginId] === session) session.urlView?.text = url
         }
 
         override fun onReceivedError(
@@ -310,15 +352,14 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
             request: WebResourceRequest,
             error: WebResourceError,
         ) {
-            if (!request.isForMainFrame) return
-            session.activeJobId?.let { jobs[it] }?.let { completeError(it, "plugin_execution_failed") }
+            if (!request.isForMainFrame || sessions[session.pluginId] !== session) return
+            val job = session.work.page?.let { jobs[it] } ?: return
+            val failed = request.url.toString()
+            if (failed == job.request.url || failed == view.url) completeError(job, "plugin_execution_failed")
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-            session.activeJobId?.let { jobs[it] }?.let { completeError(it, "plugin_execution_failed") }
-            sessions.remove(session.pluginId)
-            (view.parent as? ViewGroup)?.removeView(view)
-            view.destroy()
+            if (sessions[session.pluginId] === session) closePage(session, "plugin_execution_failed", rendererGone = true)
             return true
         }
     }
@@ -326,27 +367,26 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
     private fun beginPage(job: Job, session: Session) {
         val request = job.request
         if (request.operation == "page.open") {
-            val visible = request.pageParams?.optBoolean("visible", false) == true || request.pluginId in debugPinnedPlugins
+            val visible = request.presentation == "visible" || request.pluginId in debugPinnedPlugins
             if (visible && !showForeground(session, job)) {
                 completeError(job, "interaction_required")
             } else {
+                if (!visible && foregroundPluginId == session.pluginId) hideForeground()
+                session.pageOpened = true
+                request.reservation?.let { session.work.reserve(it, job.deadlineUnixMs) }
                 updateStatus(session, "已打开")
                 completePageSuccess(job, JSONObject())
             }
             return
         }
-        if (session.activeJobId != null) {
+        if (!session.work.acquire(job.id, request)) {
             completeError(job, "overloaded")
             return
         }
-        session.activeJobId = job.id
         session.lastUsedAt = System.currentTimeMillis()
         updateStatus(session, androidPageActionLabel(request.operation))
         when (request.operation) {
-            "page.navigate" -> {
-                navigate(session.webView, request.url, emptyMap())
-                pollPageReady(job, session)
-            }
+            "page.navigate" -> loadPage(job, session)
             "page.evaluate" -> startPageAsyncScript(
                 job,
                 session,
@@ -382,46 +422,37 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
     private fun beginDebug(job: Job, session: Session) {
         val action = job.request.pageParams?.optString("action").orEmpty()
         if (action != "enter" && action != "show") { completeError(job, "plugin_execution_failed"); return }
-        debugPinnedPlugins += job.request.pluginId
+        val newlyPinned = action == "enter" && debugPinnedPlugins.add(session.pluginId)
+        if (newlyPinned && foregroundPluginId == session.pluginId) hideForeground()
         updateStatus(session, if (action == "enter") "WebView 调试" else "已显示")
-        if (!showForeground(session, job)) { completeError(job, "interaction_required"); return }
+        if (!showForeground(session, job)) {
+            if (newlyPinned) debugPinnedPlugins.remove(session.pluginId)
+            completeError(job, "interaction_required")
+            return
+        }
+        session.pageOpened = true
         completePageSuccess(job, JSONObject().put("accepted", true).put("action", action).put("version", 1))
     }
 
-    private fun pollPageReady(job: Job, session: Session) {
-        if (!isCurrent(job, session)) return
-        if (System.currentTimeMillis() >= job.deadlineUnixMs) {
-            completeError(job, "timeout")
-            return
-        }
-        session.webView.evaluateJavascript("document.readyState") { raw ->
-            if (!isCurrent(job, session)) return@evaluateJavascript
-            val state = runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull()
-            if (state == "interactive" || state == "complete") {
-                completePageSuccess(job, JSONObject())
-            } else {
-                mainHandler.postDelayed({ pollPageReady(job, session) }, PAGE_OPERATION_POLL_MILLIS)
-            }
-        }
-    }
-
     private fun startPageAsyncScript(job: Job, session: Session, body: String) {
-        session.webView.evaluateJavascript(androidStartPageAsyncScript(job.id, body)) {
-            mainHandler.postDelayed({ pollPageAsyncScript(job, session) }, PAGE_OPERATION_POLL_MILLIS)
+        session.webView.evaluateJavascript(androidStartPageAsyncScript(job.id, body, job.request.maxResponseBytes)) { raw ->
+            if (!isCurrent(job, session)) return@evaluateJavascript
+            if (raw != "true") completeError(job, "plugin_execution_failed")
+            else mainHandler.postDelayed({ pollPageAsyncScript(job, session) }, PAGE_OPERATION_POLL_MILLIS)
         }
     }
 
     private fun pollPageAsyncScript(job: Job, session: Session) {
         if (!isCurrent(job, session)) return
-        if (System.currentTimeMillis() >= job.deadlineUnixMs) {
-            completeError(job, "timeout")
-            return
-        }
         session.webView.evaluateJavascript(androidPollPageAsyncScript(job.id)) { raw ->
             if (!isCurrent(job, session)) return@evaluateJavascript
             val encoded = decodeEvaluation(raw)
             if (encoded == null) {
                 mainHandler.postDelayed({ pollPageAsyncScript(job, session) }, PAGE_OPERATION_POLL_MILLIS)
+                return@evaluateJavascript
+            }
+            if (encoded.length > 6 * job.request.maxResponseBytes + MAX_WRAPPER_BYTES) {
+                completeError(job, "overloaded")
                 return@evaluateJavascript
             }
             val result = runCatching { JSONObject(encoded) }.getOrNull()
@@ -431,16 +462,13 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
             }
             val response = result.optJSONObject("response")
             if (response == null) completeError(job, "plugin_execution_failed")
+            else if (job.request.operation == "request") completeSuccess(job, response)
             else completePageSuccess(job, response)
         }
     }
 
     private fun pollPageText(job: Job, session: Session) {
         if (!isCurrent(job, session)) return
-        if (System.currentTimeMillis() >= job.deadlineUnixMs) {
-            completeError(job, "timeout")
-            return
-        }
         val value = job.request.pageParams!!
         val expression = if (value.getString("scope") == "html") {
             "document.documentElement?.outerHTML??''"
@@ -465,6 +493,10 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
         }
         session.webView.evaluateJavascript("window.devicePixelRatio||1") { raw ->
             if (!isCurrent(job, session)) return@evaluateJavascript
+            if (!isPageVisible(session)) {
+                completeError(job, "interaction_required")
+                return@evaluateJavascript
+            }
             val ratio = raw?.toDoubleOrNull() ?: Double.NaN
             val value = job.request.pageParams!!
             if (!dispatchWebViewTap(session.webView, value.getDouble("x"), value.getDouble("y"), ratio)) {
@@ -475,10 +507,25 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
 
     private fun completePageSuccess(job: Job, response: JSONObject) {
         if (!isCurrent(job)) return
-        completed.complete(job.id, JSONObject().put("state", "done").put("response", response).toString()); finish(job)
+        val text = when (job.request.operation) {
+            "page.html" -> response.opt("html")
+            "page.fetch", "request" -> response.opt("body")
+            "page.evaluate" -> response.opt("value")
+            else -> null
+        }
+        if (text != null && text.toString().toByteArray(Charsets.UTF_8).size > job.request.maxResponseBytes) {
+            completeError(job, "overloaded")
+            return
+        }
+        val encoded = JSONObject().put("state", "done").put("response", response).toString()
+        if (!isCurrent(job) || jobs.remove(job.id) == null) return
+        release(job, failed = false)
+        completed.complete(job.id, encoded)
     }
 
-    private fun isPageVisible(session: Session): Boolean = foregroundPluginId == session.pluginId && foregroundDialog?.isShowing == true && session.webView.isAttachedToWindow
+    private fun isPageVisible(session: Session): Boolean =
+        foregroundPluginId == session.pluginId && foregroundDialog?.isShowing == true &&
+            session.webView.isAttachedToWindow && session.webView.isShown && session.webView.hasWindowFocus()
 
     private fun updateStatus(session: Session, action: String) {
         session.statusView?.text = session.pluginName
@@ -489,8 +536,22 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
     private fun loadPage(job: Job, session: Session) {
         if (!isCurrent(job, session)) return
         Log.i(TAG, "browser_session_load_start")
-        navigate(session.webView, job.request.url, job.request.headers)
-        mainHandler.postDelayed({ waitForPage(job, session) }, PAGE_POLL_MILLIS)
+        // loadUrl queues work. Mark the outgoing document before navigation so
+        // an already-complete previous chapter cannot satisfy the new request.
+        session.webView.evaluateJavascript(
+            "(() => {document.__mgreadNavigationNonce=${JSONObject.quote(job.id)};return location.href;})()",
+        ) { raw ->
+            if (!isCurrent(job, session)) return@evaluateJavascript
+            val previous = decodeEvaluation(raw)
+            if (previous == null && session.webView.url?.startsWith("http") == true) {
+                completeError(job, "plugin_execution_failed")
+                return@evaluateJavascript
+            }
+            runCatching {
+                navigate(session.webView, job.request.url, job.request.headers)
+                waitForPage(job, session, previous)
+            }.onFailure { completeError(job, "plugin_execution_failed") }
+        }
     }
 
     private fun navigate(webView: WebView, url: String, headers: Map<String, String>) {
@@ -519,26 +580,22 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
         }
     }
 
-    private fun waitForPage(job: Job, session: Session) {
+    private fun waitForPage(job: Job, session: Session, previous: String?) {
         if (!isCurrent(job, session)) return
-        if (System.currentTimeMillis() >= job.deadlineUnixMs) {
-            completeError(job, "timeout")
-            return
-        }
         session.webView.evaluateJavascript(
-            "JSON.stringify({href:location.href,ready:document.readyState!=='loading'})",
+            "JSON.stringify({href:location.href,ready:document.readyState!=='loading',nonce:document.__mgreadNavigationNonce})",
         ) { raw ->
             if (!isCurrent(job, session)) return@evaluateJavascript
             val value = decodeEvaluation(raw)?.let { runCatching { JSONObject(it) }.getOrNull() }
-            val ready = value?.optBoolean("ready", false) == true
-            val href = value?.optString("href").orEmpty()
-            val sameOrigin = runCatching { originOf(href) == job.request.origin }.getOrDefault(false)
-            Log.i(TAG, "browser_session_page_ready ready=$ready same_origin=$sameOrigin")
-            if (ready && sameOrigin) {
-                perform(job, session)
+            if (value?.optBoolean("ready") == true && job.request.acceptsDocument(
+                    previous, value.optString("href"), value.optString("nonce") == job.id,
+                )
+            ) {
+                if (job.request.operation == "page.navigate") completePageSuccess(job, JSONObject())
+                else perform(job, session)
                 return@evaluateJavascript
             }
-            mainHandler.postDelayed({ waitForPage(job, session) }, PAGE_POLL_MILLIS)
+            mainHandler.postDelayed({ waitForPage(job, session, previous) }, PAGE_OPERATION_POLL_MILLIS)
         }
     }
 
@@ -547,12 +604,10 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
         if (job.request.operation == "interaction") {
             performInteraction(job, session)
         } else if (job.request.transport == "webview") {
-            performWebViewFetch(job, session)
+            startPageAsyncScript(job, session, webViewFetchBody(job))
         } else if (job.request.transport == "html") {
-            performPageHtml(job, session)
-        } else {
-            performHttp(job, session)
-        }
+            startPageAsyncScript(job, session, pageHtmlBody(job))
+        } else completeError(job, "unsupported")
     }
 
     private fun performInteraction(job: Job, session: Session) {
@@ -567,6 +622,10 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
                 return@evaluateJavascript
             }
             if (job.request.action != "coordinates") {
+                if (!isPageVisible(session)) {
+                    completeError(job, "interaction_required")
+                    return@evaluateJavascript
+                }
                 val x = response.optDouble("x", Double.NaN)
                 val y = response.optDouble("y", Double.NaN)
                 val devicePixelRatio = response.optDouble("devicePixelRatio", Double.NaN)
@@ -589,61 +648,7 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
                 response.remove("height")
                 response.remove("devicePixelRatio")
             }
-            completed.complete(job.id, JSONObject().put("state", "done").put("response", response).toString())
-            finish(job)
-        }
-    }
-
-    private fun performWebViewFetch(job: Job, session: Session) {
-        Log.i(TAG, "browser_session_fetch_start plugin_id=${job.request.pluginId}")
-        val script = webViewFetchScript(job)
-        session.webView.evaluateJavascript(script) {
-            mainHandler.postDelayed(
-                { pollWebViewFetch(job, session) },
-                FETCH_POLL_MILLIS,
-            )
-        }
-    }
-
-    private fun performPageHtml(job: Job, session: Session) {
-        session.webView.evaluateJavascript(pageHtmlScript(job)) { raw ->
-            if (!isCurrent(job, session)) return@evaluateJavascript
-            val encoded = decodeEvaluation(raw)
-            val result = encoded?.let { runCatching { JSONObject(it) }.getOrNull() }
-            if (result?.optBoolean("ok", false) != true) {
-                completeError(job, result?.optString("code") ?: "plugin_execution_failed")
-                return@evaluateJavascript
-            }
-            val response = result.getJSONObject("response")
-            completeSuccess(job, response)
-        }
-    }
-
-    private fun pollWebViewFetch(job: Job, session: Session) {
-        if (!isCurrent(job, session)) return
-        if (System.currentTimeMillis() >= job.deadlineUnixMs) {
-            completeError(job, "timeout")
-            return
-        }
-        val key = JSONObject.quote(job.id)
-        val script = "(() => { const r=globalThis.__mgreadFetchResults?.[$key];" +
-            "if(r===undefined)return null;delete globalThis.__mgreadFetchResults[$key];return r; })()"
-        session.webView.evaluateJavascript(script) { raw ->
-            val encoded = decodeEvaluation(raw)
-            if (encoded == null) {
-                mainHandler.postDelayed(
-                    { pollWebViewFetch(job, session) },
-                    FETCH_POLL_MILLIS,
-                )
-                return@evaluateJavascript
-            }
-            val result = runCatching { JSONObject(encoded) }.getOrNull()
-            if (result?.optBoolean("ok", false) != true) {
-                completeError(job, result?.optString("code") ?: "plugin_execution_failed")
-                return@evaluateJavascript
-            }
-            val response = result.getJSONObject("response")
-            completeSuccess(job, response)
+            completePageSuccess(job, response)
         }
     }
 
@@ -653,21 +658,23 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
             completeError(job, "timeout")
             return
         }
-        val request = job.request.copy(timeoutMs = remaining)
-        val cookie = session.cookieManager.getCookie(request.url)
+        val cookie = session.cookieManager.getCookie(job.request.url)
         val userAgent = session.webView.settings.userAgentString
         network.execute {
             try {
+                val budget = job.deadlineUnixMs - System.currentTimeMillis()
+                if (budget <= 0L) throw java.net.SocketTimeoutException()
                 val response = AndroidBrowserHttpTransport.execute(
-                    request,
+                    job.request.copy(timeoutMs = budget),
                     cookie,
                     userAgent,
                     job.cancelled,
                 ) { job.connection = it }
                 mainHandler.post {
+                    if (!isCurrent(job, session)) return@post
                     response.setCookies.forEach { session.cookieManager.setCookie(response.finalUrl, it) }
                     session.cookieManager.flush()
-                    completeSuccess(job, responseObject(response))
+                    completeSuccess(job, responseObject(response).put("sessionUserAgent", userAgent))
                 }
             } catch (_: AndroidBrowserResponseTooLarge) {
                 mainHandler.post { completeError(job, "overloaded") }
@@ -684,47 +691,59 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
     }
 
     private fun completeSuccess(job: Job, response: JSONObject) {
-        if (!isCurrent(job)) return
         response.put("version", 1)
-        Log.i(TAG, "browser_session_fetch_complete plugin_id=${job.request.pluginId}")
-        completed.complete(job.id, JSONObject().put("state", "done").put("response", response).toString())
-        finish(job)
+        completePageSuccess(job, response)
     }
 
+    /** Release the owning slot before resolving a caller that can immediately
+     * enqueue the next command. Terminal paths are serialized on the UI thread. */
     private fun completeError(job: Job, code: String) {
         if (jobs.remove(job.id) == null) return
-        Log.i(TAG, "browser_session_complete_error code=$code")
-        completed.complete(job.id, errorResult(code))
-        sessions[job.request.pluginId]?.let { session ->
-            expirePageAsyncResult(job, session)
-            if (session.activeJobId == job.id) session.activeJobId = null
-            if (!job.request.operation.startsWith("page.")) session.webView.stopLoading()
-        }
-        if (job.request.operation != "debug" && !job.request.operation.startsWith("page.") && foregroundPluginId == job.request.pluginId) hideForeground()
+        val reason = if (job.cancelled.get()) "cancelled" else code
+        job.cancelled.set(true)
+        job.connection?.disconnect()
+        release(job, failed = true)
+        Log.i(TAG, "browser_session_complete_error code=$reason")
+        completed.complete(job.id, errorResult(reason))
     }
 
-    private fun expirePageAsyncResult(job: Job, session: Session) {
-        if (job.request.operation !in PAGE_ASYNC_OPERATIONS) return
-        runCatching {
-            session.webView.evaluateJavascript(androidExpirePageAsyncScript(job.id), null)
+    private fun release(job: Job, failed: Boolean) {
+        job.expiry?.let { mainHandler.removeCallbacks(it) }
+        val session = sessions[job.request.pluginId] ?: return
+        if (session.work.release(job.id) && failed) {
+            if (job.request.operation in PAGE_ASYNC_OPERATIONS || job.request.operation == "request") {
+                runCatching { session.webView.evaluateJavascript(androidExpirePageAsyncScript(job.id), null) }
+            }
+            if (job.request.operation == "page.navigate" || !job.request.operation.startsWith("page.")) {
+                runCatching { session.webView.stopLoading() }
+            }
+        }
+        session.lastUsedAt = System.currentTimeMillis()
+        // Never let a background reply dismiss a user-opened login or debug window.
+        if (job.openedDialog != null && job.openedDialog === foregroundDialog && session.pluginId !in debugPinnedPlugins) {
+            hideForeground()
         }
     }
 
-    private fun finish(job: Job) {
-        jobs.remove(job.id)
-        sessions[job.request.pluginId]?.let { session ->
-            if (session.activeJobId == job.id) session.activeJobId = null
-            session.lastUsedAt = System.currentTimeMillis()
+    private fun isCurrent(job: Job, session: Session? = null): Boolean {
+        if (disposed.get() || job.cancelled.get() || jobs[job.id] !== job) return false
+        if (session != null && (sessions[session.pluginId] !== session || !session.work.owns(job.id))) return false
+        if (System.currentTimeMillis() >= job.deadlineUnixMs) {
+            completeError(job, "timeout")
+            return false
         }
-        if (job.request.operation != "debug" && !job.request.operation.startsWith("page.") && foregroundPluginId == job.request.pluginId) hideForeground()
+        return true
     }
-
-    private fun isCurrent(job: Job, session: Session? = null): Boolean =
-        !disposed.get() && !job.cancelled.get() && jobs[job.id] === job &&
-            (session == null || session.activeJobId == job.id)
 
     private fun showForeground(session: Session, job: Job): Boolean {
         val currentActivity = activity ?: return false
+        if (job.request.background || currentActivity.isFinishing || currentActivity.isDestroyed) return false
+        // An explicit user takeover wins over an in-flight background DOM
+        // task. In particular, no delayed navigation may replace the login.
+        session.work.page?.let { jobs[it] }?.let { active ->
+            if (active.request.background) completeError(active, "interaction_required")
+            else if (active !== job) active.openedDialog = null
+        }
         if (foregroundPluginId != null && foregroundPluginId != session.pluginId) hideForeground()
         if (foregroundDialog?.isShowing == true) return true
         session.contextWrapper.baseContext = currentActivity
@@ -736,10 +755,10 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
                 onHide = { hideForeground() },
                 onClose = { closeForeground(session) },
             ).apply {
-                setOnCancelListener { closeForeground(session) }
+                setOnCancelListener { if (foregroundDialog === this) closeForeground(session) }
                 setOnDismissListener {
-                    (session.webView.parent as? ViewGroup)?.removeView(session.webView)
                     if (foregroundDialog === this) {
+                        detachView(session)
                         foregroundDialog = null
                         foregroundPluginId = null
                     }
@@ -748,7 +767,7 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
                 window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             }
         }.getOrElse {
-            (session.webView.parent as? ViewGroup)?.removeView(session.webView)
+            detachView(session)
             return false
         }
         foregroundDialog = dialog
@@ -761,98 +780,65 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
 
     private fun hideForeground() {
         val dialog = foregroundDialog
+        foregroundPluginId?.let { sessions[it] }?.let(::detachView)
         foregroundDialog = null
         foregroundPluginId = null
         dialog?.dismiss()
     }
 
-    private fun closeForeground(session: Session) {
-        if (session.pluginId in debugPinnedPlugins) { hideForeground(); return }
-        val activeJob = session.activeJobId?.let { jobs[it] }
-        closePage(session)
-        activeJob?.let { completeError(it, "interaction_required") }
-    }
-
-    private fun closePage(session: Session) {
-        val dialog = if (foregroundPluginId == session.pluginId) foregroundDialog else null
-        if (foregroundDialog === dialog) {
-            foregroundDialog = null
-            foregroundPluginId = null
-        }
-        dialog?.setOnCancelListener(null)
-        dialog?.setOnDismissListener(null)
-        dialog?.dismiss()
+    private fun detachView(session: Session) {
         (session.webView.parent as? ViewGroup)?.removeView(session.webView)
-        session.webView.stopLoading()
-        session.webView.destroy()
-        if (sessions[session.pluginId] === session) sessions.remove(session.pluginId)
-        session.activeJobId = null
+        session.contextWrapper.baseContext = context.applicationContext
         session.statusView = null
         session.urlView = null
-        Log.i(
-            TAG,
-            "browser_session_manual_close plugin_id=${session.pluginId} " +
-                "session_recreated_on_next_request=true",
-        )
     }
 
-    private fun webViewFetchScript(job: Job): String {
+    private fun closeForeground(session: Session) {
+        if (sessions[session.pluginId] !== session || foregroundPluginId != session.pluginId) return
+        if (session.pluginId in debugPinnedPlugins) { hideForeground(); return }
+        closePage(session, "interaction_required")
+    }
+
+    private fun closePage(session: Session, reason: String, rendererGone: Boolean = false) {
+        if (sessions[session.pluginId] !== session) return
+        if (foregroundPluginId == session.pluginId) hideForeground()
+        sessions.remove(session.pluginId)
+        debugPinnedPlugins.remove(session.pluginId)
+        session.work.drain().forEach { id -> jobs[id]?.let { completeError(it, reason) } }
+        if (!rendererGone) session.webView.stopLoading()
+        session.webView.destroy()
+        Log.i(TAG, "browser_session_closed plugin_id=${session.pluginId} reason=$reason")
+    }
+
+    private fun webViewFetchBody(job: Job): String {
         val request = job.request
         val headersJson = JSONObject(request.headers).toString()
         val body = request.body?.let(JSONObject::quote) ?: "null"
         return """
-            (() => {
-              globalThis.__mgreadFetchResults ??= Object.create(null);
-              const key = ${JSONObject.quote(job.id)};
-              (async () => {
-                try {
-                  const response = await fetch(${JSONObject.quote(request.url)}, {
-                    method: ${JSONObject.quote(request.method)},
-                    headers: JSON.parse(${JSONObject.quote(headersJson)}),
-                    body: $body,
-                    credentials: 'include',
-                    redirect: 'follow'
-                  });
-                  const body = await response.text();
-                  if (new TextEncoder().encode(body).byteLength > ${request.maxResponseBytes}) {
-                    globalThis.__mgreadFetchResults[key] = JSON.stringify({ok:false,code:'overloaded'});
-                    return;
-                  }
-                  const finalUrl = new URL(response.url);
-                  if (finalUrl.origin !== ${JSONObject.quote(request.origin)}) throw new Error('cross_origin');
-                  const headers = {};
-                  for (const name of ['cache-control','content-type','etag','expires','last-modified']) {
-                    const value = response.headers.get(name); if (value !== null) headers[name] = value.slice(0,1024);
-                  }
-                  globalThis.__mgreadFetchResults[key] = JSON.stringify({ok:true,response:{
-                    status:response.status,finalUrl:response.url,headers,body
-                  }});
-                } catch (_) {
-                  globalThis.__mgreadFetchResults[key] = JSON.stringify({ok:false,code:'plugin_execution_failed'});
-                }
-              })();
-              return 'started';
-            })()
+            const response = await fetch(${JSONObject.quote(request.url)}, {
+              method: ${JSONObject.quote(request.method)},
+              headers: JSON.parse(${JSONObject.quote(headersJson)}),
+              body: $body,
+              credentials: 'include',
+              redirect: 'follow',
+              signal: token.signal
+            });
+            const finalUrl = new URL(response.url);
+            if (finalUrl.origin !== ${JSONObject.quote(request.origin)}) throw new Error('cross_origin');
+            const headers = {};
+            for (const name of ['cache-control','content-type','etag','expires','last-modified']) {
+              const value = response.headers.get(name); if (value !== null) headers[name] = value.slice(0,1024);
+            }
+            return {status:response.status,finalUrl:response.url,headers,body:await response.text()};
         """.trimIndent()
     }
 
-    private fun pageHtmlScript(job: Job): String {
-        val origin = JSONObject.quote(job.request.origin)
-        return """
-            (() => { try {
-              const finalUrl = location.href;
-              if (new URL(finalUrl).origin !== $origin) throw new Error('cross_origin');
-              const body = document.documentElement?.outerHTML ?? '';
-              if (new TextEncoder().encode(body).byteLength > ${job.request.maxResponseBytes}) {
-                return JSON.stringify({ok:false,code:'overloaded'});
-              }
-              return JSON.stringify({ok:true,response:{status:200,finalUrl,
-                headers:{'content-type':'text/html'},body}});
-            } catch (_) {
-              return JSON.stringify({ok:false,code:'plugin_execution_failed'});
-            } })()
-        """.trimIndent()
-    }
+    private fun pageHtmlBody(job: Job): String = """
+        const finalUrl = location.href;
+        if (new URL(finalUrl).origin !== ${JSONObject.quote(job.request.origin)}) throw new Error('cross_origin');
+        return {status:200,finalUrl,headers:{'content-type':'text/html'},
+                body:document.documentElement?.outerHTML ?? ''};
+    """.trimIndent()
 
     private fun interactionTargetScript(request: AndroidBrowserSessionRequest): String {
         val selector = JSONObject.quote(request.selector)
@@ -892,7 +878,7 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
     }
 
     private fun commitNativeText(webView: WebView, text: String): Boolean {
-        if (!webView.isAttachedToWindow || !webView.requestFocus(View.FOCUS_DOWN)) return false
+        if (!webView.isAttachedToWindow || !webView.hasFocus()) return false
         val editorInfo = EditorInfo()
         val inputConnection = webView.onCreateInputConnection(editorInfo) ?: return false
         return try {
@@ -925,10 +911,10 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
         .toString()
 
     private companion object {
-        const val FETCH_POLL_MILLIS = 50L
+        const val MAX_WRAPPER_BYTES = 1024 * 1024
+        const val CONTROL_RESERVE = 4
         const val MAX_PENDING_REQUESTS = 16
         const val MAX_RESIDENT_WEBVIEWS = 8
-        const val PAGE_POLL_MILLIS = 400L
         const val PAGE_OPERATION_POLL_MILLIS = 50L
         const val TAG = "MgReadAndroidBrowser"
         const val PENDING_RESULT = "{\"state\":\"pending\"}"

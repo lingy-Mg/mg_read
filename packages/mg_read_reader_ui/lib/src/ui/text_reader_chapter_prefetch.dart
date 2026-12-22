@@ -15,6 +15,11 @@ part of 'text_reader_view.dart';
 /// - 共享 Future 设会话等待上限并按身份释放，迟到结果不得占住后续手动重试。
 ///
 
+typedef _ChapterLoad = ({
+  Future<TextChapterContent> future,
+  ValueNotifier<ReaderChapterPriority?> priority,
+});
+
 extension _TextReaderChapterPrefetch on _TextReaderViewState {
   TextChapterContent? _takeCached(String id) {
     final TextChapterContent? value = _chapterCache.remove(id);
@@ -32,21 +37,47 @@ extension _TextReaderChapterPrefetch on _TextReaderViewState {
     TextReaderDataSource dataSource,
     String bookId,
     String chapterId, {
-    bool reuseInFlight = true,
+    ReaderChapterPriority priority = ReaderChapterPriority.foreground,
   }) async {
     final String key = '$bookId\u0000$chapterId';
-    final Future<TextChapterContent>? existing = _chapterLoads[key];
-    if (reuseInFlight && existing != null) return existing;
+    final _ChapterLoad? existing = _chapterLoads[key];
+    if (existing != null && existing.priority.value != null) {
+      if (priority.index < existing.priority.value!.index) {
+        existing.priority.value = priority;
+      }
+      return existing.future;
+    }
+    final demand = ValueNotifier<ReaderChapterPriority?>(priority);
     final Future<TextChapterContent> request = _awaitChapterRequest(
       Future<TextChapterContent>.sync(
-        () => dataSource.loadChapterContent(bookId, chapterId),
+        () => dataSource is ScheduledTextReaderDataSource
+            ? (dataSource as ScheduledTextReaderDataSource)
+                  .loadScheduledChapter(bookId, chapterId, demand)
+            : dataSource.loadChapterContent(bookId, chapterId),
       ),
     );
-    _chapterLoads[key] = request;
+    _chapterLoads[key] = (future: request, priority: demand);
     try {
       return await request;
     } finally {
-      if (identical(_chapterLoads[key], request)) _chapterLoads.remove(key);
+      if (identical(_chapterLoads[key]?.future, request)) {
+        _chapterLoads.remove(key);
+      }
+      demand.value = null;
+      demand.dispose();
+    }
+  }
+
+  void _releaseChapterLoads({String? keep, bool backgroundOnly = false}) {
+    if (widget.dataSource is! ScheduledTextReaderDataSource) return;
+    for (final entry in _chapterLoads.entries.toList()) {
+      if (keep != null && entry.key == '${widget.bookId}\u0000$keep') continue;
+      final priority = entry.value.priority;
+      if (backgroundOnly &&
+          priority.value == ReaderChapterPriority.foreground) {
+        continue;
+      }
+      priority.value = null;
     }
   }
 
@@ -136,6 +167,9 @@ extension _TextReaderChapterPrefetch on _TextReaderViewState {
             dataSource,
             bookId,
             chapter.id,
+            priority: offset == 1
+                ? ReaderChapterPriority.adjacent
+                : ReaderChapterPriority.prefetch,
           );
           if (!_foreground ||
               preloadGeneration != _chapterPreloadGeneration ||
@@ -266,6 +300,7 @@ extension _TextReaderChapterPrefetch on _TextReaderViewState {
           dataSource,
           bookId,
           chapter.id,
+          priority: ReaderChapterPriority.prefetch,
         );
         if (session != _sessionGeneration ||
             !identical(dataSource, widget.dataSource) ||

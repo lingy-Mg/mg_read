@@ -194,7 +194,13 @@ export class BaozimhSource {
         return this.#accessBlocked();
     }
     async #htmlFromWebView(url, verificationUrl) {
-        const page = await this.context.webview.open({ visible: false, timeoutMs: 30_000 });
+        const browser = this.context.webview;
+        if (typeof browser.withPage === 'function') {
+            return browser.withPage({ timeoutMs: 120_000 }, page => this.#readPage(page, url, verificationUrl));
+        }
+        return this.#readPage(await browser.open({ visible: false, timeoutMs: 30_000 }), url, verificationUrl);
+    }
+    async #readPage(page, url, verificationUrl) {
         if (verificationUrl !== null) {
             await page.navigate(verificationUrl.toString(), { timeoutMs: 45_000 });
             const challengePage = await page.getHtml({ timeoutMs: 20_000 });

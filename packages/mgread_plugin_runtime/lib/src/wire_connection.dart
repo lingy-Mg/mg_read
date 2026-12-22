@@ -166,6 +166,7 @@ final class _WireConnection {
     final traceId = 'trace:$id';
     final completer = Completer<Object?>();
     final deadline = DateTime.now().add(timeout).millisecondsSinceEpoch;
+    final scheduled = _scheduledParams(method, params, id, cancellation);
     final encoded = jsonEncode(<String, Object?>{
       'v': _protocolVersion,
       'type': 'request',
@@ -175,7 +176,7 @@ final class _WireConnection {
       'traceId': traceId,
       'deadlineUnixMs': '$deadline',
       'idempotencyKey': idempotencyKey,
-      'params': params,
+      'params': scheduled,
     });
     final encodedBytes = utf8.encode(encoded).length;
     if (encodedBytes > _maxControlFrameBytes) {
@@ -193,6 +194,15 @@ final class _WireConnection {
 
     _pending[id] = _PendingRequest(completer, traceId, encodedBytes);
     _inFlightControlBytes += encodedBytes;
+    final unsubscribe = identical(scheduled, params)
+        ? null
+        : cancellation!.onPromote(() {
+            // The original request may have completed before the update.
+            request(
+              method: 'runtime.browser.promote.v1',
+              params: {'ticket': id, 'priority': cancellation.priority.index},
+            ).ignore();
+          });
     try {
       _socket.add(encoded);
       return await _awaitPluginInvocation(
@@ -217,6 +227,7 @@ final class _WireConnection {
         'The Runtime transport is disconnected.',
       );
     } finally {
+      unsubscribe?.call();
       _removePending(id);
     }
   }
@@ -528,7 +539,15 @@ final class _WireConnection {
     if (_closed) return;
     final encoded = jsonEncode(envelope);
     if (utf8.encode(encoded).length > _maxControlFrameBytes) {
-      _failAllPending();
+      if (envelope['type'] == 'host_response') {
+        _sendHostError(
+          envelope['id']! as String,
+          envelope['traceId']! as String,
+          'overloaded',
+        );
+      } else {
+        _failAllPending();
+      }
       return;
     }
     _socket.add(encoded);

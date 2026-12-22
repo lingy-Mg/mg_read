@@ -80,6 +80,7 @@ class _TvSourcePickerRow extends StatelessWidget {
             for (final entry in {
               _SourcePickerAction.togglePin: owner.pinned ? '取消置顶' : '置顶',
               _SourcePickerAction.enterDebug: '进入 WebView 调试',
+              _SourcePickerAction.exitDebug: '退出 WebView 调试',
               _SourcePickerAction.show: '显示 WebView',
             }.entries)
               Padding(

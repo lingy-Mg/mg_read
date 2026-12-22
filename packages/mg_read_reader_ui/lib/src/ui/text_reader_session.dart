@@ -642,6 +642,7 @@ extension _TextReaderSession on _TextReaderViewState {
     if (chapterId.isEmpty) return;
     final ReaderChapterInfo? targetInfo = _catalogById[chapterId];
     if (targetInfo == null) return;
+    _releaseChapterLoads(keep: forceRefresh ? null : chapterId);
     if (dismissControls) _setControlsVisible(false);
     final TextChapterContent? previousContent = _content;
     final int previousIndex = _chapterIndex;

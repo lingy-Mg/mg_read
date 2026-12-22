@@ -272,10 +272,9 @@ final class RuntimeDebugHttpStatusInvocation
       _decodeRuntimeDebugHttpStatus(value);
 }
 
-enum PluginWebViewDebugAction { enter, show }
+enum PluginWebViewDebugAction { enter, show, exit }
 
-/// Makes one source WebView visible for manual inspection, while pinning the
-/// source session against programmatic hide requests until Runtime shutdown.
+/// Shows a source page once, pins it for debugging, or releases that pin.
 @immutable
 final class PluginWebViewDebugInvocation extends PluginInvocation<void> {
   const PluginWebViewDebugInvocation({

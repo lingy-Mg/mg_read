@@ -535,6 +535,7 @@ extension _TextReaderAdjacentPagination on _TextReaderViewState {
         dataSource,
         bookId,
         next.id,
+        priority: ReaderChapterPriority.adjacent,
       );
       if (!_isSessionCurrent(session) ||
           !identical(dataSource, widget.dataSource) ||

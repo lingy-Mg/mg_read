@@ -165,12 +165,35 @@ final class _AndroidRuntimeSupervisor
         message: 'The Android Runtime capability invocation started.',
       ),
     );
+    final params = invocation._wireParams;
+    final scheduled = _scheduledParams(
+      invocation._wireMethod,
+      params,
+      requestId,
+      cancellation,
+    );
+    final unsubscribe = identical(scheduled, params)
+        ? null
+        : cancellation!.onPromote(() {
+            _androidRuntimeChannel.invokeMethod<String>(
+              'invoke',
+              <String, Object?>{
+                'requestId': 'promotion-${++_invocationSequence}',
+                'method': 'runtime.browser.promote.v1',
+                'params': {
+                  'ticket': requestId,
+                  'priority': cancellation.priority.index,
+                },
+                'deadlineUnixMs': deadline,
+              },
+            ).ignore();
+          });
     try {
       final nativeInvocation = _androidRuntimeChannel
           .invokeMethod<String>('invoke', <String, Object?>{
             'requestId': requestId,
             'method': invocation._wireMethod,
-            'params': invocation._wireParams,
+            'params': scheduled,
             'deadlineUnixMs': deadline,
           });
       final encoded =
@@ -269,6 +292,8 @@ final class _AndroidRuntimeSupervisor
         'runtime_unavailable',
         'The Android Runtime capability call failed.',
       );
+    } finally {
+      unsubscribe?.call();
     }
   }
 

@@ -23,9 +23,17 @@ class ChapterCacheTaskBar extends ConsumerWidget {
     final task = ref.watch(chapterCacheTaskControllerProvider);
     if (task == null) return const SizedBox.shrink();
     final bool completed = task.status == ChapterCacheTaskStatus.completed;
+    final waiting = task.status == ChapterCacheTaskStatus.waitingForInteraction;
+    final opening = task.window == ChapterVerificationWindow.opening;
     final ColorScheme colors = Theme.of(context).colorScheme;
     final String progressLabel = task.total == 0 ? '没有待缓存章节' : '缓存进度 ${task.processed}/${task.total}';
-    final String detailLabel = task.failed == 0 ? (completed ? '缓存完成' : '正在缓存') : '${completed ? '缓存结束' : '正在缓存'} · ${task.failed} 章失败';
+    final String detailLabel = waiting
+        ? task.window == ChapterVerificationWindow.failed
+              ? '无法打开验证页，请在数据源中完成验证'
+              : '已暂停，验证后请关闭网站窗口再继续'
+        : task.failed == 0
+        ? (completed ? '缓存完成' : '正在缓存')
+        : '${completed ? '缓存结束' : '正在缓存'} · ${task.failed} 章失败';
 
     return SafeArea(
       minimum: const EdgeInsets.fromLTRB(12, 12, 12, 18),
@@ -43,7 +51,14 @@ class ChapterCacheTaskBar extends ConsumerWidget {
               padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
               child: Row(
                 children: <Widget>[
-                  Icon(completed ? Icons.download_done_rounded : Icons.downloading_rounded, color: colors.primary),
+                  Icon(
+                    waiting
+                        ? Icons.pause_circle_outline
+                        : completed
+                        ? Icons.download_done_rounded
+                        : Icons.downloading_rounded,
+                    color: colors.primary,
+                  ),
                   const SizedBox(width: 12),
                   Expanded(
                     child: Column(
@@ -67,6 +82,17 @@ class ChapterCacheTaskBar extends ConsumerWidget {
                       ],
                     ),
                   ),
+                  if (waiting && task.verificationSource != null)
+                    IconButton(
+                      tooltip: '去验证',
+                      onPressed: opening ? null : ref.read(chapterCacheTaskControllerProvider.notifier).showVerification,
+                      icon: const Icon(Icons.open_in_new_rounded),
+                    ),
+                  if (waiting)
+                    TextButton(
+                      onPressed: opening ? null : ref.read(chapterCacheTaskControllerProvider.notifier).resumeAfterInteraction,
+                      child: const Text('继续'),
+                    ),
                   Semantics(
                     button: true,
                     label: completed ? '关闭缓存任务栏' : '停止并关闭缓存任务',

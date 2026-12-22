@@ -7,6 +7,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Buffer } from 'node:buffer';
+import { AsyncLocalStorage } from 'node:async_hooks';
 
 import { SourceTestFailure, failureFromCause } from './diagnostics.js';
 import { createRuntimeLikeFetch, defaultSourceTestUserAgent } from './http.js';
@@ -48,6 +49,15 @@ export async function createSourceTestHarness({
     cacheDir: join(root, 'cache'),
     http: Object.freeze({ fetch: runtimeFetch }),
     browser: Object.freeze({
+      session: Object.freeze({
+        async fetch(request) {
+          const result = await browserSessionRequest({ ...request, sessionKey: 'default' });
+          const { body, status, finalUrl } = result;
+          const headers = Object.fromEntries(Object.entries(result.headers)
+            .filter(([key]) => ['cache-control', 'content-type', 'etag', 'expires', 'last-modified'].includes(key)));
+          return Object.freeze({ body, status, finalUrl, headers: Object.freeze(headers) });
+        },
+      }),
       sessionV1: Object.freeze({ request: browserSessionRequest }),
     }),
     webview,
@@ -190,13 +200,18 @@ function freezeResourceRequest(request) {
 }
 
 function createTestWebView(runtimeFetch) {
+  const current = new AsyncLocalStorage();
+  let queue = Promise.resolve();
   let currentHtml = '';
   let currentUrl = 'about:blank';
   const page = Object.freeze({
     async navigate(url) {
+      const lease = current.getStore();
       const response = await runtimeFetch(url);
+      const html = await response.text();
+      if (lease && !lease.active) throw new SourceTestFailure('cancelled', 'webview.navigate', {});
       currentUrl = response.url;
-      currentHtml = await response.text();
+      currentHtml = html;
     },
     async getHtml() {
       return currentHtml;
@@ -241,6 +256,9 @@ function createTestWebView(runtimeFetch) {
     async waitForText() {
       throw new SourceTestFailure('source_webview_wait_unsupported', 'webview.waitText', {});
     },
+    async waitForSelector() {
+      throw new SourceTestFailure('source_webview_wait_unsupported', 'webview.waitSelector', {});
+    },
     async getUrl() {
       return currentUrl;
     },
@@ -252,7 +270,41 @@ function createTestWebView(runtimeFetch) {
   });
   return Object.freeze({
     async open() {
+      if (current.getStore()) throw new SourceTestFailure('invalid_request', 'webview.open', {});
       return page;
+    },
+    async withPage(first, second) {
+      const action = typeof first === 'function' ? first : second;
+      const budget = (typeof first === 'function' ? undefined : first?.timeoutMs) ?? 30_000;
+      if (current.getStore() || typeof action !== 'function' ||
+          !Number.isSafeInteger(budget) || budget < 1 || budget > 120_000) {
+        throw new SourceTestFailure('invalid_request', 'webview.withPage', {});
+      }
+      const lease = { active: false, expired: false };
+      let timer;
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          lease.expired = true;
+          lease.active = false;
+          reject(new SourceTestFailure('timeout', 'webview.withPage', {}));
+        }, budget);
+      });
+      const scoped = Object.freeze(Object.fromEntries(Object.entries(page).map(([name, invoke]) =>
+        [name, async (...args) => {
+          if (!lease.active || current.getStore() !== lease) throw new SourceTestFailure('cancelled', 'webview.withPage', {});
+          if (name === 'close') throw new SourceTestFailure('invalid_request', 'webview.close', {});
+          return invoke(...args);
+        }])));
+      const next = queue.then(async () => {
+        if (lease.expired) return;
+        lease.active = true;
+        try { return await Promise.race([current.run(lease, async () => await action(scoped)), timeout]); }
+        finally { lease.active = false; }
+      });
+      // A waiter timing out must not release a different callback still in front of it.
+      queue = next.then(() => {}, () => {});
+      try { return await Promise.race([next, timeout]); }
+      finally { clearTimeout(timer); }
     },
   });
 }

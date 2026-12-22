@@ -6873,12 +6873,19 @@ var XiezhenjiSource = class {
     return this.#cache.getOrFetchText(url, policy, () => this.#html(url));
   }
   #html(url) {
+    const browser = this.context.webview;
+    if (typeof browser.withPage === "function") {
+      return browser.withPage({ timeoutMs: browserTimeoutMs }, async (page) => {
+        if (this.#readyPromise && new URL(await page.getUrl() || "about:blank").origin !== origin) this.#readyPromise = void 0;
+        return this.#browserHtml(url, page);
+      });
+    }
     const operation = this.#browserTail.then(() => this.#browserHtml(url));
     this.#browserTail = operation.then(() => void 0, () => void 0);
     return operation;
   }
-  async #browserHtml(url) {
-    const page = await this.#page();
+  async #browserHtml(url, current) {
+    const page = current ?? await this.#page();
     await this.#ready(page);
     let response = await page.fetch({ url: url.toString(), method: "GET", headers: { accept: "text/html,application/xhtml+xml" }, body: null, responseType: "text", timeoutMs: browserTimeoutMs });
     if (needsVerification(response.status, response.body)) {

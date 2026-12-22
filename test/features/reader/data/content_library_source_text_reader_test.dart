@@ -22,6 +22,113 @@ import 'package:mg_read/features/reader/data/content_library_text_reader_state_s
 import '../../../core/settings/settings_testkit.dart';
 
 void main() {
+  test('removing a book while reading prevents a late body from populating its retained catalog', () async {
+    final root = await Directory.systemTemp.createTemp('mg-read-stale-chapter-');
+    final library = await ContentLibrary.open(dataRoot: root);
+    final gateway = _BlockedSecondChapter();
+    addTearDown(() async {
+      gateway.release();
+      await library.close();
+      await root.delete(recursive: true);
+    });
+    final item = await _addNovelItem(library, 'removed');
+    final request = await ContentLibrarySourceTextReader(library, gateway).launch(item.id.value);
+    final reading = request.dataSource.loadChapterContent(item.id.value, 'chapter-2');
+    await gateway.started.future.timeout(const Duration(seconds: 3));
+    final entry = (await library.listAllCatalog(item.id)).last;
+    await library.removeLibraryItem(item.id, LibraryRemovalPolicy.removeFromShelfKeepContent);
+    gateway.release();
+    await expectLater(reading, throwsA(isA<PluginRuntimeException>().having((error) => error.code, 'code', 'cancelled')));
+    expect(await library.openContent(entry.id), isNull);
+  });
+
+  test('shelf warm, one-worker cache and page turn share one body and one write, promoting the queued request', () async {
+    final root = await Directory.systemTemp.createTemp('mg-read-three-consumers-');
+    final library = await ContentLibrary.open(dataRoot: root);
+    final container = ProviderContainer();
+    final settings = AppSettingsManager(store: FakeSettingsStore(), registry: AppSettingKeys.registry);
+    final gateway = _BlockedSecondChapter();
+    addTearDown(() async {
+      gateway.release();
+      container.dispose();
+      await settings.close();
+      await library.close();
+      await root.delete(recursive: true);
+    });
+    await settings.initialize();
+    await settings.set(AppSettingKeys.novelPreloadChapterCount, 1);
+    final item = await _addNovelItem(library, 'shared');
+    final prefetcher = ContentLibrarySourcePrefetcher(library, gateway, settings: settings);
+    prefetcher.start(item);
+    final pending = await gateway.started.future.timeout(const Duration(seconds: 3));
+    expect(pending.priority, PluginInvocationPriority.prefetch);
+    final oldVersion = (await library.listAllCatalog(item.id)).last.contentVersion;
+    final tasks = container.read(chapterCacheTaskControllerProvider.notifier);
+    final request = await ContentLibrarySourceTextReader(library, gateway, prefetcher, settings, tasks).launch(item.id.value);
+    await request.extensions.chapterCacheCapability!.startCaching(
+      item.id.value,
+      const ReaderChapterCacheRequest(chapterCount: 2, concurrency: 1, delay: Duration.zero),
+    );
+    await gateway.download.future.timeout(const Duration(seconds: 3));
+    final reading = request.dataSource.loadChapterContent(item.id.value, 'chapter-2');
+    await gateway.foreground.future.timeout(const Duration(seconds: 3));
+    expect(pending.priority, PluginInvocationPriority.foreground);
+    tasks.cancelAndDismiss();
+    expect(pending.isCancelled, isFalse);
+    gateway.release();
+    expect((await reading).paragraphs.single.text, '第二章正文');
+    await prefetcher.waitFor(item.id.value);
+    expect(gateway.requestedContentChapterIds, ['chapter-1', 'chapter-2']);
+    final second = (await library.listAllCatalog(item.id)).last;
+    expect(second.contentVersion, oldVersion + 1);
+    expect(second.contentStatus, 'ready');
+    expect(container.read(chapterCacheTaskControllerProvider), isNull);
+  });
+
+  for (final refresh in [false, true]) {
+    test(
+      'a ${refresh ? "forced refresh" : "dismissed download"} aborts stale work and late completion cannot replace new content',
+      () async {
+        final root = await Directory.systemTemp.createTemp('mg-read-cache-stop-');
+        final library = await ContentLibrary.open(dataRoot: root);
+        final container = ProviderContainer();
+        final gateway = _BlockedSecondChapter();
+        addTearDown(() async {
+          gateway.release();
+          container.dispose();
+          await library.close();
+          await root.delete(recursive: true);
+        });
+        final item = await _addNovelItem(library, 'cancelled');
+        final tasks = container.read(chapterCacheTaskControllerProvider.notifier);
+        final request = await ContentLibrarySourceTextReader(library, gateway, null, null, tasks).launch(item.id.value);
+        await request.extensions.chapterCacheCapability!.startCaching(
+          item.id.value,
+          const ReaderChapterCacheRequest(chapterCount: 2, concurrency: 1, delay: Duration.zero),
+        );
+        final cancelled = await gateway.started.future.timeout(const Duration(seconds: 3));
+        expect(cancelled.priority, PluginInvocationPriority.download);
+        if (!refresh) tasks.cancelAndDismiss();
+        final reading = refresh
+            ? request.extensions.chapterRefreshCapability!.refreshChapter(item.id.value, 'chapter-2')
+            : request.dataSource.loadChapterContent(item.id.value, 'chapter-2');
+        expect((await reading.timeout(const Duration(seconds: 3))).paragraphs.single.text, '新正文');
+        expect(cancelled.isCancelled, isTrue);
+        gateway.release();
+        await gateway.late.future;
+        await (() async {
+          while ((await library.listAllCatalog(item.id)).last.contentStatus != 'ready') {
+            await Future<void>.delayed(const Duration(milliseconds: 5));
+          }
+        })().timeout(const Duration(seconds: 3));
+        final session = (await library.openNovelReaderSession(item.id))!;
+        final second = (await session.itemAtIndex(1))!;
+        expect((await session.readContent(second) as NovelChapterContent).text, '新正文');
+        expect(gateway.requestedContentChapterIds, ['chapter-1', 'chapter-2', 'chapter-2']);
+      },
+    );
+  }
+
   test('shelf chapter retries transient failure and releases failed shared loads for manual retry', () async {
     final root = await Directory.systemTemp.createTemp('mg-read-chapter-retry-');
     final library = await ContentLibrary.open(dataRoot: root);
@@ -774,6 +881,50 @@ final class _GatedDetailGateway extends _FakeGateway {
     if (!detailRequested.isCompleted) detailRequested.complete();
     await _detailRelease.future;
     return super.getDetail(pluginId: pluginId, id: id);
+  }
+}
+
+final class _BlockedSecondChapter extends _FakeGateway implements CancellableSourceContentGateway {
+  final started = Completer<PluginInvocationCancellation>();
+  final download = Completer<void>();
+  final foreground = Completer<void>();
+  final late = Completer<void>();
+  final _release = Completer<void>();
+
+  void release() {
+    if (!_release.isCompleted) _release.complete();
+  }
+
+  @override
+  Future<T> runCancellable<T>(PluginInvocationCancellation cancellation, Future<T> Function() request) =>
+      runZoned(request, zoneValues: {this: cancellation});
+
+  @override
+  Future<PluginChapterContent> getContent({required String pluginId, required String id, required String chapterId}) async {
+    if (chapterId != 'chapter-2') return super.getContent(pluginId: pluginId, id: id, chapterId: chapterId);
+    requestedContentChapterIds.add(chapterId);
+    final first = !started.isCompleted;
+    if (first) {
+      final scope = Zone.current[this] as PluginInvocationCancellation;
+      started.complete(scope);
+      final stop = scope.onPromote(() {
+        if (scope.priority == PluginInvocationPriority.download) download.complete();
+        if (scope.priority == PluginInvocationPriority.foreground) foreground.complete();
+      });
+      await _release.future; // Deliberately ignore cancellation until the test releases this reply.
+      stop();
+      late.complete();
+    }
+    return PluginChapterContent(
+      pluginId: pluginId,
+      sourceName: '示例数据源',
+      contentKind: PluginContentKind.novel,
+      chapterId: chapterId,
+      title: '第二章',
+      updatedAt: null,
+      text: first ? '第二章正文' : '新正文',
+      pages: const [],
+    );
   }
 }
 

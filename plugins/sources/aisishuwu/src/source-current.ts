@@ -1,4 +1,5 @@
 /** 新版爱丽丝的发现、检索和阅读请求。缓存保存上游 JSON；封面在返回前由 Runtime 登记。 */
+import type { PluginWebViewPage } from '@mgread/source-api';
 import { setTimeout as delay } from 'node:timers/promises';
 import type {
   ChapterContent, ChaptersRequest, ChaptersResult, ContentDetail, ContentReferenceRequest, ContentRequest,
@@ -181,6 +182,12 @@ export class CurrentAliceSource {
         if (entry.is_free === false && entry.is_unlocked !== true) {
           this.context.errors.raise({ code: 'source_access_blocked', message: '爱丽丝未向访客开放本章。', annotation: readerUrl });
         }
+        const browser = this.context.webview;
+        if (typeof browser.withPage === 'function') {
+          return browser.withPage({ timeoutMs: 60_000 }, page =>
+            this.#readOfficialChapter(request.chapterId, readerUrl, entry, page));
+        }
+        // Older Runtime versions only serialize individual commands.
         const read = this.#readerQueue.then(() => this.#readOfficialChapter(request.chapterId, readerUrl, entry));
         this.#readerQueue = read.then(() => undefined, () => undefined);
         return read;
@@ -206,9 +213,9 @@ export class CurrentAliceSource {
     return this.#cachedApi(`/books/${siteId}/chapters`, {}, catalogHtmlCachePolicy);
   }
 
-  async #readOfficialChapter(chapterId: string, readerUrl: string, entry: ApiRecord): Promise<ChapterContent> {
+  async #readOfficialChapter(chapterId: string, readerUrl: string, entry: ApiRecord, current?: PluginWebViewPage): Promise<ChapterContent> {
     try {
-      const page = await this.context.webview.open({ visible: false, timeoutMs: readerNavigationTimeoutMs });
+      const page = current ?? await this.context.webview.open({ visible: false, timeoutMs: readerNavigationTimeoutMs });
       await page.navigate(readerUrl, { timeoutMs: readerNavigationTimeoutMs });
       const deadline = Date.now() + readerRenderTimeoutMs;
       do {
@@ -227,7 +234,7 @@ export class CurrentAliceSource {
       } while (Date.now() < deadline);
     } catch (error) {
       const code = apiRecord(error)?.code;
-      if (code !== 'unsupported' && code !== 'interaction_required' && code !== 'timeout') throw error;
+      if (code !== 'unsupported' && code !== 'timeout') throw error;
     }
     this.context.errors.raise({
       code: 'source_access_blocked',

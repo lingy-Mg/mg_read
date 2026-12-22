@@ -13,6 +13,10 @@
 
 ## Package 所有权
 
+- `browser-work.ts` 按 provider 和 pluginId 协调页面任务，跨热更新上下文共享。`withPage` 回调内的命令
+  走局部队列，不能重新申请外层队列。超时、主动取消与关闭均需唤醒等待者，失效任务不得再操作页面。
+  新增入口同时覆盖 `browser-work.test.mjs` 和桌面反向桥。新增控制方法同步协议 fixture。
+
 - Windows/macOS 的 JS Core 支持 Node 26.10.0 与 Bun 1.4.4；Bun 通过精确版本和 SHA-512 固定的
   官方 `@oven` 分发包暂存，不依赖全局 Bun，不在生产安装 npm 包。构建与开发热更新仍用固定 Node/npm。
   Bun 使用打包的 Undici Fetch，不能使用忽略 dispatcher 的 Bun 原生 fetch 代替来源代理传输；

@@ -105,8 +105,11 @@ plugins/sources/                    真实数据源及其他能力参考实现
   必须把调用方取消传到 desktop wire 或 Android embedded `AbortSignal`，使排队、来源 HTTP 与 WebView 等待
   尽快释放；只丢弃 Flutter 旧结果不算取消。
 - macOS arm64 从 App bundle 启动固定 Node/npm，用父进程看门狗绑定子进程生命周期；已安装数据源的导入、启停、发现、搜索、详情、目录、内容、传输、缓存以及工作区开发目录构建属于 desktop 共同能力。
-- `ctx.webview` 每个数据源只有一个宿主页；普通操作串行，
-  显隐/关闭走控制旁路；超时与取消必须清理结果但保留可复用页面。
+- 书架小说的阅读、下载和预存共享同章在途请求。读者加入可提升优先级，最后一个订阅者离开才取消底层请求。
+  调度信息由 Facade 传给 JS Runtime，不进入插件业务参数或原生来源 ABI。
+- `ctx.webview` 每个数据源只有一个宿主页。多步页面操作使用 `withPage` 独占整个回调，禁止回调重入和跨回调复用句柄。
+  兼容入口 `open` 和会导航的 `sessionV1` 共用同源调度。显隐有独立控制通道，关闭会撤销在途和排队任务。
+  截止时间包含排队和执行。后台任务不能抢占可见页面。`ctx.browser.session.fetch` 复用宿主会话，不导航或切换显隐。
 - `ctx.webview` 提供 Windows WebView2 专用的原始 `page.cdp(method, params)` 通道，Android 返回
   `unsupported`。
 
