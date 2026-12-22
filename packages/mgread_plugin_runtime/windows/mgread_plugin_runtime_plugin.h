@@ -6,14 +6,14 @@
 
 #include <memory>
 
-#include "windows_browser_host.h"
-
 namespace mgread_plugin_runtime {
+
+class BrowserThread;
 
 class MgreadPluginRuntimePlugin : public flutter::Plugin {
  public:
   static void RegisterWithRegistrar(flutter::PluginRegistrarWindows* registrar);
-  explicit MgreadPluginRuntimePlugin(HWND flutter_window);
+  MgreadPluginRuntimePlugin();
   ~MgreadPluginRuntimePlugin() override;
   MgreadPluginRuntimePlugin(const MgreadPluginRuntimePlugin&) = delete;
   MgreadPluginRuntimePlugin& operator=(const MgreadPluginRuntimePlugin&) = delete;
@@ -23,7 +23,7 @@ class MgreadPluginRuntimePlugin : public flutter::Plugin {
       const flutter::MethodCall<flutter::EncodableValue>& call,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
-  WindowsBrowserHost browser_host_;
+  std::unique_ptr<BrowserThread> browser_thread_;
 };
 
 }  // namespace mgread_plugin_runtime

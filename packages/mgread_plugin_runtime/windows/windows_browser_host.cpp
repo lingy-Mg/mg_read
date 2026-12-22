@@ -110,6 +110,14 @@ void SafeError(const std::shared_ptr<MethodResult>& result,
   result->Error(code, "The Windows browser session could not complete the operation.");
 }
 
+// WebView input may belong to a different GUI thread. A hung target must
+// not permanently block the STA's message pump or host shutdown.
+bool SendInputMessage(HWND window, UINT message, WPARAM key, LPARAM data) {
+  return SendMessageTimeoutW(window, message, key, data,
+                             SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 250,
+                             nullptr) != 0;
+}
+
 template <typename T>
 Microsoft::WRL::ComPtr<T> Query(Microsoft::WRL::ComPtr<ICoreWebView2> webview) {
   Microsoft::WRL::ComPtr<T> result;
@@ -152,6 +160,7 @@ struct WindowsBrowserHost::Session {
   std::string session_id;
   std::wstring profile_path;
   HWND window = nullptr;
+  bool disposed = false;
   HWND url_text = nullptr;
   HWND input_window = nullptr;
   UINT dpi = 96;
@@ -449,6 +458,12 @@ void WindowsBrowserHost::Create(const flutter::EncodableMap& arguments,
           ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
           [this, session, result](HRESULT environment_result,
                                   ICoreWebView2Environment* environment) -> HRESULT {
+            // STA teardown may still deliver completions for a closed window.
+            // Check the retained session before touching the host or its HWND.
+            if (session->disposed) {
+              SafeError(result, "cancelled");
+              return S_OK;
+            }
             if (FAILED(environment_result) || environment == nullptr) {
               DisposeSession(session->session_id);
               SafeError(result, "unsupported");
@@ -461,6 +476,11 @@ void WindowsBrowserHost::Create(const flutter::EncodableMap& arguments,
                     ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
                     [this, session, result](HRESULT controller_result,
                                             ICoreWebView2Controller* controller) -> HRESULT {
+                      if (session->disposed) {
+                        if (controller) controller->Close();
+                        SafeError(result, "cancelled");
+                        return S_OK;
+                      }
                       if (FAILED(controller_result) || controller == nullptr) {
                         DisposeSession(session->session_id);
                         SafeError(result, "unsupported");
@@ -603,9 +623,12 @@ void WindowsBrowserHost::DispatchMouseInput(
     return;
   }
   const LPARAM point = MAKELPARAM(physical_x, physical_y);
-  SendMessage(session->input_window, WM_MOUSEMOVE, 0, point);
-  SendMessage(session->input_window, WM_LBUTTONDOWN, MK_LBUTTON, point);
-  SendMessage(session->input_window, WM_LBUTTONUP, 0, point);
+  if (!SendInputMessage(session->input_window, WM_MOUSEMOVE, 0, point) ||
+      !SendInputMessage(session->input_window, WM_LBUTTONDOWN, MK_LBUTTON, point) ||
+      !SendInputMessage(session->input_window, WM_LBUTTONUP, 0, point)) {
+    SafeError(result, "timeout");
+    return;
+  }
   result->Success();
 }
 
@@ -634,9 +657,13 @@ void WindowsBrowserHost::InsertText(
     SafeError(result, "interaction_required");
     return;
   }
+  const auto start = GetTickCount64();
   for (const wchar_t character : wide) {
-    SendMessage(target, WM_CHAR,
-                static_cast<WPARAM>(character), 1);
+    if (GetTickCount64() - start > 2000 ||
+        !SendInputMessage(target, WM_CHAR, static_cast<WPARAM>(character), 1)) {
+      SafeError(result, "timeout");
+      return;
+    }
   }
   result->Success();
 }
@@ -682,13 +709,24 @@ void WindowsBrowserHost::DispatchKey(
     SafeError(result, "interaction_required");
     return;
   }
+  bool ok = true;
+  constexpr LPARAM released = 1 | (1LL << 30) | (1LL << 31);
+  size_t pressed = 0;
   for (const auto modifier : modifier_keys) {
-    SendMessage(target, WM_KEYDOWN, modifier, 1);
+    ++pressed;
+    ok = SendInputMessage(target, WM_KEYDOWN, modifier, 1);
+    if (!ok) break;
   }
-  SendMessage(target, WM_KEYDOWN, found->second, 1);
-  SendMessage(target, WM_KEYUP, found->second, 1 | (1LL << 30) | (1LL << 31));
-  for (auto iterator = modifier_keys.rbegin(); iterator != modifier_keys.rend(); ++iterator) {
-    SendMessage(target, WM_KEYUP, *iterator, 1 | (1LL << 30) | (1LL << 31));
+  if (ok) {
+    ok = SendInputMessage(target, WM_KEYDOWN, found->second, 1);
+    if (!SendInputMessage(target, WM_KEYUP, found->second, released)) ok = false;
+  }
+  while (pressed > 0) {
+    if (!SendInputMessage(target, WM_KEYUP, modifier_keys[--pressed], released)) ok = false;
+  }
+  if (!ok) {
+    SafeError(result, "timeout");
+    return;
   }
   result->Success();
 }
@@ -868,6 +906,7 @@ void WindowsBrowserHost::DisposeSession(const std::string& session_id) {
   const auto found = sessions_.find(session_id);
   if (found == sessions_.end()) return;
   const auto session = found->second;
+  session->disposed = true;
   if (foreground_window_ == session->window) foreground_window_ = nullptr;
   plugin_sessions_.erase(session->plugin_id);
   sessions_.erase(found);

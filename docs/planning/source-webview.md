@@ -11,6 +11,9 @@
   仓库内 13 个使用页面的 JS 来源保留旧宿主路径。原始 CDP 公开范围维持原契约。
 - Windows 与 Android 宿主保护前台页面，区分临时显示和调试固定，支持退出调试。
   下载遇到 `interaction_required` 暂停，完成站点操作后手动恢复。站点登录及账号切换仍由来源负责。
+- Windows 实测播放视频后，Flutter 平台线程的 COM 模式发生变化，后续 WebView2 创建返回 `0x800401F0`。
+  [独立 STA](../../packages/mgread_plugin_runtime/windows/windows_browser_thread.h) 持有浏览器窗口和消息循环，
+  通过异步队列接收命令并把结果发回平台线程。回归覆盖 MTA 发起调用和播放后跨来源读取。
 - 下方目标中的统一账号失效通知、独立能力协商和自动引导验证仍属后续设计。离线测试不能证明真实站点或设备行为。
 
 ## 结论

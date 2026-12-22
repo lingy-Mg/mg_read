@@ -15,6 +15,11 @@
 - `PluginInvocationCancellation` 在 JS 内容调用上携带浏览器排队优先级，提级只调整等待顺序。
   平台在 `page.open` 与匹配的 `page.release` 之间保留页面，过期可回收。可见或调试固定的页面拒绝后台操作。
   会话 HTTP 不占页面操作槽，取消 HTTP 不得停止导航或隐藏窗口。
+- Windows 的 WebView2、窗口与 COM 回调由独立 STA 消息循环持有。Flutter 平台线程的 COM 模式可能在播放视频后改变。
+  两端通过队列异步传递调用和结果，不能让 STA 同步回调 Flutter 或跨线程建立窗口所有权。
+  原生回归用 `cmake --build build/windows/x64 --config Release --target mgread_browser_thread_test` 单独构建。
+  将同配置的 `runner/Release` 加入进程 PATH，运行 `plugins/mgread_plugin_runtime/Release/mgread_browser_thread_test.exe`
+  并传入独立的测试配置目录绝对路径。测试进程以 MTA 发起真实 WebView2 页面请求，不使用用户浏览器配置。
 
 - Windows x64/macOS arm64 同包包含固定 Node 26.10.0 和 Bun 1.4.4；默认 Node，
   `DesktopRuntimeSettings` 在组合根读取选择，App 冷重启后生效，两个 JS 后端共用数据根且一次只启动一个。

@@ -7,6 +7,8 @@
   `AndroidBrowserSessionHost.kt`
 - Windows Flutter：`windows_browser_session_host.dart`、`windows_webview_page.dart`
 - Windows native：`windows/windows_browser_host.cpp` 与头文件
+- Windows 插件按需启动 `windows/windows_browser_thread.h` 的独立 STA 和异步回包窗口。
+  验证使用 `mgread_browser_thread_test` 从 MTA 调用，并覆盖视频播放后打开多个来源。
 - 直接测试：`desktop-browser-session.test.mjs`、`windows_browser_session_host_test.dart`、
   `AndroidBrowserSessionContractTest.kt`
 

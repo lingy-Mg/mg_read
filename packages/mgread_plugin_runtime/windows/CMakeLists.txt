@@ -27,6 +27,7 @@ add_library(${PLUGIN_NAME} SHARED
   "mgread_plugin_runtime_plugin.h"
   "windows_browser_host.cpp"
   "windows_browser_host.h"
+  "windows_browser_thread.h"
 )
 apply_standard_settings(${PLUGIN_NAME})
 set_target_properties(${PLUGIN_NAME} PROPERTIES CXX_VISIBILITY_PRESET hidden)
@@ -43,3 +44,14 @@ target_link_libraries(${PLUGIN_NAME} PRIVATE
 )
 
 set(mgread_plugin_runtime_bundled_libraries "" PARENT_SCOPE)
+
+# Standalone desktop regression. Never bundle the test with the application.
+add_executable(mgread_browser_thread_test EXCLUDE_FROM_ALL
+  "windows_browser_thread_test.cpp" "windows_browser_host.cpp")
+apply_standard_settings(mgread_browser_thread_test)
+target_compile_definitions(mgread_browser_thread_test PRIVATE NOMINMAX)
+target_compile_options(mgread_browser_thread_test PRIVATE /utf-8)
+target_include_directories(mgread_browser_thread_test PRIVATE "${WEBVIEW2_NATIVE}/include")
+target_link_libraries(mgread_browser_thread_test PRIVATE
+  flutter flutter_wrapper_plugin "${WEBVIEW2_NATIVE}/x64/WebView2LoaderStatic.lib"
+  ole32 user32)
