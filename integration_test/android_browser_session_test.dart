@@ -36,13 +36,40 @@ void main() {
     );
     final guardResult = jsonDecode(guards.items.single.title) as Map<String, dynamic>;
     binding.reportData!['guards'] = guardResult;
-    expect(guardResult['codes'], ['plugin_execution_failed', 'timeout']);
+    expect(guardResult['codes'], ['plugin_execution_failed', 'interaction_required', 'timeout', 'new']);
     expect(guardResult['running'], ['start0', 'end0', 'start1', 'end1', 'start2', 'end2']);
     final miss = await runtime.invoke(
       const SourceSearchInvocation(pluginId: 'org.mgread.android-runtime-fixture', query: 'android-missed-focus'),
     );
     binding.reportData!['missedFocus'] = miss.items.single.title;
     expect(miss.items.single.title, 'interaction_required/keep');
+    const peer = String.fromEnvironment('MGREAD_TEST_BROWSER_PEER');
+    if (peer.isNotEmpty) {
+      final ids = ['org.mgread.android-runtime-fixture', peer];
+      final owners = await Future.wait(
+        ids.map((id) async {
+          final response = await runtime.invoke(SourceSearchInvocation(pluginId: id, query: 'android-input-owner'));
+          return jsonDecode(response.items.single.title) as Map<String, dynamic>;
+        }),
+      );
+      binding.reportData!['owners'] = owners;
+      expect(owners.map((o) => o['owner']), ids);
+      expect(owners.first['started'], lessThan(owners.last['ended'] as int));
+      expect(owners.last['started'], lessThan(owners.first['ended'] as int));
+    }
+    final layout = await runtime.invoke(
+      const SourceSearchInvocation(pluginId: 'org.mgread.android-runtime-fixture', query: 'android-input-layout'),
+    );
+    final layoutResult = jsonDecode(layout.items.single.title) as Map<String, dynamic>;
+    binding.reportData!['layout'] = layoutResult;
+    expect(layoutResult, {
+      'moved': 'accepted',
+      'text': 'follow',
+      'locked': 'interaction_required',
+      'switched': 'interaction_required',
+      'second': '',
+      'tab': 'tab',
+    });
     for (var round = 0; round < 5; round++) {
       final result = await runtime.invoke(
         const SourceSearchInvocation(pluginId: 'org.mgread.android-runtime-fixture', query: 'android-native-input'),

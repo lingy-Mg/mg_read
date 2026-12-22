@@ -9,6 +9,25 @@ import org.junit.Test
 
 class AndroidBrowserSessionContractTest {
     @Test
+    fun queuedInputChecksBothDeadlinesAndCancellationBeforeCommittingOnce() {
+        var commits = 0
+        fun run(cancelled: Boolean = false, job: Long = 110, lease: Long = 120, uptime: Long = 19) =
+            androidCommitPendingInput(cancelled, job, lease, 100, 20, uptime) { commits++; true }
+        assertEquals("cancelled", run(cancelled = true))
+        assertEquals("timeout", run(job = 100))
+        assertEquals("timeout", run(lease = 100))
+        assertEquals("interaction_required", run(uptime = 20))
+        assertEquals(0, commits)
+        assertNull(run())
+        assertEquals(1, commits)
+        assertEquals("plugin_execution_failed", androidCommitPendingInput(false, 110, 120, 100, 20, 19) {
+            commits++
+            throw IllegalStateException("lost connection")
+        })
+        assertEquals(2, commits)
+    }
+
+    @Test
     fun browserResponseBudgetAllowsTenMiBAndRejectsOneByteMore() {
         assertTrue(isAllowedBrowserResponseSize(10 * 1024 * 1024))
         assertTrue(!isAllowedBrowserResponseSize(10 * 1024 * 1024 + 1))

@@ -22,11 +22,33 @@ import kotlin.math.roundToInt
 /** Owned and disposed on the browser host's main thread. */
 internal class AndroidOffscreenPage(
     val reservation: String,
+    val deadlineUnixMs: Long,
     private val view: WebView,
     private val handler: Handler,
     private val onLost: (String) -> Unit,
 ) {
-    var pendingTap: Pair<Double, Double>? = null
+    var tapNonce: String? = null
+        private set
+    var tapDelivered = false
+        private set
+
+    fun beginTap(nonce: String) {
+        tapNonce = nonce
+        tapDelivered = false
+    }
+
+    fun markTapDelivered() {
+        tapDelivered = true
+    }
+
+    fun forgetTap() {
+        val nonce = tapNonce ?: return
+        tapNonce = null
+        tapDelivered = false
+        // A delayed cleanup cannot remove a newer tap in the same document.
+        release("tap") { view.evaluateJavascript(androidForgetTapTarget(nonce), null) }
+    }
+
     private var closed = false
     private var output: ImageReader? = null
     private var display: VirtualDisplay? = null
@@ -34,7 +56,7 @@ internal class AndroidOffscreenPage(
     private val accessibility = view.importantForAccessibility
     private val expiry = Runnable { onLost("timeout") }
 
-    fun attach(context: Context, wrapper: MutableContextWrapper, deadline: Long) {
+    fun attach(context: Context, wrapper: MutableContextWrapper) {
         check(view.parent == null)
         val manager = context.getSystemService(DisplayManager::class.java)
         val density = context.resources.displayMetrics
@@ -70,7 +92,7 @@ internal class AndroidOffscreenPage(
         presentation.setOnDismissListener { if (window === presentation) onLost("cancelled") }
         presentation.show()
         view.requestFocus()
-        handler.postDelayed(expiry, (deadline - System.currentTimeMillis()).coerceAtLeast(0))
+        handler.postDelayed(expiry, (deadlineUnixMs - System.currentTimeMillis()).coerceAtLeast(0))
     }
 
     fun ready(): Boolean {
@@ -89,6 +111,7 @@ internal class AndroidOffscreenPage(
         display = null
         val sink = output
         output = null
+        if (!rendererGone) forgetTap()
         // A failed attach can leave only some resources allocated. A window
         // already gone must not prevent the surface and buffers being freed.
         if (presentation != null) {

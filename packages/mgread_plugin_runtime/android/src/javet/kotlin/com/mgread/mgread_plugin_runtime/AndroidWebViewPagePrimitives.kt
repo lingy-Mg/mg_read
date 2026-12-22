@@ -170,6 +170,24 @@ internal fun androidPageInputAllowed(operation: String, visible: Boolean, focuse
         else -> false
     }
 
+/** Check on the IME looper itself. The reservation can expire in its queue
+ * before the UI thread has processed the expiry callback. Never retry a commit. */
+internal inline fun androidCommitPendingInput(
+    cancelled: Boolean,
+    jobDeadline: Long,
+    reservationDeadline: Long,
+    nowUnixMs: Long,
+    focusDeadline: Long,
+    uptimeMs: Long,
+    commit: () -> Boolean,
+): String? = when {
+    cancelled -> "cancelled"
+    nowUnixMs >= minOf(jobDeadline, reservationDeadline) -> "timeout"
+    uptimeMs >= focusDeadline -> "interaction_required"
+    runCatching { commit() }.getOrDefault(false) -> null
+    else -> "plugin_execution_failed"
+}
+
 /** Reject out-of-bounds coordinates instead of snapping them to a different
  * control. Recheck after Float conversion, the precision used by MotionEvent. */
 internal fun androidWebViewTapPoint(
@@ -188,30 +206,58 @@ internal fun androidWebViewTapPoint(
     return x.toFloat() to y.toFloat()
 }
 
-/** Read-only focus check. WebView.hasFocus() identifies the entire view, and
- * an InputConnection for the previous editor can survive a native touch.
- * Never pass text or keys to the document. Unknown frame targets fail closed.
+/** Observe the element before the native touch. Focus can move the element,
+ * or a label can change its control without changing its own position. Keep
+ * one weak identity per document, without editing the DOM or reading text.
+ * The nonce is local to this observation, unrelated to any job or session.
  */
-internal fun androidTapFocusProbe(x: Double, y: Double, requireEditor: Boolean): String {
+internal fun androidCaptureTapTarget(x: Double, y: Double, nonce: String): String {
     require(x.isFinite() && y.isFinite() && x >= 0 && y >= 0)
     return """
         (() => {
-          let root=document, hit=root.elementFromPoint($x,$y), active=root.activeElement;
-          while(hit && hit.shadowRoot && active===hit) {
-            root=hit.shadowRoot;
-            const child=root.elementFromPoint($x,$y);
+          const key=Symbol.for('mgread.webview.tap');
+          delete globalThis[key];
+          let hit=document.elementFromPoint($x,$y);
+          while(hit && hit.shadowRoot) {
+            const child=hit.shadowRoot.elementFromPoint($x,$y);
             if(child===hit) return false;
-            hit=child; active=root.activeElement;
+            hit=child;
           }
-          if(!hit || !active || active.tagName==='IFRAME' || active.tagName==='FRAME') return false;
-          const target=hit.closest('label')?.control || hit;
-          const editor=el=>el.isContentEditable || el.tagName==='INPUT' || el.tagName==='TEXTAREA';
-          if(!$requireEditor && active===document.body && !editor(active)) return !editor(target);
-          if(active!==target && !active.contains(target)) return false;
-          return !$requireEditor || (editor(active) && !active.disabled && !active.readOnly);
+          if(!hit) return false;
+          let target=hit.closest('label')?.control || hit;
+          while(target.isContentEditable && target.parentElement?.isContentEditable) target=target.parentElement;
+          const editor=target.isContentEditable || target.tagName==='INPUT' || target.tagName==='TEXTAREA';
+          if(!editor) target=target.closest('button,a[href],[tabindex]') || target;
+          globalThis[key]={nonce:${androidQuoteJavaScriptString(nonce)},
+            nodes:new WeakSet([target]),allowBody:!editor};
+          return true;
         })()
     """.trimIndent()
 }
+
+/** Input stays native. This check has no access to the supplied text or keys. */
+internal fun androidTapFocusProbe(nonce: String, requireEditor: Boolean): String =
+    """
+        (() => {
+          const saved=globalThis[Symbol.for('mgread.webview.tap')];
+          if(!saved || saved.nonce!==${androidQuoteJavaScriptString(nonce)}) return false;
+          let active=document.activeElement;
+          while(active?.shadowRoot?.activeElement) active=active.shadowRoot.activeElement;
+          if(!active || active.tagName==='IFRAME' || active.tagName==='FRAME') return false;
+          if(!$requireEditor && active===document.body && !active.isContentEditable) return saved.allowBody;
+          if(!saved.nodes.has(active)) return false;
+          const editor=active.isContentEditable || active.tagName==='INPUT' || active.tagName==='TEXTAREA';
+          return !$requireEditor || (editor && !active.disabled && !active.readOnly);
+        })()
+    """.trimIndent()
+
+internal fun androidForgetTapTarget(nonce: String): String =
+    """
+        (() => {
+          const key=Symbol.for('mgread.webview.tap');
+          if(globalThis[key]?.nonce===${androidQuoteJavaScriptString(nonce)}) delete globalThis[key];
+        })()
+    """.trimIndent()
 
 internal fun androidDispatchNativeKey(webView: WebView, value: JSONObject): Boolean {
     val code = androidKeyCode(value.getString("key")) ?: return false

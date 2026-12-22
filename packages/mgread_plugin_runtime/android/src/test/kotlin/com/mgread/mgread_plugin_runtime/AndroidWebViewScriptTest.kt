@@ -60,33 +60,56 @@ class AndroidWebViewScriptTest {
     fun tapFocusProbeRequiresTheCorrectEditorWithoutReadingOrWritingText() {
         runScript("""
             import assert from 'node:assert/strict';
-            const checkText=()=>${androidTapFocusProbe(12.5, 21.0, true)};
-            const checkKey=()=>${androidTapFocusProbe(12.5, 21.0, false)};
-            const node=tagName=>Object.freeze({tagName,closest:()=>null,contains:()=>false,
+            const capture=()=>${androidCaptureTapTarget(12.5, 21.0, "one")};
+            const checkText=()=>${androidTapFocusProbe("one", true)};
+            const checkKey=()=>${androidTapFocusProbe("one", false)};
+            const node=tagName=>Object.freeze({tagName,closest:()=>null,
               get value(){throw Error('unexpected text access')}});
             const old=node('INPUT'), other=node('INPUT');
             let hit=other;
             const document={body:node('BODY'),activeElement:old,
               elementFromPoint:(x,y)=>x===12.5 && y===21 ? hit : null};
             assert.equal(checkText(),false);
+            assert.equal(capture(),true);
+            hit=old;
+            assert.equal(checkText(),false);
             assert.equal(checkKey(),false);
             document.activeElement=other;
             assert.equal(checkText(),true);
             assert.equal(checkKey(),true);
-            hit={closest:()=>({control:other})};
+            const label={control:other};
+            hit={closest:()=>label};
+            assert.equal(capture(),true);
             assert.equal(checkText(),true);
+            document.activeElement=label.control=old;
+            assert.equal(checkText(),false);
             hit=document.activeElement={tagName:'TEXTAREA',readOnly:true,closest:()=>null};
+            assert.equal(capture(),true);
             assert.equal(checkText(),false);
             hit=document.activeElement=node('IFRAME');
+            assert.equal(capture(),true);
             assert.equal(checkText(),false);
+            assert.equal(checkKey(),false);
             hit=document.activeElement=node('BUTTON');
+            assert.equal(capture(),true);
             assert.equal(checkKey(),true);
             assert.equal(checkText(),false);
-            hit=node('SPAN');
-            document.activeElement={isContentEditable:true,contains:n=>n===hit};
+            document.activeElement={isContentEditable:true};
+            hit={isContentEditable:true,parentElement:document.activeElement,closest:()=>null};
+            assert.equal(capture(),true);
             assert.equal(checkText(),true);
-            hit=null;
+            const shadowRoot={activeElement:other,elementFromPoint:()=>other};
+            hit=document.activeElement={shadowRoot};
+            assert.equal(capture(),true);
+            assert.equal(checkText(),true);
+            assert.equal(${androidCaptureTapTarget(12.5, 21.0, "two")},true);
+            ${androidForgetTapTarget("one")}
             assert.equal(checkText(),false);
+            assert.equal(${androidTapFocusProbe("two", true)},true);
+            ${androidForgetTapTarget("two")}
+            assert.equal(${androidTapFocusProbe("two", true)},false);
+            hit=null;
+            assert.equal(capture(),false);
         """.trimIndent())
     }
 

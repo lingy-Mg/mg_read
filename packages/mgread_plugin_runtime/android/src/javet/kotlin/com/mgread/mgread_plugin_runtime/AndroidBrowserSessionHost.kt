@@ -416,7 +416,7 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
         updateStatus(session, androidPageActionLabel(request.operation))
         when (request.operation) {
             "page.navigate" -> {
-                session.offscreen?.pendingTap = null
+                session.offscreen?.forgetTap()
                 loadPage(job, session)
             }
             "page.evaluate" -> startPageAsyncScript(
@@ -446,13 +446,13 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
             return
         }
         val id = requireNotNull(job.request.reservation)
-        val page = AndroidOffscreenPage(id, session.webView, mainHandler) { reason ->
+        val page = AndroidOffscreenPage(id, job.deadlineUnixMs, session.webView, mainHandler) { reason ->
             if (session.offscreen?.reservation == id) detachOffscreen(session, reason)
         }
         session.offscreen = page
         session.work.reserve(id, job.deadlineUnixMs, hiddenInput = true)
         try {
-            page.attach(context, session.contextWrapper, job.deadlineUnixMs)
+            page.attach(context, session.contextWrapper)
         } catch (error: RuntimeException) {
             Log.w(TAG, "browser_offscreen_attach_failed kind=${error.javaClass.simpleName}")
             detachOffscreen(session, "unsupported")
@@ -559,22 +559,43 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
             return
         }
         val value = requireNotNull(job.request.pageParams)
-        if (hidden && operation != "page.click") {
-            awaitOffscreenEditor(job, session, android.os.SystemClock.uptimeMillis() + 1500)
+        if (hidden) {
+            if (operation == "page.click") {
+                dispatchOffscreenTap(job, session, value.getDouble("x"), value.getDouble("y"))
+            } else {
+                awaitOffscreenEditor(job, session, android.os.SystemClock.uptimeMillis() + 1500)
+            }
             return
         }
         val accepted = when (operation) {
-            "page.click" -> dispatchWebViewTap(session, value.getDouble("x"), value.getDouble("y"), hidden)
+            "page.click" -> dispatchWebViewTap(session, value.getDouble("x"), value.getDouble("y"))
             "page.input" -> commitNativeText(view, value.getString("text"))
             "page.key" -> androidDispatchNativeKey(view, value)
             else -> false
         }
-        // The touch was accepted, but the renderer may not have moved focus
-        // yet. A visual frame callback is not guaranteed on a private display.
-        if (accepted && hidden) {
-            session.offscreen?.pendingTap = value.getDouble("x") to value.getDouble("y")
-        }
         if (accepted) completePageSuccess(job, JSONObject()) else completeError(job, "plugin_execution_failed")
+    }
+
+    private fun dispatchOffscreenTap(job: Job, session: Session, x: Double, y: Double) {
+        val page = session.offscreen ?: return completeError(job, "interaction_required")
+        val nonce = UUID.randomUUID().toString()
+        // Invalidate the previous target even if capture fails or times out.
+        page.beginTap(nonce)
+        session.webView.evaluateJavascript(androidCaptureTapTarget(x, y, nonce)) { captured ->
+            if (!isCurrent(job, session) || session.offscreen !== page || page.tapNonce != nonce) return@evaluateJavascript
+            val error = session.work.hiddenError(job.request.reservation, System.currentTimeMillis())
+            if (error != null || !page.ready()) {
+                completeError(job, error ?: "interaction_required")
+                return@evaluateJavascript
+            }
+            val accepted = captured == "true" && runCatching {
+                dispatchWebViewTap(session, x, y, hidden = true)
+            }.getOrDefault(false)
+            if (accepted) {
+                page.markTapDelivered()
+                completePageSuccess(job, JSONObject())
+            } else completeError(job, "plugin_execution_failed")
+        }
     }
 
     /** Only retry observation. Never replay a touch, text commit or key. */
@@ -588,12 +609,16 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
             completeError(job, error ?: "interaction_required")
             return
         }
-        val tap = page.pendingTap
+        val tap = page.tapNonce
         if (tap == null) {
             dispatchOffscreenEdit(job, session, page, waitUntil)
             return
         }
-        val probe = androidTapFocusProbe(tap.first, tap.second, job.request.operation == "page.input")
+        if (!page.tapDelivered) {
+            completeError(job, "interaction_required")
+            return
+        }
+        val probe = androidTapFocusProbe(tap, job.request.operation == "page.input")
         try {
             view.evaluateJavascript(probe) { matched ->
                 if (!isCurrent(job, session) || session.offscreen !== page) return@evaluateJavascript
@@ -608,15 +633,17 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
     private fun dispatchOffscreenEdit(job: Job, session: Session, page: AndroidOffscreenPage, waitUntil: Long) {
         val view = session.webView
         if (!isCurrent(job, session)) return
-        if (!page.ready() || !view.hasFocus() || android.os.SystemClock.uptimeMillis() >= waitUntil) {
-            completeError(job, "interaction_required")
+        val error = session.work.hiddenError(job.request.reservation, System.currentTimeMillis())
+        if (error != null || !page.ready() || !view.hasFocus() || android.os.SystemClock.uptimeMillis() >= waitUntil) {
+            completeError(job, error ?: "interaction_required")
             return
         }
         val params = requireNotNull(job.request.pageParams)
         try {
             if (job.request.operation == "page.key") {
                 if (androidDispatchNativeKey(view, params)) {
-                    page.pendingTap = null
+                    // Tab explicitly asks the browser to choose the next control.
+                    if (params.getString("key") == "Tab") page.forgetTap()
                     completePageSuccess(job, JSONObject())
                 } else completeError(job, "plugin_execution_failed")
                 return
@@ -631,14 +658,14 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
             val text = params.getString("text")
             val handler = connection.handler ?: mainHandler
             val submitted = handler.post {
-                if (job.cancelled.get() || disposed.get() || System.currentTimeMillis() >= job.deadlineUnixMs) return@post
-                val accepted = runCatching { connection.commitText(text, 1) }.getOrDefault(false)
+                val failure = androidCommitPendingInput(
+                    job.cancelled.get() || disposed.get(), job.deadlineUnixMs, page.deadlineUnixMs,
+                    System.currentTimeMillis(), waitUntil, android.os.SystemClock.uptimeMillis(),
+                ) { connection.commitText(text, 1) }
                 mainHandler.post {
                     if (isCurrent(job, session) && session.offscreen === page) {
-                        if (accepted) {
-                            page.pendingTap = null
-                            completePageSuccess(job, JSONObject())
-                        } else completeError(job, "plugin_execution_failed")
+                        if (failure != null) completeError(job, failure)
+                        else completePageSuccess(job, JSONObject())
                     }
                 }
             }

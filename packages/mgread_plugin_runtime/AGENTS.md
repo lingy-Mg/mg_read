@@ -18,8 +18,11 @@
 - Windows 的 WebView2、窗口与 COM 回调由独立 STA 消息循环持有。Flutter 平台线程的 COM 模式可能在播放视频后改变。
   隐藏输入仅限当前页面任务。Dart 校验占用标识和视口，原生复核窗口状态，并在同一轮 STA 派发按下和释放。
   Android 默认隐藏页面不挂载，显式申请输入的页面只在占用期内挂载到私有虚拟显示。
-  原生触摸被接收时网页可能仍在旧输入框，首次编辑或按键前只读确认焦点。通过
-  `integration_test/android_browser_session_test.dart` 验证双输入框切换、失焦拒绝、按键和过期恢复。
+  原生触摸前记录控件弱引用，后续编辑或按键前核对焦点，不以重排后的坐标推断原目标。
+  IME 线程实际提交前检查取消、命令期限、页面占用期限和焦点等待期限，禁止阻塞等待主线程。
+  `integration_test/android_browser_session_test.dart` 验证重排、换绑、按键和过期恢复。并发测试可给
+  `tools/build_android_runtime_fixture.mjs` 的输出路径追加参数 `--peer`，同时导入两个测试包，并指定
+  `--dart-define=MGREAD_TEST_BROWSER_PEER=org.mgread.android-input-peer`。
   两端的常规点击使用原生缩放信息。
   两端通过队列异步传递调用和结果，不能让 STA 同步回调 Flutter 或跨线程建立窗口所有权。
   原生回归用 `cmake --build build/windows/x64 --config Release --target mgread_browser_thread_test` 单独构建。
