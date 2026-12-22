@@ -415,7 +415,10 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
         session.lastUsedAt = System.currentTimeMillis()
         updateStatus(session, androidPageActionLabel(request.operation))
         when (request.operation) {
-            "page.navigate" -> loadPage(job, session)
+            "page.navigate" -> {
+                session.offscreen?.pendingTap = null
+                loadPage(job, session)
+            }
             "page.evaluate" -> startPageAsyncScript(
                 job,
                 session,
@@ -443,8 +446,8 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
             return
         }
         val id = requireNotNull(job.request.reservation)
-        val page = AndroidOffscreenPage(id, session.webView, mainHandler) {
-            if (session.offscreen?.reservation == id) detachOffscreen(session, "timeout")
+        val page = AndroidOffscreenPage(id, session.webView, mainHandler) { reason ->
+            if (session.offscreen?.reservation == id) detachOffscreen(session, reason)
         }
         session.offscreen = page
         session.work.reserve(id, job.deadlineUnixMs, hiddenInput = true)
@@ -469,12 +472,12 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
         mainHandler.post { ready() }
     }
 
-    private fun detachOffscreen(session: Session, reason: String = "cancelled") {
+    private fun detachOffscreen(session: Session, reason: String = "cancelled", rendererGone: Boolean = false) {
         val page = session.offscreen ?: return
         session.offscreen = null
         session.work.releaseReservation(page.reservation)
         session.work.page?.let { jobs[it] }?.takeIf { it.request.headless }?.let { completeError(it, reason) }
-        page.close()
+        page.close(rendererGone)
         session.contextWrapper.baseContext = context.applicationContext
     }
 
@@ -556,8 +559,8 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
             return
         }
         val value = requireNotNull(job.request.pageParams)
-        if (hidden && operation == "page.input") {
-            commitOffscreenText(job, session, value.getString("text"), System.currentTimeMillis() + 1500)
+        if (hidden && operation != "page.click") {
+            awaitOffscreenEditor(job, session, android.os.SystemClock.uptimeMillis() + 1500)
             return
         }
         val accepted = when (operation) {
@@ -566,52 +569,83 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
             "page.key" -> androidDispatchNativeKey(view, value)
             else -> false
         }
-        // Do not wait for a visual frame here. Some WebView versions suppress
-        // presentation callbacks on a private display even after a valid tap.
+        // The touch was accepted, but the renderer may not have moved focus
+        // yet. A visual frame callback is not guaranteed on a private display.
+        if (accepted && hidden) {
+            session.offscreen?.pendingTap = value.getDouble("x") to value.getDouble("y")
+        }
         if (accepted) completePageSuccess(job, JSONObject()) else completeError(job, "plugin_execution_failed")
     }
 
-    /** A touch is acknowledged before Chromium finishes focusing its editor.
-     * Wait only for an input connection, never replay a submitted text edit.
-     * Chromium can also use a dedicated IME looper. Neither thread waits on
-     * the other while the reservation is held.
-     */
-    private fun commitOffscreenText(job: Job, session: Session, text: String, waitUntil: Long) {
+    /** Only retry observation. Never replay a touch, text commit or key. */
+    private fun awaitOffscreenEditor(job: Job, session: Session, waitUntil: Long) {
         if (!isCurrent(job, session)) return
-        val now = System.currentTimeMillis()
-        val error = session.work.hiddenError(job.request.reservation, now)
+        val page = session.offscreen
+        val error = session.work.hiddenError(job.request.reservation, System.currentTimeMillis())
         val view = session.webView
-        if (error != null || session.offscreen?.ready() != true || !view.hasFocus()) {
+        if (error != null || page?.ready() != true || !view.hasFocus() ||
+            android.os.SystemClock.uptimeMillis() >= waitUntil) {
             completeError(job, error ?: "interaction_required")
             return
         }
-        val connection = runCatching { view.onCreateInputConnection(EditorInfo()) }.getOrElse {
+        val tap = page.pendingTap
+        if (tap == null) {
+            dispatchOffscreenEdit(job, session, page, waitUntil)
+            return
+        }
+        val probe = androidTapFocusProbe(tap.first, tap.second, job.request.operation == "page.input")
+        try {
+            view.evaluateJavascript(probe) { matched ->
+                if (!isCurrent(job, session) || session.offscreen !== page) return@evaluateJavascript
+                if (matched == "true") dispatchOffscreenEdit(job, session, page, waitUntil)
+                else mainHandler.postDelayed({ awaitOffscreenEditor(job, session, waitUntil) }, 32)
+            }
+        } catch (_: RuntimeException) {
             completeError(job, "plugin_execution_failed")
+        }
+    }
+
+    private fun dispatchOffscreenEdit(job: Job, session: Session, page: AndroidOffscreenPage, waitUntil: Long) {
+        val view = session.webView
+        if (!isCurrent(job, session)) return
+        if (!page.ready() || !view.hasFocus() || android.os.SystemClock.uptimeMillis() >= waitUntil) {
+            completeError(job, "interaction_required")
             return
         }
-        if (connection == null) {
-            if (now < waitUntil) {
-                mainHandler.postDelayed({ commitOffscreenText(job, session, text, waitUntil) }, 32)
-            } else {
-                Log.i(TAG, "browser_offscreen_no_editor")
-                completeError(job, "interaction_required")
+        val params = requireNotNull(job.request.pageParams)
+        try {
+            if (job.request.operation == "page.key") {
+                if (androidDispatchNativeKey(view, params)) {
+                    page.pendingTap = null
+                    completePageSuccess(job, JSONObject())
+                } else completeError(job, "plugin_execution_failed")
+                return
             }
-            return
-        }
-        val handler = connection.handler ?: mainHandler
-        val submitted = handler.post {
-            if (job.cancelled.get() || disposed.get() || System.currentTimeMillis() >= job.deadlineUnixMs) return@post
-            val accepted = runCatching { connection.commitText(text, 1) }.getOrElse {
-                Log.w(TAG, "browser_commit_failed kind=${it.javaClass.simpleName}")
-                false
+            val connection = view.onCreateInputConnection(EditorInfo())
+            if (connection == null) {
+                mainHandler.postDelayed({ awaitOffscreenEditor(job, session, waitUntil) }, 32)
+                return
             }
-            mainHandler.post {
-                if (isCurrent(job, session)) {
-                    if (accepted) completePageSuccess(job, JSONObject()) else completeError(job, "plugin_execution_failed")
+            // Chromium may use a dedicated IME looper. Never block either
+            // thread or touch the view hierarchy from the connection handler.
+            val text = params.getString("text")
+            val handler = connection.handler ?: mainHandler
+            val submitted = handler.post {
+                if (job.cancelled.get() || disposed.get() || System.currentTimeMillis() >= job.deadlineUnixMs) return@post
+                val accepted = runCatching { connection.commitText(text, 1) }.getOrDefault(false)
+                mainHandler.post {
+                    if (isCurrent(job, session) && session.offscreen === page) {
+                        if (accepted) {
+                            page.pendingTap = null
+                            completePageSuccess(job, JSONObject())
+                        } else completeError(job, "plugin_execution_failed")
+                    }
                 }
             }
+            if (!submitted) completeError(job, "cancelled")
+        } catch (_: RuntimeException) {
+            completeError(job, "plugin_execution_failed")
         }
-        if (!submitted) completeError(job, "cancelled")
     }
 
     private fun completePageSuccess(job: Job, response: JSONObject) {
@@ -818,6 +852,10 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
         job.expiry?.let { mainHandler.removeCallbacks(it) }
         val session = sessions[job.request.pluginId] ?: return
         if (session.work.release(job.id) && failed) {
+            if (job.request.operation == "page.open" && job.request.headless &&
+                session.offscreen?.reservation == job.request.reservation) {
+                detachOffscreen(session)
+            }
             if (job.request.operation in PAGE_ASYNC_OPERATIONS || job.request.operation == "request") {
                 runCatching { session.webView.evaluateJavascript(androidExpirePageAsyncScript(job.id), null) }
             }
@@ -909,11 +947,13 @@ internal class AndroidBrowserSessionHost(private val context: Context) {
 
     private fun closePage(session: Session, reason: String, rendererGone: Boolean = false) {
         if (sessions[session.pluginId] !== session) return
-        detachOffscreen(session, reason)
         if (foregroundPluginId == session.pluginId) hideForeground()
+        // Forget the owner before settling jobs. After renderer loss their
+        // normal cancellation path must not evaluate scripts or stop loading.
         sessions.remove(session.pluginId)
         debugPinnedPlugins.remove(session.pluginId)
         session.work.drain().forEach { id -> jobs[id]?.let { completeError(it, reason) } }
+        detachOffscreen(session, reason, rendererGone)
         if (!rendererGone) session.webView.stopLoading()
         session.webView.destroy()
         Log.i(TAG, "browser_session_closed plugin_id=${session.pluginId} reason=$reason")

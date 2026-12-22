@@ -50,9 +50,10 @@ export async function search(request) {
         document.head.innerHTML='<meta name="viewport" content="width=device-width,initial-scale=1">';
         document.body.innerHTML='<input id="field" style="position:fixed;top:0;left:0;width:260px;height:84px;font-size:20px"><input id="other" style="position:fixed;top:124px;left:0;width:260px;height:84px;font-size:20px">';
         window.events=[];
-        const field=document.querySelector('#field');
-        for(const type of ['click','input','keydown','keyup']) {
-          field.addEventListener(type, event => window.events.push([type,event.key||'',event.isTrusted]));
+        for(const field of document.querySelectorAll('input')) {
+          for(const type of ['click','input','keydown','keyup']) {
+            field.addEventListener(type, event => window.events.push([type,event.key||'',event.isTrusted,field.id]));
+          }
         }
         return true;
       `);
@@ -69,8 +70,45 @@ export async function search(request) {
         }
         return {value:document.getElementById('field').value,second:other.value,events};
       `);
-      const log = result.events.map(([type,key])=>type+key);
-      return JSON.stringify({text:result.value,second:result.second,trusted:result.events.every(e=>e[2]),log});
+      const log = id => result.events.filter(e=>e[3]===id).map(([type,key])=>type+key);
+      return JSON.stringify({text:result.value,second:result.second,trusted:result.events.every(e=>e[2]),
+        log:log('field'),secondLog:log('other')});
+    });
+  }
+  if (request.query === "android-input-guards") {
+    const codes = [];
+    await context.webview.withPage({input:"headless"}, async page => {
+      // This document has no editor. A pending IME retry must never type in
+      // the next task, even if the connection appears before its own wait ends.
+      for (const operation of [
+        () => page.click({x:9000, y:50}),
+        () => page.inputText("expired", {timeoutMs:300}),
+      ]) {
+        try { await operation(); codes.push("unexpected_success"); }
+        catch (error) { codes.push(error.code); }
+      }
+    });
+    const running = [];
+    const jobs = await Promise.all([0,1,2].map(i => context.webview.withPage({input:"headless"}, async page => {
+      running.push("start"+i);
+      await page.getUrl();
+      running.push("end"+i);
+      return i;
+    })));
+    title = JSON.stringify({codes,running,jobs});
+  }
+  if (request.query === "android-missed-focus") {
+    title = await context.webview.withPage({input:"headless"}, async page => {
+      await page.executeJavaScript(`
+        document.body.innerHTML='<input id="ok" style="position:fixed;top:0;left:0;width:240px;height:70px"><input disabled style="position:fixed;top:100px;left:0;width:240px;height:70px">';
+        return true;
+      `);
+      await page.click({x:30,y:30});
+      await page.inputText("keep");
+      await page.click({x:30,y:120});
+      let code = "unexpected_success";
+      try { await page.inputText("wrong-field"); } catch (error) { code = error.code; }
+      return code + "/" + await page.executeJavaScript("return document.getElementById('ok').value");
     });
   }
   if (request.query === "android-input-expiry") {

@@ -188,6 +188,31 @@ internal fun androidWebViewTapPoint(
     return x.toFloat() to y.toFloat()
 }
 
+/** Read-only focus check. WebView.hasFocus() identifies the entire view, and
+ * an InputConnection for the previous editor can survive a native touch.
+ * Never pass text or keys to the document. Unknown frame targets fail closed.
+ */
+internal fun androidTapFocusProbe(x: Double, y: Double, requireEditor: Boolean): String {
+    require(x.isFinite() && y.isFinite() && x >= 0 && y >= 0)
+    return """
+        (() => {
+          let root=document, hit=root.elementFromPoint($x,$y), active=root.activeElement;
+          while(hit && hit.shadowRoot && active===hit) {
+            root=hit.shadowRoot;
+            const child=root.elementFromPoint($x,$y);
+            if(child===hit) return false;
+            hit=child; active=root.activeElement;
+          }
+          if(!hit || !active || active.tagName==='IFRAME' || active.tagName==='FRAME') return false;
+          const target=hit.closest('label')?.control || hit;
+          const editor=el=>el.isContentEditable || el.tagName==='INPUT' || el.tagName==='TEXTAREA';
+          if(!$requireEditor && active===document.body && !editor(active)) return !editor(target);
+          if(active!==target && !active.contains(target)) return false;
+          return !$requireEditor || (editor(active) && !active.disabled && !active.readOnly);
+        })()
+    """.trimIndent()
+}
+
 internal fun androidDispatchNativeKey(webView: WebView, value: JSONObject): Boolean {
     val code = androidKeyCode(value.getString("key")) ?: return false
     var meta = 0

@@ -12,16 +12,6 @@ import org.junit.Test
 class AndroidWebViewScriptTest {
     @Test
     fun asyncScriptPreservesJsonRejectsInvalidAndOversizeValuesAndRevokesLateResults() {
-        val tool = when {
-            System.getProperty("os.name").orEmpty().startsWith("Windows") -> "node-v26.10.0-win-x64/node.exe"
-            System.getProperty("os.name") == "Mac OS X" && System.getProperty("os.arch") == "aarch64" ->
-                "node-v26.10.0-darwin-arm64/bin/node"
-            else -> ""
-        }
-        assumeTrue("Requires a repository-pinned Node host", tool.isNotEmpty())
-        val node = generateSequence(File(".").absoluteFile) { it.parentFile }
-            .map { File(it, "packages/mg_read_node_runtime/tools/$tool") }
-            .first { it.isFile }
         val start = androidStartPageAsyncScript("test", "return {value: globalThis.fixture};", 64)
         val pending = androidStartPageAsyncScript("pending", """
             token.signal.addEventListener('abort', () => globalThis.aborted = true);
@@ -63,6 +53,54 @@ class AndroidWebViewScriptTest {
             assert.equal(Object.keys(globalThis.__mgreadPageJobs).length, 0);
             assert.equal(Object.keys(globalThis.__mgreadPageResults).length, 0);
         """.trimIndent()
+        runScript(script)
+    }
+
+    @Test
+    fun tapFocusProbeRequiresTheCorrectEditorWithoutReadingOrWritingText() {
+        runScript("""
+            import assert from 'node:assert/strict';
+            const checkText=()=>${androidTapFocusProbe(12.5, 21.0, true)};
+            const checkKey=()=>${androidTapFocusProbe(12.5, 21.0, false)};
+            const node=tagName=>Object.freeze({tagName,closest:()=>null,contains:()=>false,
+              get value(){throw Error('unexpected text access')}});
+            const old=node('INPUT'), other=node('INPUT');
+            let hit=other;
+            const document={body:node('BODY'),activeElement:old,
+              elementFromPoint:(x,y)=>x===12.5 && y===21 ? hit : null};
+            assert.equal(checkText(),false);
+            assert.equal(checkKey(),false);
+            document.activeElement=other;
+            assert.equal(checkText(),true);
+            assert.equal(checkKey(),true);
+            hit={closest:()=>({control:other})};
+            assert.equal(checkText(),true);
+            hit=document.activeElement={tagName:'TEXTAREA',readOnly:true,closest:()=>null};
+            assert.equal(checkText(),false);
+            hit=document.activeElement=node('IFRAME');
+            assert.equal(checkText(),false);
+            hit=document.activeElement=node('BUTTON');
+            assert.equal(checkKey(),true);
+            assert.equal(checkText(),false);
+            hit=node('SPAN');
+            document.activeElement={isContentEditable:true,contains:n=>n===hit};
+            assert.equal(checkText(),true);
+            hit=null;
+            assert.equal(checkText(),false);
+        """.trimIndent())
+    }
+
+    private fun runScript(script: String) {
+        val tool = when {
+            System.getProperty("os.name").orEmpty().startsWith("Windows") -> "node-v26.10.0-win-x64/node.exe"
+            System.getProperty("os.name") == "Mac OS X" && System.getProperty("os.arch") == "aarch64" ->
+                "node-v26.10.0-darwin-arm64/bin/node"
+            else -> ""
+        }
+        assumeTrue("Requires a repository-pinned Node host", tool.isNotEmpty())
+        val node = generateSequence(File(".").absoluteFile) { it.parentFile }
+            .map { File(it, "packages/mg_read_node_runtime/tools/$tool") }
+            .first { it.isFile }
         val process = ProcessBuilder(node.absolutePath, "--input-type=module", "-")
             .redirectErrorStream(true).start()
         try {

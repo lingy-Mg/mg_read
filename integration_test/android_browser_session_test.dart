@@ -6,6 +6,7 @@ library;
 
 import 'dart:convert';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
@@ -15,6 +16,9 @@ void main() {
 
   testWidgets('Android Source WebView executes in the host process', (WidgetTester tester) async {
     await tester.pump();
+    final keyboard = _KeyboardObserver(tester);
+    binding.addObserver(keyboard);
+    addTearDown(() => binding.removeObserver(keyboard));
     final runtime = PluginRuntime();
     addTearDown(runtime.debugDispose);
 
@@ -27,7 +31,19 @@ void main() {
     );
     expect(expired.items.single.title, 'invalid_request/timeout/cancelled');
     binding.reportData = {'lifecycle': expired.items.single.title};
-    for (var round = 0; round < 2; round++) {
+    final guards = await runtime.invoke(
+      const SourceSearchInvocation(pluginId: 'org.mgread.android-runtime-fixture', query: 'android-input-guards'),
+    );
+    final guardResult = jsonDecode(guards.items.single.title) as Map<String, dynamic>;
+    binding.reportData!['guards'] = guardResult;
+    expect(guardResult['codes'], ['plugin_execution_failed', 'timeout']);
+    expect(guardResult['running'], ['start0', 'end0', 'start1', 'end1', 'start2', 'end2']);
+    final miss = await runtime.invoke(
+      const SourceSearchInvocation(pluginId: 'org.mgread.android-runtime-fixture', query: 'android-missed-focus'),
+    );
+    binding.reportData!['missedFocus'] = miss.items.single.title;
+    expect(miss.items.single.title, 'interaction_required/keep');
+    for (var round = 0; round < 5; round++) {
       final result = await runtime.invoke(
         const SourceSearchInvocation(pluginId: 'org.mgread.android-runtime-fixture', query: 'android-native-input'),
       );
@@ -38,7 +54,22 @@ void main() {
       expect(evidence['second'], '第二栏');
       expect(evidence['trusted'], true);
       expect(evidence['log'], containsAllInOrder(['click', 'input', 'keydownBackspace', 'keyupBackspace', 'keydownEnter', 'keyupEnter']));
+      expect(evidence['secondLog'], containsAllInOrder(['click', 'input']));
       expect(tester.view.viewInsets.bottom, 0);
     }
+    binding.reportData!['keyboardAppeared'] = keyboard.appeared;
+    expect(keyboard.appeared, isFalse);
   });
+}
+
+class _KeyboardObserver extends WidgetsBindingObserver {
+  _KeyboardObserver(this.tester);
+
+  final WidgetTester tester;
+  bool appeared = false;
+
+  @override
+  void didChangeMetrics() {
+    if (tester.view.viewInsets.bottom > 0) appeared = true;
+  }
 }
