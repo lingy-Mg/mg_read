@@ -33,6 +33,62 @@ void _registerComicWidthTests() {
     expect(preferences.copyWith().hashCode, preferences.hashCode);
   });
 
+  testWidgets('scrolling over fractional image edges leaves no white row', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(1077, 990)
+      ..devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    const key = ValueKey('comic-paint');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RepaintBoundary(
+          key: key,
+          child: ComicReaderView(
+            bookId: 'book',
+            dataSource: _CachedPagesSource(),
+            stateStore: _MemoryComicStateStore(),
+            chapterPreloadCount: 0,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final pages = find.byType(ComicProgressiveImageTile);
+    final images = find.descendant(of: pages, matching: find.byType(Image));
+    for (final element in images.evaluate().take(2)) {
+      final provider = (element.widget as Image).image;
+      await tester.runAsync(() => precacheImage(provider, element));
+    }
+    final scroll = tester
+        .state<ScrollableState>(find.byType(Scrollable))
+        .position;
+    final boundary = tester.renderObject<RenderRepaintBoundary>(
+      find.byKey(key),
+    );
+    for (final offset in [18.0, 18.25, 18.5]) {
+      scroll.jumpTo(offset);
+      await tester.pumpAndSettle();
+      final seam = (tester.getTopLeft(pages.at(1)).dy * 3).round();
+      final rows = await tester.runAsync(() async {
+        final frame = await boundary.toImage(pixelRatio: 3);
+        try {
+          final bytes = (await frame.toByteData())!;
+          return [
+            for (var y = seam - 3; y <= seam + 3; y++)
+              bytes.getUint32((y * frame.width + frame.width ~/ 2) * 4),
+          ];
+        } finally {
+          frame.dispose();
+        }
+      });
+      // Both pages are solid blue. The background is white.
+      expect(rows, everyElement(0x336699FF), reason: 'offset $offset');
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets(
     'tablet comic width updates, persists and retains the reading anchor',
     (tester) async {

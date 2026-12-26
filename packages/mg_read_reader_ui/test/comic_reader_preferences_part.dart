@@ -165,4 +165,100 @@ void _registerComicPreferencesTests() {
       expect(second.top, closeTo(first.bottom, .1));
     },
   );
+
+  testWidgets('cached pages still meet when returning to a chapter', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(1080, 2160)
+      ..devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final controller = ComicReaderController();
+    addTearDown(controller.dispose);
+    final source = _CachedPagesSource();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ComicReaderView(
+          bookId: 'book',
+          dataSource: source,
+          stateStore: _MemoryComicStateStore(),
+          chapterPreloadCount: 0,
+          controller: controller,
+        ),
+      ),
+    );
+    final pages = find.byType(ComicProgressiveImageTile);
+    await tester.pumpAndSettle();
+    final first = tester.getRect(pages.first);
+    expect(first.height, closeTo(90, .1));
+    await controller.nextChapter();
+    await tester.pumpAndSettle();
+    expect(controller.snapshot.chapter?.id, 'chapter-2');
+    final requests = source.imageCalls;
+    await controller.previousChapter();
+    await tester.pumpAndSettle();
+    expect(controller.snapshot.chapter?.id, 'chapter-1');
+    expect(source.imageCalls, requests);
+    expect(tester.getTopLeft(pages.at(1)).dy, closeTo(first.bottom, .1));
+    await tester.tapAt(const Offset(180, 360));
+    await tester.pumpAndSettle();
+    expect(controller.snapshot.controlsVisible, isTrue);
+    expect(tester.getTopLeft(pages.at(1)).dy, closeTo(first.bottom, .1));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('codec dimensions close gaps without opening the menu', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(1080, 2160)
+      ..devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    // A 2x1 BMP, decoded by Flutter but not by the fast header parser.
+    final bytes = base64Decode(
+      'Qk0+AAAAAAAAADYAAAAoAAAAAgAAAAEAAAABABgAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAqmYzqmYzAAA=',
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ComicReaderView(
+          bookId: 'book',
+          dataSource: _MismatchedAspectComicSource(bytes),
+          stateStore: _MemoryComicStateStore(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final pages = find.byType(ComicProgressiveImageTile);
+    final firstImage = find.descendant(
+      of: pages.first,
+      matching: find.byType(Image),
+    );
+    final provider = tester.widget<Image>(firstImage).image;
+    final context = tester.element(firstImage);
+    await tester.runAsync(() => precacheImage(provider, context));
+    await tester.pumpAndSettle();
+    final raw = find.descendant(
+      of: pages.first,
+      matching: find.byType(RawImage),
+    );
+    final image = tester.widget<RawImage>(raw);
+    expect(image.image, isNotNull);
+    final rect = tester.getRect(raw);
+    expect(rect.height, closeTo(rect.width / 2, .1));
+    expect(tester.getTopLeft(pages.at(1)).dy, closeTo(rect.bottom, .1));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+}
+
+class _CachedPagesSource extends _TrackedAdjacentComicSource {
+  @override
+  Future<Uint8List> loadImageBytes(
+    String bookId,
+    String chapterId,
+    String imageId,
+  ) async {
+    imageCalls++;
+    // A 4x1 page with square dimensions in the chapter manifest.
+    return base64Decode('UklGRh4AAABXRUJQVlA4TBEAAAAvAwAAAAdQs840s/+BiOh/AAA=');
+  }
 }

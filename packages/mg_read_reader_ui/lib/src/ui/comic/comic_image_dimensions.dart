@@ -22,10 +22,16 @@ int comicImageDecodeWidth(double width, double ratio, int pixels) =>
 
 double? comicEncodedAspectRatio(Uint8List bytes) {
   if (_isPng(bytes)) {
-    return _ratio(_bigEndian32(bytes, 16), _bigEndian32(bytes, 20));
+    return comicIntrinsicAspectRatio(
+      _bigEndian32(bytes, 16),
+      _bigEndian32(bytes, 20),
+    );
   }
   if (_isGif(bytes)) {
-    return _ratio(_littleEndian(bytes, 6), _littleEndian(bytes, 8));
+    return comicIntrinsicAspectRatio(
+      _littleEndian(bytes, 6),
+      _littleEndian(bytes, 8),
+    );
   }
   final double? webp = _webpAspectRatio(bytes);
   if (webp != null) return webp;
@@ -67,7 +73,7 @@ double? _webpAspectRatio(Uint8List bytes) {
     final int data = offset + 8;
     if (chunkLength < 0 || data + chunkLength > bytes.length) return null;
     if (_matches(bytes, offset, 'VP8X') && chunkLength >= 10) {
-      return _ratio(
+      return comicIntrinsicAspectRatio(
         1 + _littleEndian24(bytes, data + 4),
         1 + _littleEndian24(bytes, data + 7),
       );
@@ -77,7 +83,7 @@ double? _webpAspectRatio(Uint8List bytes) {
         bytes[data + 3] == 0x9D &&
         bytes[data + 4] == 0x01 &&
         bytes[data + 5] == 0x2A) {
-      return _ratio(
+      return comicIntrinsicAspectRatio(
         _littleEndian(bytes, data + 6) & 0x3FFF,
         _littleEndian(bytes, data + 8) & 0x3FFF,
       );
@@ -91,7 +97,7 @@ double? _webpAspectRatio(Uint8List bytes) {
           (bytes[data + 2] >> 6) +
           (bytes[data + 3] << 2) +
           ((bytes[data + 4] & 0x0F) << 10);
-      return _ratio(width, height);
+      return comicIntrinsicAspectRatio(width, height);
     }
     offset = data + chunkLength + (chunkLength.isOdd ? 1 : 0);
   }
@@ -127,7 +133,7 @@ double? _jpegAspectRatio(Uint8List bytes) {
         (marker >= 0xC5 && marker <= 0xC7) ||
         (marker >= 0xC9 && marker <= 0xCB) ||
         (marker >= 0xCD && marker <= 0xCF)) {
-      return _ratio(
+      return comicIntrinsicAspectRatio(
         _unsignedShort(bytes, offset + 5),
         _unsignedShort(bytes, offset + 3),
       );
@@ -158,6 +164,7 @@ int _littleEndian32(Uint8List bytes, int offset) =>
     (bytes[offset + 2] << 16) |
     (bytes[offset + 3] << 24);
 
-double? _ratio(int width, int height) => width <= 0 || height <= 0
+double? comicIntrinsicAspectRatio(int width, int height) =>
+    width <= 0 || height <= 0
     ? null
     : (width / height).clamp(.02, 20).toDouble();

@@ -803,6 +803,54 @@ void _registerComicCacheTests() {
     },
   );
 
+  testWidgets('the first frame after a delayed page uses its real extent', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(1080, 2160)
+      ..devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final source = _GatedFirstImageComicSource();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ComicReaderView(
+          bookId: 'book',
+          dataSource: source,
+          stateStore: _MemoryComicStateStore(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final pages = find.byType(ComicProgressiveImageTile);
+    final placeholder = tester.getRect(pages.first);
+    expect(placeholder.height, closeTo(placeholder.width * 10, .1));
+    source.releaseFirstImage();
+    await tester.idle();
+    await tester.pump();
+    final measured = tester.getRect(pages.first);
+    expect(measured.height, closeTo(measured.width, .1));
+    expect(tester.getTopLeft(pages.at(1)).dy, closeTo(measured.bottom, .1));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  test(
+    'a late codec cannot replace the new page dimensions after reload',
+    () async {
+      final cache = ComicImageByteCache(
+        bookId: 'book',
+        dataSource: _FakeComicSource(),
+      );
+      addTearDown(cache.dispose);
+      final image = _image('image-1', null);
+      final oldBytes = await cache.load('chapter-1', image);
+      final revision = cache.imageRevision('chapter-1', image);
+      await cache.load('chapter-1', image, forceRefresh: true);
+      cache.handleMemoryPressure();
+      cache.recordIntrinsicSize('chapter-1', image, oldBytes, revision, 4, 1);
+      expect(cache.aspectRatio('chapter-1', image), 1);
+    },
+  );
+
   testWidgets('a late image above the viewport preserves the visible anchor', (
     tester,
   ) async {

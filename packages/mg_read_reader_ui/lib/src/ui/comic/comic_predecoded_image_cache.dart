@@ -155,13 +155,6 @@ class ComicPredecodedImageCache {
       _find(chapterId, image)?.bytes ??
       (includePending ? _inputFor(chapterId, image)?.bytes : null);
 
-  ImageProvider<Object> providerFor(
-    String chapterId,
-    ComicImageInfo image,
-    Uint8List bytes,
-    int width,
-  ) => _ComicResizeImage(this, chapterId, image, bytes, width);
-
   ui.Image? cloneAnimationPreview(
     String chapterId,
     ComicImageInfo image,
@@ -399,6 +392,14 @@ class ComicPredecodedImageCache {
       if (!isCurrent()) return;
       descriptor = await ui.ImageDescriptor.encoded(buffer);
       if (!isCurrent()) return;
+      _encodedCache!.recordIntrinsicSize(
+        _chapter!.chapterId,
+        image,
+        bytes,
+        input.revision,
+        descriptor.width,
+        descriptor.height,
+      );
       final targetWidth = math.min(width, descriptor.width);
       final targetHeight = math.max(
         1,
@@ -655,16 +656,20 @@ class _PreparedComicImage {
   }
 }
 
-class _ComicResizeImage extends ResizeImage {
-  _ComicResizeImage(
-    this.cache,
-    this.chapterId,
-    this.image,
-    this.bytes,
-    int width,
-  ) : super(MemoryImage(bytes), width: width);
+class ComicResizeImage extends ResizeImage {
+  ComicResizeImage({
+    required this.cache,
+    required this.predecoded,
+    required this.chapterId,
+    required this.image,
+    required this.bytes,
+    required int width,
+  }) : revision = cache.imageRevision(chapterId, image),
+       super(MemoryImage(bytes), width: width);
 
-  final ComicPredecodedImageCache cache;
+  final ComicImageByteCache cache;
+  final ComicPredecodedImageCache? predecoded;
+  final int revision;
   final String chapterId;
   final ComicImageInfo image;
   final Uint8List bytes;
@@ -674,20 +679,38 @@ class _ComicResizeImage extends ResizeImage {
     ResizeImageKey key,
     ImageDecoderCallback decode,
   ) {
-    final prepared = cache._find(chapterId, image);
+    final prepared = predecoded?._find(chapterId, image);
     final warmStream = prepared?.stream;
     if (warmStream != null &&
         prepared!.width == width &&
         identical(prepared.bytes, bytes)) {
       return warmStream;
     }
-    final input = cache._inputFor(chapterId, image);
+    final input = predecoded?._inputFor(chapterId, image);
     final stream = input?.stream;
     if (stream != null &&
         input!.width == width &&
         identical(input.bytes, bytes)) {
       return stream;
     }
-    return super.loadImage(key, decode);
+    // A visible page may decode first, or without background predecoding.
+    // Observe the codec's input size and leave ResizeImage's target intact.
+    return super.loadImage(key, (buffer, {getTargetSize}) {
+      if (getTargetSize == null) return decode(buffer);
+      return decode(
+        buffer,
+        getTargetSize: (width, height) {
+          cache.recordIntrinsicSize(
+            chapterId,
+            image,
+            bytes,
+            revision,
+            width,
+            height,
+          );
+          return getTargetSize(width, height);
+        },
+      );
+    });
   }
 }

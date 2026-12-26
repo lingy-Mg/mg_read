@@ -928,11 +928,12 @@ extension _ComicReaderSession on _ComicReaderViewState {
   void _scheduleDimensionsUpdate() {
     if (_disposed || _dimensionsUpdateScheduled) return;
     _dimensionsUpdateScheduled = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    // Update the row before the next paint. A microtask coalesces simultaneous
+    // measurements and keeps setState out of a synchronous tile build.
+    scheduleMicrotask(() {
       _dimensionsUpdateScheduled = false;
       if (mounted && !_disposed) setState(() {});
     });
-    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _scheduleProgressSave() {

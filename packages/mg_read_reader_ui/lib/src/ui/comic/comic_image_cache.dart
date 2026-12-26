@@ -52,11 +52,38 @@ class ComicImageByteCache {
   double? aspectRatio(String chapterId, ComicImageInfo image) =>
       _aspectRatios[_key(chapterId, image)];
 
-  /// Geometry survives byte eviction and is bounded by the chapter window.
+  /// Keep geometry for both the chapter window and resident bytes. Returning
+  /// to a cached chapter bypasses the download and its header parser.
   void retainGeometry(Set<String> chapterIds) {
     _aspectRatios.removeWhere(
-      (key, _) => !chapterIds.contains(key.split('\u0000').first),
+      (key, _) =>
+          !_entries.containsKey(key) &&
+          !chapterIds.contains(key.split('\u0000').first),
     );
+  }
+
+  /// The platform can decode formats the fast header parser doesn't know.
+  /// Accept only the original dimensions, before any decode-budget resizing.
+  void recordIntrinsicSize(
+    String chapterId,
+    ComicImageInfo image,
+    Uint8List bytes,
+    int revision,
+    int width,
+    int height,
+  ) {
+    if (_disposed || imageRevision(chapterId, image) != revision) return;
+    final key = _key(chapterId, image);
+    final current = _entries[key];
+    if (current != null && !identical(current, bytes)) return;
+    _rememberRatio(key, comicIntrinsicAspectRatio(width, height));
+  }
+
+  void _rememberRatio(String key, double? ratio) {
+    if (ratio == null || _aspectRatios[key] == ratio) return;
+    _aspectRatios[key] = ratio;
+    dimensionsRevision++;
+    onDimensionsChanged?.call();
   }
 
   final LinkedHashMap<String, Uint8List> _entries =
@@ -276,12 +303,7 @@ class ComicImageByteCache {
       // The host owns its mutable buffer. Retain a reader-owned copy so later
       // host reuse cannot corrupt cached or in-flight decoding bytes.
       final Uint8List ownedBytes = Uint8List.fromList(bytes);
-      final double? ratio = comicEncodedAspectRatio(ownedBytes);
-      if (ratio != null && _aspectRatios[request.key] != ratio) {
-        _aspectRatios[request.key] = ratio;
-        dimensionsRevision++;
-        onDimensionsChanged?.call();
-      }
+      _rememberRatio(request.key, comicEncodedAspectRatio(ownedBytes));
       _insert(request.key, ownedBytes);
       if (!request.completer.isCompleted) {
         request.completer.complete(ownedBytes);

@@ -5,11 +5,13 @@ part of 'comic_reader_view.dart';
 enum _ComicOverflowAction { reloadChapter, refreshBook }
 
 class _ComicListDelegate extends SliverChildBuilderDelegate {
+  // Adjacent pages share a painted edge. Separate layers can round their
+  // offsets differently on Android and expose a white pixel row mid-scroll.
   const _ComicListDelegate(
     super.builder, {
     required super.childCount,
     required this.contentExtent,
-  });
+  }) : super(addRepaintBoundaries: false);
 
   final double contentExtent;
 
