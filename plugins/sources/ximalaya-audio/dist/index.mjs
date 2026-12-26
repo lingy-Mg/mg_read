@@ -1,5 +1,63 @@
 import { createRequire as __mgreadCreateRequire } from 'node:module'; const require = __mgreadCreateRequire(import.meta.url);
 
+// src/audio-policy.mts
+function audioFlag(value) {
+  if (value === true || value === 1 || value === "1" || value === "true") return true;
+  if (value === false || value === 0 || value === "0" || value === "false") return false;
+  return void 0;
+}
+function audioFailure(status, ret = 0) {
+  if (status === 401 || ret === 401) return "账号授权已失效";
+  if (status === 403 || ret === 5 || ret === 403 || ret === 726) return "需要有权限的账号才能播放";
+  if (ret === 924) return "该内容已下架";
+  return "音频授权失败";
+}
+function audioMatches(r, track, album) {
+  if (!/^[1-9][0-9]{0,18}$/.test(track) || !/^[1-9][0-9]{0,18}$/.test(album)) return false;
+  const ids = [r.trackId, r.track_id];
+  let hasId = false;
+  for (const id of ids) {
+    if (id != null) {
+      hasId = true;
+      if (!sameId(id, track)) return false;
+    }
+  }
+  if (!hasId && !sameId(r.id, track)) return false;
+  const albums2 = [r.albumId, r.album_id];
+  let hasAlbum = false;
+  for (const id of albums2) {
+    if (id != null) {
+      hasAlbum = true;
+      if (!sameId(id, album)) return false;
+    }
+  }
+  return hasAlbum;
+}
+function sameId(value, id) {
+  return value === id || Number.isSafeInteger(value) && String(value) === id;
+}
+function audioAccess(r) {
+  const previews = [r.isPreview, r.is_preview, r.isTrial, r.is_trial, r.isSample, r.is_sample];
+  for (const flag of previews) {
+    if (flag != null && audioFlag(flag) !== false) return "denied";
+  }
+  const pairs = [[r.isPaid, r.is_paid], [r.isAuthorized, r.is_authorized], [r.isFree, r.is_free]];
+  for (const pair of pairs) {
+    let value;
+    for (const flag of pair) {
+      if (flag == null) continue;
+      const parsed = audioFlag(flag);
+      if (parsed === void 0 || value !== void 0 && value !== parsed) return "denied";
+      value = parsed;
+    }
+  }
+  const paid = audioFlag(r.isPaid ?? r.is_paid);
+  const authorized = audioFlag(r.isAuthorized ?? r.is_authorized);
+  const free = audioFlag(r.isFree ?? r.is_free);
+  if (authorized === true || free === true || paid === false && authorized !== false && free !== false) return "full";
+  return "quota";
+}
+
 // src/api.mts
 var web = "https://www.ximalaya.com/";
 var mobile = "https://mobile.ximalaya.com/mobile/";
@@ -38,11 +96,18 @@ async function request(endpoint, params) {
   const url = new URL(endpoint);
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
   const response = await context.http.fetch(url.href, { headers: { ...headers, Accept: "application/json" } });
+  const isTrack = endpoint.startsWith(mobile + "track/");
+  if (isTrack && (response.status === 401 || response.status === 403)) blocked(audioFailure(response.status));
   if (response.status === 401 || response.status === 403 || response.status === 429) {
     blocked("喜马拉雅暂时限制了访问，请稍后重试。");
   }
   if (!response.ok) throw new Error("喜马拉雅请求失败");
   const result = row(await response.json());
+  if (isTrack && typeof result.ret === "number" && result.ret !== 0) {
+    const message = audioFailure(response.status, result.ret);
+    if ([401, 403, 5, 726, 924].includes(result.ret)) blocked(message);
+    return context.errors.raise({ code: "source_media_resolution_failed", message });
+  }
   const isMobile = endpoint.startsWith(mobile);
   if (result.ret !== (isMobile ? 0 : 200)) throw new Error("喜马拉雅未返回有效数据");
   return isMobile ? result : row(result.data);
@@ -64,6 +129,7 @@ function cover(value) {
 }
 function audio(track, id) {
   for (const value of [track.playUrl64, track.playUrl32]) {
+    if (typeof value !== "string" || /[\u0000-\u0020#]|_preview_/iu.test(value)) continue;
     const url = resourceUrl(value);
     if (!url) continue;
     const redirect = url.hostname === "mobile.ximalaya.com" && [0, 1].some((quality) => url.pathname === "/mobile/redirect/free/play/" + id + "/" + quality);
@@ -391,13 +457,14 @@ var pageSize = 200;
 var groupSize = 1e3;
 var deferredGroups = true;
 function isPublicTrack(track) {
-  if (track.isPublic !== true || track.isSample === true || track.isNoCopyright === true) return false;
-  return track.isPaid === false || track.isPaid === true && track.isFree === true && track.isAuthorized === true;
+  if (audioFlag(track.isPublic) !== true || audioFlag(track.isNoCopyright) === true || audioAccess(track) === "denied") return false;
+  const paid = audioFlag(track.isPaid ?? track.is_paid);
+  return paid === false || paid === true && audioFlag(track.isFree ?? track.is_free) === true && audioFlag(track.isAuthorized ?? track.is_authorized) === true;
 }
 function episode(track, album, order) {
-  const id = nativeId(track.trackId);
+  const id = nativeId(track.trackId ?? track.track_id ?? track.id);
   const title = text(track.title);
-  if (!id || !title || nativeId(track.albumId) !== album) throw new Error("单集信息不匹配");
+  if (!id || !title || !audioMatches(track, id, album)) throw new Error("单集信息不匹配");
   return {
     id: trackId(album, id),
     order,
@@ -473,7 +540,7 @@ async function getContent({ id, chapterId }) {
   const key = chapterId.startsWith(prefix) ? nativeId(chapterId.slice(prefix.length)) : null;
   if (!key) throw new Error("单集 ID 无效");
   const track = await request(mobile + "track/" + key, { device: "android" });
-  if (nativeId(track.trackId) !== key || nativeId(track.albumId) !== album) throw new Error("单集与专辑不匹配");
+  if (!audioMatches(track, key, album)) throw new Error("单集与专辑不匹配");
   if (!isPublicTrack(track)) blocked("该单集未开放完整收听，请在喜马拉雅查看收听权限。");
   return {
     chapterId,

@@ -1,5 +1,6 @@
 /** 仅请求公开 JSON。封面、音频及其 Range 请求交给宿主代理。 */
 import type { MgReadPluginContext } from '@mgread/source-api';
+import { audioFailure } from './audio-policy.mjs';
 
 export type Row = Record<string, unknown>;
 export const web = 'https://www.ximalaya.com/';
@@ -48,11 +49,18 @@ export async function request(endpoint: string, params: Record<string, string | 
   const url = new URL(endpoint);
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
   const response = await context.http.fetch(url.href, { headers: { ...headers, Accept: 'application/json' } });
+  const isTrack = endpoint.startsWith(mobile + 'track/');
+  if (isTrack && (response.status === 401 || response.status === 403)) blocked(audioFailure(response.status));
   if (response.status === 401 || response.status === 403 || response.status === 429) {
     blocked('喜马拉雅暂时限制了访问，请稍后重试。');
   }
   if (!response.ok) throw new Error('喜马拉雅请求失败');
   const result = row(await response.json());
+  if (isTrack && typeof result.ret === 'number' && result.ret !== 0) {
+    const message = audioFailure(response.status, result.ret);
+    if ([401, 403, 5, 726, 924].includes(result.ret)) blocked(message);
+    return context.errors.raise({ code: 'source_media_resolution_failed', message });
+  }
   const isMobile = endpoint.startsWith(mobile);
   if (result.ret !== (isMobile ? 0 : 200)) throw new Error('喜马拉雅未返回有效数据');
   return isMobile ? result : row(result.data);
@@ -77,6 +85,7 @@ export function cover(value: unknown) {
 
 export function audio(track: Row, id: string) {
   for (const value of [track.playUrl64, track.playUrl32]) {
+    if (typeof value !== 'string' || /[\u0000-\u0020#]|_preview_/iu.test(value)) continue;
     const url = resourceUrl(value);
     if (!url) continue;
     // 免费单集也可能经站点重定向，最终音频容器由服务器决定。

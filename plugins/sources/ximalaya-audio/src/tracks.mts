@@ -3,23 +3,26 @@ import type { PluginChaptersRequest } from '@mgread/source-api';
 import { albumId, albumInfo, trackId, trackPage } from './albums.mjs';
 import { audio, blocked, count, date, mobile, nativeId, request, row, rows, text, type Row } from './api.mjs';
 import { contentLimits } from './content-limits.js';
+import { audioAccess, audioFlag, audioMatches } from './audio-policy.mjs';
 
 const pageSize = 200;
 const groupSize = 1000;
 export const deferredGroups = true;
 
 function isPublicTrack(track: Row) {
-  if (track.isPublic !== true || track.isSample === true || track.isNoCopyright === true) return false;
+  if (audioFlag(track.isPublic) !== true || audioFlag(track.isNoCopyright) === true ||
+      audioAccess(track) === 'denied') return false;
   // 免费专辑也有付费单集。普通免费单集的 isFree / isAuthorized 可能同时为 false，
   // 这两个字段仅在付费内容中指示整集免费开放。
-  return track.isPaid === false ||
-    (track.isPaid === true && track.isFree === true && track.isAuthorized === true);
+  const paid = audioFlag(track.isPaid ?? track.is_paid);
+  return paid === false || (paid === true && audioFlag(track.isFree ?? track.is_free) === true &&
+    audioFlag(track.isAuthorized ?? track.is_authorized) === true);
 }
 
 function episode(track: Row, album: string, order: number) {
-  const id = nativeId(track.trackId);
+  const id = nativeId(track.trackId ?? track.track_id ?? track.id);
   const title = text(track.title);
-  if (!id || !title || nativeId(track.albumId) !== album) throw new Error('单集信息不匹配');
+  if (!id || !title || !audioMatches(track, id, album)) throw new Error('单集信息不匹配');
   return {
     id: trackId(album, id), order, title, url: trackPage(id), volumeTitle: null,
     wordCount: null, updatedAt: date(track.createdAt), isLocked: !isPublicTrack(track), attributes: [],
@@ -97,7 +100,7 @@ export async function getContent({ id, chapterId }: { id: string; chapterId: str
   const key = chapterId.startsWith(prefix) ? nativeId(chapterId.slice(prefix.length)) : null;
   if (!key) throw new Error('单集 ID 无效');
   const track = await request(mobile + 'track/' + key, { device: 'android' });
-  if (nativeId(track.trackId) !== key || nativeId(track.albumId) !== album) throw new Error('单集与专辑不匹配');
+  if (!audioMatches(track, key, album)) throw new Error('单集与专辑不匹配');
   if (!isPublicTrack(track)) blocked('该单集未开放完整收听，请在喜马拉雅查看收听权限。');
   return {
     chapterId, contentKind: 'audio', title: text(track.title), updatedAt: date(track.createdAt),

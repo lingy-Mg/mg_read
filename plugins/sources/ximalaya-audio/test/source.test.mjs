@@ -223,3 +223,36 @@ test('每次播放重新核验权限、单集身份和资源域名，不向宿�
   }
   assert.equal(resources.length, 2);
 });
+
+test('沿用原包的单集标记，拒绝试听、冲突身份和冲突授权字段', async t => {
+  const url = 'https://aod.cos.tx.xmcdn.com/group1/one.mp3';
+  const normal = { album_id: '31', track_id: '1', isPublic: 1, is_paid: '0', playUrl64: url };
+  let payload = normal;
+  const resources = await fixture(t, () => payload);
+  await plugin.getContent(first);
+  for (const fields of [
+    { isPreview: 'true' }, { is_trial: 1 }, { is_sample: '1' }, { isTrial: 'unknown' },
+    { isPaid: true }, { isAuthorized: true, is_authorized: false }, { isFree: 'maybe' },
+    { is_paid: 1, is_free: false, is_authorized: false },
+  ]) {
+    payload = { ...normal, ...fields };
+    await assert.rejects(plugin.getContent(first), { code: 'source_access_blocked' });
+  }
+  for (const fields of [{ trackId: 2 }, { albumId: 42 }, { track_id: [1] }]) {
+    payload = { ...normal, ...fields };
+    await assert.rejects(plugin.getContent(first), /不匹配/u);
+  }
+  payload = { ...normal, playUrl64: url.replace('one', 'one_preview_clip') };
+  await assert.rejects(plugin.getContent(first), { code: 'source_media_resolution_failed' });
+  assert.equal(resources.length, 1);
+});
+
+test('服务返回过期、权限不足和下架时分别提示，不登记音频', async t => {
+  let ret;
+  const resources = await fixture(t, () => ({ ret }));
+  for (const [code, message] of [[401, /失效/u], [726, /权限/u], [924, /下架/u]]) {
+    ret = code;
+    await assert.rejects(plugin.getContent(first), { code: 'source_access_blocked', message });
+  }
+  assert.equal(resources.length, 0);
+});
