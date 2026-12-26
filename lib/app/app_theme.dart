@@ -576,8 +576,6 @@ abstract final class AppSpacing {
   static const double topBarActionIconSize = unit * 5 + 2;
   static const double bottomNavigationIconSize = unit * 6;
   static const double bottomNavigationLabelSize = 11;
-  static const double bottomNavigationIndicatorWidth = unit * 14;
-  static const double bottomNavigationIndicatorHeight = unit * 10;
   static const double unreadDotSize = unit + unit / 2;
   static const double profileCardHeight = 196;
   static const double profileSummaryHeight = 153;

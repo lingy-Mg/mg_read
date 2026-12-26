@@ -41,7 +41,6 @@ import 'package:mg_read/features/plugins/application/plugin_runtime_connection.d
 import 'package:mg_read/features/media/presentation/source_audio_playback_host.dart';
 import 'package:mg_read/features/media/application/source_media_system_ui_controller.dart';
 import 'package:mg_read/features/reader/presentation/chapter_cache_task_bar.dart';
-import 'package:mg_read/shared/presentation/widgets/app_bottom_navigation.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_destination_action.dart';
 import 'package:mg_read/features/tv_companion/presentation/companion_connection_notice.dart';
@@ -333,24 +332,22 @@ class _MgReadAppState extends ConsumerState<MgReadApp> with WidgetsBindingObserv
                     reporter: ref.watch(dataSourceSystemErrorReporterProvider),
                     child: AppFatalErrorDialogHost(
                       reporter: ref.watch(fatalErrorReporterProvider),
-                      child: AppBottomNavigationMotionScope(
-                        child: AppTvBackNavigation(
-                          router: router,
-                          enabled: tvMode,
-                          child: AppThemeModeScope(
-                            themeMode: themeMode,
-                            onToggleTheme: _toggleTheme,
-                            child: TvModeScope(
-                              enabled: tvMode,
-                              onChanged: (value) => unawaited(settings.set(AppSettingKeys.tvMode, value)),
-                              child: TvNavigationHandoff(
-                                child: AppTvSourceNavigation(
-                                  enabled: tvMode,
-                                  router: router,
-                                  child: Listener(
-                                    onPointerDown: tvMode ? (_) => ref.read(companionControllerProvider).localInteraction() : null,
-                                    child: TvRemoteShortcuts(enabled: tvMode, child: child ?? const SizedBox.shrink()),
-                                  ),
+                      child: AppTvBackNavigation(
+                        router: router,
+                        enabled: tvMode,
+                        child: AppThemeModeScope(
+                          themeMode: themeMode,
+                          onToggleTheme: _toggleTheme,
+                          child: TvModeScope(
+                            enabled: tvMode,
+                            onChanged: (value) => unawaited(settings.set(AppSettingKeys.tvMode, value)),
+                            child: TvNavigationHandoff(
+                              child: AppTvSourceNavigation(
+                                enabled: tvMode,
+                                router: router,
+                                child: Listener(
+                                  onPointerDown: tvMode ? (_) => ref.read(companionControllerProvider).localInteraction() : null,
+                                  child: TvRemoteShortcuts(enabled: tvMode, child: child ?? const SizedBox.shrink()),
                                 ),
                               ),
                             ),

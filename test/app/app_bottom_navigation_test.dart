@@ -1,11 +1,4 @@
-/// 底部导航共享动效范围测试。
-///
-/// 职责：
-/// - 验证胶囊可重定向、减少动态效果立即收束且 controller 可释放。
-///
-/// 注意：
-/// - 这是共享组件测试，不替代 Android 页面或路由验收。
-///
+/// 底部导航选中态、连续切换与无动画模式的行为验证。
 library;
 
 import 'package:flutter/material.dart';
@@ -15,204 +8,104 @@ import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
 import 'package:mg_read/shared/presentation/widgets/app_bottom_navigation.dart';
 
 void main() {
-  testWidgets('shrinks, slides and expands the selected icon capsule', (WidgetTester tester) async {
-    AppNavigationDestination selected = AppNavigationDestination.home;
-
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light(),
-        home: AppBottomNavigationMotionScope(
-          child: StatefulBuilder(
-            builder: (BuildContext context, StateSetter setState) {
-              return Scaffold(
-                bottomNavigationBar: AppBottomNavigation(
-                  selected: selected,
-                  onSelected: (AppNavigationDestination destination) {
-                    setState(() {
-                      selected = destination;
-                    });
-                  },
-                ),
-              );
-            },
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    final Finder homeItem = find.byKey(const Key('app-nav-home'));
-    final Finder backdrop = find.byKey(const Key('app-bottom-navigation-backdrop'));
-    final Finder indicator = find.byKey(const Key('app-bottom-navigation-moving-indicator'));
-    final BoxDecoration backdropDecoration = tester.widget<DecoratedBox>(backdrop).decoration as BoxDecoration;
-    final BoxDecoration indicatorDecoration = tester.widget<DecoratedBox>(indicator).decoration as BoxDecoration;
-    final Rect initialIndicator = tester.getRect(indicator);
+  testWidgets('selection changes only icon and label colors on a shared translucent bar', (tester) async {
+    await _mount(tester);
+    final bar = find.byKey(const Key('app-bottom-navigation'));
+    final backdrop = find.byKey(const Key('app-bottom-navigation-backdrop'));
+    final decoration = tester.widget<DecoratedBox>(backdrop).decoration as BoxDecoration;
 
     expect(find.byType(BackdropFilter), findsOneWidget);
-    expect(tester.getRect(find.byKey(const Key('app-bottom-navigation'))).width, lessThanOrEqualTo(AppSpacing.bottomNavigationMaxWidth));
-    expect(
-      tester.getRect(find.byKey(const Key('app-bottom-navigation'))).bottom,
-      closeTo(tester.getRect(find.byType(Scaffold)).bottom, 0.1),
-    );
-    expect(initialIndicator.width, lessThan(tester.getSize(homeItem).width));
-    expect(backdropDecoration.gradient, isNull);
-    expect(backdropDecoration.color!.a, lessThan(1));
-    expect(backdropDecoration.color, isNot(AppThemeTokens.of(tester.element(backdrop)).surface));
-    expect(backdropDecoration.borderRadius, AppRadii.card);
-    expect(initialIndicator.height, AppSpacing.bottomNavigationIndicatorHeight);
-    expect(indicatorDecoration.gradient, isNull);
-    expect(indicatorDecoration.color, AppThemeTokens.of(tester.element(indicator)).accentSoft);
-    expect(initialIndicator.center.dx, closeTo(tester.getCenter(homeItem).dx, 0.1));
-    expect(initialIndicator.center.dy, closeTo(tester.getRect(find.byKey(const Key('app-bottom-navigation'))).center.dy, 0.1));
-    expect(_labelOpacity(tester, AppNavigationDestination.home), 1);
-    expect(_labelOpacity(tester, AppNavigationDestination.search), 1);
-    expect(tester.widget<InkResponse>(homeItem).hoverColor, Colors.transparent);
+    expect(tester.getRect(bar).width, lessThanOrEqualTo(AppSpacing.bottomNavigationMaxWidth));
+    expect(tester.getRect(bar).bottom, closeTo(tester.getRect(find.byType(Scaffold)).bottom, 0.1));
+    expect(decoration.gradient, isNull);
+    expect(decoration.color!.a, lessThan(1));
+    expect(decoration.borderRadius, AppRadii.card);
+    _expectSelection(tester, AppNavigationDestination.home);
 
-    final Finder searchItem = find.byKey(const Key('app-nav-search'));
-    await tester.tap(searchItem);
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 120));
-
-    final Rect movingIndicator = tester.getRect(indicator);
-    expect(selected, AppNavigationDestination.search);
-    expect(movingIndicator.left, greaterThan(initialIndicator.left));
-    expect(movingIndicator.width, lessThan(initialIndicator.width));
-    expect(movingIndicator.height, lessThan(initialIndicator.height));
-
-    await tester.pump(const Duration(milliseconds: 30));
-    expect(tester.getSize(indicator).width, greaterThan(initialIndicator.width));
-
-    await tester.pump(const Duration(milliseconds: 150));
-    expect(_labelOpacity(tester, AppNavigationDestination.home), 1);
-    expect(_labelOpacity(tester, AppNavigationDestination.search), 1);
-    expect(_iconScale(tester, AppNavigationDestination.search), AppMotion.bottomNavigationSelectedIconScale);
-
-    await tester.pumpAndSettle();
-    final Rect settledIndicator = tester.getRect(indicator);
-    expect(settledIndicator.center.dx, closeTo(tester.getCenter(searchItem).dx, 0.1));
-    expect(settledIndicator.width, closeTo(AppSpacing.bottomNavigationIndicatorWidth, 0.1));
-    expect(settledIndicator.height, closeTo(AppSpacing.bottomNavigationIndicatorHeight, 0.1));
-
-    final Finder profileItem = find.byKey(const Key('app-nav-profile'));
-    await tester.tap(profileItem);
-    await tester.pumpAndSettle();
-    expect(tester.getRect(indicator).center.dx, closeTo(tester.getCenter(profileItem).dx, 0.1));
-    expect(_labelOpacity(tester, AppNavigationDestination.profile), 1);
+    final initial = _appearanceWithoutColors(tester);
+    for (final destination in AppNavigationDestination.values.skip(1)) {
+      await tester.tap(_item(destination));
+      await tester.pump();
+      await tester.pump(AppMotion.navigationSelection ~/ 2);
+      expect(find.byKey(const Key('app-bottom-navigation-moving-indicator')), findsNothing);
+      expect(_appearanceWithoutColors(tester), initial);
+      await tester.pumpAndSettle();
+      _expectSelection(tester, destination);
+      expect(_appearanceWithoutColors(tester), initial);
+    }
   });
 
-  testWidgets('retargets rapid taps from the current capsule position', (WidgetTester tester) async {
-    AppNavigationDestination selected = AppNavigationDestination.home;
-
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light(),
-        home: AppBottomNavigationMotionScope(
-          initialDestination: selected,
-          child: StatefulBuilder(
-            builder: (BuildContext context, StateSetter setState) {
-              return Scaffold(
-                bottomNavigationBar: AppBottomNavigation(
-                  selected: selected,
-                  onSelected: (AppNavigationDestination destination) {
-                    setState(() => selected = destination);
-                  },
-                ),
-              );
-            },
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    final Finder indicator = find.byKey(const Key('app-bottom-navigation-moving-indicator'));
-    await tester.tap(find.byKey(const Key('app-nav-profile')));
+  testWidgets('rapid selection follows the latest destination and releases active feedback', (tester) async {
+    await _mount(tester);
+    await tester.tap(_item(AppNavigationDestination.profile));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 180));
-    final Rect beforeRetarget = tester.getRect(indicator);
-
-    await tester.tap(find.byKey(const Key('app-nav-search')));
-    await tester.pump();
-    final Rect atRetarget = tester.getRect(indicator);
-    expect(atRetarget.center.dx, closeTo(beforeRetarget.center.dx, 0.1));
-
-    await tester.pump(const Duration(milliseconds: 90));
-    expect(tester.getRect(indicator).center.dx, lessThan(atRetarget.center.dx));
+    await tester.pump(AppMotion.navigationSelection ~/ 2);
+    await tester.tap(_item(AppNavigationDestination.discover));
     await tester.pumpAndSettle();
+    _expectSelection(tester, AppNavigationDestination.discover);
 
-    expect(selected, AppNavigationDestination.search);
-    expect(tester.getRect(indicator).center.dx, closeTo(tester.getCenter(find.byKey(const Key('app-nav-search'))).dx, 0.1));
+    await tester.tap(_item(AppNavigationDestination.home));
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(tester.binding.transientCallbackCount, 0);
   });
 
-  testWidgets('settles the capsule and implicit feedback immediately when reduced', (WidgetTester tester) async {
-    AppNavigationDestination selected = AppNavigationDestination.home;
+  testWidgets('reduced motion applies both colors immediately', (tester) async {
+    await _mount(tester, disableAnimations: true);
+    await tester.tap(_item(AppNavigationDestination.discover));
+    await tester.pump();
+    _expectSelection(tester, AppNavigationDestination.discover);
+  });
+}
 
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light(),
-        home: MediaQuery(
-          data: const MediaQueryData(disableAnimations: true),
-          child: AppBottomNavigationMotionScope(
-            child: StatefulBuilder(
-              builder: (BuildContext context, StateSetter setState) {
-                return Scaffold(
-                  bottomNavigationBar: AppBottomNavigation(
-                    selected: selected,
-                    onSelected: (AppNavigationDestination destination) {
-                      setState(() => selected = destination);
-                    },
-                  ),
-                );
-              },
+Future<void> _mount(WidgetTester tester, {bool disableAnimations = false}) async {
+  var selected = AppNavigationDestination.home;
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: AppTheme.light(),
+      home: MediaQuery(
+        data: MediaQueryData(disableAnimations: disableAnimations),
+        child: StatefulBuilder(
+          builder: (context, setState) => Scaffold(
+            bottomNavigationBar: AppBottomNavigation(
+              selected: selected,
+              onSelected: (destination) => setState(() => selected = destination),
             ),
           ),
         ),
       ),
-    );
+    ),
+  );
+  await tester.pumpAndSettle();
+}
 
-    final Finder indicator = find.byKey(const Key('app-bottom-navigation-moving-indicator'));
-    await tester.tap(find.byKey(const Key('app-nav-discover')));
-    await tester.pump();
+Finder _item(AppNavigationDestination destination) => find.byKey(Key('app-nav-${destination.name}'));
+Finder _icon(AppNavigationDestination destination) => find.descendant(of: _item(destination), matching: find.byType(Icon));
+Finder _label(AppNavigationDestination destination) => find.descendant(of: _item(destination), matching: find.byType(Text));
 
-    expect(selected, AppNavigationDestination.discover);
-    expect(tester.getCenter(indicator).dx, closeTo(tester.getCenter(find.byKey(const Key('app-nav-discover'))).dx, 0.1));
-    expect(tester.widget<AnimatedAlign>(find.byKey(const Key('app-nav-icon-motion-discover'))).duration, Duration.zero);
-  });
+void _expectSelection(WidgetTester tester, AppNavigationDestination selected) {
+  final context = tester.element(_item(selected));
+  final active = AppThemeTokens.of(context).accent;
+  final inactive = Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.82);
+  expect(find.byKey(const Key('app-bottom-navigation-moving-indicator')), findsNothing);
+  for (final destination in AppNavigationDestination.values) {
+    final color = destination == selected ? active : inactive;
+    expect(tester.widget<Icon>(_icon(destination)).color, color);
+    expect(tester.widget<Text>(_label(destination)).style?.color, color);
+  }
+}
 
-  testWidgets('releases active navigation tickers when its scope is removed', (WidgetTester tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light(),
-        home: AppBottomNavigationMotionScope(
-          child: Scaffold(
-            bottomNavigationBar: AppBottomNavigation(selected: AppNavigationDestination.home, onSelected: (_) {}),
-          ),
-        ),
+List<Record> _appearanceWithoutColors(WidgetTester tester) {
+  return [
+    for (final destination in AppNavigationDestination.values)
+      (
+        tester.widget<Icon>(_icon(destination)).icon,
+        tester.getRect(_icon(destination)),
+        tester.widget<Text>(_label(destination)).data,
+        tester.getRect(_label(destination)),
+        tester.widget<Text>(_label(destination)).style?.copyWith(color: Colors.transparent),
       ),
-    );
-    await tester.tap(find.byKey(const Key('app-nav-profile')));
-    await tester.pump(const Duration(milliseconds: 40));
-
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump();
-
-    expect(tester.takeException(), isNull);
-    expect(tester.binding.transientCallbackCount, 0);
-  });
-}
-
-double _labelOpacity(WidgetTester tester, AppNavigationDestination destination) {
-  return tester
-      .widget<AnimatedOpacity>(
-        find.descendant(of: find.byKey(Key('app-nav-label-motion-${destination.name}')), matching: find.byType(AnimatedOpacity)),
-      )
-      .opacity;
-}
-
-double _iconScale(WidgetTester tester, AppNavigationDestination destination) {
-  return tester
-      .widget<AnimatedScale>(
-        find.descendant(of: find.byKey(Key('app-nav-icon-motion-${destination.name}')), matching: find.byType(AnimatedScale)),
-      )
-      .scale;
+  ];
 }

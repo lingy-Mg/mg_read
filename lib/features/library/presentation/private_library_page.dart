@@ -111,12 +111,7 @@ class PrivateLibraryPage extends ConsumerWidget {
         top: false,
         child: AppBottomNavigation(
           selected: AppNavigationDestination.home,
-          iconOverrides: const <AppNavigationDestination, AppNavigationIconOverride>{
-            AppNavigationDestination.home: AppNavigationIconOverride(
-              icon: Icons.visibility_off_outlined,
-              selectedIcon: Icons.visibility_off_rounded,
-            ),
-          },
+          iconOverrides: const <AppNavigationDestination, IconData>{AppNavigationDestination.home: Icons.visibility_off_rounded},
           onSelected: (destination) {
             if (destination == AppNavigationDestination.home) {
               unawaited(ref.read(libraryPageControllerProvider.notifier).refresh());
