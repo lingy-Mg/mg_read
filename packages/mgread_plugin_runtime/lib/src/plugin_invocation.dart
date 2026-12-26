@@ -872,6 +872,11 @@ InstalledPlugin _decodeInstalledPlugin(Object? value) {
     );
   }
   return InstalledPlugin(
+    account:
+        engine == PluginEngine.node &&
+            (Platform.isWindows || Platform.isAndroid)
+        ? PluginWebsiteAccount._decode(item)
+        : null,
     engine: engine,
     activeVersion: activeVersion as String?,
     contentKinds: List<String>.unmodifiable(kinds.cast<String>()),
@@ -914,6 +919,7 @@ enum PluginEngine { node, native }
 @immutable
 final class InstalledPlugin {
   const InstalledPlugin({
+    this.account,
     this.engine = PluginEngine.node,
     required this.activeVersion,
     required this.contentKinds,
@@ -932,6 +938,7 @@ final class InstalledPlugin {
   });
 
   final PluginEngine engine;
+  final PluginWebsiteAccount? account;
 
   /// 来源自带的成人内容标记;旧 Runtime 结果缺省为 false。
   final bool r18;

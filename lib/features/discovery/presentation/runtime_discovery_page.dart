@@ -71,6 +71,7 @@ class RuntimeDiscoveryPage extends StatelessWidget {
     this.allowsRoutePop = false,
     this.navigationDepth = 0,
     this.sourceName,
+    this.accountTitle,
     this.isContentLoading = false,
     this.contentIsEmpty = false,
     this.contentFailureMessage,
@@ -100,6 +101,7 @@ class RuntimeDiscoveryPage extends StatelessWidget {
   final bool allowsRoutePop;
   final int navigationDepth;
   final String? sourceName;
+  final String? accountTitle;
   final bool isContentLoading;
   final bool contentIsEmpty;
   final String? contentFailureMessage;
@@ -223,7 +225,7 @@ class RuntimeDiscoveryPage extends StatelessWidget {
                                         children: <Widget>[
                                           if ((!tvContent || isNestedPage) && !(tv && isNestedPage))
                                             DiscoveryTopBar(
-                                              title: isNestedPage ? _nestedPageTitle(components) ?? '发现' : '发现',
+                                              title: accountTitle ?? (isNestedPage ? _nestedPageTitle(components) ?? '发现' : '发现'),
                                               sourceName: resolvedSourceName,
                                               onSourcePressed: onSourcePressed,
                                               onSearchPressed: onSearchRequested,
@@ -233,7 +235,7 @@ class RuntimeDiscoveryPage extends StatelessWidget {
                                               onBackPressed: isNestedPage ? onBackRequested : null,
                                               barKey: isNestedPage ? const Key('runtime-discovery-nested-header') : null,
                                               backButtonKey: isNestedPage ? const Key('runtime-discovery-back') : null,
-                                              showSourceSelector: !isNestedPage && !tvContent,
+                                              showSourceSelector: accountTitle == null && !isNestedPage && !tvContent,
                                               showSearchAction: !tvContent,
                                               showThemeToggle: false,
                                             ),
@@ -272,7 +274,10 @@ class RuntimeDiscoveryPage extends StatelessWidget {
                                                 component: components[index],
                                                 hideSectionTitle:
                                                     (isNestedPage && index == 0) ||
-                                                    (tvContent && _repeatsTvTitle(components[index], activeTvTitle)),
+                                                    (accountTitle != null &&
+                                                        index == 0 &&
+                                                        _repeatsSectionTitle(components[index], accountTitle)) ||
+                                                    (tvContent && _repeatsSectionTitle(components[index], activeTvTitle)),
                                                 onTabSelected: onTabSelected,
                                                 onCategorySelected: onCategorySelected,
                                                 onContentPressed: onContentPressed,
@@ -305,7 +310,7 @@ class RuntimeDiscoveryPage extends StatelessWidget {
                         child: AppBottomNavigation(
                           selected: AppNavigationDestination.discover,
                           onSelected: (destination) {
-                            if (destination != AppNavigationDestination.discover) {
+                            if (accountTitle != null || destination != AppNavigationDestination.discover) {
                               onDestinationRequested(destination);
                             }
                           },
@@ -322,7 +327,7 @@ class RuntimeDiscoveryPage extends StatelessWidget {
 
 Future<void> _copyDiscoveryFailure(String payload) => Clipboard.setData(ClipboardData(text: payload));
 
-bool _repeatsTvTitle(PluginDiscoveryComponent component, String? title) =>
+bool _repeatsSectionTitle(PluginDiscoveryComponent component, String? title) =>
     title != null && component is PluginDiscoverySectionComponent && component.title == title;
 
 bool _neverInBookshelf(PluginContentSummary _) => false;

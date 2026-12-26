@@ -132,6 +132,8 @@ export function pluginManagerErrorDetail(error: unknown): string | undefined {
 }
 
 export interface InstalledPluginSnapshot extends JsonObject {
+  readonly account?: {readonly loginUrl: string};
+  readonly navigation?: NonNullable<PluginPackageDescriptor["navigation"]>;
   readonly activeVersion: string | null;
   readonly contentKinds: readonly string[];
   readonly description: string | null;
@@ -210,6 +212,7 @@ export type PluginContentFunction = (
 ) => Promise<unknown> | unknown;
 
 export interface LoadedPluginModule {
+  account?: import("@mgread/source-api").PluginAccountModule;
   deferredGroups?: boolean;
   activate: (context: MgReadPluginContext) => Promise<void> | void;
   discover: PluginContentFunction;
@@ -243,6 +246,7 @@ export interface DevelopmentPlugin {
 }
 
 export interface PluginInvocationScope {
+  readonly account?: { readonly owner: string; readonly session: import("@mgread/source-api").PluginAccountSession };
   readonly deadlineUnixMs: string;
   readonly signal: AbortSignal;
   readonly trace?: PluginRuntimeTraceContext;

@@ -16,6 +16,14 @@
 
 ## 实现边界
 
+- 可选网站账号见 `PluginWebsiteAccount`、`PluginAccountModule`、`PluginBottomItem` 和番茄小说来源。
+  在 `account.loginUrl` 声明与 `sourceUrl` 同源的 HTTPS 网页，将只读地址注册到 `account.reads`。
+  网站自行处理短信、验证码和密码。账号模块的 `getState()` 返回登录状态和资料组件，
+  `getPage(request)` 返回 `document` 或 `append`。只在这两个回调内按 ID 使用
+  `ctx.account.session.fetch({id})`。未登录的私有页用 `ctx.errors.raise('interaction_required')`。
+  `navigation.bottom` 可声明至多两个账号页，当前源切走后入口与私有视图一并撤下。
+  匿名发现与自动检查不可发码或登录。旧入口只在 `ctx.account` 不存在时保留。
+
 - Node 来源使用兼容固定后端版本的 ESM。单文件直接开发时以 `@mgread-source-v1` 文件头为元数据；工程开发时以
   `package.json.mgread` 和包版本为准。
 - 在 `.ts`/`.mts` 中从 `@mgread/source-api` 使用 `import type`；来源可以声明自己的内容结果类型，但不能复制

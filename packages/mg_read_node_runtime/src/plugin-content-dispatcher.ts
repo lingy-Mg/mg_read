@@ -49,6 +49,7 @@ import type { PluginOperationCoordinator } from "./plugin-operation-coordinator.
 import { settlePluginOperation, waitForPluginOperation } from "./plugin-operation-wait.js";
 
 interface PluginContentDispatcherOptions {
+  readonly accounts: import("./plugin-account.js").PluginAccountHost;
   readonly debugLogEnabled: () => boolean;
   readonly development: DevelopmentPluginRegistry;
   readonly ensureInstalledLoaded: (pluginId: string) => Promise<LoadedPlugin | undefined>;
@@ -61,6 +62,7 @@ interface PluginContentDispatcherOptions {
 
 /** Stable Source capability facade over the Runtime's mutable plugin generations. */
 export class PluginContentDispatcher {
+  readonly #accounts: PluginContentDispatcherOptions["accounts"];
   readonly #debugLogEnabled: () => boolean;
   readonly #development: DevelopmentPluginRegistry;
   readonly #ensureInstalledLoaded: (pluginId: string) => Promise<LoadedPlugin | undefined>;
@@ -71,6 +73,7 @@ export class PluginContentDispatcher {
   readonly #snapshots: () => readonly InstalledPluginSnapshot[];
 
   constructor(options: PluginContentDispatcherOptions) {
+    this.#accounts = options.accounts;
     this.#debugLogEnabled = options.debugLogEnabled;
     this.#development = options.development;
     this.#ensureInstalledLoaded = options.ensureInstalledLoaded;
@@ -243,6 +246,7 @@ export class PluginContentDispatcher {
             ? await this.#ensureInstalledLoaded(pluginId)
             : undefined;
           return await invokeLoadedPluginContent({
+            accounts: this.#accounts,
             debugLogEnabled: this.#debugLogEnabled,
             ...(development === undefined
               ? {}

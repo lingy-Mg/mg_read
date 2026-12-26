@@ -200,6 +200,8 @@ function createDescriptor(packageJson) {
       id: packageJson.mgread.id,
       displayName: packageJson.mgread.displayName,
       ...(packageJson.mgread.description === undefined ? {} : { description: packageJson.mgread.description }),
+      ...(packageJson.mgread.account === undefined ? {} : { account: packageJson.mgread.account }),
+      ...(packageJson.mgread.navigation === undefined ? {} : { navigation: packageJson.mgread.navigation }),
       ...(packageJson.mgread.sourceUrl === undefined ? {} : { sourceUrl: packageJson.mgread.sourceUrl }),
       ...(packageJson.mgread.sourceState === undefined ? {} : { sourceState: packageJson.mgread.sourceState }),
       ...(packageJson.mgread.sourceStateReason === undefined ? {} : { sourceStateReason: packageJson.mgread.sourceStateReason }),

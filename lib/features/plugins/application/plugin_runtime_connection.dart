@@ -303,6 +303,7 @@ PluginRuntimeStatus _toPluginRuntimeStatus(RuntimeStatusResult result) {
 
 PluginRuntimePlugin _toPluginRuntimePlugin(InstalledPlugin plugin) {
   return PluginRuntimePlugin(
+    account: plugin.account,
     activeVersion: plugin.activeVersion,
     contentKinds: plugin.contentKinds,
     description: plugin.description,

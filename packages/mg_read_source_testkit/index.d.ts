@@ -16,6 +16,7 @@ export interface SourcePlugin {
   searchSuggestions?(request: Record<string, unknown>): Promise<unknown>;
   getDetail(request: { readonly id: string }): Promise<unknown>;
   deferredGroups?: true;
+  account?: import('../mg_read_source_api/index.js').PluginAccountModule;
   getChapters(request: { readonly id: string; readonly groupId?: string; readonly supportsDeferredGroups?: boolean }): Promise<unknown>;
   getContent(request: { readonly id: string; readonly chapterId: string }): Promise<unknown>;
 }

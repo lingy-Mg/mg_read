@@ -5,6 +5,9 @@
 `packages/mg_read_node_runtime`、数据源 typecheck、直接测试和 `mgread-source-development` 技能文档。
 数据源通过 `@mgread/source-api` 的 `import type` 引用，禁止在来源目录复制 Context 或 WebView 子集。
 
+`PluginWebsiteAccount` 和 `PluginBottomItem` 是可选声明。声明账号时导出 `PluginAccountModule`，
+只在 `getState/getPage` 回调内按清单 ID 调用 `ctx.account.session.fetch`。接口不提供网页句柄或身份凭据。
+
 页面回调 `withPage` 的句柄只在回调内有效。兼容旧宿主的来源通过方法存在性判断选择原有路径，
 不得在新接口抛错后重新执行旧路径。`browser.session.fetch` 由宿主管理 HTTPS 会话，无页面导航。
 `network: "source"` 仅供 `withPage` 的隐藏匿名阅读任务使用。Android 跟随显式来源 HTTP 网络配置，

@@ -11,6 +11,7 @@
 library;
 
 import 'package:flutter/foundation.dart';
+import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart' show PluginWebsiteAccount;
 
 @immutable
 final class PluginRuntimeConnection {
@@ -85,6 +86,7 @@ final class PluginRuntimeMemory {
 @immutable
 final class PluginRuntimePlugin {
   const PluginRuntimePlugin({
+    this.account,
     required this.activeVersion,
     required this.contentKinds,
     required this.displayName,
@@ -102,6 +104,7 @@ final class PluginRuntimePlugin {
     this.sourceStateReason,
   });
 
+  final PluginWebsiteAccount? account;
   final String? activeVersion;
   final List<String> contentKinds;
   final String? description;

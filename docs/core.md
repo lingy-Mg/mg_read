@@ -58,6 +58,12 @@ plugins/sources/                    真实数据源及其他能力参考实现
 
 ## Runtime 与平台宿主
 
+- 「发现」、个人页和底部导航共用 `activeSourceProvider` 解析出的唯一当前来源。只有当前源能贡献账号和底栏入口。
+  切源时撤销旧调用，清空私有视图，重新激活后由网站复核身份。来源声明 `account` 和可选的 `navigation.bottom`，
+  Flutter 通过 `InstalledPlugin.account` 与 `SourceAccountInvocation` 使用，私有页面复用发现文档与追加校验。
+  登录和验证在平台独立的网页资料内完成。授权绑定来源代码、版本与同源 GET 清单。退出先撤销绑定，再清理本机资料，
+  不影响本地书架。详细范围见[当前来源账号试点](planning/source-accounts.md)。
+
 - Windows x64/macOS arm64 的 JS 数据源宿主同包交付固定 Node 与 Bun，默认 Node。选择由 Runtime-owned
   启动偏好持久化，App 冷重启后生效；共享 JS 来源数据根，一次只启动所选宿主。开发构建仍用固定 Node/npm。
   Bun 启动禁用 dotenv 与自动依赖安装，代理传输使用打包的 Undici；ready/HTTP/hello 校验实际 Bun 版本，

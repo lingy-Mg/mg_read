@@ -43,6 +43,7 @@ part 'src/android_supervisor.dart';
 part 'src/android_node_process_supervisor.dart';
 part 'src/plugin_content_summary.dart';
 part 'src/plugin_content_invocation.dart';
+part 'src/plugin_account.dart';
 part 'src/plugin_content_decoder.dart';
 part 'src/plugin_discovery_input.dart';
 part 'src/plugin_discovery_filters.dart';

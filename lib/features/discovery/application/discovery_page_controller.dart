@@ -16,6 +16,7 @@ library;
 
 import 'dart:async';
 import 'dart:collection';
+import 'active_source.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
@@ -142,7 +143,7 @@ class DiscoveryPageController extends Notifier<DiscoveryPageState> {
       if (selected == null || !sources.any((source) => source.id == selected)) {
         final saved = await _loadSavedSourceId();
         if (!_isCurrent(generation) || catalogGeneration != _catalogGeneration) return;
-        final fallback = sources.any((source) => source.id == saved) ? saved! : sources.first.id;
+        final fallback = resolveActiveSource(sources, saved)!.id;
         await _saveSelectedSource(fallback);
         if (!_isCurrent(generation) || catalogGeneration != _catalogGeneration) return;
         _stack.clear();
@@ -432,7 +433,7 @@ class DiscoveryPageController extends Notifier<DiscoveryPageState> {
       if (result.collectionId != collection.id) {
         throw StateError('Source appended a different discovery collection.');
       }
-      final updated = _appendCollection(entry.document, result);
+      final updated = appendDiscoveryCollection(entry.document, result);
       _stack[_stack.length - 1] = entry.copyWith(document: updated);
       _cacheDocument(pluginId, entry.target, updated);
       _publish(updated);
@@ -459,7 +460,7 @@ class DiscoveryPageController extends Notifier<DiscoveryPageState> {
       }
       final savedSourceId = await _loadSavedSourceId() ?? (_tvMode ? _tvStartup.snapshot?.sourceId : null);
       if (!_isCurrent(generation)) return;
-      final selectedSourceId = sources.any((source) => source.id == savedSourceId) ? savedSourceId! : sources.first.id;
+      final selectedSourceId = resolveActiveSource(sources, savedSourceId)!.id;
       if (_tvMode && savedSourceId != selectedSourceId) {
         await _saveSelectedSource(selectedSourceId);
         if (!_isCurrent(generation)) return;
@@ -482,7 +483,9 @@ class DiscoveryPageController extends Notifier<DiscoveryPageState> {
 
   Future<String?> _loadSavedSourceId() async {
     try {
-      return await _sourceSelectionStore.load();
+      final selected = ref.read(activeSourceChoiceProvider);
+      if (selected != null) return selected;
+      return await ref.read(restoredSourceIdProvider.future);
     } on Object {
       // A settings read failure must not prevent discovery from using a valid
       // source for this session. The settings manager records its own state.
@@ -491,6 +494,7 @@ class DiscoveryPageController extends Notifier<DiscoveryPageState> {
   }
 
   Future<void> _saveSelectedSource(String sourceId) async {
+    ref.read(activeSourceChoiceProvider.notifier).select(sourceId);
     try {
       await _sourceSelectionStore.save(sourceId);
     } on Object {
@@ -819,7 +823,7 @@ PluginDiscoveryContentCollectionComponent? _findCollection(Iterable<PluginDiscov
   return null;
 }
 
-PluginDiscoveryDocumentResult _appendCollection(PluginDiscoveryDocumentResult result, PluginDiscoveryAppendResult append) =>
+PluginDiscoveryDocumentResult appendDiscoveryCollection(PluginDiscoveryDocumentResult result, PluginDiscoveryAppendResult append) =>
     PluginDiscoveryDocumentResult(
       pluginId: result.pluginId,
       sourceName: result.sourceName,
@@ -839,6 +843,7 @@ PluginDiscoveryComponent _replaceComponent(PluginDiscoveryComponent component, P
     id: component.id,
     title: component.title,
     subtitle: component.subtitle,
+    icon: component.icon,
     children: component.children.map((child) => _replaceComponent(child, append)).toList(growable: false),
   ),
   PluginDiscoveryGroupComponent() => PluginDiscoveryGroupComponent(

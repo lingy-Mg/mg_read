@@ -60,6 +60,8 @@ export interface SingleFilePluginDescriptor {
     readonly sourceUrl?: string;
     readonly sourceState?: PluginPackageDescriptor["sourceState"];
     readonly sourceStateReason?: string;
+    readonly account?: PluginPackageDescriptor["account"];
+    readonly navigation?: PluginPackageDescriptor["navigation"];
   };
   readonly name: string;
   readonly type: "module";
@@ -241,6 +243,7 @@ function descriptorForEnvelope(
       packageMode: "single-file",
       pluginApi: descriptor.pluginApi,
       schemaVersion: pluginPackageSchemaVersion,
+      ...(descriptor.account ? { account: descriptor.account, navigation: descriptor.navigation } : {}),
       ...(descriptor.sourceUrl === undefined ? {} : { sourceUrl: descriptor.sourceUrl }),
       ...(descriptor.sourceState === undefined ? {} : { sourceState: descriptor.sourceState }),
       ...(descriptor.sourceStateReason === undefined ? {} : { sourceStateReason: descriptor.sourceStateReason }),
@@ -291,7 +294,7 @@ function parseEnvelopeDescriptor(value: Record<string, unknown>, formatVersion: 
   }
   const mgreadAllowed = new Set([
     "contentKinds", "description", "displayName", "icon", "id",
-    "packageMode", "pluginApi", "schemaVersion", "sourceUrl", "sourceState", "sourceStateReason",
+    "packageMode", "pluginApi", "schemaVersion", "sourceUrl", "sourceState", "sourceStateReason", "account", "navigation",
   ]);
   if (Object.keys(value.mgread).some((key) => !mgreadAllowed.has(key)) ||
       value.mgread.packageMode !== "single-file" ||

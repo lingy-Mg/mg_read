@@ -4,6 +4,8 @@
 有界资源探测；不得依赖 Runtime 私有端口、数据库、Cookie、Flutter 或真实插件实现。
 
 - 诊断返回阶段、稳定错误码、计数、HTTP 状态和 MIME 类型。
+- 检查声明账号的来源时验证 `account.getState/getPage`。匿名测试提供受限的 `ctx.account`，不执行登录，
+  不读取网站会话。账号流程由来源模拟和 Runtime 独立资料测试覆盖。
 - `withPage` 仅模拟有期限的串行回调、重入与句柄失效。`browser.session.fetch` 使用测试传输，
   不证明原生浏览器会话、DOM、交互或站点可用。
 - `proxyMode: direct` 的响应按 fetch 语义流式解压 gzip/deflate/br/zstd；取消读取必须同时关闭解码器与上游连接。

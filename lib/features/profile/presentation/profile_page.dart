@@ -35,6 +35,7 @@ class ProfilePage extends StatefulWidget {
     this.onPendingSettingRequested,
     this.onDiagnosticsRequested,
     this.onEditRequested,
+    this.accountHeader,
     required this.appVersion,
     this.profileIdentity = ProfileIdentity.defaults,
     this.readingStats,
@@ -57,6 +58,7 @@ class ProfilePage extends StatefulWidget {
   final ValueChanged<String>? onPendingSettingRequested;
   final VoidCallback? onDiagnosticsRequested;
   final VoidCallback? onEditRequested;
+  final Widget? accountHeader;
   final String appVersion;
   final ProfileIdentity profileIdentity;
 
@@ -88,10 +90,12 @@ class _ProfilePageState extends State<ProfilePage> {
         onSettingRequested: _handleSettingsItemPressed,
         data: data,
         onEditRequested: widget.onEditRequested,
+        accountHeader: widget.accountHeader,
         showDownloads: widget.onVideoDownloadsRequested != null,
       );
     }
     final summary = ProfileOverviewCard(
+      accountHeader: widget.accountHeader,
       data: data,
       onEdit: widget.onEditRequested ?? _showUnavailableMessage,
       actions: [

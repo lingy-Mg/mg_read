@@ -1,0 +1,219 @@
+/// 账号归当前源所有。一次激活独占一组可撤销调用，切源时先撤销再关闭旧窗口。
+library;
+
+import 'dart:async';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
+import 'package:mg_read/features/discovery/application/active_source.dart';
+import 'package:mg_read/features/discovery/application/discovery_page_controller.dart';
+import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/plugins/application/plugin_runtime_connection.dart';
+
+typedef AccountInvoke = Future<PluginAccountResult> Function(SourceAccountInvocation, PluginInvocationCancellation);
+
+final accountInvokeProvider = Provider<AccountInvoke>((ref) {
+  final runtime = ref.watch(pluginRuntimeFacadeProvider);
+  return (request, cancel) => runtime.invoke(request, cancellation: cancel);
+});
+
+final sourceAccountProvider = NotifierProvider<SourceAccountController, SourceAccountState?>(SourceAccountController.new);
+
+final class SourceAccountState {
+  const SourceAccountState(
+    this.source, {
+    this.status = PluginAccountStatus.unknown,
+    this.document,
+    this.busy = false,
+    this.waiting = false,
+    this.message,
+  });
+
+  final PluginSourceDescriptor source;
+  final PluginAccountStatus status;
+  final PluginDiscoveryDocumentResult? document;
+  final bool busy;
+  final bool waiting;
+  final String? message;
+  bool get signedIn => status == PluginAccountStatus.signedIn;
+  Iterable<PluginDiscoveryComponent> get components => document?.document.components ?? const [];
+  PluginDiscoveryProfileCardComponent? get profile => components.whereType<PluginDiscoveryProfileCardComponent>().firstOrNull;
+  Iterable<PluginDiscoveryCategory> get links =>
+      components.whereType<PluginDiscoveryCategoryCollectionComponent>().expand((group) => group.categories);
+  Iterable<PluginAccountDestination> get destinations => source.account!.bottom.where((item) => !item.requiresSignIn || signedIn);
+}
+
+class SourceAccountController extends Notifier<SourceAccountState?> {
+  late PluginInvocationCancellation _activation;
+  late AccountInvoke _invoke;
+  Timer? _timer;
+  DateTime? _expires;
+  bool _open = false;
+
+  @override
+  SourceAccountState? build() {
+    final source = ref.watch(activeSourceProvider);
+    if (source == null || source.account == null) return null;
+    final invoke = _invoke = ref.watch(accountInvokeProvider);
+    final activation = _activation = PluginInvocationCancellation();
+    _open = false;
+    _expires = null;
+    ref.onDispose(() {
+      _timer?.cancel();
+      activation.cancel();
+      if (_open) {
+        invoke(SourceAccountInvocation(pluginId: source.id, action: PluginAccountAction.close), PluginInvocationCancellation()).ignore();
+      }
+    });
+    scheduleMicrotask(() {
+      if (!activation.isCancelled) unawaited(refresh());
+    });
+    return SourceAccountState(source);
+  }
+
+  Future<void> refresh() => _act(PluginAccountAction.state);
+  Future<void> login() => _act(PluginAccountAction.login);
+  Future<void> logout() => _act(PluginAccountAction.logout);
+  Future<void> cancel() => _act(PluginAccountAction.close);
+
+  void expired() {
+    final previous = state;
+    if (previous == null) return;
+    state = SourceAccountState(previous.source, status: PluginAccountStatus.signedOut, message: '登录已过期，请重新登录。');
+  }
+
+  Future<void> _act(PluginAccountAction action, {bool polling = false}) async {
+    final previous = state;
+    if (previous == null || previous.busy) return;
+    final source = previous.source;
+    final token = _activation;
+    final invoke = _invoke;
+    Future<PluginAccountResult> send(PluginAccountAction op) => invoke(SourceAccountInvocation(pluginId: source.id, action: op), token);
+    _timer?.cancel();
+    if (action == PluginAccountAction.login) {
+      _open = true;
+      _expires = DateTime.now().add(const Duration(minutes: 3));
+    }
+    state = SourceAccountState(source, busy: true, waiting: _open, status: previous.status, document: previous.document);
+    try {
+      var result = await send(action);
+      if (token.isCancelled) return;
+      if (action == PluginAccountAction.close) {
+        _open = false;
+        result = await send(PluginAccountAction.state);
+      } else if (result.status == PluginAccountStatus.signedIn && _open) {
+        await send(PluginAccountAction.close);
+        if (token.isCancelled) return;
+        _open = false;
+      }
+      if (token.isCancelled) return;
+      final document = result.content;
+      state = SourceAccountState(
+        source,
+        status: result.status,
+        waiting: _open,
+        document: document is PluginDiscoveryDocumentResult ? document : null,
+        message: _open
+            ? '请在网站中完成登录，返回后可手动确认。'
+            : result.status == PluginAccountStatus.unknown
+            ? '暂时无法确认登录状态，请重试。'
+            : null,
+      );
+    } on Object catch (error) {
+      if (token.isCancelled) return;
+      if (action == PluginAccountAction.login || action == PluginAccountAction.close) _open = false;
+      final unsupported = error is PluginRuntimeException && error.code == 'unsupported';
+      state = SourceAccountState(
+        source,
+        waiting: _open,
+        message: unsupported
+            ? '此设备暂不支持独立网页登录。'
+            : action == PluginAccountAction.logout
+            ? '本机退出未完成，请重试。'
+            : polling
+            ? '正在等待网站确认登录…'
+            : '暂时无法连接网站，请重试。',
+      );
+    }
+    if (_open && !token.isCancelled) {
+      _timer = Timer(const Duration(seconds: 4), () {
+        if (token.isCancelled) return;
+        if (DateTime.now().isAfter(_expires!)) {
+          unawaited(cancel());
+        } else {
+          unawaited(_act(PluginAccountAction.state, polling: true));
+        }
+      });
+    }
+  }
+}
+
+/// 账号页面按目标复用。退出、更换身份或切源时销毁整份文档和所有在途翻页。
+final accountPageProvider = NotifierProvider.family<AccountPageController, AccountPageState, (String, String)>(AccountPageController.new);
+
+class AccountPageState {
+  const AccountPageState({this.document, this.loadingId, this.busy = false, this.error});
+  final PluginDiscoveryDocumentResult? document;
+  final String? loadingId;
+  final bool busy;
+  final String? error;
+}
+
+class AccountPageController extends Notifier<AccountPageState> {
+  AccountPageController(this.page);
+  final (String, String) page;
+  String get target => page.$2;
+  late PluginInvocationCancellation _scope;
+  late PluginSourceDescriptor _source;
+  late AccountInvoke _invoke;
+  @override
+  AccountPageState build() {
+    final account = ref.watch(sourceAccountProvider);
+    if (account == null || account.source.id != page.$1 || !account.signedIn || account.busy) return const AccountPageState();
+    _source = account.source;
+    _invoke = ref.watch(accountInvokeProvider);
+    final token = _scope = PluginInvocationCancellation();
+    ref.onDispose(token.cancel);
+    scheduleMicrotask(() {
+      if (!token.isCancelled) unawaited(load());
+    });
+    return const AccountPageState();
+  }
+
+  Future<void> load([PluginDiscoveryContentCollectionComponent? collection]) async {
+    final account = ref.read(sourceAccountProvider);
+    if (state.busy || account == null || account.source.id != page.$1 || !account.signedIn || account.busy) return;
+    final token = _scope;
+    final previous = state.document;
+    final next = collection?.continuation;
+    if (collection != null && (next == null || previous == null)) return;
+    state = AccountPageState(document: previous, loadingId: collection?.id, busy: true);
+    try {
+      final result = await _invoke(
+        SourceAccountInvocation(
+          pluginId: _source.id,
+          action: PluginAccountAction.page,
+          target: next?.target ?? target,
+          cursor: next?.cursor,
+          collectionId: collection?.id,
+        ),
+        token,
+      );
+      if (token.isCancelled) return;
+      final content = result.content;
+      if (content is PluginDiscoveryDocumentResult && collection == null) {
+        state = AccountPageState(document: content);
+      } else if (content is PluginDiscoveryAppendResult && previous != null && content.collectionId == collection?.id) {
+        state = AccountPageState(document: appendDiscoveryCollection(previous, content));
+      } else {
+        throw StateError('Invalid account document');
+      }
+    } on Object catch (error) {
+      if (token.isCancelled) return;
+      if (error is PluginRuntimeException && error.code == 'interaction_required') {
+        ref.read(sourceAccountProvider.notifier).expired();
+        return;
+      }
+      state = AccountPageState(document: previous, error: '暂时无法读取网站内容，请重试。');
+    }
+  }
+}

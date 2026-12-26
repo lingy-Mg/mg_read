@@ -4,6 +4,10 @@
 
 ## 按任务读取
 
+- 网站账号的公开入口为 `SourceAccountInvocation` 和 `InstalledPlugin.account`。Windows 与支持独立资料的
+  Android WebView 使用专属资料，关窗保留登录，本机退出只清理被撤销的账号资料。禁止回退到共享 Cookie。
+  桌面回归见 `test/website_account_test.dart`，Android 覆盖 Hybrid、Javet 两种宿主。
+
 - Facade 与 Supervisor：先读 `lib/mgread_plugin_runtime.dart`、目标 part 和相邻测试。
 - Android Javet 或私有 Node 进程/WebView：读所选后端的 Kotlin、Dart Supervisor、公开 provider 类型和直接 contract。
 - Windows WebView2/Job：读目标 C++ 或 Dart host、reverse-wire fixture 和直接测试。

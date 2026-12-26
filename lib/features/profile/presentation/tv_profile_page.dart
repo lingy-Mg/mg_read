@@ -27,6 +27,7 @@ class TvProfilePage extends StatefulWidget {
     required this.onDestinationRequested,
     required this.onSettingRequested,
     required this.onEditRequested,
+    this.accountHeader,
     required this.showDownloads,
     super.key,
   });
@@ -36,6 +37,7 @@ class TvProfilePage extends StatefulWidget {
   final ValueChanged<AppNavigationDestination> onDestinationRequested;
   final ValueChanged<ProfileSettingsItemViewData> onSettingRequested;
   final VoidCallback? onEditRequested;
+  final Widget? accountHeader;
   final bool showDownloads;
 
   @override
@@ -146,7 +148,9 @@ class _TvProfilePageState extends State<TvProfilePage> {
       ];
     }
     return [
-      if (category.id == 'support' && widget.onEditRequested != null)
+      if (category.id == 'support' && widget.accountHeader != null)
+        widget.accountHeader!
+      else if (category.id == 'support' && widget.onEditRequested != null)
         TvSettingTile(
           key: const Key('tv-setting-edit-profile'),
           title: '编辑资料 · ${widget.data.displayName}',

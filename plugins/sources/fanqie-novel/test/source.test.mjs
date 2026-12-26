@@ -48,6 +48,51 @@ test('Fanqie chapter order is local and contiguous inside each volume', async ()
   assert.deepEqual(result.groups.map((group) => group.episodes.map((item) => item.order)), [[0, 1], [0]]);
 });
 
+test('active source account verifies identity, separates discovery, pages shelf and rejects expiration', async () => {
+  const reads = [];
+  let code = -1;
+  let empty = false;
+  await plugin.activate({
+    log: { info() {}, warn() {} }, resource: { proxy: x => x.url },
+    errors: { raise(code) { throw new Error(code); } },
+    account: { session: { async fetch({ id }) {
+      reads.push(id);
+      const data = empty ? (id === 'me' ? null : { book_shelf_info: [] }) : id === 'me' ? { name: '小禾', id: '27' } :
+        { book_shelf_info: [{ book_id: '12' }, { book_id: '55' }, { book_id: '12' }] };
+      return { status: 200, body: JSON.stringify({ code, data }) };
+    } } },
+    http: { async fetch(input) {
+      assert.match(String(input), /^https:\/\/fanqienovel\.com\/page\/\d+$/u);
+      return new Response(`<title>书${new URL(input).pathname.split('/').at(-1)}</title>`);
+    } },
+  });
+  const root = { target: null, cursor: null, collectionId: null, pageSize: 1 };
+  assert.equal((await plugin.discover(root)).document.components[0].id, 'fanqie-channels');
+  assert.deepEqual(reads, []);
+  assert.equal((await plugin.account.getState()).status, 'signedOut');
+  code = 0;
+  const state = await plugin.account.getState();
+  assert.equal(state.status, 'signedIn');
+  assert.equal(state.components[0].name, '小禾');
+  assert.deepEqual(state.components[1].categories.map(c => c.target), ['bookshelf']);
+  const shelf = { ...root, target: 'bookshelf' };
+  const first = (await plugin.account.getPage(shelf)).document.components[0].children[0];
+  assert.equal(first.items[0].content.id, 'novel:12');
+  assert.equal(first.items[0].content.title, '书12');
+  const second = await plugin.account.getPage({ ...shelf, ...first.continuation, collectionId: first.id });
+  assert.equal(second.items[0].content.id, 'novel:55');
+  assert.equal(second.continuation, null);
+  empty = true;
+  assert.match((await plugin.account.getPage(shelf)).document.components[0].subtitle, /书架还是空的/u);
+  assert.equal((await plugin.account.getState()).status, 'unknown');
+  empty = false;
+  code = 101119;
+  await assert.rejects(plugin.account.getPage(shelf), /interaction_required/);
+  code = 509;
+  assert.equal((await plugin.account.getState()).status, 'unknown');
+  await assert.rejects(plugin.discover(shelf), /invalid/);
+});
+
 test('Fanqie home shows account state and login still imports bookshelf IDs through source details', async () => {
   const calls = [];
   const page = {

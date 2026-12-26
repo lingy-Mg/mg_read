@@ -47,6 +47,12 @@ export async function createSourceTestHarness({
   const context = Object.freeze({
     dataDir: join(root, 'data'),
     cacheDir: join(root, 'cache'),
+    // Match the account-aware host without granting private access in a public probe.
+    ...(plugin.account ? { account: Object.freeze({ session: Object.freeze({
+      async fetch() {
+        throw new SourceTestFailure('source_account_interaction_required', 'account', {});
+      },
+    }) }) } : {}),
     http: Object.freeze({ fetch: runtimeFetch }),
     browser: Object.freeze({
       session: Object.freeze({

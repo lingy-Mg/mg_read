@@ -318,6 +318,7 @@ function encodeRecord(record: InstalledPluginCatalogRecord): Readonly<Record<str
   return Object.freeze({
     activeVersion: record.snapshot.activeVersion,
     descriptor: descriptor === undefined ? null : {
+      ...(descriptor.account ? { account: descriptor.account, navigation: descriptor.navigation } : {}),
       contentKinds: descriptor.contentKinds,
       ...(descriptor.description === undefined ? {} : { description: descriptor.description }),
       displayName: descriptor.displayName,
@@ -388,6 +389,7 @@ function decodeDescriptor(value: unknown, pluginId: string, dataRoot: string): P
     engines: { node: supportedPluginNodeRange },
     main: value.entry,
     mgread: {
+      account: value.account, navigation: value.navigation,
       contentKinds: value.contentKinds,
       ...(value.description === undefined ? {} : { description: value.description }),
       displayName: value.displayName,

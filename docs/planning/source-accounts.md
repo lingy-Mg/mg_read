@@ -1,7 +1,20 @@
 # MgRead 当前数据源的账号与底部导航设计提案
 
-**设计草案，尚未实现。** 本文中的 `account`、`navigation.bottom`、登录步骤和授权接口均为拟议契约。现有实现见
-[Source API](../../packages/mg_read_source_api/index.d.ts) 和 [Runtime 与平台宿主](../core.md#runtime-与平台宿主)。
+**首版已接入番茄小说 1.0.8。** 本页保留后续设计，开发以
+[Source API](../../packages/mg_read_source_api/index.d.ts)、[番茄清单](../../plugins/sources/fanqie-novel/package.json)
+和[来源实现](../../plugins/sources/fanqie-novel/src/index.mts)为准。
+
+| 首版范围 | 当前行为 |
+| --- | --- |
+| 激活与入口 | [当前源](../../lib/features/discovery/application/active_source.dart)取自「发现」。非 TV 底栏支持最多两个账号页，TV 可从「我的」进入。 |
+| 授权与登录 | Windows 和支持独立资料的 Android 打开 `account.loginUrl`。密码、图形码或短信验证由用户在网站完成。宿主复核登录结果。 |
+| 资料和书架 | 模块导出 `account.getState()` 与 `account.getPage(request)`。前者提供状态、资料卡和栏目，后者提供发现文档或分页追加。两个书架入口共享数据、分页和滚动位置。 |
+| 会话 | 仅允许按 `reads` 中的 ID 执行同源固定 GET。切源隐藏并保留会话，退出撤销本机绑定，尽力清理独立浏览器资料。网站其他设备的登录不变。 |
+| 后续范围 | 标准表单验证、公开发现页插槽、跨域或动态参数授权、网站全局退出、受限下载和任意第三方来源的安全审查仍属后续设计。 |
+
+验收从[应用路由测试](../../test/features/source_account/source_account_test.dart)、
+[桌面宿主测试](../../packages/mgread_plugin_runtime/test/website_account_test.dart)
+和[账号回归](../../packages/mg_read_node_runtime/test/plugin-account.test.mjs)开始。真实账号与验证码由本人操作。
 
 **全应用同一时刻只有一个当前数据源。「发现」选中谁，「我的」就用谁的账号，底部导航也只接受它的扩展。**
 切换来源时三处一起变化。未激活来源即使装着、已启用或保留着登录会话，也不在「我的」和底栏留下任何入口。
@@ -139,17 +152,17 @@ flowchart TD
 
 ## 4. 账号接口
 
-在单文件头或工程的 `mgread` 元数据中增加可选 `account` 声明。示意如下，域名为示例。
+在单文件头或工程的 `mgread` 元数据中增加可选 `account` 声明。以下示例可用于首版。
 
 ```json
 {
+  "sourceUrl": "https://www.example.com/",
   "account": {
     "version": 1,
-    "methods": [{ "id": "web", "type": "website" }],
-    "loginOrigins": ["https://www.example.com"],
+    "loginUrl": "https://www.example.com/login",
     "reads": [
-      { "id": "me", "method": "GET", "url": "https://api.example.com/me" },
-      { "id": "folders", "method": "GET", "url": "https://api.example.com/folders", "params": ["cursor"] }
+      { "id": "me", "method": "GET", "url": "https://www.example.com/me" },
+      { "id": "folders", "method": "GET", "url": "https://www.example.com/folders" }
     ]
   }
 }

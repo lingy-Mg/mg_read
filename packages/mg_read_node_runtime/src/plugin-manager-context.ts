@@ -45,7 +45,7 @@ export async function createPluginContext(options: {
     logMessage: string,
     logCategory: NonNullable<PluginManagerEvent["logCategory"]> = "plugin.custom",
   ): void => {
-    if (debugLogEnabled()) events({ code: "plugin_log_emitted", logCategory, logLevel, logMessage, outcome: "success", pluginId: descriptor.id });
+    if (!invocationScope()?.account && debugLogEnabled()) events({ code: "plugin_log_emitted", logCategory, logLevel, logMessage, outcome: "success", pluginId: descriptor.id });
   };
   const withScope = <T>(operation: (scope: PluginInvocationScope) => Promise<T>): Promise<T> => {
     const scope = invocationScope();
@@ -53,6 +53,12 @@ export async function createPluginContext(options: {
     return operation(scope);
   };
   return Object.freeze({
+    ...(descriptor.account ? { account: Object.freeze({ session: Object.freeze({
+      fetch: (request: { id: string }) => withScope(scope => {
+        if (scope.account?.owner !== descriptor.id) throw new PluginManagerError("invalid_request");
+        return scope.account.session.fetch(request);
+      }),
+    }) }) } : {}),
     app: Object.freeze({ nodeVersion: process.versions.node, pluginApi: pluginApiVersion, runtimeVersion }),
     browser: Object.freeze({
       session: Object.freeze({
@@ -110,22 +116,23 @@ export async function createPluginContext(options: {
         signals.push(scope.signal, AbortSignal.timeout(Math.max(1, Number(scope.deadlineUnixMs) - Date.now())));
       }
       const { proxyMode: requestedProxyMode, ...requestInit } = init;
+      const shouldLog = !scope?.account && debugLogEnabled();
       const proxyMode = requestedProxyMode === "direct" ? requestedProxyMode : undefined;
       if (requestInit.signal != null) signals.push(requestInit.signal);
-      if (debugLogEnabled()) emitLog("debug", `HTTP 请求：地址=${String(input)}，初始化参数=${JSON.stringify(init)}`, "plugin.http");
+      if (shouldLog) emitLog("debug", `HTTP 请求：地址=${String(input)}，初始化参数=${JSON.stringify(init)}`, "plugin.http");
       const startedAt = performance.now();
       return http.fetch(input, {
         ...requestInit,
         redirect: requestInit.redirect ?? "follow",
         ...(signals.length === 0 ? {} : { signal: signals.length === 1 ? signals[0] : AbortSignal.any(signals) }),
       }, scope?.trace, proxyMode).then((response) => {
-        if (debugLogEnabled()) {
+        if (shouldLog) {
           emitLog("debug", `HTTP 响应：状态=${response.status}，耗时毫秒=${Math.round(performance.now() - startedAt)}，响应头=${JSON.stringify(Object.fromEntries(response.headers))}`, "plugin.http");
           void response.clone().text().then((body) => emitLog("debug", `HTTP 响应预览：正文=${body.slice(0, 2000)}`, "plugin.http"), () => emitLog("warn", "HTTP 响应预览失败", "plugin.http"));
         }
         return response;
       }, (error) => {
-        if (debugLogEnabled()) {
+        if (shouldLog) {
           // The Runtime HTTP wrapper contains endpoint-only diagnostic fields.
           const detail = error instanceof Error && error.message.startsWith("HTTP request context=")
             ? error.message : error instanceof Error ? error.name : "unknown";

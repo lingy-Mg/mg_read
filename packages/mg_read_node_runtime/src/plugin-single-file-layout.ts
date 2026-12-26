@@ -147,7 +147,7 @@ function readSourceMetadata(bytes: Buffer): Record<string, unknown> {
     const json = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     const raw = JSON.parse(json) as unknown;
     const fields = ["id", "version", "displayName", "pluginApi", "sourceUrl", "contentKinds", "description",
-      "r18", "icon", "sourceState", "sourceStateReason"];
+      "r18", "icon", "sourceState", "sourceStateReason", "account", "navigation"];
     if (json.includes("*/") || raw === null || typeof raw !== "object" || Array.isArray(raw) ||
         Object.keys(raw).some((key) => !fields.includes(key))) throw new Error("Invalid source metadata");
     return raw as Record<string, unknown>;

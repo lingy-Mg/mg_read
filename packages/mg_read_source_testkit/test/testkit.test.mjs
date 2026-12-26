@@ -89,6 +89,30 @@ test('asserts standard exports and package metadata with stable failures', () =>
   );
 });
 
+test('a declared account must provide both website state and the private page contract', () => {
+  const contract = account => assertStandardSourceContract({
+    plugin: fakePlugin({ account }),
+    packageJson: { main: 'dist/index.mjs', mgread: {
+      id: 'org.mgread.fixture', pluginApi: 1, packageMode: 'single-file', account: { version: 1 },
+    } },
+    pluginId: 'org.mgread.fixture', optionalExports: ['searchSuggestions'],
+  });
+  assert.throws(() => contract({ getPage() {} }), { code: 'source_contract_export_type' });
+  assert.doesNotThrow(() => contract({ getState() {}, getPage() {} }));
+});
+
+test('public probes expose an account-aware host without reading an account', async t => {
+  let ctx;
+  const harness = await createSourceTestHarness({
+    plugin: fakePlugin({ account: {}, async activate(context) { ctx = context; } }),
+    pluginId: 'org.mgread.fixture',
+    version: '1.0.0',
+    async fetch() { assert.fail('unexpected network access'); },
+  });
+  t.after(harness.cleanup);
+  await assert.rejects(ctx.account.session.fetch({ id: 'me' }), { code: 'source_account_interaction_required' });
+});
+
 test('creates an isolated host and records bounded resource metadata', async (t) => {
   let activatedContext;
   const fetchHeaders = [];

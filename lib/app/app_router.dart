@@ -59,6 +59,10 @@ import 'package:mg_read/features/profile/application/app_version.dart';
 import 'package:mg_read/features/profile/presentation/feedback_page.dart';
 import 'package:mg_read/features/profile/presentation/edit_profile_page.dart';
 import 'package:mg_read/features/profile/presentation/profile_page.dart';
+import 'package:mg_read/features/source_account/application/source_account.dart';
+import 'package:mg_read/features/source_account/presentation/account_navigation.dart';
+import 'package:mg_read/features/source_account/presentation/account_header.dart';
+import 'package:mg_read/features/source_account/presentation/account_destination.dart';
 import 'package:mg_read/features/profile/application/profile_reading_stats_loader.dart';
 import 'package:mg_read/features/profile/application/profile_identity_store.dart';
 import 'package:mg_read/features/profile/domain/profile_identity.dart';
@@ -94,6 +98,19 @@ final appRouterProvider = Provider<GoRouter>((Ref ref) {
     observers: [ref.read(appNavigationActivityProvider)],
     routes: [
       ...$appRoutes,
+      GoRoute(
+        path: '/source-account/:source/:item',
+        pageBuilder: (context, state) => _topLevelDestinationPage(
+          context: context,
+          state: state,
+          child: AccountDestination(
+            sourceId: state.pathParameters['source']!,
+            itemId: state.pathParameters['item']!,
+            callbacks: _sourceLaunchCallbacks(context),
+            onNavigate: (destination) => _goToDestination(context, destination),
+          ),
+        ),
+      ),
       // Old links should also build Discovery underneath Search.
       GoRoute(
         path: '/search',
@@ -138,6 +155,7 @@ String _stableRouteName(Uri uri) {
   return switch (segments.first) {
     'discover' when segments.length > 1 && segments[1] == 'search' => 'search',
     'discover' => 'discovery',
+    'source-account' => 'source.account',
     'reader' => 'reader',
     'private-library' => 'library.private',
     'reading-history' => 'library.readingHistory',
@@ -185,7 +203,11 @@ Page<void> _topLevelDestinationPage({required BuildContext context, required GoR
         _ => AppNavigationDestination.home,
       },
       onSelected: (destination) => _goToDestination(context, destination),
-      child: child,
+      child: SourceAccountNavigation(
+        selectedSource: state.pathParameters['source'],
+        selectedId: state.pathParameters['item'],
+        child: child,
+      ),
     ),
     transitionsBuilder: (BuildContext context, Animation<double> animation, Animation<double> secondaryAnimation, Widget child) =>
         AppTopLevelTransition(animation: animation, child: child),
@@ -359,6 +381,7 @@ class ProfileRoute extends GoRouteData with $ProfileRoute {
           final identity = ref.watch(profileIdentityProvider).asData?.value ?? ProfileIdentity.defaults;
           final appVersion = ref.watch(appVersionProvider).asData?.value ?? unavailableAppVersion;
           return ProfilePage(
+            accountHeader: ref.watch(sourceAccountProvider) == null ? null : const SourceAccountHeader(),
             readingStats: stats,
             profileIdentity: identity,
             appVersion: appVersion,

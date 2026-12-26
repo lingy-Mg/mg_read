@@ -13,6 +13,10 @@
 
 ## Package 所有权
 
+- 账号清单与底栏由 `plugin-package.ts` 校验，冷启动索引和单文件均须保留声明。
+  `plugin-account.ts` 拥有网站授权、独立浏览器资料及串行调度。只有该来源在途的账号回调能读取已声明的
+  同源 GET。不得记录账号请求、返回内容或浏览器资料标识。回归见 `test/plugin-account.test.mjs`。
+
 - `browser-work.ts` 按 provider 和 pluginId 协调页面任务，跨热更新上下文共享。`withPage` 回调内的命令
   走局部队列，不能重新申请外层队列。超时、主动取消与关闭均需唤醒等待者，失效任务不得再操作页面。
   新增入口同时覆盖 `browser-work.test.mjs` 和桌面反向桥。新增控制方法同步协议 fixture。

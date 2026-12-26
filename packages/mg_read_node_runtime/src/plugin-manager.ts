@@ -27,6 +27,7 @@ import { activatePlugin, defaultPluginActivationTimeoutMs } from "./plugin-activ
 import type { PluginBrowserSessionProvider } from "./plugin-browser-session.js";
 import { DevelopmentPluginRegistry } from "./development-plugin-registry.js";
 import { loadDevelopmentPlugin } from "./development-plugin-runtime.js";
+import { PluginAccountHost } from "./plugin-account.js";
 import { PluginContentDispatcher } from "./plugin-content-dispatcher.js";
 import { createPluginContext } from "./plugin-manager-context.js";
 import {
@@ -213,6 +214,7 @@ export class PluginManager {
         : { npmCli: options.developmentNpmCli }),
     });
     this.#content = new PluginContentDispatcher({
+      accounts: new PluginAccountHost(this.#dataRoot, this.#browserSession),
       debugLogEnabled: this.#debugLogEnabled,
       development: this.#development,
       ensureInstalledLoaded: (pluginId) => this.#ensureInstalledLoaded(pluginId),

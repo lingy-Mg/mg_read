@@ -215,7 +215,40 @@ export interface PluginImageResourceResponse {
 /** Optional source module export for source-specific image decoding or assembly. */
 export type PluginImageResourceHandler = (request: PluginResourceProxyRequest) => Promise<PluginImageResourceResponse> | PluginImageResourceResponse;
 
+/** Optional website-account extension. The host owns the visible login page,
+ * session and GET endpoints. Plugins only receive validated response text. */
+export interface PluginWebsiteAccount {
+  readonly version: 1;
+  readonly loginUrl: string;
+  readonly reads: readonly { readonly id: string; readonly method: "GET"; readonly url: string }[];
+}
+export type PluginBottomItem = {
+  readonly id: string;
+  readonly label: string;
+  readonly icon: "books" | "star" | "history";
+  readonly insertBefore: "discover" | "profile";
+  readonly visibleWhen: "active" | "signedIn";
+  readonly page: { readonly kind: "account"; readonly target: string };
+}
+export interface PluginAccountSession {
+  fetch(request: { readonly id: string }): Promise<{ readonly status: number; readonly body: string }>;
+}
+export interface PluginAccountModule {
+  getState(): Promise<{
+    readonly status: "signedIn" | "signedOut" | "unknown";
+    /** A profileCard and optional categoryCollection, validated by Runtime. */
+    readonly components: readonly PluginJsonObject[];
+  }>;
+  getPage(request: {
+    readonly target: string | null;
+    readonly collectionId: string | null;
+    readonly cursor: string | null;
+    readonly pageSize: number;
+  }): Promise<PluginJsonObject>;
+}
+
 export interface MgReadPluginContext {
+  readonly account?: { readonly session: PluginAccountSession };
   readonly app: {
     readonly nodeVersion: string;
     readonly pluginApi: number;

@@ -509,6 +509,24 @@ final class WindowsBrowserSessionHost implements RuntimeBrowserSessionHost {
     if (job != null) _abort(job, 'cancelled');
   }
 
+  // Logout has already revoked this random profile. WebView2 can hold its
+  // files briefly after disposal, so retry only this exact account directory.
+  Future<void> _removeAccountProfile(String pluginId) async {
+    if (!RegExp(r'^mgaccount_[a-f0-9]{32}$').hasMatch(pluginId)) return;
+    final directory = Directory.fromUri(
+      _dataRoot.uri.resolve('browser-profiles/$pluginId/'),
+    );
+    for (final delay in [0, 150, 350, 800, 1500]) {
+      if (delay > 0) await Future<void>.delayed(Duration(milliseconds: delay));
+      try {
+        if (await directory.exists()) await directory.delete(recursive: true);
+        return;
+      } on FileSystemException {
+        // A failed cleanup never grants access to this profile again.
+      }
+    }
+  }
+
   Future<void> _closePage(String pluginId, {String? except}) async {
     _creating[pluginId]?.abandoned = true;
     _debugPinnedPlugins.remove(pluginId);

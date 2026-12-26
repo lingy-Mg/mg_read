@@ -12,6 +12,7 @@ import 'package:mg_read_motion/mg_read_motion.dart';
 
 import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
+import 'package:mg_read/shared/presentation/widgets/app_navigation_extras.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_top_navigation.dart';
 
@@ -25,7 +26,7 @@ class AppBottomNavigationScope extends InheritedWidget {
   static Widget? trailingOf(BuildContext context) {
     final trailing = context.dependOnInheritedWidgetOfExactType<AppBottomNavigationScope>()?.trailing;
     // Navigator retains covered routes with their tickers disabled.
-    return trailing != null && TickerMode.of(context) ? trailing : null;
+    return trailing != null && TickerMode.valuesOf(context).enabled ? trailing : null;
   }
 
   @override
@@ -66,6 +67,8 @@ class AppBottomNavigation extends StatelessWidget implements PreferredSizeWidget
       );
     }
 
+    final extras = AppNavigationExtras.of(context);
+    final hasSelectedExtra = extras.any((entry) => entry.selected);
     final AppThemeTokens tokens = AppThemeTokens.of(context);
     final trailing = AppBottomNavigationScope.trailingOf(context);
     final bar = SizedBox(
@@ -91,16 +94,29 @@ class AppBottomNavigation extends StatelessWidget implements PreferredSizeWidget
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final destination in AppNavigationDestination.values)
+                  for (final destination in AppNavigationDestination.values) ...[
+                    for (final item in extras.where((entry) => entry.before == destination))
+                      Expanded(
+                        key: ValueKey(item.id),
+                        child: _AppNavigationItem(
+                          destination: destination,
+                          extra: item,
+                          selected: item.selected,
+                          onSelected: (_) => item.onTap(),
+                          onLongPressed: null,
+                          iconOverride: null,
+                        ),
+                      ),
                     Expanded(
                       child: _AppNavigationItem(
                         destination: destination,
-                        selected: destination == selected,
+                        selected: !hasSelectedExtra && destination == selected,
                         onSelected: onSelected,
                         onLongPressed: onLongPressed,
                         iconOverride: iconOverrides[destination],
                       ),
                     ),
+                  ],
                 ],
               ),
             ),
@@ -132,7 +148,9 @@ class AppBottomNavigation extends StatelessWidget implements PreferredSizeWidget
 }
 
 class _AppNavigationItem extends StatelessWidget {
+  final AppNavigationExtra? extra;
   const _AppNavigationItem({
+    this.extra,
     required this.destination,
     required this.selected,
     required this.onSelected,
@@ -150,7 +168,9 @@ class _AppNavigationItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final AppThemeTokens tokens = AppThemeTokens.of(context);
-    final _AppNavigationItemData data = _dataFor(destination);
+    final data = extra == null
+        ? _dataFor(destination)
+        : _AppNavigationItemData(label: extra!.label, icon: extra!.icon, opticalOffset: Offset.zero);
     final Color foreground = selected ? tokens.accent : theme.colorScheme.onSurface.withValues(alpha: 0.82);
     final TextStyle labelStyle = (theme.textTheme.bodySmall ?? const TextStyle()).copyWith(fontWeight: FontWeight.w400, height: 1.1);
 
@@ -161,7 +181,7 @@ class _AppNavigationItem extends StatelessWidget {
       child: MotionMaterial(
         color: Colors.transparent,
         child: InkResponse(
-          key: ValueKey<String>('app-nav-${destination.name}'),
+          key: ValueKey<String>('app-nav-${extra?.id ?? destination.name}'),
           onTap: () => onSelected(destination),
           onLongPress: onLongPressed == null ? null : () => onLongPressed!(destination),
           radius: AppSpacing.minimumTouchTarget / 2,
@@ -185,7 +205,12 @@ class _AppNavigationItem extends StatelessWidget {
                 Align(
                   alignment: const Alignment(0, AppMotion.bottomNavigationLabelAlignmentY),
                   child: ExcludeSemantics(
-                    child: Text(data.label, style: labelStyle.copyWith(color: color)),
+                    child: Text(
+                      data.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: labelStyle.copyWith(color: color),
+                    ),
                   ),
                 ),
               ],

@@ -5,7 +5,7 @@
  * Runtime 安装契约只包含自包含的插件文件与 descriptor。
  * sourceUrl 是可缺省的展示元数据；缺省不影响安装或执行，显式提供时仍校验 URL。
  */
-import type { PluginSourceState } from "@mgread/source-api";
+import type { PluginSourceState, PluginWebsiteAccount, PluginBottomItem } from "@mgread/source-api";
 import { access, lstat, readFile } from "node:fs/promises";
 import { isAbsolute, resolve, sep } from "node:path";
 
@@ -34,6 +34,8 @@ export class PluginPackageError extends Error {
 
 /** Validated public metadata read only from package.json. */
 export interface PluginPackageDescriptor {
+  readonly account?: PluginWebsiteAccount;
+  readonly navigation?: { readonly bottom: readonly PluginBottomItem[] };
   readonly contentKinds: readonly PluginContentKind[];
   readonly description?: string;
   /** Optional source-owned adult-content marker surfaced to the host UI. */
@@ -216,6 +218,7 @@ export function parsePluginPackageDescriptor(
     throw new PluginPackageError("plugin_package_invalid");
   }
   return Object.freeze({
+    ...parseSourceExtensions(mgread, sourceUrl),
     contentKinds: Object.freeze([...contentKinds] as PluginContentKind[]),
     ...(description === undefined ? {} : { description }),
     displayName,
@@ -264,6 +267,48 @@ function isExactSemver(value: string): boolean {
 
 function isNpmPackageName(value: string): boolean {
   return /^(?:@[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*|[a-z0-9][a-z0-9._-]*)$/.test(value);
+}
+
+/** Version one grants only same-origin GETs and a host-owned website login. */
+function parseSourceExtensions(raw: Record<string, unknown>, sourceUrl?: string):
+    Pick<PluginPackageDescriptor, "account" | "navigation"> {
+  if (raw.account === undefined && raw.navigation === undefined) return {};
+  const invalid = (): never => { throw new PluginPackageError("plugin_package_invalid"); };
+  const bounded = (v: unknown, max: number): v is string =>
+    typeof v === "string" && v.trim() === v && v.length > 0 && v.length <= max && !/[\u0000-\u001f]/u.test(v);
+  function website(value: unknown): string {
+    if (!bounded(value, 2048) || !sourceUrl || !URL.canParse(value)) return invalid();
+    const url = new URL(value);
+    if (url.protocol !== "https:" || url.username || url.password || url.hash ||
+        url.origin !== new URL(sourceUrl).origin) return invalid();
+    return url.href;
+  }
+  const account = raw.account;
+  if (!isRecord(account) || account.version !== 1 || !Array.isArray(account.reads) ||
+      !account.reads.length || account.reads.length > 16) return invalid();
+  const names = new Set<string>();
+  const reads = account.reads.map((entry: unknown) => {
+    if (!isRecord(entry) || !bounded(entry.id, 64) || names.has(entry.id) || entry.method !== "GET") return invalid();
+    names.add(entry.id);
+    return Object.freeze({ id: entry.id, method: "GET" as const, url: website(entry.url) });
+  });
+  const loginUrl = website(account.loginUrl);
+  if (new URL(loginUrl).search) return invalid();
+  const config = Object.freeze({ version: 1 as const, loginUrl, reads: Object.freeze(reads) });
+  if (raw.navigation === undefined) return { account: config };
+  if (!isRecord(raw.navigation) || !Array.isArray(raw.navigation.bottom) || raw.navigation.bottom.length > 2) return invalid();
+  names.clear();
+  const bottom = raw.navigation.bottom.map((item: unknown): PluginBottomItem => {
+    if (!isRecord(item) || !bounded(item.id, 48) || !/^[a-z0-9_-]+$/u.test(item.id) || names.has(item.id) ||
+        !bounded(item.label, 8) || !isRecord(item.page) || item.page.kind !== "account" || !bounded(item.page.target, 128) ||
+        (item.icon !== "books" && item.icon !== "star" && item.icon !== "history") ||
+        (item.insertBefore !== "profile" && item.insertBefore !== "discover") ||
+        (item.visibleWhen !== "active" && item.visibleWhen !== "signedIn")) return invalid();
+    names.add(item.id);
+    return Object.freeze({ id: item.id, label: item.label, icon: item.icon, insertBefore: item.insertBefore,
+      visibleWhen: item.visibleWhen, page: Object.freeze({ kind: "account" as const, target: item.page.target }) });
+  });
+  return { account: config, navigation: Object.freeze({ bottom: Object.freeze(bottom) }) };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -49,7 +49,10 @@ export function parseSearchSuggestionsParams(
 export function parseDiscoverParams(
   params: JsonObject,
 ): ParsedPluginRequest<PluginDiscoverRequest> {
-  assertOnlyKeys(params, ["pluginId", "target", "cursor", "collectionId", "pageSize"]);
+  assertOnlyKeys(params, ["pluginId", "target", "cursor", "collectionId", "pageSize", "accountAction"]);
+  const action = params.accountAction;
+  if (action !== undefined && (typeof action !== "string" || !["state", "page", "login", "close", "logout"].includes(action) ||
+      (action !== "page" && (params.target != null || params.cursor != null || params.collectionId != null)))) fail();
   const cursor = readNullableCursor(params, "cursor");
   const collectionId = readNullableString(
     params,
@@ -60,6 +63,7 @@ export function parseDiscoverParams(
   return Object.freeze({
     pluginId: readPluginId(params, "pluginId"),
     request: Object.freeze({
+      ...(action === undefined ? {} : { accountAction: action }),
       collectionId,
       cursor,
       pageSize: readPageSize(params, "pageSize"),

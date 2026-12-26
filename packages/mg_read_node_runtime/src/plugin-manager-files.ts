@@ -41,6 +41,8 @@ export function normalizePluginModule(imported: Record<string, unknown>): Loaded
     return undefined;
   }
   return Object.freeze({
+    ...(imported.account && typeof imported.account === "object"
+      ? { account: imported.account as NonNullable<LoadedPluginModule["account"]> } : {}),
     activate: activate as LoadedPluginModule["activate"],
     discover: discover as PluginContentFunction,
     getChapters: getChapters as PluginContentFunction,
@@ -67,6 +69,8 @@ export function snapshotFrom(
 ): InstalledPluginSnapshot {
   return Object.freeze({
     activeVersion,
+    ...(descriptor?.account ? { account: { loginUrl: descriptor.account.loginUrl } } : {}),
+    ...(descriptor?.navigation ? { navigation: descriptor.navigation } : {}),
     contentKinds: Object.freeze(descriptor?.contentKinds ?? []),
     description: descriptor?.description ?? null,
     displayName: descriptor?.displayName ?? pluginId,
@@ -99,6 +103,8 @@ export function withEnabledPluginSnapshot(
 ): { readonly snapshots: readonly InstalledPluginSnapshot[]; readonly updated: InstalledPluginSnapshot } {
   const current = snapshots[index]!;
   const updated = Object.freeze({
+    ...(current.account ? { account: current.account } : {}),
+    ...(current.navigation ? { navigation: current.navigation } : {}),
     activeVersion: current.activeVersion, contentKinds: current.contentKinds,
     description: current.description, displayName: current.displayName, enabled,
     id: current.id, iconUrl: current.iconUrl, name: current.name,
@@ -114,7 +120,7 @@ export function withEnabledPluginSnapshot(
 
 /** Removes every Runtime-owned storage root belonging to one uninstalled source. */
 export function removePluginStorage(dataRoot: string, pluginId: string): Promise<unknown[]> {
-  return Promise.all(["plugins", "plugin-archives", "plugin-cache", "plugin-data"].map((root) =>
+  return Promise.all(["plugins", "plugin-archives", "plugin-cache", "plugin-data", "plugin-accounts"].map((root) =>
     rm(resolve(dataRoot, root, pluginId), { force: true, recursive: true })
   ));
 }

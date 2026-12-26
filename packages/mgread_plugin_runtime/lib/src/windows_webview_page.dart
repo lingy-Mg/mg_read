@@ -39,6 +39,7 @@ extension on WindowsBrowserSessionHost {
       if (existing != null) await _guardBackground(job, existing);
       _check(job);
       await _closePage(pluginId, except: job.id);
+      if (request.clearAccount) await _removeAccountProfile(pluginId);
       return {};
     }
     if (debug && request.action == 'exit') {
@@ -604,6 +605,7 @@ const _virtualKeys = <String, int>{
 
 final class _WindowsPageRequest {
   const _WindowsPageRequest({
+    required this.clearAccount,
     this.action,
     this.reservation,
     required this.headless,
@@ -628,6 +630,7 @@ final class _WindowsPageRequest {
     required this.y,
   });
 
+  final bool clearAccount;
   final String? action;
   final String? reservation;
   final bool headless;
@@ -788,6 +791,7 @@ final class _WindowsPageRequest {
       if (modifiers.toSet().length != modifiers.length) _invalid();
     }
     return _WindowsPageRequest(
+      clearAccount: operation == 'page.close' && value['clearAccount'] == true,
       action: action,
       reservation: reservation,
       headless: headless,

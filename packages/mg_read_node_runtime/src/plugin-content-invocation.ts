@@ -25,6 +25,7 @@ import {
 import { throwIfPluginOperationUnavailable } from "./plugin-operation-wait.js";
 
 export async function invokeLoadedPluginContent<TResult extends JsonObject>(options: {
+  readonly accounts?: import("./plugin-account.js").PluginAccountHost;
   readonly debugLogEnabled: () => boolean;
   readonly developmentIsCurrent?: () => boolean;
   readonly deadlineUnixMs: string;
@@ -66,17 +67,20 @@ export async function invokeLoadedPluginContent<TResult extends JsonObject>(opti
     throw new PluginManagerError(snapshot === undefined ? "plugin_not_found" : "plugin_disabled");
   }
 
+  const accountCall = operation === "discover" && request.accountAction !== undefined;
   const startedAt = performance.now();
   events({ code: "plugin_invocation_started", operation, outcome: "started", pluginId });
-  if (debugLogEnabled()) events({ code: "plugin_log_emitted", logCategory: "runtime.plugin.invocation", logLevel: "info", logMessage: `能力请求：操作=${operation}，参数=${JSON.stringify(request)}`, outcome: "success", pluginId });
+  if (!accountCall && debugLogEnabled()) events({ code: "plugin_log_emitted", logCategory: "runtime.plugin.invocation", logLevel: "info", logMessage: `能力请求：操作=${operation}，参数=${JSON.stringify(request)}`, outcome: "success", pluginId });
   try {
     throwIfPluginOperationUnavailable(signal, deadlineUnixMs);
     const deferredCatalog = operation === "getChapters" && plugin.module.deferredGroups === true;
     if (operation === "getChapters" && request.groupId !== undefined && !deferredCatalog) {
       throw new PluginManagerError("unsupported");
     }
-    const value = await invocationScope.run(
-      Object.freeze({ deadlineUnixMs, signal, ...(trace === undefined ? {} : { trace }) }),
+    const scope = Object.freeze({ deadlineUnixMs, signal, ...(trace === undefined ? {} : { trace }) });
+    if (accountCall && !options.accounts) throw new PluginManagerError("unsupported");
+    const value = accountCall ? await options.accounts!.run(plugin, request, scope, invocationScope) : await invocationScope.run(
+      scope,
       () => plugin.module[operation](deferredCatalog ? Object.freeze({ ...request, supportsDeferredGroups: true }) : request),
     );
     if (developmentIsCurrent?.() === false) throw new PluginManagerError("plugin_execution_failed");
@@ -94,11 +98,17 @@ export async function invokeLoadedPluginContent<TResult extends JsonObject>(opti
     }
     if (developmentIsCurrent?.() === false) throw new PluginManagerError("plugin_execution_failed");
     events({ code: "plugin_invocation_completed", durationMs: performance.now() - startedAt, operation, outcome: "success", pluginId });
-    if (debugLogEnabled()) events({ code: "plugin_log_emitted", logCategory: "runtime.plugin.invocation", logLevel: "info", logMessage: `能力响应：操作=${operation}，耗时毫秒=${Math.round(performance.now() - startedAt)}，结果=${JSON.stringify(result).slice(0, 2000)}`, outcome: "success", pluginId });
+    if (!accountCall && debugLogEnabled()) events({ code: "plugin_log_emitted", logCategory: "runtime.plugin.invocation", logLevel: "info", logMessage: `能力响应：操作=${operation}，耗时毫秒=${Math.round(performance.now() - startedAt)}，结果=${JSON.stringify(result).slice(0, 2000)}`, outcome: "success", pluginId });
+    if (accountCall && request.accountAction !== "page") {
+      return Object.freeze({ ...result, accountStatus: (value as JsonObject).accountStatus }) as TResult;
+    }
     return result;
   } catch (error) {
     events({ code: "plugin_invocation_failed", durationMs: performance.now() - startedAt, operation, outcome: "error", pluginId });
-    if (debugLogEnabled()) events({ code: "plugin_log_emitted", logCategory: "runtime.plugin.invocation", logLevel: "error", logMessage: `能力调用出错：操作=${operation}，耗时毫秒=${Math.round(performance.now() - startedAt)}，错误=${error instanceof PluginContentValidationError ? error.message : error instanceof PluginManagerError ? error.code : error instanceof Error ? error.name : "unknown"}`, outcome: "error", pluginId });
+    if (!accountCall && debugLogEnabled()) events({ code: "plugin_log_emitted", logCategory: "runtime.plugin.invocation", logLevel: "error", logMessage: `能力调用出错：操作=${operation}，耗时毫秒=${Math.round(performance.now() - startedAt)}，错误=${error instanceof PluginContentValidationError ? error.message : error instanceof PluginManagerError ? error.code : error instanceof Error ? error.name : "unknown"}`, outcome: "error", pluginId });
+    if (accountCall) {
+      throw new PluginManagerError(isPluginManagerError(error) ? error.code : "plugin_execution_failed");
+    }
     // Content invocations are initiated by a visible shelf/discovery action.
     // Keep the exact capability, source and causal Error chain on the wire so
     // the Flutter host never reduces a source failure to a generic message.

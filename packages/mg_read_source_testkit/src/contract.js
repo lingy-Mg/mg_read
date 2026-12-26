@@ -32,7 +32,9 @@ export function assertStandardSourceContract({
   packageMode = 'single-file',
   icon,
 }) {
-  const expectedExports = [...standardSourceExports, ...optionalExports].sort();
+  const expectedExports = [...new Set([...standardSourceExports, ...optionalExports,
+    ...(packageJson?.mgread?.account?.version === 1 ? ['account'] : []),
+  ])].sort();
   const actualExports = plugin === null || typeof plugin !== 'object'
     ? []
     : Object.keys(plugin).sort();
@@ -43,7 +45,9 @@ export function assertStandardSourceContract({
     });
   }
   for (const exportName of expectedExports) {
-    if ((exportName === 'deferredGroups' ? plugin[exportName] !== true : typeof plugin[exportName] !== 'function')) {
+    if (exportName === 'account' && typeof plugin.account?.getState === 'function' &&
+        typeof plugin.account?.getPage === 'function') continue;
+    if (exportName === 'account' || (exportName === 'deferredGroups' ? plugin[exportName] !== true : typeof plugin[exportName] !== 'function')) {
       throw new SourceTestFailure('source_contract_export_type', 'contract.exports', {
         exportName,
         actualType: typeof plugin[exportName],
