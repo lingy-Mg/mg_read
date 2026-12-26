@@ -1,0 +1,37 @@
+{
+  "name": "@mgread-plugin/ximalaya-audio",
+  "version": "1.0.0",
+  "private": true,
+  "description": "喜马拉雅公开有声专辑数据源",
+  "type": "module",
+  "main": "dist/index.mjs",
+  "bin": { "mgread": "tools/mgread.mjs" },
+  "packageManager": "npm@11.19.1",
+  "engines": { "node": ">=24", "npm": "11.13.0 || 11.19.1" },
+  "scripts": {
+    "build": "node tools/mgread.mjs build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test test/contract.test.mjs test/source.test.mjs",
+    "test:live": "npm run build && node --use-env-proxy --test test/live-source.test.mjs",
+    "pack:plugin": "npm run build && node tools/mgread.mjs pack",
+    "verify": "npm run typecheck && npm test && npm run pack:plugin"
+  },
+  "devDependencies": {
+    "@mgread/source-api": "file:../../../packages/mg_read_source_api",
+    "@mgread/source-testkit": "file:../../../packages/mg_read_source_testkit",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
+  },
+  "mgread": {
+    "sourceUrl": "https://www.ximalaya.com/",
+    "schemaVersion": 1,
+    "id": "org.mgread.ximalaya-audio",
+    "displayName": "喜马拉雅",
+    "description": "浏览喜马拉雅的有声书、相声评书、播客等专辑，按榜单或分类选听，也可搜索专辑或粘贴专辑链接。仅播放无需登录即可完整收听的单集。",
+    "pluginApi": 1,
+    "packageMode": "single-file",
+    "icon": "assets/icon.png",
+    "contentKinds": ["audio"],
+    "r18": false
+  }
+}
