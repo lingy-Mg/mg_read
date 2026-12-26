@@ -1,11 +1,13 @@
 /** Offline contract for the actual installer, catalog, source API and browser host. */
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { chmod, cp, mkdir, mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { PluginInstaller, PluginManager } from "../dist/index.js";
 import { parseDiscoverParams } from "../dist/plugin-content-request.js";
+import { readPluginProject } from "../dist/plugin-package.js";
 
 const id = "org.test.account";
 const site = "https://reader.example/";
@@ -142,4 +144,130 @@ test("account sessions survive restarts, reject unscoped requests and use a fres
   assert.equal((await invoke("state")).accountStatus,"signedOut");
   await invoke("login");
   assert.notEqual(calls.at(-1).pluginId,profile);
+});
+
+// Run updates through the real installer and a fresh manager, retaining only
+// files on disk. The fake website lets us check which profile made the request.
+async function updateFixture(t) {
+  const root = await mkdtemp(join(tmpdir(), "mgread-account-upgrade-"));
+  const installer = new PluginInstaller(root);
+  const file = join(root, "source.mgplugin.js");
+  const calls = [];
+  let manager;
+  t.after(async () => {
+    await manager?.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  async function start(version, account = metadata.account, developmentPluginRoot) {
+    await manager?.close();
+    if (version) {
+      const descriptor = { ...metadata, version, account };
+      await writeFile(file, "/* @mgread-source-v1\n" + JSON.stringify(descriptor) + "\n*/\n" +
+        entry + "\n// changed implementation " + version);
+      await installer.installArtifact(file);
+    }
+    manager = new PluginManager(root, { developmentPluginRoot, browserSession: { async request(r) {
+      calls.push(r);
+      if (r.operation !== "request") return {};
+      return { version: 1, status: 200, headers: {}, body: "fixture", finalUrl: r.url };
+    } } });
+    const [installed] = await manager.listInstalled();
+    if (version) assert.equal(installed.activeVersion, version);
+    calls.length = 0;
+  }
+  const invoke = accountAction => manager.discover(id, parseDiscoverParams({
+    pluginId: id, accountAction, target: null, pageSize: 10, collectionId: null, cursor: null,
+  }).request, new AbortController().signal, String(Date.now() + 10000));
+  return { root, calls, start, invoke };
+}
+
+const me = metadata.account.reads[0];
+const shelf = { id: "shelf", method: "GET", url: site + "books" };
+const withShelf = { ...metadata.account, reads: [me, shelf] };
+
+test("upgrades reuse only the originally granted website and fixed GETs", async t => {
+  const { start, invoke, calls } = await updateFixture(t);
+  await start("1.0.0", withShelf);
+  await invoke("login");
+  const profile = calls[0].pluginId;
+  await start("1.0.1", { ...withShelf, reads: [{ ...shelf, id: "saved" }, me] });
+  assert.equal((await invoke("state")).accountStatus, "signedIn");
+  assert.equal(calls[0].pluginId, profile);
+  await start("1.0.2", { ...withShelf, loginUrl: site + "other" });
+  assert.equal((await invoke("state")).accountStatus, "signedOut");
+  assert.equal(calls.length, 0);
+  await start("1.0.3");
+  assert.equal((await invoke("state")).accountStatus, "signedIn");
+  assert.equal(calls[0].pluginId, profile);
+  await start("1.0.4", withShelf);
+  assert.equal((await invoke("state")).accountStatus, "signedOut");
+  await assert.rejects(invoke("page"), error => error.code === "interaction_required");
+  assert.equal(calls.length, 0);
+  await invoke("login");
+  assert.notEqual(calls[0].pluginId, profile);
+  await invoke("logout");
+  await start("1.0.5");
+  assert.equal((await invoke("state")).accountStatus, "signedOut");
+  assert.equal(calls.length, 0);
+});
+
+async function writeLegacyGrant(root, oldRoot) {
+  const { descriptor: old } = await readPluginProject(oldRoot);
+  const bytes = await readFile(join(oldRoot, old.entry));
+  const key = createHash("sha256").update(JSON.stringify([id, old.version, old.account])).update(bytes).digest("hex");
+  const uuid = "a".repeat(32);
+  const file = join(root, "plugin-accounts", id);
+  await mkdir(join(root, "plugin-accounts"), { recursive: true });
+  await writeFile(file, key + "/" + uuid);
+  return "mgaccount_" + uuid;
+}
+
+test("an exact v1 grant survives an upgrade before the first v2 launch without granting new access", async t => {
+  const { root, start, invoke, calls } = await updateFixture(t);
+  await start("1.0.0");
+  const oldRoot = join(root, "plugins", id, "versions", "1.0.0");
+  const profile = await writeLegacyGrant(root, oldRoot);
+  await start("1.0.1", withShelf);
+  assert.equal((await invoke("state")).accountStatus, "signedOut");
+  assert.equal(calls.length, 0);
+  await start("1.0.2");
+  assert.equal((await invoke("state")).accountStatus, "signedIn");
+  assert.equal(calls[0].pluginId, profile);
+  await rm(oldRoot, { recursive: true });
+  await start("1.0.3");
+  assert.equal((await invoke("state")).accountStatus, "signedIn");
+  assert.equal(calls[0].pluginId, profile);
+});
+
+test("missing old code cannot establish a legacy grant", async t => {
+  const { root, start, invoke, calls } = await updateFixture(t);
+  await start("1.0.0");
+  const oldRoot = join(root, "plugins", id, "versions", "1.0.0");
+  await writeLegacyGrant(root, oldRoot);
+  await start("1.0.1");
+  await rm(oldRoot, { recursive: true });
+  assert.equal((await invoke("state")).accountStatus, "signedOut");
+  assert.equal(calls.length, 0);
+});
+
+test("a current legacy development grant migrates before a rebuild and stays separate from installed code", async t => {
+  const { root, start, invoke, calls } = await updateFixture(t);
+  await start("1.0.0");
+  const sources = join(root, "sources");
+  const project = join(sources, "fixture");
+  await cp(join(root, "plugins", id, "versions", "1.0.0"), project, { recursive: true });
+  const profile = await writeLegacyGrant(root, project);
+  await start(null, undefined, sources);
+  assert.equal((await invoke("state")).accountStatus, "signedIn");
+  assert.equal(calls[0].pluginId, profile);
+  const { descriptor } = await readPluginProject(project);
+  // An installed fixture is read-only, a development build output is writable.
+  await chmod(join(project, descriptor.entry), 0o600);
+  await writeFile(join(project, descriptor.entry), entry + "\n// same-version development rebuild");
+  await start(null, undefined, sources);
+  assert.equal((await invoke("state")).accountStatus, "signedIn");
+  assert.equal(calls[0].pluginId, profile);
+  await start();
+  assert.equal((await invoke("state")).accountStatus, "signedOut");
+  assert.equal(calls.length, 0);
 });

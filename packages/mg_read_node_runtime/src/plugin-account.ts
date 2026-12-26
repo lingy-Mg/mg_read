@@ -1,8 +1,6 @@
 /** Host-owned website sessions. A profile id containing "_" is outside the
  * plugin-id grammar. Never expose it through a plugin argument or log payload. */
-import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { accountProfile } from "./plugin-account-binding.js";
 import { browserSessionErrorCode, requestPluginBrowserSession, type PluginBrowserSessionProvider } from "./plugin-browser-session.js";
 import { createPluginWebViewApi } from "./plugin-webview-page.js";
 import { PluginManagerError, type LoadedPlugin, type PluginInvocationScope } from "./plugin-manager-contract.js";
@@ -32,13 +30,12 @@ function state(status: State, components: readonly JsonObject[] = [], entries?: 
 }
 
 export class PluginAccountHost {
-  readonly #root: string;
+  readonly #dataRoot: string;
   readonly #browser: PluginBrowserSessionProvider | undefined;
   readonly #pending = new Map<string, Promise<unknown>>();
-  readonly #fingerprints = new WeakMap<LoadedPlugin, string>();
 
   constructor(root: string, browser: PluginBrowserSessionProvider | undefined) {
-    this.#root = resolve(root, "plugin-accounts");
+    this.#dataRoot = root;
     this.#browser = browser;
   }
 
@@ -54,7 +51,7 @@ export class PluginAccountHost {
 
   async #execute(plugin: LoadedPlugin, request: JsonObject, scope: PluginInvocationScope,
                  storage: AsyncLocalStorage<PluginInvocationScope>): Promise<unknown> {
-    const { id, account, version } = plugin.descriptor;
+    const { id, account } = plugin.descriptor;
     const api = plugin.module.account;
     const provider = this.#browser;
     if (!account || !api) throw new PluginManagerError("unsupported");
@@ -82,27 +79,7 @@ export class PluginAccountHost {
       });
     }
     if (!provider) throw new PluginManagerError("unsupported");
-    const file = resolve(this.#root, id);
-    // Bind consent to the loaded code as well as the endpoint declarations.
-    let fingerprint = this.#fingerprints.get(plugin);
-    if (!fingerprint) {
-      const entry = await readFile(resolve(plugin.descriptor.projectRoot, plugin.descriptor.entry));
-      fingerprint = createHash("sha256").update(JSON.stringify([id, version, account])).update(entry).digest("hex");
-      this.#fingerprints.set(plugin, fingerprint);
-    }
-    const saved = await readFile(file, "utf8").catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "ENOENT") throw error;
-      return "";
-    });
-    const [key, uuid] = saved.split("/");
-    let profile = key === fingerprint && uuid && /^[a-f0-9]{32}$/.test(uuid) ? "mgaccount_" + uuid : null;
-    if (!profile && action === "login") {
-      await mkdir(this.#root, { recursive: true });
-      check();
-      const next = randomUUID().replaceAll("-", "");
-      await writeFile(file, fingerprint + "/" + next, { mode: 0o600 });
-      profile = "mgaccount_" + next;
-    }
+    const profile = await accountProfile(this.#dataRoot, plugin.descriptor, account, action, check);
     check();
     if (!profile) {
       if (action === "page") throw new PluginManagerError("interaction_required");
@@ -118,9 +95,6 @@ export class PluginAccountHost {
       if (browserSessionErrorCode(result)) throw new PluginManagerError("plugin_execution_failed");
     };
     if (action === "logout" || action === "close") {
-      // Closing after a login keeps the browser profile. Logout revokes the binding
-      // before releasing the window, so a late cookie write cannot revive it.
-      if (action === "logout") await rm(file, { force: true });
       await close(action === "logout");
       return state(action === "logout" ? "signedOut" : "unknown");
     }

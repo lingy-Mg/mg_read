@@ -63,7 +63,8 @@ plugins/sources/                    真实数据源及其他能力参考实现
   Flutter 通过 `InstalledPlugin.account` 与 `SourceAccountInvocation` 使用，私有页面复用发现文档与追加校验。
   `account.getState().entries` 独立于底栏。个人栏目和底栏项指向同一目标时共用路由与分页，其他栏目从「我的」进入子页。
   账号资料、菜单与站内入口由宿主统一布局，本机阅读统计与本地书架单独展示。
-  网页登录在平台独立的网页资料内完成。授权绑定来源代码、版本与同源 GET 清单。退出先撤销绑定，再清理本机资料，
+  网页登录使用平台独立的浏览器资料。授权绑定来源 ID、安装或开发渠道、登录网址和同源 GET 范围。
+  升级、重新构建和缩减权限沿用原资料，扩大权限或改换登录网址须重新授权。退出先撤销绑定，再清理本机资料，
   不影响本地书架。详细范围见[当前来源账号试点](planning/source-accounts.md)。
 
 - Windows x64/macOS arm64 的 JS 数据源宿主同包交付固定 Node 与 Bun，默认 Node。选择由 Runtime-owned
