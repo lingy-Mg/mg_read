@@ -49,6 +49,8 @@ test('发现页来自真实分类与全站榜，免费推荐不改变完整榜�
     ] }] };
   });
   const root = await plugin.discover(opening);
+  assert.equal(root.document.components[0].type,'formDialog');
+  assert.equal(root.document.components[0].id,'member-login');
   assert.deepEqual(collectDiscoveryTargets(root), ['rank:61', 'category:9:1']);
   assert.deepEqual(collectDiscoveryContent(root).map(i => i.id), ['album:31']);
   assert.equal(resources[0].url, 'https://imagev2.xmcdn.com/storages/img/one.jpg');

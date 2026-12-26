@@ -1,10 +1,11 @@
 /** 全站榜单一次返回，分类按站点页码读取。两者仅为本次展示的专辑登记封面。 */
 import { albums, offset, pageLength, type Page } from './albums.mjs';
-import { count, nativeId, request, rows, text, web, type Row } from './api.mjs';
+import type { PluginDialogSubmission } from '@mgread/source-api';
+import { count, member, nativeId, request, rows, text, web, type Row } from './api.mjs';
 
 const ranking = 'https://pc.ximalaya.com/simple-revision-for-pc/rank/v4/';
 const sorts = ['综合', '最近更新', '最多播放'];
-type Discovery = Page & { target: string | null; collectionId: string | null };
+type Discovery = Page & { dialog?: PluginDialogSubmission; target: string | null; collectionId: string | null };
 
 async function categories() {
   const data = await request(web + 'revision/category/v2/allCategory', {});
@@ -70,7 +71,7 @@ function document(components: object[]) {
 async function home(pageSize: number) {
   // 两个站点独立更新，任一站点短暂失败时保留另一处可用的入口。
   const [charts, channels] = await Promise.allSettled([rankings(), categories()]);
-  const components: object[] = [{
+  const components: object[] = [...await member.components(), {
     type: 'searchInput', id: 'search', label: '搜索专辑', placeholder: '输入关键词或粘贴喜马拉雅专辑链接', submitLabel: '搜索',
   }];
   if (charts.status === 'fulfilled') {
@@ -93,7 +94,8 @@ async function home(pageSize: number) {
   return document(components);
 }
 
-export async function discover({ target, cursor, collectionId, pageSize }: Discovery) {
+export async function discover({ target, cursor, collectionId, pageSize, dialog }: Discovery) {
+  if (dialog) return { ...document([]), dialogReply: await member.act(dialog) };
   if ((cursor === null) !== (collectionId === null)) throw new Error('发现分页参数不完整');
   if (target === null && cursor === null) return home(pageSize);
   if (!target) throw new Error('发现目标无效');

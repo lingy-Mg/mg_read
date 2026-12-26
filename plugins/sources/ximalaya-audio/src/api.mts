@@ -1,4 +1,6 @@
-/** 仅请求公开 JSON。封面、音频及其 Range 请求交给宿主代理。 */
+/** 账号仅用于授权接口。封面、音频及其 Range 请求交给宿主代理。 */
+import { Member } from './member.mjs';
+import { accountFetch, SessionExpired } from './account.mjs';
 import type { MgReadPluginContext } from '@mgread/source-api';
 import { audioFailure } from './audio-policy.mjs';
 
@@ -8,8 +10,11 @@ export const mobile = 'https://mobile.ximalaya.com/mobile/';
 const headers = { Referer: web };
 
 let context: MgReadPluginContext;
+export let member: Member;
 export async function activate(ctx: MgReadPluginContext) {
+  member?.cancel();
   context = ctx;
+  member = new Member(ctx);
 }
 
 export function row(value: unknown): Row {
@@ -48,7 +53,15 @@ export function blocked(message: string): never {
 export async function request(endpoint: string, params: Record<string, string | number | boolean>) {
   const url = new URL(endpoint);
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
-  const response = await context.http.fetch(url.href, { headers: { ...headers, Accept: 'application/json' } });
+  const session = endpoint.startsWith(mobile + 'v1/album/') ? await member.current() : undefined;
+  const init = { headers: { ...headers, Accept: 'application/json' } };
+  const response = session ? await accountFetch(context, url.href, init, session).catch(async error => {
+    if (error instanceof SessionExpired) {
+      await member.expire(session);
+      blocked(error.message);
+    }
+    throw new Error('喜马拉雅账号请求失败，请稍后重试。');
+  }) : await context.http.fetch(url.href, init);
   const isTrack = endpoint.startsWith(mobile + 'track/');
   if (isTrack && (response.status === 401 || response.status === 403)) blocked(audioFailure(response.status));
   if (response.status === 401 || response.status === 403 || response.status === 429) {
@@ -56,6 +69,10 @@ export async function request(endpoint: string, params: Record<string, string | 
   }
   if (!response.ok) throw new Error('喜马拉雅请求失败');
   const result = row(await response.json());
+  if (session && Number(result.ret) === 401) {
+    await member.expire(session);
+    blocked(new SessionExpired().message);
+  }
   if (isTrack && typeof result.ret === 'number' && result.ret !== 0) {
     const message = audioFailure(response.status, result.ret);
     if ([401, 403, 5, 726, 924].includes(result.ret)) blocked(message);
@@ -83,7 +100,7 @@ export function cover(value: unknown) {
   return context.resource.proxy({ kind: 'image', url: url.href, headers });
 }
 
-export function audio(track: Row, id: string) {
+export function audio(track: Row, id: string, authorized = false) {
   for (const value of [track.playUrl64, track.playUrl32]) {
     if (typeof value !== 'string' || /[\u0000-\u0020#]|_preview_/iu.test(value)) continue;
     const url = resourceUrl(value);
@@ -92,7 +109,7 @@ export function audio(track: Row, id: string) {
     const redirect = url.hostname === 'mobile.ximalaya.com' &&
       [0, 1].some(quality => url.pathname === '/mobile/redirect/free/play/' + id + '/' + quality);
     const cdn = url.hostname.endsWith('.xmcdn.com') && !url.hostname.startsWith('image') &&
-      cdnPath.test(url.pathname) && /\.(?:mp3|m4a|aac)$/iu.test(url.pathname);
+      (cdnPath.test(url.pathname) || (authorized && url.pathname.startsWith('/download/'))) && /\.(?:mp3|m4a|aac)$/iu.test(url.pathname);
     if (!cdn && !redirect) continue;
     return {
       url: context.resource.proxy({ kind: 'audio', url: url.href, headers }),
@@ -101,5 +118,5 @@ export function audio(track: Row, id: string) {
         : /\.m4a$/iu.test(url.pathname) ? 'audio/mp4' : 'audio/aac',
     };
   }
-  return context.errors.raise({ code: 'source_media_resolution_failed', message: '该单集暂时没有可用的公开音频。' });
+  return context.errors.raise({ code: 'source_media_resolution_failed', message: '该单集暂时没有可用的完整音频。' });
 }

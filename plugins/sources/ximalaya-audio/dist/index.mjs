@@ -1,5 +1,474 @@
 import { createRequire as __mgreadCreateRequire } from 'node:module'; const require = __mgreadCreateRequire(import.meta.url);
 
+// src/account.mts
+import { constants, createHash, createDecipheriv, createPublicKey, publicEncrypt, randomUUID } from "node:crypto";
+
+// src/auth-policy.mts
+function canonical(p) {
+  const m = /* @__PURE__ */ new Map();
+  if (p.mobile !== void 0) m.set("mobile", p.mobile);
+  if (p.sendType !== void 0) m.set("sendType", p.sendType);
+  if (p.biz !== void 0) m.set("biz", p.biz);
+  if (p.nonce !== void 0) m.set("nonce", p.nonce);
+  if (p.fdsOtp !== void 0) m.set("fdsOtp", p.fdsOtp);
+  if (p.code !== void 0) m.set("code", p.code);
+  if (p.smsKey !== void 0) m.set("smsKey", p.smsKey);
+  if (p.deviceId !== void 0) m.set("deviceId", p.deviceId);
+  if (p.timestamp !== void 0) m.set("timestamp", p.timestamp);
+  if (p.uid !== void 0) m.set("uid", p.uid);
+  return Array.from(m.keys()).sort().map((k) => k + "=" + m.get(k) + "&").join("");
+}
+function validCredentials(token, device) {
+  return /^[1-9][0-9]{0,19}&[A-Za-z0-9._~+/=\-]{1,8192}$/.test(token) && /^[A-Za-z0-9_.:\-]{1,128}$/.test(device);
+}
+var SmsCooldown = class {
+  until = 0;
+  sent(now) {
+    this.until = now + 18e4;
+  }
+  failed() {
+    this.until = 0;
+  }
+  remaining(now) {
+    return Math.max(0, Math.ceil((this.until - now) / 1e3));
+  }
+};
+function normalizedBase64(value) {
+  if (value.length > 4194304) throw new Error("编码数据过大");
+  const text2 = value.replace(/\s/g, "").replace(/-/g, "+").replace(/_/g, "/");
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(text2)) throw new Error("编码数据无效");
+  const raw = text2.replace(/=+$/, "");
+  if (raw.length % 4 === 1 || text2.includes("=") && text2.length % 4 !== 0) throw new Error("编码数据无效");
+  return raw + "=".repeat((4 - raw.length % 4) % 4);
+}
+
+// src/account.mts
+var PUBLIC_KEY = "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCVhaR3Or7suUlwHUl2Ly36uVmboZ3+HhovogDjLgRE9CbaUokS2eqGaVFfbxAUxFThNDuXq/fBD+SdUgppmcZrIw4HMMP4AtE2qJJQH/KxPWmbXH7Lv+9CisNtPYOlvWJ/GHRqf9x3TBKjjeJ2CjuVxlPBDX63+Ecil2JR9klVawIDAQAB";
+var SALT = "MOBILE-V1-PRODUCT-7D74899B338B4F348E2383970CC09991E8E8D8F2BC744EF0BEE94D76D718C089";
+function digest(alg, value) {
+  return createHash(alg).update(value).digest("hex");
+}
+function sessionHeader(c) {
+  if (!validCredentials(c.token, c.device)) throw new Error("登录信息格式无效");
+  return "1&_token=" + c.token + "; 1&_device=android&" + c.device + "&3.4.10; channel=and-f5; impl=com.ximalaya.ting.lite; appid=1463";
+}
+var SessionExpired = class extends Error {
+  constructor() {
+    super("账号授权已失效，请在发现页重新登录。");
+  }
+};
+async function accountFetch(ctx, url, init, c) {
+  const host = new URL(url).origin;
+  if (c ? !["https://mobile.ximalaya.com", "https://mpaywsa.ximalaya.com"].includes(host) : host !== "https://passport.ximalaya.com") throw new Error("账号请求地址无效");
+  const headers2 = new Headers(init.headers);
+  if (c) headers2.set("Cookie", sessionHeader(c));
+  const response = await ctx.http.fetch(url, { ...init, sensitive: true, headers: headers2, redirect: "error", signal: AbortSignal.timeout(25e3) });
+  if (c && response.status === 401) throw new SessionExpired();
+  return response;
+}
+var Account = class {
+  constructor(ctx, cooldown) {
+    this.ctx = ctx;
+    this.cooldown = cooldown;
+  }
+  ctx;
+  cooldown;
+  device = "";
+  encryptedPhone = "";
+  challengePhone = "";
+  expires = 0;
+  busy = false;
+  attempts = 0;
+  smsKey = "";
+  pendingCredentials;
+  cancelled = false;
+  timer;
+  cancel() {
+    this.cancelled = true;
+    this.clear();
+  }
+  check() {
+    if (this.cancelled) throw new Error("操作已取消");
+  }
+  clear() {
+    clearTimeout(this.timer);
+    this.encryptedPhone = "";
+    this.challengePhone = "";
+    this.expires = 0;
+    this.device = "";
+    this.attempts = 0;
+    this.smsKey = "";
+    this.pendingCredentials = void 0;
+  }
+  requireChallenge() {
+    this.check();
+    if (Date.now() >= this.expires) throw new Error("验证码已过期，请重新发送");
+  }
+  seconds() {
+    return this.cooldown.remaining(Date.now());
+  }
+  async request(url, data, device = "", credentials) {
+    this.check();
+    const headers2 = { "Content-Type": "application/json", Accept: "application/json, text/plain, */*" };
+    if (device) headers2.Cookie = "1&_device=android&" + device + "&9.5.1";
+    const response = await accountFetch(this.ctx, url, {
+      headers: headers2,
+      ...data ? { method: "POST", body: JSON.stringify(data) } : { method: "GET" }
+    }, credentials);
+    if (!response.ok) throw new Error("网络请求失败");
+    const v = await response.json();
+    this.check();
+    if (credentials && String(v.ret) === "401") throw new SessionExpired();
+    if (v.ret !== void 0 && !/^0$/.test(String(v.ret))) {
+      const code = /^-?[0-9]{1,9}$/.test(String(v.ret)) ? String(v.ret) : "未知";
+      throw new Error("服务拒绝请求（错误码 " + code + "）");
+    }
+    return v;
+  }
+  async nonce(device) {
+    const r = await this.request("https://passport.ximalaya.com/mobile/nonce/" + Date.now(), void 0, device);
+    if (typeof r.nonce !== "string" || !r.nonce || r.nonce.length > 1024) throw new Error("验证失败");
+    return r.nonce;
+  }
+  async post(path, p, device) {
+    p.signature = digest("SHA1", canonical(p).toUpperCase() + SALT);
+    const r = await this.request("https://passport.ximalaya.com/" + path, p, device);
+    if (r.ret === void 0 || String(r.ret) !== "0") throw new Error("验证响应无效");
+    return r;
+  }
+  encryptPhone(phone) {
+    return publicEncrypt({
+      key: createPublicKey({ key: Buffer.from(PUBLIC_KEY, "base64"), format: "der", type: "spki" }),
+      padding: constants.RSA_PKCS1_PADDING
+    }, Buffer.from(phone)).toString("base64");
+  }
+  async send(phone, cap) {
+    if (this.busy || this.seconds() > 0 || !/^\+?[0-9]{6,18}$/.test(phone) || cap.captcha_id !== "3723312ce42a04b5c0b40e605a882037" || ![cap.lot_number, cap.pass_token, cap.gen_time, cap.captcha_output].every((v) => typeof v === "string" && /^[\x21-\x7e]{1,8192}$/.test(v))) throw new Error("请检查手机号和验证状态");
+    this.busy = true;
+    try {
+      this.clear();
+      this.device = randomUUID();
+      this.encryptedPhone = this.encryptPhone(phone);
+      const nonce = await this.nonce(this.device);
+      await this.post("mobile/sms/v3/send", { mobile: this.encryptedPhone, sendType: "1", biz: "1", nonce, fdsOtp: JSON.stringify(cap) }, this.device);
+      this.cooldown.sent(Date.now());
+      this.expires = Date.now() + 6e5;
+      this.challengePhone = phone;
+      this.timer = setTimeout(() => this.clear(), 6e5);
+      this.timer.unref();
+    } catch (_) {
+      this.cooldown.failed();
+      this.clear();
+      throw new Error("发送失败");
+    } finally {
+      this.busy = false;
+    }
+  }
+  async verify(code, phone) {
+    if (this.busy) throw new Error("登录处理中");
+    if (!this.challengePhone || this.challengePhone !== phone.trim()) throw new Error("请为当前手机号发送验证码");
+    if (Date.now() >= this.expires) {
+      this.clear();
+      throw new Error("验证码已过期，请重新发送");
+    }
+    if (!/^[0-9]{4,8}$/.test(code)) throw new Error("请输入 4 至 8 位验证码");
+    this.busy = true;
+    let stage = "短信验证";
+    try {
+      if (!this.smsKey) {
+        if (this.attempts >= 5) throw new Error("请重新发送验证码");
+        const nonce = await this.nonce(this.device);
+        this.requireChallenge();
+        this.attempts++;
+        const r = await this.post("mobile/sms/v2/verify", { mobile: this.encryptedPhone, code, nonce }, this.device);
+        this.smsKey = r.bizKey || r.smsKey || "";
+        if (typeof this.smsKey !== "string" || !this.smsKey || this.smsKey.length > 8192) {
+          this.smsKey = "";
+          throw new Error("验证响应无效");
+        }
+      }
+      stage = "快捷登录";
+      if (!this.pendingCredentials) {
+        this.requireChallenge();
+        const n = await this.nonce(this.device);
+        this.requireChallenge();
+        const login2 = await this.post("mobile/login/quick/v2", { mobile: this.encryptedPhone, smsKey: this.smsKey, nonce: n }, this.device);
+        this.requireChallenge();
+        const uid = login2.uid || login2.data?.uid;
+        const token = login2.token || login2.data?.token;
+        if (typeof token !== "string" || !token || typeof uid !== "string" && !Number.isSafeInteger(uid)) throw new Error("登录响应无效");
+        const c2 = { token: String(uid) + "&" + String(token), device: this.device };
+        if (!validCredentials(c2.token, c2.device)) throw new Error("登录响应无效");
+        this.pendingCredentials = c2;
+      }
+      stage = "账号校验";
+      const c = this.pendingCredentials;
+      await this.quota(c);
+      this.requireChallenge();
+      this.clear();
+      return c;
+    } catch (e) {
+      if (e instanceof Error && e.message === "验证码已过期，请重新发送") {
+        this.clear();
+        throw e;
+      }
+      if (stage === "短信验证" && this.attempts >= 5 && !this.smsKey) {
+        this.clear();
+        throw new Error("验证码尝试次数已用完，请重新发送");
+      }
+      if (stage === "快捷登录" && e instanceof Error && e.message.startsWith("服务拒绝请求")) this.smsKey = "";
+      const detail = e instanceof Error && /^服务拒绝请求（错误码 (-?[0-9]{1,9}|未知)）$/.test(e.message) ? e.message : "请求未完成";
+      throw new Error(stage + "失败 · " + detail);
+    } finally {
+      this.busy = false;
+    }
+  }
+  /** 只校验登录态和服务端余额。不发起计费或报告听时。 */
+  async quota(c) {
+    const uid = c.token.split("&")[0];
+    const p = { deviceId: c.device, timestamp: String(Date.now()), uid };
+    const fields = ["deviceId=" + c.device, "timestamp=" + p.timestamp, "uid=" + uid];
+    const canonical2 = fields.sort().join("&") + "&";
+    const signature = digest("MD5", (canonical2 + "q35435432sadks2i3546p2ndkcaqiwurhqfebt4kn").toLowerCase());
+    const body = { deviceId: c.device, timestamp: p.timestamp, signature };
+    const r = await this.request("https://mobile.ximalaya.com/lite-mobile/audi/func/v1/config", body, "", c);
+    if (!r.data?.newDevice) throw new Error("账号验证失败");
+    const flag = this.decodeQuota(r.data.newDevice);
+    if (!["true", "false"].includes(flag)) throw new Error("账号验证失败");
+    const newDevice = flag === "true";
+    if (!r.data?.availableListenDuration) {
+      if (newDevice) return { newDevice: true, remaining: 0 };
+      throw new Error("听时余额无效");
+    }
+    const remaining = this.decodeQuota(r.data.availableListenDuration);
+    if (!/^[0-9]+$/.test(remaining) || !Number.isSafeInteger(Number(remaining))) throw new Error("听时余额无效");
+    return { newDevice, remaining: Number(remaining) };
+  }
+  decodeQuota(value) {
+    const cipher = createDecipheriv("aes-128-ecb", Buffer.from("jkq1hsksjxg4mf2y"), null);
+    const decoded = Buffer.concat([cipher.update(Buffer.from(normalizedBase64(value), "base64")), cipher.final()]).toString("utf8");
+    const split = decoded.lastIndexOf("|");
+    if (split < 0 || !Number.isFinite(Number(decoded.substring(split + 1))) || Math.abs(Date.now() - Number(decoded.substring(split + 1))) >= 18e4) throw new Error("账号验证失败");
+    return decoded.substring(0, split);
+  }
+};
+
+// src/member.mts
+import { readFile, rename, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { randomUUID as randomUUID2 } from "node:crypto";
+
+// src/captcha.mts
+var captchaHtml = String.raw`<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://*.geetest.com https://*.geevisit.com https://*.gsensebot.com; connect-src 'self' https://*.geetest.com https://*.geevisit.com https://*.gsensebot.com; img-src data: blob: https://*.geetest.com https://*.geevisit.com https://*.gsensebot.com; style-src 'unsafe-inline' https://*.geetest.com; font-src data: https://*.geetest.com; frame-src https://*.geetest.com https://*.geevisit.com https://*.gsensebot.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<style>
+body{font:16px sans-serif;text-align:center;padding:20px;color:#555;background:#fafafa}
+button{font:inherit;padding:12px 24px;border:0;border-radius:24px;color:white;background:#2675c8}
+@media(prefers-color-scheme:dark){body{color:#eee;background:#292a2d}}
+</style>
+</head>
+<body>
+<p id="status" role="status">正在加载安全验证…</p><button id="verify" hidden>开始验证</button>
+<script>
+(function(){
+  var status=document.getElementById('status'), button=document.getElementById('verify');
+  var id='3723312ce42a04b5c0b40e605a882037', failed=false, ready=false;
+  function fail(){
+    if(failed)return;
+    failed=true; status.textContent='安全验证加载失败，请关闭后重试'; button.hidden=true;
+    if(window===window.top)mgreadDialog.fail();
+  }
+  function start(){
+    if(typeof initGeetest4!=='function'){fail();return;}
+    try {
+      initGeetest4({captchaId:id,product:'bind',language:'zho',protocol:'https://',offlineCb:fail,onError:fail},function(c){
+        c.onReady(function(){
+          ready=true; status.textContent='请完成安全验证'; button.hidden=false;
+          button.onclick=function(){c.showCaptcha();}; c.showCaptcha();
+        }).onSuccess(function(){
+          var v=c.getValidate(); if(!v){fail();return;}
+          var result={captcha_id:id};
+          ['lot_number','pass_token','gen_time','captcha_output'].forEach(function(k){result[k]=v[k];});
+          if(window===window.top)mgreadDialog.complete(result);
+        }).onError(fail).onClose(function(){if(ready && window===window.top)mgreadDialog.cancel();});
+      });
+    } catch(e){fail();}
+  }
+  var script=document.createElement('script');
+  script.src='https://static.geetest.com/v4/gt4.js';
+  script.onload=start; script.onerror=fail; document.head.appendChild(script);
+  setTimeout(function(){if(!ready)fail();},20000);
+})();
+</script>
+</body>
+</html>`;
+
+// src/member.mts
+var login = {
+  type: "formDialog",
+  id: "member-login",
+  label: "会员登录",
+  title: "登录喜马拉雅",
+  description: "使用喜马拉雅账号登录。安全验证通过后将发送短信。登录凭据保存在本机插件数据目录，退出时删除。",
+  fields: [
+    { id: "phone", kind: "phone", label: "手机号", maxLength: 19 },
+    { id: "code", kind: "code", label: "短信验证码", maxLength: 8 }
+  ],
+  requestLabel: "获取验证码",
+  submitLabel: "登录"
+};
+var logout = {
+  type: "formDialog",
+  id: "member-logout",
+  label: "退出登录",
+  title: "退出喜马拉雅",
+  description: "清除本机的登录凭据，之后只能收听公开单集。",
+  fields: [],
+  requestLabel: null,
+  submitLabel: "退出登录"
+};
+var Member = class {
+  constructor(ctx) {
+    this.ctx = ctx;
+  }
+  ctx;
+  #session;
+  #restoring;
+  #challenge;
+  #cooldown = new SmsCooldown();
+  #busy = false;
+  #expired = false;
+  #readError = false;
+  #writing = Promise.resolve();
+  get file() {
+    return join(this.ctx.dataDir, "member.json");
+  }
+  async #restore() {
+    try {
+      const stored = JSON.parse(await readFile(this.file, "utf8"));
+      if (typeof stored?.token !== "string" || typeof stored?.device !== "string" || !validCredentials(stored.token, stored.device)) throw new Error();
+      this.#session = Object.freeze({ token: stored.token, device: stored.device });
+    } catch (error) {
+      this.#readError = error?.code !== "ENOENT";
+    }
+  }
+  async current() {
+    if (!this.ctx.dialog) return void 0;
+    await (this.#restoring ??= this.#restore());
+    return this.#session;
+  }
+  matches(session) {
+    return this.#session === session;
+  }
+  #write(work) {
+    const task = this.#writing.then(work);
+    this.#writing = task.catch(() => {
+    });
+    return task;
+  }
+  async expire(session) {
+    if (!this.matches(session)) return;
+    this.#expired = true;
+    this.#session = void 0;
+    await this.#write(async () => {
+      if (!this.#session) await rm(this.file, { force: true });
+    }).catch(() => {
+      this.#readError = true;
+    });
+  }
+  async components() {
+    if (!this.ctx.dialog) return [];
+    const c = await this.current();
+    if (c) return [{
+      type: "profileCard",
+      id: "member",
+      name: "喜马拉雅账号 · 尾号 " + c.token.split("&")[0].slice(-4),
+      badge: "已登录",
+      avatarUrl: null,
+      subtitle: "会员及已购内容以每集实际授权为准。",
+      details: []
+    }, logout];
+    const message = this.#readError ? "本机登录凭据无法读取，请重新登录。" : this.#expired ? "登录已失效，请重新登录。" : "";
+    return message ? [{ type: "text", id: "member-notice", text: message }, login] : [login];
+  }
+  cancel() {
+    this.#challenge?.cancel();
+    this.#challenge = void 0;
+  }
+  async act(input) {
+    const { id, action, values } = input;
+    const reply = (state, message, retryAfterSeconds = 0) => ({ state, message, retryAfterSeconds });
+    if (action === "cancel") {
+      this.cancel();
+      return reply("done", "已取消");
+    }
+    if (this.#busy) return reply("error", "请等待上次操作结束。");
+    this.#busy = true;
+    try {
+      const current = await this.current();
+      if (id === logout.id && action === "submit") {
+        this.cancel();
+        await this.#write(async () => {
+          await rm(this.file, { force: true });
+          this.#session = void 0;
+        });
+        this.#expired = this.#readError = false;
+        return reply("done", "已退出喜马拉雅");
+      }
+      if (id !== login.id || !this.ctx.dialog) return reply("error", "请更新应用后重试。");
+      if (current) return reply("done", "已登录喜马拉雅");
+      const phone = values.phone?.trim() ?? "";
+      if (!/^\+?[0-9]{6,18}$/u.test(phone)) return reply("error", "请检查手机号。");
+      const pending = this.#challenge ??= new Account(this.ctx, this.#cooldown);
+      if (action === "request") {
+        const wait = pending.seconds();
+        if (wait > 0) return reply("error", "请稍后再获取验证码。", wait);
+        let result;
+        try {
+          result = await this.ctx.dialog.openWebView({ title: "喜马拉雅安全验证", html: captchaHtml, timeoutMs: 12e4 });
+        } catch {
+          return reply("error", "安全验证加载失败或已超时，请重试。");
+        }
+        if (!result || pending !== this.#challenge) return reply("stay", "已取消安全验证。");
+        const { captcha_id, lot_number, pass_token, gen_time, captcha_output } = result;
+        await pending.send(phone, { captcha_id, lot_number, pass_token, gen_time, captcha_output });
+        return reply("stay", "验证码已发送，请在 10 分钟内输入。", pending.seconds());
+      }
+      if (action !== "submit") return reply("error", "操作无效。");
+      const c = await pending.verify(values.code?.trim() ?? "", phone);
+      await this.#write(async () => {
+        const tmp = this.file + "." + randomUUID2();
+        try {
+          await writeFile(tmp, JSON.stringify(c), { mode: 384, flag: "wx" });
+          if (pending !== this.#challenge) throw new Error();
+          await rename(tmp, this.file);
+          if (pending !== this.#challenge) {
+            await rm(this.file, { force: true });
+            throw new Error();
+          }
+          this.#session = Object.freeze(c);
+          this.#readError = this.#expired = false;
+        } finally {
+          await rm(tmp, { force: true }).catch(() => {
+          });
+        }
+      });
+      this.cancel();
+      return reply("done", "已登录喜马拉雅");
+    } catch (error) {
+      const safe = error instanceof Error && /^(?:请检查手机号和验证状态|发送失败|请为当前手机号发送验证码|验证码已过期，请重新发送|请输入 4 至 8 位验证码|验证码尝试次数已用完，请重新发送|(?:短信验证|快捷登录|账号校验)失败 · (?:服务拒绝请求（错误码 (?:-?\d{1,9}|未知)）|请求未完成))$/u.test(error.message);
+      return reply("error", safe ? error.message : "操作失败，请检查网络和本机存储后重试。", this.#cooldown.remaining(Date.now()));
+    } finally {
+      this.#busy = false;
+    }
+  }
+};
+
 // src/audio-policy.mts
 function audioFlag(value) {
   if (value === true || value === 1 || value === "1" || value === "true") return true;
@@ -63,8 +532,11 @@ var web = "https://www.ximalaya.com/";
 var mobile = "https://mobile.ximalaya.com/mobile/";
 var headers = { Referer: web };
 var context;
+var member;
 async function activate(ctx) {
+  member?.cancel();
   context = ctx;
+  member = new Member(ctx);
 }
 function row(value) {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("喜马拉雅响应格式异常");
@@ -95,7 +567,15 @@ function blocked(message) {
 async function request(endpoint, params) {
   const url = new URL(endpoint);
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
-  const response = await context.http.fetch(url.href, { headers: { ...headers, Accept: "application/json" } });
+  const session = endpoint.startsWith(mobile + "v1/album/") ? await member.current() : void 0;
+  const init = { headers: { ...headers, Accept: "application/json" } };
+  const response = session ? await accountFetch(context, url.href, init, session).catch(async (error) => {
+    if (error instanceof SessionExpired) {
+      await member.expire(session);
+      blocked(error.message);
+    }
+    throw new Error("喜马拉雅账号请求失败，请稍后重试。");
+  }) : await context.http.fetch(url.href, init);
   const isTrack = endpoint.startsWith(mobile + "track/");
   if (isTrack && (response.status === 401 || response.status === 403)) blocked(audioFailure(response.status));
   if (response.status === 401 || response.status === 403 || response.status === 429) {
@@ -103,6 +583,10 @@ async function request(endpoint, params) {
   }
   if (!response.ok) throw new Error("喜马拉雅请求失败");
   const result = row(await response.json());
+  if (session && Number(result.ret) === 401) {
+    await member.expire(session);
+    blocked(new SessionExpired().message);
+  }
   if (isTrack && typeof result.ret === "number" && result.ret !== 0) {
     const message = audioFailure(response.status, result.ret);
     if ([401, 403, 5, 726, 924].includes(result.ret)) blocked(message);
@@ -127,13 +611,13 @@ function cover(value) {
   if (!/\.(?:jpe?g|png|webp|gif)(?:!.*)?$/iu.test(url.pathname)) return null;
   return context.resource.proxy({ kind: "image", url: url.href, headers });
 }
-function audio(track, id) {
+function audio(track, id, authorized = false) {
   for (const value of [track.playUrl64, track.playUrl32]) {
     if (typeof value !== "string" || /[\u0000-\u0020#]|_preview_/iu.test(value)) continue;
     const url = resourceUrl(value);
     if (!url) continue;
     const redirect = url.hostname === "mobile.ximalaya.com" && [0, 1].some((quality) => url.pathname === "/mobile/redirect/free/play/" + id + "/" + quality);
-    const cdn = url.hostname.endsWith(".xmcdn.com") && !url.hostname.startsWith("image") && cdnPath.test(url.pathname) && /\.(?:mp3|m4a|aac)$/iu.test(url.pathname);
+    const cdn = url.hostname.endsWith(".xmcdn.com") && !url.hostname.startsWith("image") && (cdnPath.test(url.pathname) || authorized && url.pathname.startsWith("/download/")) && /\.(?:mp3|m4a|aac)$/iu.test(url.pathname);
     if (!cdn && !redirect) continue;
     return {
       url: context.resource.proxy({ kind: "audio", url: url.href, headers }),
@@ -144,8 +628,62 @@ function audio(track, id) {
       mimeType: redirect ? null : /\.mp3$/iu.test(url.pathname) ? "audio/mpeg" : /\.m4a$/iu.test(url.pathname) ? "audio/mp4" : "audio/aac"
     };
   }
-  return context.errors.raise({ code: "source_media_resolution_failed", message: "该单集暂时没有可用的公开音频。" });
+  return context.errors.raise({ code: "source_media_resolution_failed", message: "该单集暂时没有可用的完整音频。" });
 }
+
+// src/member-center.mts
+async function profile(c) {
+  const uid = c.token.split("&")[0];
+  try {
+    const url = "https://mobile.ximalaya.com/fmobile-user/homePage/ts-" + Date.now() + "?device=android&uid=" + uid;
+    const response = await accountFetch(member.ctx, url, { method: "GET" }, c);
+    if (!response.ok) return null;
+    const r = row(await response.json());
+    if (Number(r.ret) === 401) throw new SessionExpired();
+    if (r.ret !== 0 || String(r.uid) !== uid || !member.matches(c)) return null;
+    return {
+      name: text(r.nickname)?.slice(0, 80) ?? "喜马拉雅账号 · 尾号 " + uid.slice(-4),
+      avatarUrl: cover(r.mobileMiddleLogo ?? r.mobileLargeLogo ?? r.mobileSmallLogo)
+    };
+  } catch (error) {
+    if (error instanceof SessionExpired) await member.expire(c);
+    return null;
+  }
+}
+var account = {
+  async getState() {
+    const c = await member.current();
+    if (c) {
+      const identity = await profile(c);
+      if (member.matches(c)) {
+        const components = await member.components();
+        return { status: "signedIn", components: components.map((component) => component.type === "profileCard" && identity ? { ...component, ...identity } : component) };
+      }
+    }
+    return { status: "signedOut", components: (await member.components()).filter((item) => item.type === "formDialog") };
+  },
+  async getPage({ target, cursor, collectionId }) {
+    const c = await member.current();
+    if (!c || target !== "member-center" || cursor !== null || collectionId !== null) {
+      return member.ctx.errors.raise("interaction_required");
+    }
+    let balance = "暂时无法查询";
+    try {
+      const quota = await new Account(member.ctx, new SmsCooldown()).quota(c);
+      balance = quota.newDevice ? "新设备" : Math.floor(quota.remaining / 60) + " 分 " + quota.remaining % 60 + " 秒";
+    } catch (error) {
+      if (error instanceof SessionExpired) await member.expire(c);
+    }
+    if (!member.matches(c)) return member.ctx.errors.raise("interaction_required");
+    const components = (await member.components()).map((component) => component.type === "profileCard" ? { ...component, details: [{ label: "可用听时", value: balance }] } : component);
+    components.splice(1, 0, {
+      type: "text",
+      id: "rights",
+      text: "可收听账号已获完整授权的会员和已购单集。仅支持试听或需另购的内容会保留锁定，不会自动购买或使用听时兑换。"
+    });
+    return { kind: "document", document: { components } };
+  }
+};
 
 // src/albums.mts
 function albumId(id) {
@@ -325,7 +863,7 @@ function document(components) {
 }
 async function home(pageSize2) {
   const [charts, channels] = await Promise.allSettled([rankings(), categories()]);
-  const components = [{
+  const components = [...await member.components(), {
     type: "searchInput",
     id: "search",
     label: "搜索专辑",
@@ -363,7 +901,8 @@ async function home(pageSize2) {
   if (components.length === 1) throw new Error("喜马拉雅榜单与分类暂不可用");
   return document(components);
 }
-async function discover({ target, cursor, collectionId, pageSize: pageSize2 }) {
+async function discover({ target, cursor, collectionId, pageSize: pageSize2, dialog }) {
+  if (dialog) return { ...document([]), dialogReply: await member.act(dialog) };
   if (cursor === null !== (collectionId === null)) throw new Error("发现分页参数不完整");
   if (target === null && cursor === null) return home(pageSize2);
   if (!target) throw new Error("发现目标无效");
@@ -402,6 +941,168 @@ async function discover({ target, cursor, collectionId, pageSize: pageSize2 }) {
   if (collectionId !== null) return { kind: "append", collectionId, items, continuation };
   components.push({ type: "contentCollection", id, layout: rank ? "ranking" : "coverGrid", items, continuation });
   return document(components);
+}
+
+// src/audio-crypto.mts
+import { createHash as createHash2, createCipheriv, createDecipheriv as createDecipheriv2, randomUUID as randomUUID3 } from "node:crypto";
+var bytes = (value) => Buffer.from(value);
+var hexBytes = (value) => Buffer.from(value, "hex");
+var hash = (name, data) => createHash2(name).update(data).digest();
+var join2 = (parts) => Buffer.concat(parts);
+var AudioCrypto = class {
+  async cipher(data, encrypt, keyBytes) {
+    const key = keyBytes ?? hexBytes("bf56792c145e706d1dd26c04feba6a8c");
+    const c = encrypt ? createCipheriv("aes-128-ecb", key, null) : createDecipheriv2("aes-128-ecb", key, null);
+    return Buffer.concat([c.update(data), c.final()]);
+  }
+  async encrypt(text2) {
+    const raw = Buffer.from(await this.cipher(bytes(text2), true)).toString("base64").replaceAll("+", "-").replaceAll("/", "_");
+    let result = "";
+    for (let i = 0; i < raw.length; i += 76) result += raw.substring(i, i + 76) + "\n";
+    return result;
+  }
+  async decrypt(text2) {
+    if (text2.length > 4194304) throw new Error("响应过大");
+    const raw = Buffer.from(normalizedBase64(text2), "base64");
+    return new TextDecoder().decode(await this.cipher(raw, false));
+  }
+  async paidFilename(text2) {
+    if (text2.length > 16384 || !/^[A-Za-z0-9+/_-]+={0,2}$/.test(text2)) throw new Error("音源信息无效");
+    const raw = Buffer.from(normalizedBase64(text2), "base64");
+    return new TextDecoder().decode(await this.cipher(raw, false, hexBytes("6130516e6a54614139596963526a3748"))).trim();
+  }
+  async ticket(c, attributes) {
+    const uid = c.token.split("&")[0];
+    const identity = hash("MD5", bytes(uid + "|" + c.device));
+    const random = hexBytes(randomUUID3().replaceAll("-", ""));
+    const t = Math.floor(Date.now() / 1e3);
+    const stamp = new Uint8Array([t >>> 24 & 255, t >>> 16 & 255, t >>> 8 & 255, t & 255]);
+    const xor = new Uint8Array(16);
+    for (let i = 0; i < 16; i++) xor[i] = random[i] ^ identity[i];
+    const payload = join2([stamp, identity, xor]);
+    const suffix = bytes("com.ximalaya.ting.lite!1.3.24!3.4.10.3!" + (attributes ?? "b=lite&s=lite_track_play_url&&u=" + uid));
+    const material = hexBytes("b0b1a8ac34e66efa95c7f4157cf8b6ba33dfc2075e41fb964f2e12dcaa");
+    const digest2 = hash("SHA256", join2([payload, bytes("TAC"), material, suffix]));
+    return "TAC" + join2([payload, digest2, suffix]).toString("base64url");
+  }
+};
+
+// src/media-url.mts
+function mediaUrl(value) {
+  if (value.length > 16384 || /[\u0000-\u001f\s#]/.test(value) || /_preview_/i.test(value)) return "";
+  const cdn = /^(https?):\/\/((?:[a-z0-9-]+\.)*xmcdn\.com)(?::(?:80|443))?(\/[^\s]*)$/i.exec(value);
+  if (cdn) return "https://" + cdn[2] + cdn[3];
+  const redirect = /^https?:\/\/mobile\.ximalaya\.com(?::(?:80|443))?(\/mobile\/redirect\/free\/play\/[1-9][0-9]{0,18}(?:\/[01])?)$/i.exec(value);
+  return redirect ? "https://mobile.ximalaya.com" + redirect[1] : "";
+}
+
+// src/paid-audio.mts
+function paidDescriptorParts(ep) {
+  if (ep.length > 16384 || !/^[A-Za-z0-9+/_-]+={0,2}$/.test(ep)) return [];
+  const raw = Buffer.from(normalizedBase64(ep), "base64");
+  const key = "MZe3GV3txvMOKb1p";
+  const state = new Uint8Array(256);
+  for (let i2 = 0; i2 < 256; i2++) state[i2] = i2;
+  let j = 0;
+  for (let i2 = 0; i2 < 256; i2++) {
+    j = j + state[i2] + key.charCodeAt(i2 % key.length) & 255;
+    const swap = state[i2];
+    state[i2] = state[j];
+    state[j] = swap;
+  }
+  let i = 0;
+  j = 0;
+  for (let n = 0; n < raw.length; n++) {
+    i = i + 1 & 255;
+    j = j + state[i] & 255;
+    const swap = state[i];
+    state[i] = state[j];
+    state[j] = swap;
+    raw[n] = raw[n] ^ state[state[i] + state[j] & 255];
+  }
+  const parts = new TextDecoder().decode(raw).trim().split("-");
+  return parts.length === 4 && parts.every((p) => p.length > 0 && p.length < 2048) && /^[a-fA-F0-9]{32}$/.test(parts[1]) && /^[0-9]{10,20}$/.test(parts[3]) ? parts : [];
+}
+async function paidMediaUrl(r, track, album, uid) {
+  if (r.ret !== 0 || !audioMatches(r, track, album) || audioAccess(r) !== "full" || audioFlag(r.isAuthorized ?? r.is_authorized) !== true || !/^[1-9][0-9]{0,19}$/.test(uid) || !r.fileId || !r.ep || !r.domain || !r.apiVersion || !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(r.apiVersion) || !Number.isInteger(r.duration) || (r.duration ?? 0) <= 0 || (r.duration ?? 0) > 2147483647) return "";
+  const domain = /^https?:\/\/((?:[a-z0-9-]+\.)*xmcdn\.com)\/?$/i.exec(r.domain);
+  if (!domain) return "";
+  try {
+    const filename = await new AudioCrypto().paidFilename(r.fileId);
+    if (!/^[A-Za-z0-9][A-Za-z0-9/_.-]*\.(?:m4a|mp3)$/.test(filename) || filename.split("/").some((s) => !s || s === "." || s === "..")) return "";
+    const parts = paidDescriptorParts(r.ep);
+    if (!parts.length) return "";
+    const query = "buy_key=" + encodeURIComponent(parts[0]) + "&duration=" + r.duration + "&sign=" + parts[1] + "&timestamp=" + parts[3] + "&token=" + encodeURIComponent(parts[2]) + "&uid=" + uid + "&is_charge=true";
+    return mediaUrl("https://" + domain[1] + "/download/" + r.apiVersion + "/" + filename + "?" + query);
+  } catch (_) {
+    return "";
+  }
+}
+
+// src/member-audio.mts
+function memberAccess(track) {
+  return audioAccess(track) === "full" && audioFlag(track.isAuthorized ?? track.is_authorized) === true && audioFlag(track.isPublic) !== false && audioFlag(track.isNoCopyright) !== true && audioFlag(track.isDeleted) !== true;
+}
+var PlaybackDenied = class extends Error {
+};
+async function signedInfo(member2, c, trackId2) {
+  const codec = new AudioCrypto();
+  const data = await codec.encrypt(JSON.stringify({ device: "android", trackId: trackId2 }));
+  const url = "https://mobile.ximalaya.com/fmobile-track/fmobile/track/v2/baseInfo";
+  const response = await accountFetch(member2.ctx, url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-tk": await codec.ticket(c) },
+    body: JSON.stringify({ data })
+  }, c);
+  if (!response.ok) throw new PlaybackDenied(audioFailure(response.status));
+  const envelope = row(await response.json());
+  if (Number(envelope.ret) === 401) throw new SessionExpired();
+  if (envelope.ret !== 0 || typeof envelope.data !== "string") {
+    throw new PlaybackDenied(audioFailure(200, Number(envelope.ret)));
+  }
+  const decoded = row(JSON.parse(await codec.decrypt(envelope.data)));
+  return row(typeof decoded.trackInfo === "string" ? JSON.parse(decoded.trackInfo) : decoded.trackInfo);
+}
+async function media(track, member2, c, key, album) {
+  for (const url2 of [track.playUrl64, track.playUrl32]) {
+    if (typeof url2 === "string" && mediaUrl(url2)) return mediaUrl(url2);
+  }
+  let variants;
+  try {
+    variants = typeof track.playUrlList === "string" ? JSON.parse(track.playUrlList) : track.playUrlList;
+  } catch {
+  }
+  if (Array.isArray(variants)) {
+    for (const quality of ["mp3_64", "m4a_64", "mp3_32"]) {
+      for (const variant of variants) {
+        if (variant?.type !== quality || typeof variant.url !== "string") continue;
+        try {
+          const value = variant.url.startsWith("http") ? variant.url : await new AudioCrypto().decrypt(variant.url);
+          const url2 = mediaUrl(value);
+          if (url2) return url2;
+        } catch {
+        }
+      }
+    }
+  }
+  if (!member2.matches(c)) throw new SessionExpired();
+  const url = "https://mpaywsa.ximalaya.com/mobile/track/pay/" + key + "/ts-" + Date.now() + "?device=android";
+  const response = await accountFetch(member2.ctx, url, { method: "GET" }, c);
+  if (!response.ok) throw new PlaybackDenied(audioFailure(response.status));
+  const info = row(await response.json());
+  if (Number(info.ret) === 401) throw new SessionExpired();
+  return paidMediaUrl(info, key, album, c.token.split("&")[0]);
+}
+async function memberTrack(member2, c, key, album) {
+  const track = await signedInfo(member2, c, key);
+  if (!member2.matches(c)) throw new SessionExpired();
+  if (!audioMatches(track, key, album) || !memberAccess(track)) {
+    throw new PlaybackDenied("该账号未取得本集的完整收听权限。");
+  }
+  const url = await media(track, member2, c, key, album);
+  if (!member2.matches(c)) throw new SessionExpired();
+  if (!url) throw new PlaybackDenied("该单集暂时没有可用的完整音频。");
+  return { title: track.title, createdAt: track.createdAt, playUrl64: url };
 }
 
 // src/content-limits.ts
@@ -461,7 +1162,7 @@ function isPublicTrack(track) {
   const paid = audioFlag(track.isPaid ?? track.is_paid);
   return paid === false || paid === true && audioFlag(track.isFree ?? track.is_free) === true && audioFlag(track.isAuthorized ?? track.is_authorized) === true;
 }
-function episode(track, album, order) {
+function episode(track, album, order, signedIn) {
   const id = nativeId(track.trackId ?? track.track_id ?? track.id);
   const title = text(track.title);
   if (!id || !title || !audioMatches(track, id, album)) throw new Error("单集信息不匹配");
@@ -473,7 +1174,7 @@ function episode(track, album, order) {
     volumeTitle: null,
     wordCount: null,
     updatedAt: date(track.createdAt),
-    isLocked: !isPublicTrack(track),
+    isLocked: !isPublicTrack(track) && !(signedIn && memberAccess(track)),
     attributes: []
   };
 }
@@ -493,6 +1194,7 @@ async function getChapters({ id, groupId, supportsDeferredGroups }) {
   const prefix = id + ":from:";
   const start = groupId === void 0 ? 0 : Number(nativeId(groupId.slice(prefix.length))) - 1;
   if (groupId !== void 0 && (!groupId.startsWith(prefix) || start < 0 || start >= contentLimits.catalogItems || start % groupSize !== 0)) throw new Error("专辑分组不存在");
+  const session = await member.current();
   const info = await albumInfo(album);
   const isAsc = info.isRecordDesc !== true;
   const firstPage = start / pageSize + 1;
@@ -521,13 +1223,14 @@ async function getChapters({ id, groupId, supportsDeferredGroups }) {
     for (const result of batch) {
       if (result.total !== total) throw new Error("专辑目录已变化，请刷新");
       for (const track of result.tracks) {
-        const item = episode(track, album, items.length);
+        const item = episode(track, album, items.length, !!session);
         if (seen.has(item.id)) throw new Error("专辑目录包含重复单集");
         seen.add(item.id);
         items.push(item);
       }
     }
   }
+  if (!member.matches(session)) blocked("登录状态已变化，请刷新目录。");
   const loaded = { ...current, order: 0, episodes: items };
   return {
     items,
@@ -539,9 +1242,29 @@ async function getContent({ id, chapterId }) {
   const prefix = id + ":track:";
   const key = chapterId.startsWith(prefix) ? nativeId(chapterId.slice(prefix.length)) : null;
   if (!key) throw new Error("单集 ID 无效");
+  const session = await member.current();
+  let denied;
+  if (session) {
+    try {
+      const track2 = await memberTrack(member, session, key, album);
+      if (!member.matches(session)) throw new SessionExpired();
+      return {
+        chapterId,
+        contentKind: "audio",
+        title: text(track2.title),
+        updatedAt: date(track2.createdAt),
+        text: null,
+        pages: [],
+        media: audio(track2, key, true)
+      };
+    } catch (error) {
+      if (error instanceof SessionExpired) await member.expire(session);
+      denied = error instanceof PlaybackDenied || error instanceof SessionExpired ? error.message : "会员音频授权失败，请稍后重试。";
+    }
+  }
   const track = await request(mobile + "track/" + key, { device: "android" });
   if (!audioMatches(track, key, album)) throw new Error("单集与专辑不匹配");
-  if (!isPublicTrack(track)) blocked("该单集未开放完整收听，请在喜马拉雅查看收听权限。");
+  if (!isPublicTrack(track)) blocked(denied ?? "该单集未开放完整收听，请在喜马拉雅查看收听权限。");
   return {
     chapterId,
     contentKind: "audio",
@@ -553,6 +1276,7 @@ async function getContent({ id, chapterId }) {
   };
 }
 export {
+  account,
   activate,
   deferredGroups,
   discover,

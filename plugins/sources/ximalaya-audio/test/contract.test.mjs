@@ -26,5 +26,7 @@ test('单文件包含可复现的插件入口、版本与原始图标', async ()
   assert.equal(header.descriptor.version, packageJson.version);
   assert.deepEqual(header.descriptor.mgread.contentKinds, ['audio']);
   assert.equal(header.descriptor.mgread.sourceUrl, 'https://www.ximalaya.com/');
+  assert.deepEqual(header.descriptor.mgread.account, {version:1,mode:'form'});
+  assert.equal(header.descriptor.mgread.navigation.bottom[0].visibleWhen, 'signedIn');
   assert.equal(header.descriptor.devDependencies, undefined);
 });

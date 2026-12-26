@@ -1,7 +1,9 @@
 /** 专辑按录入方向请求正序目录。播放地址只在 getContent 中解析，不从目录保留。 */
 import type { PluginChaptersRequest } from '@mgread/source-api';
 import { albumId, albumInfo, trackId, trackPage } from './albums.mjs';
-import { audio, blocked, count, date, mobile, nativeId, request, row, rows, text, type Row } from './api.mjs';
+import { memberAccess, memberTrack, PlaybackDenied } from './member-audio.mjs';
+import { SessionExpired } from './account.mjs';
+import { audio, blocked, count, date, member, mobile, nativeId, request, row, rows, text, type Row } from './api.mjs';
 import { contentLimits } from './content-limits.js';
 import { audioAccess, audioFlag, audioMatches } from './audio-policy.mjs';
 
@@ -19,13 +21,13 @@ function isPublicTrack(track: Row) {
     audioFlag(track.isAuthorized ?? track.is_authorized) === true);
 }
 
-function episode(track: Row, album: string, order: number) {
+function episode(track: Row, album: string, order: number, signedIn: boolean) {
   const id = nativeId(track.trackId ?? track.track_id ?? track.id);
   const title = text(track.title);
   if (!id || !title || !audioMatches(track, id, album)) throw new Error('单集信息不匹配');
   return {
     id: trackId(album, id), order, title, url: trackPage(id), volumeTitle: null,
-    wordCount: null, updatedAt: date(track.createdAt), isLocked: !isPublicTrack(track), attributes: [],
+    wordCount: null, updatedAt: date(track.createdAt), isLocked: !isPublicTrack(track) && !(signedIn && memberAccess(track)), attributes: [],
   };
 }
 
@@ -48,6 +50,7 @@ export async function getChapters({ id, groupId, supportsDeferredGroups }: Plugi
   const start = groupId === undefined ? 0 : Number(nativeId(groupId.slice(prefix.length))) - 1;
   if (groupId !== undefined && (!groupId.startsWith(prefix) || start < 0 ||
       start >= contentLimits.catalogItems || start % groupSize !== 0)) throw new Error('专辑分组不存在');
+  const session = await member.current();
   const info = await albumInfo(album);
   const isAsc = info.isRecordDesc !== true;
   const firstPage = start / pageSize + 1;
@@ -80,13 +83,14 @@ export async function getChapters({ id, groupId, supportsDeferredGroups }: Plugi
     for (const result of batch) {
       if (result.total !== total) throw new Error('专辑目录已变化，请刷新');
       for (const track of result.tracks) {
-        const item = episode(track, album, items.length);
+        const item = episode(track, album, items.length, !!session);
         if (seen.has(item.id)) throw new Error('专辑目录包含重复单集');
         seen.add(item.id);
         items.push(item);
       }
     }
   }
+  if (!member.matches(session)) blocked('登录状态已变化，请刷新目录。');
   const loaded = { ...current, order: 0, episodes: items };
   return {
     items,
@@ -99,9 +103,25 @@ export async function getContent({ id, chapterId }: { id: string; chapterId: str
   const prefix = id + ':track:';
   const key = chapterId.startsWith(prefix) ? nativeId(chapterId.slice(prefix.length)) : null;
   if (!key) throw new Error('单集 ID 无效');
+  const session = await member.current();
+  let denied: string | undefined;
+  if (session) {
+    try {
+      const track = await memberTrack(member, session, key, album);
+      if (!member.matches(session)) throw new SessionExpired();
+      return {
+        chapterId, contentKind:'audio', title:text(track.title), updatedAt:date(track.createdAt),
+        text:null, pages:[], media:audio(track, key, true),
+      };
+    } catch (error) {
+      if (error instanceof SessionExpired) await member.expire(session);
+      denied = error instanceof PlaybackDenied || error instanceof SessionExpired ? error.message : '会员音频授权失败，请稍后重试。';
+    }
+  }
+  // 会员接口不可用时仅可回退到独立匿名请求确认的公开整集。
   const track = await request(mobile + 'track/' + key, { device: 'android' });
   if (!audioMatches(track, key, album)) throw new Error('单集与专辑不匹配');
-  if (!isPublicTrack(track)) blocked('该单集未开放完整收听，请在喜马拉雅查看收听权限。');
+  if (!isPublicTrack(track)) blocked(denied ?? '该单集未开放完整收听，请在喜马拉雅查看收听权限。');
   return {
     chapterId, contentKind: 'audio', title: text(track.title), updatedAt: date(track.createdAt),
     text: null, pages: [], media: audio(track, key),
