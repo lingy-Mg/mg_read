@@ -43,6 +43,8 @@
   `tools/verify_android_release.py` 校验最终 APK 的平台资产、双入口、ABI、ELF 和原生库压缩。
   本地与 Actions 发布入口见 [发布打包](docs/release-packaging.md)。
 
+- 发现表单的请求与返回值由 `plugin-content-dialog.ts` 校验，网页回传的单次本机地址和窗口生命周期由
+  `plugin-web-dialog.ts` 持有。仅用户触发的请求、提交能打开页面。直接回归为 `test/plugin-dialog.test.mjs`。
 - 发现 `filters` 的分组/选项预算与选中 ID 关联由 `plugin-content-discovery.ts` 校验；`plugin-content-tree.test.mjs`
   保留 45 选项与非法选择/重复/超限回归。原有首个根 `tabs` 的约束不变。
 - 通用内容响应预算由 `runtime-payload-limits.ts` 统一设为 10 MiB；控制帧另留 64 KiB 信封空间，写队列容纳两个最大帧。

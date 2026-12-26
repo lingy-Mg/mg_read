@@ -39,6 +39,8 @@ export declare function createSourceTestHarness(options: {
   readonly fetch?: typeof globalThis.fetch;
   readonly prefix?: string;
   readonly runtimeVersion?: string;
+  /** Optional offline dialog double. The default refuses interactive actions. */
+  readonly openWebView?: import('../mg_read_source_api/index.js').PluginDialogApi['openWebView'];
   readonly resourceProxy?: (
     request: Readonly<Record<string, unknown>>,
     index: number,

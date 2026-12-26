@@ -3,26 +3,31 @@ part of mgread_plugin_runtime;
 /// An account extension never exports the underlying browser identity or cookies.
 final class PluginWebsiteAccount {
   const PluginWebsiteAccount({required this.loginUrl, this.bottom = const []});
-  final Uri loginUrl;
+  final Uri? loginUrl;
+  bool get usesForm => loginUrl == null;
   final List<PluginAccountDestination> bottom;
 
   static PluginWebsiteAccount? _decode(Map<String, Object?> item) {
     if (item['account'] == null) return null;
     final data = _contentObject(item['account'], 'Account metadata');
-    final url = Uri.tryParse(
-      _contentString(data, 'loginUrl', 'Account metadata'),
-    );
+    final form = data['mode'] == 'form';
+    if (form && data.containsKey('loginUrl'))
+      _contentInvalid('Unexpected account URL.');
+    final url = form
+        ? null
+        : Uri.tryParse(_contentString(data, 'loginUrl', 'Account metadata'));
     final site = Uri.tryParse(item['sourceUrl'] as String? ?? '');
-    if (url == null ||
-        url.scheme != 'https' ||
-        url.host.isEmpty ||
-        url.userInfo.isNotEmpty ||
-        url.hasQuery ||
-        url.hasFragment ||
-        site == null ||
-        site.scheme != 'https' ||
-        site.host.isEmpty ||
-        site.origin != url.origin) {
+    if (!form &&
+        (url == null ||
+            url.scheme != 'https' ||
+            url.host.isEmpty ||
+            url.userInfo.isNotEmpty ||
+            url.hasQuery ||
+            url.hasFragment ||
+            site == null ||
+            site.scheme != 'https' ||
+            site.host.isEmpty ||
+            site.origin != url.origin)) {
       _contentInvalid('Invalid account website.');
     }
     final navigation = item['navigation'];
@@ -152,7 +157,12 @@ final class SourceAccountInvocation
     };
     return PluginAccountResult(
       status,
-      status == PluginAccountStatus.signedIn ? document : null,
+      status == PluginAccountStatus.signedIn ||
+              document.document.components
+                  .whereType<PluginDiscoveryFormDialogComponent>()
+                  .isNotEmpty
+          ? document
+          : null,
     );
   }
 }

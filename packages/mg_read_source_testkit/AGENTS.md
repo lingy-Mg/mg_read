@@ -6,6 +6,8 @@
 - 诊断返回阶段、稳定错误码、计数、HTTP 状态和 MIME 类型。
 - 检查声明账号的来源时验证 `account.getState/getPage`。匿名测试提供受限的 `ctx.account`，不执行登录，
   不读取网站会话。账号流程由来源模拟和 Runtime 独立资料测试覆盖。
+- 匿名测试可以展示表单但不能自动完成验证。`createSourceTestHarness` 提供一次性数据目录，网页弹窗仅允许
+  显式注入 `openWebView` 模拟回调，默认返回 `source_dialog_interaction_required`。
 - `withPage` 仅模拟有期限的串行回调、重入与句柄失效。`browser.session.fetch` 使用测试传输，
   不证明原生浏览器会话、DOM、交互或站点可用。
 - `proxyMode: direct` 的响应按 fetch 语义流式解压 gzip/deflate/br/zstd；取消读取必须同时关闭解码器与上游连接。

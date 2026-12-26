@@ -101,6 +101,21 @@ test('a declared account must provide both website state and the private page co
   assert.doesNotThrow(() => contract({ getState() {}, getPage() {} }));
 });
 
+test('dialog tests require an explicit offline callback and keep inputs out of the harness logs', async t => {
+  const probe = async openWebView => {
+    const harness = await createSourceTestHarness({
+      plugin: fakePlugin(), pluginId: 'org.mgread.fixture', version: '1.0.0', openWebView,
+    });
+    t.after(harness.cleanup);
+    await access(harness.context.dataDir);
+    const task = harness.context.dialog.openWebView({title:'verify',html:'<p>private</p>'});
+    assert.deepEqual(harness.logEvents, []);
+    return task;
+  };
+  await assert.rejects(probe(), {code:'source_dialog_interaction_required'});
+  assert.deepEqual(await probe(async () => ({result:'test'})), {result:'test'});
+});
+
 test('public probes expose an account-aware host without reading an account', async t => {
   let ctx;
   const harness = await createSourceTestHarness({

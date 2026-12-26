@@ -24,6 +24,13 @@ final class SourceChapterGroupCache {
   }
 
   bool takeRefresh(String plugin, String id) => _refresh.remove((plugin, id));
+  void invalidateSource(String plugin) {
+    for (final key in _known.where((key) => key.$1 == plugin)) {
+      invalidate(plugin, key.$2);
+    }
+    _entries.removeWhere((key, _) => key.$1 == plugin);
+  }
+
   void invalidate(String plugin, String id) {
     if (_known.contains((plugin, id))) _generations[(plugin, id)] = Object();
     _entries.removeWhere((key, _) => key.$1 == plugin && key.$2 == id);

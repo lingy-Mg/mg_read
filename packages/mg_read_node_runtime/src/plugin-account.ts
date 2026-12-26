@@ -41,12 +41,31 @@ export class PluginAccountHost {
     const { id, account, version } = plugin.descriptor;
     const api = plugin.module.account;
     const provider = this.#browser;
-    if (!account || !api || !provider) throw new PluginManagerError("unsupported");
+    if (!account || !api) throw new PluginManagerError("unsupported");
     const check = () => {
       if (scope.signal.aborted || Date.now() >= Number(scope.deadlineUnixMs)) throw new PluginManagerError("cancelled");
     };
     check();
     const action = request.accountAction;
+    if ("mode" in account) {
+      // A form is opened by the user in Flutter. Background account checks cannot
+      // start a browser interaction or gain access to the website's cookie jar.
+      if (action !== "state" && action !== "page") throw new PluginManagerError("unsupported");
+      return storage.run(scope, async () => {
+        const result = await api.getState();
+        check();
+        if (!["signedIn", "signedOut", "unknown"].includes(result.status) || !Array.isArray(result.components) ||
+            result.components.some(c => !["profileCard","categoryCollection","formDialog"].includes(c?.type as string)) ||
+            result.components.filter(c => c.type === "formDialog").length !== 1) {
+          throw new PluginManagerError("plugin_invalid_response");
+        }
+        if (action === "state") return state(result.status, result.components);
+        if (result.status !== "signedIn") throw new PluginManagerError("interaction_required");
+        return api.getPage({ target: request.target as string | null, cursor: request.cursor as string | null,
+          collectionId: request.collectionId as string | null, pageSize: request.pageSize as number });
+      });
+    }
+    if (!provider) throw new PluginManagerError("unsupported");
     const file = resolve(this.#root, id);
     // Bind consent to the loaded code as well as the endpoint declarations.
     let fingerprint = this.#fingerprints.get(plugin);

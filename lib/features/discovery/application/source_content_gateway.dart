@@ -245,6 +245,9 @@ final class MgReadSourceContentGateway
     );
   }
 
+  /// Form actions can change the access flags of every catalog under this source.
+  void invalidateSourceGroups(String pluginId) => _groupCache.invalidateSource(pluginId);
+
   SourceChapterGroupCache get _groupCache => _sourceGroupCaches[this] ??= SourceChapterGroupCache();
 
   @override

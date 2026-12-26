@@ -3,6 +3,7 @@
  * Parsing retains the existing key whitelist, bounds and frozen request objects.
  */
 
+import { parseDialog } from "./plugin-content-dialog.js";
 import type { JsonObject } from "./protocol.js";
 import {
   MAX_CURSOR_CHARACTERS,
@@ -49,7 +50,9 @@ export function parseSearchSuggestionsParams(
 export function parseDiscoverParams(
   params: JsonObject,
 ): ParsedPluginRequest<PluginDiscoverRequest> {
-  assertOnlyKeys(params, ["pluginId", "target", "cursor", "collectionId", "pageSize", "accountAction"]);
+  assertOnlyKeys(params, ["pluginId", "target", "cursor", "collectionId", "pageSize", "accountAction", "dialog"]);
+  const dialog = params.dialog;
+  if (dialog !== undefined && (params.accountAction !== undefined || params.target != null || params.collectionId != null || params.cursor != null)) fail();
   const action = params.accountAction;
   if (action !== undefined && (typeof action !== "string" || !["state", "page", "login", "close", "logout"].includes(action) ||
       (action !== "page" && (params.target != null || params.cursor != null || params.collectionId != null)))) fail();
@@ -63,6 +66,7 @@ export function parseDiscoverParams(
   return Object.freeze({
     pluginId: readPluginId(params, "pluginId"),
     request: Object.freeze({
+      ...(dialog === undefined ? {} : { dialog: parseDialog(dialog, fail) }),
       ...(action === undefined ? {} : { accountAction: action }),
       collectionId,
       cursor,

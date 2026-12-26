@@ -3,14 +3,90 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'test_paths.dart';
 
+final class _Binding extends LiveTestWidgetsFlutterBinding {
+  @override
+  bool get overrideHttpClient => false;
+}
+
 void main() {
+  _Binding();
   test(
     'decodes a source-declared search input and rejects invalid labels',
     () async {
+      const channel = MethodChannel('mgread_plugin_runtime/browser_session');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var shown = false;
+      var closed = false;
+      String? address;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        final args = call.arguments as Map;
+        switch (call.method) {
+          case 'create':
+            expect(args['pluginId'], isNot('org.test.input'));
+            return 'test-form-window';
+          case 'show':
+            shown = true;
+            return null;
+          case 'isVisible':
+            return shown;
+          case 'load':
+            address = args['url'] as String;
+            final uri = Uri.parse(address!);
+            expect(uri.host, '127.0.0.1');
+            final http = HttpClient();
+            try {
+              final page = await (await http.getUrl(uri)).close();
+              expect(
+                await page.transform(utf8.decoder).join(),
+                contains('mgreadDialog'),
+              );
+              final post = await http.postUrl(uri);
+              post.headers.set('Origin', uri.origin);
+              post.headers.set('Content-Type', 'application/json');
+              post.write(
+                jsonEncode({
+                  'state': 'done',
+                  'value': {'answer': 'ok'},
+                }),
+              );
+              expect((await post.close()).statusCode, 204);
+            } finally {
+              http.close();
+            }
+            return null;
+          case 'executeScript':
+            if ((args['script'] as String).contains(
+              'readyState:document.readyState',
+            )) {
+              return jsonEncode(
+                jsonEncode({
+                  'readyState': 'complete',
+                  'nonce': null,
+                  'href': address,
+                }),
+              );
+            }
+            return jsonEncode(
+              args['script'] == 'document.readyState' ? 'complete' : address,
+            );
+          case 'dispose':
+            closed = true;
+            return null;
+          case 'hide':
+          case 'updateStatus':
+          case 'stop':
+            return null;
+          default:
+            throw StateError(call.method);
+        }
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
       final root = await Directory.systemTemp.createTemp(
         'mgread-discovery-input-',
       );
@@ -34,6 +110,7 @@ void main() {
             'displayName': 'Input fixture',
             'sourceUrl': 'https://fixture.example/',
             'pluginApi': 1,
+            'account': {'version': 1, 'mode': 'form'},
             'contentKinds': ['audio'],
           },
         }),
@@ -64,6 +141,24 @@ void main() {
         await runtime.debugDispose();
         await root.delete(recursive: true);
       });
+      final installed = (await runtime.invoke(
+        const InstalledPluginsInvocation(),
+      )).single;
+      expect(installed.account?.usesForm, isTrue);
+      final status = await runtime.invoke(
+        const SourceAccountInvocation(
+          pluginId: 'org.test.input',
+          action: PluginAccountAction.state,
+        ),
+      );
+      expect(status.status, PluginAccountStatus.signedOut);
+      expect(
+        (status.content as PluginDiscoveryDocumentResult)
+            .document
+            .components
+            .single,
+        isA<PluginDiscoveryFormDialogComponent>(),
+      );
       final result =
           await runtime.invoke(
                 const SourceDiscoverInvocation(pluginId: 'org.test.input'),
@@ -76,6 +171,41 @@ void main() {
       expect(input.label, '视频链接');
       expect(input.placeholder, 'BV…');
       expect(input.submitLabel, '读取音频');
+      final formPage =
+          await runtime.invoke(
+                const SourceDiscoverInvocation(
+                  pluginId: 'org.test.input',
+                  target: 'form',
+                ),
+              )
+              as PluginDiscoveryDocumentResult;
+      final form =
+          formPage.document.components.single
+              as PluginDiscoveryFormDialogComponent;
+      expect(form.fields.single.kind, PluginDialogFieldKind.phone);
+      final reply = await runtime.invoke(
+        SourceDialogInvocation(
+          pluginId: 'org.test.input',
+          id: form.id,
+          action: PluginDialogAction.request,
+          values: const {'phone': '1234'},
+        ),
+      );
+      expect(reply.state, PluginDialogState.stay);
+      expect(reply.retryAfterSeconds, 60);
+      expect(shown, isTrue);
+      expect(closed, isTrue);
+      await expectLater(
+        runtime.invoke(
+          SourceDialogInvocation(
+            pluginId: 'org.test.input',
+            id: form.id,
+            action: PluginDialogAction.cancel,
+            values: const {'phone': '1234'},
+          ),
+        ),
+        throwsA(isA<PluginRuntimeException>()),
+      );
       await expectLater(
         runtime.invoke(
           const SourceDiscoverInvocation(
@@ -90,8 +220,20 @@ void main() {
 }
 
 const _source = r'''
-export function activate() {}
-export function discover(request) {
+let ctx;
+export const account = {
+  async getState(){return {status:'signedOut',components:(await discover({target:'form'})).document.components};},
+  async getPage(){throw new Error();}
+};
+export function activate(context) {ctx=context;}
+export async function discover(request) {
+  if(request.target==='form') return {kind:'document',document:{components:[{
+    type:'formDialog',id:'login',label:'登录',title:'短信登录',description:null,requestLabel:'发送',submitLabel:'登录',
+    fields:[{id:'phone',label:'手机',kind:'phone',maxLength:16}]
+  }]}};
+  if(request.dialog?.values.phone==='1234' &&
+    (await ctx.dialog.openWebView({title:'验证',html:'<!doctype html><p>challenge</p>',timeoutMs:8000})).answer==='ok') return {kind:'document',document:{components:[]},
+    dialogReply:{state:'stay',message:'已发送',retryAfterSeconds:60}};
   return {kind:'document', document:{components:[{
     type:'searchInput', id:'url', label:request.target === 'invalid' ? null : '视频链接', placeholder:'BV…', submitLabel:'读取音频'
   }]}};

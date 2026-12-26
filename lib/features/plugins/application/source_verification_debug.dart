@@ -81,6 +81,7 @@ Map<String, Object?> _debugDiscoveryComponent(PluginDiscoveryComponent component
         )
         .toList(growable: false),
   },
+  PluginDiscoveryFormDialogComponent() => <String, Object?>{'type': 'formDialog', 'id': component.id},
   PluginDiscoverySearchInputComponent(:final label, :final placeholder, :final submitLabel) => <String, Object?>{
     'type': 'searchInput',
     'id': component.id,

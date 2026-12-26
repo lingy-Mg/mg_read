@@ -61,7 +61,7 @@ plugins/sources/                    真实数据源及其他能力参考实现
 - 「发现」、个人页和底部导航共用 `activeSourceProvider` 解析出的唯一当前来源。只有当前源能贡献账号和底栏入口。
   切源时撤销旧调用，清空私有视图，重新激活后由网站复核身份。来源声明 `account` 和可选的 `navigation.bottom`，
   Flutter 通过 `InstalledPlugin.account` 与 `SourceAccountInvocation` 使用，私有页面复用发现文档与追加校验。
-  登录和验证在平台独立的网页资料内完成。授权绑定来源代码、版本与同源 GET 清单。退出先撤销绑定，再清理本机资料，
+  网页登录在平台独立的网页资料内完成。授权绑定来源代码、版本与同源 GET 清单。退出先撤销绑定，再清理本机资料，
   不影响本地书架。详细范围见[当前来源账号试点](planning/source-accounts.md)。
 
 - Windows x64/macOS arm64 的 JS 数据源宿主同包交付固定 Node 与 Bun，默认 Node。选择由 Runtime-owned
@@ -202,6 +202,13 @@ plugins/sources/                    真实数据源及其他能力参考实现
   不附加播放图标或视频标识。旧 Plugin API v1 输出缺少该键时只在 Runtime 边界执行兼容归一化，新来源必须声明。
 - 账号资料以 `profileCard` 的真实名称、可选简介/头像和有界详情项表达，由宿主统一渲染；来源不得填造缺失的个人资料。
 - 热门词必须来自来源；默认进入搜索页不触发搜索，只有用户提交或点击建议才执行。
+- 发现 `formDialog` 由宿主收集临时输入，`SourceDialogInvocation` 以独立的 `dialog` 请求调用当前源
+  `discover`，不复用搜索、翻页、历史或诊断。仅显式请求或提交可调用 `ctx.dialog.openWebView`，
+  使用独立可见窗口和单次回调返回来源页面主动提交的 JSON。取消、超时或完成后回收窗口及回调。
+  涉及会话的 HTTP 请求须使用 `sensitive: true` 关闭请求参数与响应预览。账号凭据不得进入媒体代理描述。
+- `account: { version: 1, mode: "form" }` 使用来源管理的会话，不能声明网页读取权限。`account.getState`
+  返回当前身份和一个表单入口，发现和个人页共用同一处理逻辑。状态和账号页面不能自动弹窗，登录成功后才能打开
+  `account.getPage`。表单完成后刷新当前源、个人页与分组目录，登录前后的章节权限不得混用。
 - 发现输入组件 `searchInput` 声明 `label/placeholder/submitLabel`，只在用户提交时调用当前来源搜索；
   宿主就地展示结果并复用详情/阅读入口。链接解析属于来源，不添加站点专用的全局导航操作。
 - 搜索页默认可在 Flutter 应用层并行调用全部启用来源，并按规范化标题与兼容作者聚合；每个聚合条目必须保留来源

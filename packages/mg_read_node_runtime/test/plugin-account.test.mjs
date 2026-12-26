@@ -32,6 +32,47 @@ export const account = {
   }
 };`;
 
+test("form accounts share discover actions without a website identity or implicit browser permissions",async t=>{
+  const root=await mkdtemp(join(tmpdir(),"mgread-form-"));
+  const file=join(root,"source.mgplugin.js");
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const installer = new PluginInstaller(root);
+  const config = {...metadata,account:{version:1,mode:"form"}};
+  const encode = data => '/* @mgread-source-v1\n'+JSON.stringify(data)+'\n*/\n'+`
+    let active=false;
+    export function activate(ctx){if(ctx.account || !ctx.dialog)throw new Error();}
+    export function search(){} export function getChapters(){} export function getContent(){} export function getDetail(){}
+    export function discover({dialog}){
+      active = dialog.id === 'login';
+      return {kind:'document',document:{components:[]},dialogReply:{state:'done',message:'已完成',retryAfterSeconds:0}};
+    }
+    export const account={
+      async getState(){return {status:active?'signedIn':'signedOut',components:[{
+        type:'formDialog',id:active?'logout':'login',label:'账号',title:'确认',fields:[],description:null,requestLabel:null,submitLabel:'完成'
+      }]};},
+      async getPage(){return {kind:'document',document:{components:[{id:'a',type:'text',text:'账户页'}]}};}
+    };
+  `;
+  await writeFile(file,encode({...config,account:{...config.account,reads:metadata.account.reads}}));
+  await assert.rejects(installer.installArtifact(file));
+  await writeFile(file,encode(config));
+  await installer.installArtifact(file);
+  const manager=new PluginManager(root);
+  t.after(()=>manager.close());
+  const invoke = params => manager.discover(id,parseDiscoverParams({
+    pluginId:id,target:null,pageSize:20,cursor:null,collectionId:null,...params,
+  }).request,new AbortController().signal,String(Date.now()+5000));
+  assert.equal((await manager.listInstalled())[0].account.mode,"form");
+  assert.equal((await invoke({accountAction:"state"})).document.components[0].id,"login");
+  await assert.rejects(invoke({accountAction:"login"}),e=>e.code==="unsupported");
+  await assert.rejects(invoke({accountAction:"page",target:"shelf"}),e=>e.code==="interaction_required");
+  await invoke({dialog:{id:"login",action:"submit",values:{}}});
+  assert.equal((await invoke({accountAction:"state"})).accountStatus,"signedIn");
+  assert.equal((await invoke({accountAction:"page",target:"shelf"})).document.components[0].text,"账户页");
+  await invoke({dialog:{id:"logout",action:"submit",values:{}}});
+  assert.equal((await invoke({accountAction:"state"})).accountStatus,"signedOut");
+});
+
 test("account sessions survive restarts, reject unscoped requests and use a fresh profile after logout",async t=>{
   const root=await mkdtemp(join(tmpdir(),"mgread-account-"));
   const file=join(root,"source.mgplugin.js");

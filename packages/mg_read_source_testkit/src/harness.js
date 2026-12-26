@@ -3,7 +3,7 @@
  *
  * 职责：创建绝对临时目录、公共 Context、资源请求记录和有界日志；cleanup 只删除自身 mkdtemp 根目录。
  */
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Buffer } from 'node:buffer';
@@ -22,6 +22,7 @@ export async function createSourceTestHarness({
   prefix = 'mgread-source-test-',
   runtimeVersion = 'source-testkit',
   resourceProxy,
+  openWebView,
 }) {
   if (typeof plugin?.activate !== 'function') {
     throw new SourceTestFailure('source_activate_missing', 'activate', {});
@@ -47,6 +48,13 @@ export async function createSourceTestHarness({
   const context = Object.freeze({
     dataDir: join(root, 'data'),
     cacheDir: join(root, 'cache'),
+    // Discovery may advertise a form, but an automated probe cannot act as a person.
+    dialog: Object.freeze({
+      async openWebView(options) {
+        if (openWebView) return openWebView(options);
+        throw new SourceTestFailure('source_dialog_interaction_required', 'dialog.openWebView', {});
+      },
+    }),
     // Match the account-aware host without granting private access in a public probe.
     ...(plugin.account ? { account: Object.freeze({ session: Object.freeze({
       async fetch() {
@@ -124,6 +132,7 @@ export async function createSourceTestHarness({
   };
 
   try {
+    await Promise.all([mkdir(context.dataDir), mkdir(context.cacheDir)]);
     await plugin.activate(context);
   } catch (error) {
     await cleanup();

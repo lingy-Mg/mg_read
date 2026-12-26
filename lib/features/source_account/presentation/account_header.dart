@@ -1,10 +1,12 @@
-/// 当前来源的账号资料与网页登录确认。账号页面从不收集密码或验证码。
+/// 当前来源的账号资料、受控表单入口与网页登录确认。
 library;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/features/discovery/presentation/widgets/discovery_profile_card.dart';
+import 'package:mg_read/features/discovery/presentation/widgets/discovery_form_dialog.dart';
+import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import '../application/source_account.dart';
 import 'account_navigation.dart';
 
@@ -18,7 +20,7 @@ class SourceAccountHeader extends ConsumerWidget {
       builder: (context) => AlertDialog(
         title: Text(logout ? '退出${source.displayName}？' : '登录${source.displayName}'),
         content: Text(
-          logout ? '此设备将不再使用该账号。已加入本地书架的作品和阅读进度会保留。' : '即将打开 ${source.account!.loginUrl.host}。请在网站内完成登录和验证。登录后，此数据源可以读取你的个人资料和网站书架。',
+          logout ? '此设备将不再使用该账号。已加入本地书架的作品和阅读进度会保留。' : '即将打开 ${source.account!.loginUrl!.host}。请在网站内完成登录和验证。登录后，此数据源可以读取你的个人资料和网站书架。',
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
@@ -41,6 +43,8 @@ class SourceAccountHeader extends ConsumerWidget {
     if (account == null) return const SizedBox.shrink();
     final controller = ref.read(sourceAccountProvider.notifier);
     final source = account.source;
+    final usesForm = source.account!.usesForm;
+    final form = account.components.whereType<PluginDiscoveryFormDialogComponent>().firstOrNull;
     final theme = Theme.of(context);
     final tokens = AppThemeTokens.of(context);
     return Column(
@@ -59,12 +63,15 @@ class SourceAccountHeader extends ConsumerWidget {
               const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
             else if (!account.waiting)
               IconButton(tooltip: '刷新账号', onPressed: controller.refresh, icon: const Icon(Icons.refresh_rounded)),
-            if (account.signedIn)
+            if (account.signedIn && !usesForm)
               TextButton(onPressed: account.busy ? null : () => _confirm(context, ref, account, logout: true), child: const Text('退出登录')),
           ],
         ),
         if (account.signedIn && account.profile != null) DiscoveryProfileCard(profile: account.profile!),
-        if (!account.signedIn) ...[
+        if (usesForm && !account.busy && form != null)
+          DiscoveryFormDialog(key: ValueKey((source.id, form.id)), pluginId: source.id, component: form),
+        if (usesForm && account.message != null) Text(account.message!),
+        if (!usesForm && !account.signedIn) ...[
           const SizedBox(height: AppSpacing.compact),
           Text(
             account.message ?? (account.busy ? '正在确认登录状态…' : '登录后即可查看个人资料和网站书架。'),

@@ -25,6 +25,7 @@ import type {
   PluginRuntimeHttpClient,
 } from "./plugin-manager-contract.js";
 import { PluginManagerError } from "./plugin-manager-contract.js";
+import { openWebDialog } from "./plugin-web-dialog.js";
 import { createPluginWebViewApi } from "./plugin-webview-page.js";
 
 export async function createPluginContext(options: {
@@ -45,7 +46,7 @@ export async function createPluginContext(options: {
     logMessage: string,
     logCategory: NonNullable<PluginManagerEvent["logCategory"]> = "plugin.custom",
   ): void => {
-    if (!invocationScope()?.account && debugLogEnabled()) events({ code: "plugin_log_emitted", logCategory, logLevel, logMessage, outcome: "success", pluginId: descriptor.id });
+    if (!invocationScope()?.account && !invocationScope()?.privateAction && debugLogEnabled()) events({ code: "plugin_log_emitted", logCategory, logLevel, logMessage, outcome: "success", pluginId: descriptor.id });
   };
   const withScope = <T>(operation: (scope: PluginInvocationScope) => Promise<T>): Promise<T> => {
     const scope = invocationScope();
@@ -53,7 +54,7 @@ export async function createPluginContext(options: {
     return operation(scope);
   };
   return Object.freeze({
-    ...(descriptor.account ? { account: Object.freeze({ session: Object.freeze({
+    ...(descriptor.account && "loginUrl" in descriptor.account ? { account: Object.freeze({ session: Object.freeze({
       fetch: (request: { id: string }) => withScope(scope => {
         if (scope.account?.owner !== descriptor.id) throw new PluginManagerError("invalid_request");
         return scope.account.session.fetch(request);
@@ -91,6 +92,12 @@ export async function createPluginContext(options: {
           action: "control-click",
         }, scope.signal, scope.deadlineUnixMs)),
     }) }),
+    dialog: Object.freeze({
+      openWebView: (options: Parameters<typeof openWebDialog>[0]) => withScope(scope => {
+        if (scope.dialogOwner !== descriptor.id || !browserSession) throw new PluginManagerError("unsupported");
+        return openWebDialog(options, descriptor, browserSession, scope);
+      }),
+    }),
     webview: createPluginWebViewApi({
       log: (level, message) => emitLog(level, message, "plugin.webview"),
       pluginId: descriptor.id,
@@ -115,8 +122,8 @@ export async function createPluginContext(options: {
       if (scope !== undefined) {
         signals.push(scope.signal, AbortSignal.timeout(Math.max(1, Number(scope.deadlineUnixMs) - Date.now())));
       }
-      const { proxyMode: requestedProxyMode, ...requestInit } = init;
-      const shouldLog = !scope?.account && debugLogEnabled();
+      const { proxyMode: requestedProxyMode, sensitive, ...requestInit } = init;
+      const shouldLog = !sensitive && !scope?.account && !scope?.privateAction && debugLogEnabled();
       const proxyMode = requestedProxyMode === "direct" ? requestedProxyMode : undefined;
       if (requestInit.signal != null) signals.push(requestInit.signal);
       if (shouldLog) emitLog("debug", `HTTP 请求：地址=${String(input)}，初始化参数=${JSON.stringify(init)}`, "plugin.http");

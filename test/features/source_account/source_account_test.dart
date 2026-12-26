@@ -9,6 +9,7 @@ import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:mg_read/features/discovery/application/active_source.dart';
 import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
 import 'package:mg_read/features/source_account/application/source_account.dart';
+import 'package:mg_read/features/discovery/presentation/widgets/discovery_form_dialog.dart';
 import '../../app/mg_read_app_test_support.dart';
 
 const _item = PluginAccountDestination(id: 'shelf', label: '番茄书架', icon: 'books', target: 'bookshelf');
@@ -39,6 +40,96 @@ PluginAccountResult _signedIn(String name) => PluginAccountResult(
 );
 
 void main() {
+  testWidgets('短信表单复用个人页和底部账号入口，退出后隐藏会员中心', (tester) async {
+    final settings = await createTestAppSettings();
+    addTearDown(settings.close);
+    final app = testMgReadApp(settings) as ProviderScope;
+    final audio = PluginSourceDescriptor(
+      id: 'org.test.audio',
+      displayName: '声音',
+      contentKinds: [PluginContentKind.audio],
+      account: const PluginWebsiteAccount(
+        loginUrl: null,
+        bottom: [PluginAccountDestination(id: 'member', label: '会员中心', icon: 'star', target: 'member-center', requiresSignIn: true)],
+      ),
+    );
+    var signedIn = false;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ...app.overrides,
+          availablePluginSourcesProvider.overrideWith((_) async => [audio]),
+          restoredSourceIdProvider.overrideWith((_) async => audio.id),
+          sourceDialogInvokeProvider.overrideWithValue((action, _) async {
+            expect(action.pluginId, audio.id);
+            expect(action.action, PluginDialogAction.submit);
+            signedIn = action.id == 'login';
+            return const PluginDialogReply(PluginDialogState.done, '已完成', 0);
+          }),
+          accountInvokeProvider.overrideWithValue((request, _) async {
+            expect(request.pluginId, audio.id);
+            expect(request.action, anyOf(PluginAccountAction.state, PluginAccountAction.page));
+            if (request.action == PluginAccountAction.page) expect(request.target, 'member-center');
+            return PluginAccountResult(
+              signedIn ? PluginAccountStatus.signedIn : PluginAccountStatus.signedOut,
+              PluginDiscoveryDocumentResult(
+                pluginId: audio.id,
+                sourceName: audio.displayName,
+                document: PluginDiscoveryDocument(
+                  components: request.action == PluginAccountAction.page
+                      ? const [PluginDiscoveryTextComponent(id: 'balance', text: '可用听时')]
+                      : [
+                          if (signedIn)
+                            PluginDiscoveryProfileCardComponent(
+                              id: 'user',
+                              name: '山谷里的风',
+                              badge: null,
+                              avatarUrl: null,
+                              subtitle: null,
+                              details: [],
+                            ),
+                          PluginDiscoveryFormDialogComponent(
+                            id: signedIn ? 'logout' : 'login',
+                            label: signedIn ? '退出登录' : '会员登录',
+                            title: '确认操作',
+                            description: null,
+                            fields: const [],
+                            requestLabel: null,
+                            submitLabel: '确定',
+                          ),
+                        ],
+                ),
+              ),
+            );
+          }),
+        ],
+        child: app.child,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('会员中心'), findsNothing);
+    await tester.tap(find.byKey(const Key('app-nav-profile')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('会员登录'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(find.text('山谷里的风'), findsOneWidget);
+    expect(find.text('会员中心'), findsWidgets);
+    await tester.tap(find.text('会员中心').last);
+    await tester.pumpAndSettle();
+    expect(find.text('可用听时'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('app-nav-profile')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('退出登录'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(find.text('会员中心'), findsNothing);
+    expect(find.text('会员登录'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('active source inserts a tab, verifies login and opens the same shelf from My', (tester) async {
     final settings = await createTestAppSettings();
     addTearDown(settings.close);

@@ -25,6 +25,7 @@ import 'package:mg_read_motion/mg_read_motion.dart';
 import 'source_preview_page.dart';
 import '../application/tv_discovery_session.dart';
 import 'widgets/discovery_filters.dart';
+import 'widgets/discovery_form_dialog.dart';
 import 'widgets/discovery_tv_pagination.dart';
 
 import 'package:flutter/material.dart';
@@ -384,6 +385,11 @@ class _DiscoveryComponentRenderer extends StatelessWidget {
       PluginDiscoveryCategoryCollectionComponent(:final layout, :final categories) => _CategoryCollection(
         component: PluginDiscoveryCategoryCollectionComponent(id: component.id, layout: layout, categories: categories),
         onSelected: onCategorySelected,
+      ),
+      PluginDiscoveryFormDialogComponent form => DiscoveryFormDialog(
+        key: ValueKey('$pluginId-${form.id}'),
+        pluginId: pluginId,
+        component: form,
       ),
       PluginDiscoverySearchInputComponent input => DiscoverySearchInput(
         key: ValueKey('$pluginId-${input.id}'),

@@ -46,6 +46,7 @@ export type {
   PluginDiscoveryFilterGroup,
   PluginDiscoveryFiltersComponent,
   PluginDiscoveryTextComponent,
+  PluginDiscoveryFormDialogComponent,
   PluginDiscoverySearchInputComponent,
   PluginLatestChapter,
   PluginMangaPage,

@@ -46,6 +46,7 @@ part 'src/plugin_content_invocation.dart';
 part 'src/plugin_account.dart';
 part 'src/plugin_content_decoder.dart';
 part 'src/plugin_discovery_input.dart';
+part 'src/plugin_discovery_dialog.dart';
 part 'src/plugin_discovery_filters.dart';
 part 'src/runtime_initialization.dart';
 part 'src/plugin_invocation.dart';

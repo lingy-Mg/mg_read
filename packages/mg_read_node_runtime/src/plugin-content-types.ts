@@ -187,6 +187,7 @@ export interface PluginSearchSuggestionsResult extends JsonObject {
 }
 
 export interface PluginDiscoverRequest extends JsonObject {
+  readonly dialog?: import("@mgread/source-api").PluginDialogSubmission;
   readonly collectionId: string | null;
   readonly cursor: string | null;
   readonly pageSize: number;
@@ -280,6 +281,8 @@ export interface PluginDiscoveryCategoryCollectionComponent extends JsonObject {
 }
 
 /** Inline source search. Input and results stay in the discovery document. */
+export type PluginDiscoveryFormDialogComponent = import("@mgread/source-api").PluginDiscoveryFormDialogComponent;
+
 export interface PluginDiscoverySearchInputComponent extends JsonObject {
   readonly id: string;
   readonly type: "searchInput";
@@ -318,6 +321,7 @@ export type PluginDiscoveryComponent =
   | PluginDiscoveryContentCollectionComponent
   | PluginDiscoveryCategoryCollectionComponent
   | PluginDiscoveryTextComponent
+  | PluginDiscoveryFormDialogComponent
   | PluginDiscoverySearchInputComponent
   | PluginDiscoveryProfileCardComponent
   | PluginDiscoveryDividerComponent;
@@ -327,6 +331,7 @@ export interface PluginDiscoveryDocument extends JsonObject {
 }
 
 export interface PluginDiscoveryDocumentResult extends JsonObject {
+  readonly dialogReply?: import("@mgread/source-api").PluginDialogReply;
   readonly document: PluginDiscoveryDocument;
   readonly kind: "document";
   readonly pluginId: string;

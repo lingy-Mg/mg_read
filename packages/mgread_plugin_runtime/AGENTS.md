@@ -114,6 +114,8 @@
   禁止将 Git LFS 指针打入 APK。GitHub Android 构建先精确拉取该 LFS 文件；ARMv7 本地/CI 构建另执行
   `python3 tools/stage_android_node_runtime.py`，该脚本验证固定 ZIP 与 ARMv7 ELF 哈希；原生独立包不需要 Node 库。
 - Dart/Facade：运行目标 Flutter 测试；Node 桌面 transport 变化时追加 Node package 的 `test:flutter-desktop`。
+- 发现 `formDialog` 的不可变模型和专用 `SourceDialogInvocation` 属于 `plugin_discovery_dialog.dart`。
+  表单值只用于一次动作，不能作为发现目标。真实 Node 和模拟窗口的联调覆盖在 `test/discovery_search_input_test.dart`。
 - 发现 `searchInput` 的公开模型和解码属于 `plugin_discovery_input.dart`，输入请求和结果状态由主应用拥有。
   原生 transport 使用 `test/native_supervisor_test.dart` 和真实原生宿主验收；共享类型需覆盖旧 decoder 测试。
 - 双引擎并存或按来源路由变化：运行 `test/hybrid_runtime_test.dart`；Android 正常包的实际内容调用另用根目录

@@ -5,7 +5,7 @@
  * Runtime 安装契约只包含自包含的插件文件与 descriptor。
  * sourceUrl 是可缺省的展示元数据；缺省不影响安装或执行，显式提供时仍校验 URL。
  */
-import type { PluginSourceState, PluginWebsiteAccount, PluginBottomItem } from "@mgread/source-api";
+import type { PluginSourceState, PluginWebsiteAccount, PluginFormAccount, PluginBottomItem } from "@mgread/source-api";
 import { access, lstat, readFile } from "node:fs/promises";
 import { isAbsolute, resolve, sep } from "node:path";
 
@@ -34,7 +34,7 @@ export class PluginPackageError extends Error {
 
 /** Validated public metadata read only from package.json. */
 export interface PluginPackageDescriptor {
-  readonly account?: PluginWebsiteAccount;
+  readonly account?: PluginWebsiteAccount | PluginFormAccount;
   readonly navigation?: { readonly bottom: readonly PluginBottomItem[] };
   readonly contentKinds: readonly PluginContentKind[];
   readonly description?: string;
@@ -269,7 +269,7 @@ function isNpmPackageName(value: string): boolean {
   return /^(?:@[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*|[a-z0-9][a-z0-9._-]*)$/.test(value);
 }
 
-/** Version one grants only same-origin GETs and a host-owned website login. */
+/** Website accounts grant fixed GETs. Form accounts grant no browser permissions. */
 function parseSourceExtensions(raw: Record<string, unknown>, sourceUrl?: string):
     Pick<PluginPackageDescriptor, "account" | "navigation"> {
   if (raw.account === undefined && raw.navigation === undefined) return {};
@@ -284,17 +284,24 @@ function parseSourceExtensions(raw: Record<string, unknown>, sourceUrl?: string)
     return url.href;
   }
   const account = raw.account;
-  if (!isRecord(account) || account.version !== 1 || !Array.isArray(account.reads) ||
-      !account.reads.length || account.reads.length > 16) return invalid();
+  if (!isRecord(account) || account.version !== 1) return invalid();
   const names = new Set<string>();
-  const reads = account.reads.map((entry: unknown) => {
-    if (!isRecord(entry) || !bounded(entry.id, 64) || names.has(entry.id) || entry.method !== "GET") return invalid();
-    names.add(entry.id);
-    return Object.freeze({ id: entry.id, method: "GET" as const, url: website(entry.url) });
-  });
-  const loginUrl = website(account.loginUrl);
-  if (new URL(loginUrl).search) return invalid();
-  const config = Object.freeze({ version: 1 as const, loginUrl, reads: Object.freeze(reads) });
+  let config: PluginFormAccount | PluginWebsiteAccount;
+  if (account.mode === "form") {
+    if (Object.keys(account).some(key => key !== "version" && key !== "mode")) return invalid();
+    config = Object.freeze({ version: 1, mode: "form" });
+  } else {
+    if (account.mode !== undefined || !Array.isArray(account.reads) ||
+        !account.reads.length || account.reads.length > 16) return invalid();
+    const reads = account.reads.map((entry: unknown) => {
+      if (!isRecord(entry) || !bounded(entry.id, 64) || names.has(entry.id) || entry.method !== "GET") return invalid();
+      names.add(entry.id);
+      return Object.freeze({ id: entry.id, method: "GET" as const, url: website(entry.url) });
+    });
+    const loginUrl = website(account.loginUrl);
+    if (new URL(loginUrl).search) return invalid();
+    config = Object.freeze({ version: 1, loginUrl, reads: Object.freeze(reads) });
+  }
   if (raw.navigation === undefined) return { account: config };
   if (!isRecord(raw.navigation) || !Array.isArray(raw.navigation.bottom) || raw.navigation.bottom.length > 2) return invalid();
   names.clear();

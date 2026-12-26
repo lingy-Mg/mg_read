@@ -68,16 +68,23 @@ export async function invokeLoadedPluginContent<TResult extends JsonObject>(opti
   }
 
   const accountCall = operation === "discover" && request.accountAction !== undefined;
+  const dialogCall = operation === "discover" && request.dialog !== undefined;
+  const interactive = dialogCall || accountCall;
   const startedAt = performance.now();
   events({ code: "plugin_invocation_started", operation, outcome: "started", pluginId });
-  if (!accountCall && debugLogEnabled()) events({ code: "plugin_log_emitted", logCategory: "runtime.plugin.invocation", logLevel: "info", logMessage: `能力请求：操作=${operation}，参数=${JSON.stringify(request)}`, outcome: "success", pluginId });
+  if (!interactive && debugLogEnabled()) events({ code: "plugin_log_emitted", logCategory: "runtime.plugin.invocation", logLevel: "info", logMessage: `能力请求：操作=${operation}，参数=${JSON.stringify(request)}`, outcome: "success", pluginId });
   try {
     throwIfPluginOperationUnavailable(signal, deadlineUnixMs);
     const deferredCatalog = operation === "getChapters" && plugin.module.deferredGroups === true;
     if (operation === "getChapters" && request.groupId !== undefined && !deferredCatalog) {
       throw new PluginManagerError("unsupported");
     }
-    const scope = Object.freeze({ deadlineUnixMs, signal, ...(trace === undefined ? {} : { trace }) });
+    const scope = Object.freeze({
+      deadlineUnixMs, signal,
+      ...(interactive ? { privateAction: true } : {}),
+      ...(dialogCall && (request.dialog as JsonObject).action !== "cancel" ? { dialogOwner: pluginId } : {}),
+      ...(trace === undefined ? {} : { trace }),
+    });
     if (accountCall && !options.accounts) throw new PluginManagerError("unsupported");
     const value = accountCall ? await options.accounts!.run(plugin, request, scope, invocationScope) : await invocationScope.run(
       scope,
@@ -86,6 +93,9 @@ export async function invokeLoadedPluginContent<TResult extends JsonObject>(opti
     if (developmentIsCurrent?.() === false) throw new PluginManagerError("plugin_execution_failed");
     throwIfPluginOperationUnavailable(signal, deadlineUnixMs);
     const result = validate(pluginId, plugin.descriptor.displayName, value);
+    if (operation === "discover" && dialogCall !== (result.dialogReply !== undefined)) {
+      throw new PluginManagerError("plugin_invalid_response");
+    }
     if (operation === "getChapters") {
       const groups = result.groups as readonly { id: string; deferred?: boolean }[] | undefined;
       if ((!deferredCatalog && groups?.some((group) => group.deferred)) ||
@@ -98,15 +108,15 @@ export async function invokeLoadedPluginContent<TResult extends JsonObject>(opti
     }
     if (developmentIsCurrent?.() === false) throw new PluginManagerError("plugin_execution_failed");
     events({ code: "plugin_invocation_completed", durationMs: performance.now() - startedAt, operation, outcome: "success", pluginId });
-    if (!accountCall && debugLogEnabled()) events({ code: "plugin_log_emitted", logCategory: "runtime.plugin.invocation", logLevel: "info", logMessage: `能力响应：操作=${operation}，耗时毫秒=${Math.round(performance.now() - startedAt)}，结果=${JSON.stringify(result).slice(0, 2000)}`, outcome: "success", pluginId });
+    if (!interactive && operation !== "getContent" && debugLogEnabled()) events({ code: "plugin_log_emitted", logCategory: "runtime.plugin.invocation", logLevel: "info", logMessage: `能力响应：操作=${operation}，耗时毫秒=${Math.round(performance.now() - startedAt)}，结果=${JSON.stringify(result).slice(0, 2000)}`, outcome: "success", pluginId });
     if (accountCall && request.accountAction !== "page") {
       return Object.freeze({ ...result, accountStatus: (value as JsonObject).accountStatus }) as TResult;
     }
     return result;
   } catch (error) {
     events({ code: "plugin_invocation_failed", durationMs: performance.now() - startedAt, operation, outcome: "error", pluginId });
-    if (!accountCall && debugLogEnabled()) events({ code: "plugin_log_emitted", logCategory: "runtime.plugin.invocation", logLevel: "error", logMessage: `能力调用出错：操作=${operation}，耗时毫秒=${Math.round(performance.now() - startedAt)}，错误=${error instanceof PluginContentValidationError ? error.message : error instanceof PluginManagerError ? error.code : error instanceof Error ? error.name : "unknown"}`, outcome: "error", pluginId });
-    if (accountCall) {
+    if (!interactive && debugLogEnabled()) events({ code: "plugin_log_emitted", logCategory: "runtime.plugin.invocation", logLevel: "error", logMessage: `能力调用出错：操作=${operation}，耗时毫秒=${Math.round(performance.now() - startedAt)}，错误=${error instanceof PluginContentValidationError ? error.message : error instanceof PluginManagerError ? error.code : error instanceof Error ? error.name : "unknown"}`, outcome: "error", pluginId });
+    if (interactive) {
       throw new PluginManagerError(isPluginManagerError(error) ? error.code : "plugin_execution_failed");
     }
     // Content invocations are initiated by a visible shelf/discovery action.

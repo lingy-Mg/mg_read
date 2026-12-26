@@ -18,6 +18,18 @@
 - 容器：`tabs`、`section`、`group`、`text`、`divider`。
 - 输入：`searchInput` 提供必填有界 `label/placeholder/submitLabel`；宿主在内容区收集文本，仅提交时调用
   当前来源 `source.search.v1`，就地显示结果并复用详情入口。来源负责链接/BV/关键词解析；不得在宿主硬编码站点入口。
+- 接入“我的”时，来源自管会话声明 `mgread.account: {version: 1, mode: "form"}`，不声明 loginUrl 或 reads。
+  导出 `account.getState/getPage`。getState 返回状态和一个登录或退出表单，已登录可附 profileCard。
+  可声明 `navigation.bottom`，私人页面使用 `visibleWhen: "signedIn"`。状态查询不能打开验证页。
+- 通用弹窗使用 `formDialog`，仅在有 `ctx.dialog` 时声明。字段为 `id/label/title/description/fields/requestLabel/submitLabel`。
+  最多 8 个字段，每个用 `id/label/kind/maxLength` 指定，支持 `text/phone/code/password`，长度 1 到 1024。
+  空字段表用于确认，`requestLabel: null` 隐藏附加动作。来源在 `discover({dialog})` 中单独处理
+  `{id,action,values}`，request 仅收到第一个字段，submit 收到全部，cancel 收到空对象。返回空 document 和同级
+  `dialogReply: {state,message,retryAfterSeconds}`，stay 保留弹窗，error 就地提示，done 关闭并刷新。
+- 请求或提交中可调用 `await ctx.dialog.openWebView({title,html,timeoutMs})` 加载来源自带 HTML（最多 256 KiB）。
+  页面通过 `window.mgreadDialog.complete(object)` 回传最多 32 KiB 的 JSON 对象，`cancel()` 返回 null，`fail()` 抛错。
+  如有 CSP 需允许 `connect-src 'self'`。默认等待 120 秒，上限 180 秒且不超过外层调用期限。关闭或取消会回收窗口。
+  浏览器资料不可传给来源。只处理用户亲自完成的验证，敏感 HTTP 声明 `sensitive: true`，禁止记录输入和凭据。
 - 内容集合：`featured`、`carousel`、`coverGrid`、`shelf`、`compact`、`ranking`、`list`。`ranking` 是旧
   插件兼容别名，宿主必须与带 rank 的 `compact` 使用同一标准榜单；新来源只输出 `compact`。
 - 分类集合：`grid`、`chips`、`list`。

@@ -69,7 +69,8 @@ export function snapshotFrom(
 ): InstalledPluginSnapshot {
   return Object.freeze({
     activeVersion,
-    ...(descriptor?.account ? { account: { loginUrl: descriptor.account.loginUrl } } : {}),
+    ...(descriptor?.account ? { account: "mode" in descriptor.account
+      ? { mode: "form" as const } : { loginUrl: descriptor.account.loginUrl } } : {}),
     ...(descriptor?.navigation ? { navigation: descriptor.navigation } : {}),
     contentKinds: Object.freeze(descriptor?.contentKinds ?? []),
     description: descriptor?.description ?? null,

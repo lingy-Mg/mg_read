@@ -1096,6 +1096,7 @@ PluginDiscoveryComponent _decodeDiscoveryComponent(
     ),
     'contentCollection' => _decodeDiscoveryContentCollection(item, id),
     'categoryCollection' => _decodeDiscoveryCategoryCollection(item, id),
+    'formDialog' => _decodeDiscoveryFormDialog(item, id, context),
     'searchInput' => _decodeDiscoverySearchInput(item, id, context),
     'text' => PluginDiscoveryTextComponent(
       id: id,

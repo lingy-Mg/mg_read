@@ -132,7 +132,7 @@ export function pluginManagerErrorDetail(error: unknown): string | undefined {
 }
 
 export interface InstalledPluginSnapshot extends JsonObject {
-  readonly account?: {readonly loginUrl: string};
+  readonly account?: {readonly loginUrl: string} | {readonly mode: "form"};
   readonly navigation?: NonNullable<PluginPackageDescriptor["navigation"]>;
   readonly activeVersion: string | null;
   readonly contentKinds: readonly string[];
@@ -246,6 +246,8 @@ export interface DevelopmentPlugin {
 }
 
 export interface PluginInvocationScope {
+  readonly dialogOwner?: string;
+  readonly privateAction?: boolean;
   readonly account?: { readonly owner: string; readonly session: import("@mgread/source-api").PluginAccountSession };
   readonly deadlineUnixMs: string;
   readonly signal: AbortSignal;

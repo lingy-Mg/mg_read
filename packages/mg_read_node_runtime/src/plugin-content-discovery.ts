@@ -3,6 +3,7 @@
  * The traversal owns depth, component-count and unique-id enforcement.
  */
 
+import { validateDialogReply, validateFormDialog } from "./plugin-content-dialog.js";
 import {
   MAX_CATEGORIES,
   MAX_CURSOR_CHARACTERS,
@@ -84,6 +85,7 @@ export function validateDiscoverResult(
   const kind = readRequiredString(raw, "kind", MAX_LABEL_CHARACTERS);
   const result = kind === "document"
     ? Object.freeze({
+        ...(Object.hasOwn(raw, "dialogReply") ? { dialogReply: validateDialogReply(raw.dialogReply) } : {}),
         document: validateDiscoveryDocument(readOwn(raw, "document")),
         kind: "document" as const,
         pluginId,
@@ -235,6 +237,8 @@ function validateDiscoveryComponent(
         type,
       });
     }
+    case "formDialog":
+      return validateFormDialog(raw, id);
     case "searchInput":
       return Object.freeze({
         id, type,

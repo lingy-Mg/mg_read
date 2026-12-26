@@ -166,6 +166,8 @@ export interface PluginPublicError {
  * configured source HTTP proxy. It never accepts a source-supplied proxy URL.
  */
 export interface PluginHttpRequestInit extends RequestInit {
+  /** Suppress HTTP debug output for session-bound requests, including response previews. */
+  readonly sensitive?: boolean;
   readonly proxyMode?: "direct";
 }
 
@@ -222,6 +224,12 @@ export interface PluginWebsiteAccount {
   readonly loginUrl: string;
   readonly reads: readonly { readonly id: string; readonly method: "GET"; readonly url: string }[];
 }
+/** The source owns its session. getState supplies the form action for the current status.
+ * No host website read permission or login URL is granted in this mode. */
+export interface PluginFormAccount {
+  readonly version: 1;
+  readonly mode: "form";
+}
 export type PluginBottomItem = {
   readonly id: string;
   readonly label: string;
@@ -236,7 +244,7 @@ export interface PluginAccountSession {
 export interface PluginAccountModule {
   getState(): Promise<{
     readonly status: "signedIn" | "signedOut" | "unknown";
-    /** A profileCard and optional categoryCollection, validated by Runtime. */
+    /** A profileCard, optional categoryCollection and, for form accounts, one formDialog. */
     readonly components: readonly PluginJsonObject[];
   }>;
   getPage(request: {
@@ -247,7 +255,45 @@ export interface PluginAccountModule {
   }): Promise<PluginJsonObject>;
 }
 
+/** A discovery button. Values are transient and never used as discovery targets. */
+export type PluginDiscoveryFormDialogComponent = {
+  readonly type: "formDialog";
+  readonly id: string;
+  readonly label: string;
+  readonly title: string;
+  readonly description: string | null;
+  /** Zero fields displays a confirmation. A request button sends only the first field. */
+  readonly fields: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly kind: "phone" | "code" | "text" | "password";
+    readonly maxLength: number;
+  }[];
+  readonly requestLabel: string | null;
+  readonly submitLabel: string;
+};
+
+export type PluginDialogSubmission = {
+  readonly id: string;
+  readonly action: "request" | "submit" | "cancel";
+  readonly values: Readonly<Record<string, string>>;
+};
+
+/** Return alongside an empty discovery document in response to a submission. */
+export type PluginDialogReply = {
+  readonly state: "stay" | "done" | "error";
+  readonly message: string;
+  readonly retryAfterSeconds: number;
+};
+
+export interface PluginDialogApi {
+  /** Only during a user form action. Page calls window.mgreadDialog.complete(object),
+   * cancel() or fail(). Cancellation returns null. No browser session is exported. */
+  openWebView(options: { readonly html: string; readonly title: string; readonly timeoutMs?: number }): Promise<PluginJsonObject | null>;
+}
+
 export interface MgReadPluginContext {
+  readonly dialog?: PluginDialogApi;
   readonly account?: { readonly session: PluginAccountSession };
   readonly app: {
     readonly nodeVersion: string;
