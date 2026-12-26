@@ -1,4 +1,4 @@
-/// 搜索目标页面。
+/// 发现下的搜索页面。
 ///
 /// 职责：
 /// - 协调搜索输入、历史、数据源选择与结果展示。
@@ -8,7 +8,7 @@
 /// - 首次进入不主动搜索；封面加载不得延迟搜索结果主体。
 /// - 控制器负责异步状态，页面不直接读取 Runtime 或持久化。
 /// - TV 仅挂载当前可见搜索编辑器供手机输入；切页或销毁后旧输入令牌失效。
-/// - 顶级内容与发现、我的共用主入口最大宽度，超宽窗口中保持操作区集中。
+/// - 搜索使用二级页返回栏。临时预览由外层统一负责返回。
 ///
 library;
 
@@ -41,22 +41,17 @@ import 'package:mg_read/features/discovery/presentation/source_content_detail_sh
 import 'package:mg_read/features/discovery/presentation/source_picker_sheet.dart';
 import 'package:mg_read/features/discovery/presentation/widgets/search_page_sections.dart';
 import 'package:mg_read/features/plugins/application/plugin_runtime_connection.dart';
-import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
-import 'package:mg_read/shared/presentation/widgets/app_bottom_navigation.dart';
-import 'package:mg_read/shared/presentation/widgets/app_page_backdrop.dart';
-import 'package:mg_read/shared/presentation/widgets/app_page_title.dart';
+import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_text_input_navigation.dart';
-import 'package:mg_read/shared/presentation/widgets/tv_focus_region.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 import 'widgets/tv_discovery_workspace.dart';
 
 part 'search_page_tv.dart';
 
-/// Search destination. Runtime data remains outside this presentation shell.
+/// Discovery search page. Runtime data remains outside this presentation shell.
 class SearchPage extends ConsumerStatefulWidget {
   const SearchPage({
-    required this.onDestinationRequested,
     this.initialSourceId,
     this.preferVideoSources = false,
     this.onSourceManagementRequested,
@@ -67,7 +62,6 @@ class SearchPage extends ConsumerStatefulWidget {
     super.key,
   });
 
-  final ValueChanged<AppNavigationDestination> onDestinationRequested;
   final String? initialSourceId;
 
   /// TV entry prefers a video-capable source once; manual selection stays free.
@@ -207,85 +201,58 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       },
       onLoadMore: () => unawaited(controller.loadMore()),
     );
-    if (TvModeScope.isEnabled(context)) return _buildTvSearch(state, controller, results);
+    final tv = TvModeScope.isEnabled(context);
+    final searchBar = _SearchTopBar(
+      queryController: _queryController,
+      queryFocusNode: _queryFocusNode,
+      submitFocusNode: _submitFocusNode,
+      isSearching: state.status == SearchPageStatus.searching,
+      onSearch: () => _search(controller),
+      onCancel: controller.cancelSearch,
+      onClear: _clearQuery,
+    );
 
-    return TvFocusRegion(
-      child: MotionScaffold(
-        appBar: TvModeScope.isEnabled(context) && !SourcePreviewScope.active(context)
-            ? AppBottomNavigation(selected: AppNavigationDestination.search, onSelected: widget.onDestinationRequested)
-            : null,
-        extendBody: !TvModeScope.isEnabled(context),
-        body: AppPageBackdrop(
-          style: AppPageBackdropStyle.search,
-          child: SafeArea(
-            bottom: false,
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: AppSpacing.contentMaxWidth),
-                child: ListView(
-                  key: const Key('search-page-scroll'),
-                  controller: _scrollController,
-                  padding: EdgeInsets.fromLTRB(
-                    AppSpacing.searchPageHorizontalPadding,
-                    AppSpacing.pageHeaderTopPaddingFor(context),
-                    AppSpacing.searchPageHorizontalPadding,
-                    AppSpacing.bottomNavigationContentBottomPadding + MediaQuery.viewPaddingOf(context).bottom,
-                  ),
-                  children: <Widget>[
-                    SizedBox(
-                      height: TvModeScope.isEnabled(context) ? null : AppSpacing.pageHeaderHeight,
-                      child: _SearchPageHeader(onSourceManagementRequested: widget.onSourceManagementRequested),
-                    ),
-                    const SizedBox(height: AppSpacing.compact),
-                    _SearchTopBar(
-                      queryController: _queryController,
-                      queryFocusNode: _queryFocusNode,
-                      submitFocusNode: _submitFocusNode,
-                      isSearching: state.status == SearchPageStatus.searching,
-                      onSearch: () => _search(controller),
-                      onCancel: controller.cancelSearch,
-                      onClear: _clearQuery,
-                    ),
-                    const SizedBox(height: AppSpacing.compact),
-                    AnimatedBuilder(
-                      animation: ref.read(companionTextInputProvider),
-                      builder: (context, _) => ref.read(companionTextInputProvider).active
-                          ? Padding(
-                              padding: EdgeInsets.all(8),
-                              child: Semantics(liveRegion: true, child: Text('手机正在输入，提交后搜索；在 TV 修改文字会结束手机输入。')),
-                            )
-                          : const SizedBox.shrink(),
-                    ),
-                    SearchSuggestionSections(
-                      history: List<String>.unmodifiable(_history),
-                      onHistorySelected: (String value) => _selectSuggestion(value, controller),
-                      onHistoryCleared: _clearHistory,
-                      onHotSearchSelected: (String value) => _selectSuggestion(value, controller),
-                      hotSearches: state.hotSearches,
-                      isSearchStarted: state.query.isNotEmpty,
-                      onHotSearchRefreshed: () => unawaited(controller.refreshSuggestions()),
-                    ),
-                    const SizedBox(height: AppSpacing.regular),
-                    results,
-                  ],
-                ),
+    return MotionScaffold(
+      body: SafeArea(
+        child: AppSecondaryPageContent(
+          child: Column(
+            children: [
+              Padding(
+                padding: EdgeInsets.symmetric(horizontal: tv ? 28 : 0),
+                child: _SearchPageHeader(onSourceManagementRequested: widget.onSourceManagementRequested),
               ),
-            ),
+              Expanded(
+                child: tv
+                    ? _buildTvSearch(state, controller, searchBar, results)
+                    : ListView(
+                        key: const Key('search-page-scroll'),
+                        controller: _scrollController,
+                        padding: const EdgeInsets.fromLTRB(
+                          AppSpacing.searchPageHorizontalPadding,
+                          AppSpacing.compact,
+                          AppSpacing.searchPageHorizontalPadding,
+                          AppSpacing.section,
+                        ),
+                        children: [
+                          searchBar,
+                          const SizedBox(height: AppSpacing.compact),
+                          SearchSuggestionSections(
+                            history: List<String>.unmodifiable(_history),
+                            onHistorySelected: (value) => _selectSuggestion(value, controller),
+                            onHistoryCleared: _clearHistory,
+                            onHotSearchSelected: (value) => _selectSuggestion(value, controller),
+                            hotSearches: state.hotSearches,
+                            isSearchStarted: state.query.isNotEmpty,
+                            onHotSearchRefreshed: () => unawaited(controller.refreshSuggestions()),
+                          ),
+                          const SizedBox(height: AppSpacing.regular),
+                          results,
+                        ],
+                      ),
+              ),
+            ],
           ),
         ),
-        bottomNavigationBar: TvModeScope.isEnabled(context) || SourcePreviewScope.active(context)
-            ? null
-            : SafeArea(
-                top: false,
-                child: AppBottomNavigation(
-                  selected: AppNavigationDestination.search,
-                  onSelected: (AppNavigationDestination destination) {
-                    if (destination != AppNavigationDestination.search) {
-                      widget.onDestinationRequested(destination);
-                    }
-                  },
-                ),
-              ),
       ),
     );
   }
@@ -554,30 +521,27 @@ class _SearchPageHeader extends ConsumerWidget {
       key: const Key('search-source-selector-widget'),
       selectorKey: const Key('search-source-selector'),
       sourceName: selectedSource?.displayName ?? '全部数据源',
-      onPressed: state.sources.isEmpty ? () {} : () => _showPicker(context, ref, state, controller),
+      onPressed: state.sources.isEmpty && onSourceManagementRequested != null
+          ? onSourceManagementRequested!
+          : () => _showPicker(context, ref, state, controller),
       label: '选择搜索数据源',
     );
-    if (TvModeScope.isEnabled(context)) {
-      return Wrap(
-        spacing: AppSpacing.regular,
-        runSpacing: AppSpacing.compact,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          const AppPageTitle(title: '搜索'),
-          selector,
-        ],
-      );
-    }
-    return Stack(
-      alignment: Alignment.center,
-      children: <Widget>[
-        const Positioned(
-          left: AppSpacing.discoveryHeaderInset,
-          top: 0,
-          bottom: 0,
-          child: Center(child: AppPageTitle(title: '搜索')),
-        ),
-        Align(alignment: Alignment.center, child: selector),
+    if (SourcePreviewScope.active(context)) return Center(child: selector);
+    return AppSecondaryPageTopBar(
+      title: '搜索',
+      backButtonKey: const Key('search-back'),
+      onBack: () => Navigator.of(context).maybePop(),
+      actions: [
+        if (TvModeScope.isEnabled(context))
+          selector
+        else
+          Padding(
+            padding: const EdgeInsets.only(right: AppSpacing.regular),
+            child: SizedBox(
+              height: AppSpacing.minimumTouchTarget,
+              child: Center(child: selector),
+            ),
+          ),
       ],
     );
   }

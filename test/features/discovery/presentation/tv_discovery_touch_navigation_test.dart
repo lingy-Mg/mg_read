@@ -61,7 +61,7 @@ void main() {
     });
   }
 
-  testWidgets('swipes reach Discovery, Settings and Search in displayed order and stop at the edge', (tester) async {
+  testWidgets('swipes stop at Settings and cannot open or leave Discovery search', (tester) async {
     final gateway = TvDiscoveryTestGateway()..autoComplete = true;
     await _mount(tester, gateway);
     final container = ProviderScope.containerOf(tester.element(find.byType(TvLibraryShell)));
@@ -75,11 +75,14 @@ void main() {
     await _swipe(tester);
     expect(router.routeInformationProvider.value.uri.path, '/profile');
     await _swipe(tester);
-    expect(router.routeInformationProvider.value.uri.path, '/search');
-    await _swipe(tester);
-    expect(router.routeInformationProvider.value.uri.path, '/search');
-    await _swipe(tester, left: false);
     expect(router.routeInformationProvider.value.uri.path, '/profile');
+    await _swipe(tester, left: false);
+    expect(router.routeInformationProvider.value.uri.path, '/discover');
+    await tester.tap(find.byKey(const Key('discovery-search-action')));
+    await tester.pumpAndSettle();
+    await _swipe(tester);
+    expect(find.byKey(const Key('source-search-query')), findsOneWidget);
+    expect(find.byKey(const Key('tv-outer-navigation')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

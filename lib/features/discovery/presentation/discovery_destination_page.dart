@@ -38,6 +38,7 @@ import 'package:mg_read/features/discovery/application/source_content_gateway.da
 import 'package:mg_read/features/discovery/presentation/runtime_discovery_page.dart';
 import 'package:mg_read/features/discovery/presentation/source_content_detail_sheet.dart';
 import 'package:mg_read/features/discovery/presentation/source_picker_sheet.dart';
+import 'package:mg_read/features/discovery/presentation/widgets/discovery_top_action.dart';
 import 'package:mg_read/features/plugins/application/plugin_runtime_connection.dart';
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
 import 'package:mg_read/shared/presentation/widgets/app_bottom_navigation.dart';
@@ -81,6 +82,7 @@ class DiscoveryDestinationPage extends ConsumerWidget {
     });
 
     final selectedSource = _selectedSource(state);
+    final openSearch = onSearchRequested == null ? null : () => onSearchRequested!(null);
     final outerNavigation = TvSourceNavigationScope.maybeOf(context);
     if (TvModeScope.isEnabled(context) &&
         !SourcePreviewScope.active(context) &&
@@ -92,6 +94,7 @@ class DiscoveryDestinationPage extends ConsumerWidget {
         onSelected: (id) => unawaited(controller.selectSource(id)),
         onDestinationRequested: onDestinationRequested,
         onRefresh: () => unawaited(controller.retry()),
+        onSearch: openSearch,
         onManage: onSourceManagementRequested,
       );
     }
@@ -156,16 +159,26 @@ class DiscoveryDestinationPage extends ConsumerWidget {
       DiscoveryPageStatus.loaded => throw StateError('Handled above.'),
     };
 
+    final tvNavigation = TvModeScope.isEnabled(context) && !SourcePreviewScope.active(context);
     return _TvDiscoveryLifecycle(
       child: TvFocusRegion(
         child: MotionScaffold(
           extendBody: !TvModeScope.isEnabled(context),
-          appBar: TvModeScope.isEnabled(context) && !SourcePreviewScope.active(context)
+          appBar: tvNavigation
               ? AppBottomNavigation(selected: AppNavigationDestination.discover, onSelected: onDestinationRequested)
               : MotionAppBarSurface(
                   child: AppBar(
                     toolbarHeight: AppSpacing.pageHeaderHeight,
                     title: const AppPageTitle(title: '发现'),
+                    actions: [
+                      if (openSearch != null)
+                        DiscoveryTopAction(
+                          key: const Key('discovery-search-action'),
+                          tooltip: '搜索',
+                          icon: Icons.search_rounded,
+                          onPressed: openSearch,
+                        ),
+                    ],
                   ),
                 ),
           body: SafeArea(
@@ -174,7 +187,16 @@ class DiscoveryDestinationPage extends ConsumerWidget {
                 constraints: const BoxConstraints(maxWidth: 560),
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(AppSpacing.section),
-                  child: AppContentTransition(child: content),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (tvNavigation && openSearch != null) ...[
+                        TvDiscoverySearchAction(onPressed: openSearch),
+                        const SizedBox(height: AppSpacing.section),
+                      ],
+                      AppContentTransition(child: content),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -303,7 +325,8 @@ class _DiscoveryRuntimeLayer extends ConsumerWidget {
       paginationIdentity: (state.selectedSourceId, state.target, visualDepth),
       sourceName: selectedSource.displayName,
       onDestinationRequested: onDestinationRequested,
-      onSearchRequested: onSearchRequested == null ? null : () => onSearchRequested!(state.selectedSourceId),
+      // The landing page searches all sources. A category starts in its own source.
+      onSearchRequested: onSearchRequested == null ? null : () => onSearchRequested!(canNavigateBack ? state.selectedSourceId : null),
       onSourcePressed: () => unawaited(_selectDiscoverySource(context, ref, state, controller, onSourceManagementRequested)),
       onTabSelected: (target) =>
           unawaited(controller.tvNavigation == null ? controller.selectTab(target) : controller.selectTvFilter(target)),

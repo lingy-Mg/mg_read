@@ -1,4 +1,4 @@
-/// TV destination actions activate on focus except Search, which requires OK.
+/// TV destination actions activate on focus.
 /// A root-owned handoff restores the destination control across route changes,
 /// so continued left/right movement never falls into newly mounted content.
 library;
@@ -120,7 +120,7 @@ class _TvDestinationActionState extends State<TvDestinationAction> {
     focusNode: _node,
     autofocus: widget.autofocus,
     selected: widget.selected,
-    activateOnFocus: widget.destination != AppNavigationDestination.search,
+    activateOnFocus: true,
     onConfirmed: widget.selected ? widget.onReselected : null,
     onPressed: () {
       if (widget.selected) return;

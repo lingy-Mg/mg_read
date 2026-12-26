@@ -103,9 +103,9 @@ void _registerLibraryHomeShellActions() {
     await tester.tap(find.byKey(const Key('continue-reading-cta')));
     expect(continueReadingCount, 1);
 
-    await tester.tap(find.text('搜索'));
+    await tester.tap(find.byKey(const Key('app-nav-discover')));
     await settleWidgetImages(tester);
-    expect(selectedDestination, AppNavigationDestination.search);
+    expect(selectedDestination, AppNavigationDestination.discover);
   });
 
   testWidgets('keeps the theme toggle and opens local import from the bottom menu', (WidgetTester tester) async {

@@ -70,7 +70,7 @@ class _AppTvBackNavigationState extends State<AppTvBackNavigation> with WidgetsB
       _clearExit();
       return true;
     }
-    if (!const {'/', '/discover', '/profile', '/search'}.contains(widget.router.routerDelegate.currentConfiguration.uri.path)) {
+    if (!const {'/', '/discover', '/profile'}.contains(widget.router.routerDelegate.currentConfiguration.uri.path)) {
       _clearExit();
       widget.router.go(const LibraryRoute().location);
       return true;

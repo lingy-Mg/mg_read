@@ -39,7 +39,6 @@ class AppDestinationPlaceholderPage extends StatelessWidget {
   String _labelFor(AppNavigationDestination value) {
     return switch (value) {
       AppNavigationDestination.home => '首页',
-      AppNavigationDestination.search => '搜索',
       AppNavigationDestination.discover => '发现',
       AppNavigationDestination.profile => '我的',
     };

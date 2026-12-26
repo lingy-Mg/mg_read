@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mg_read/app/app_router.dart';
 import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/app/app_top_level_transition.dart';
 import 'package:mg_read/features/discovery/presentation/discovery_destination_page.dart';
@@ -14,6 +15,7 @@ import 'package:mg_read/features/library/presentation/private_library_page.dart'
 import 'package:mg_read/features/import_export/presentation/import_export_page.dart';
 import 'package:mg_read/features/media/application/source_video_cache.dart';
 import 'package:mg_read/features/media/presentation/source_video_downloads_page.dart';
+import 'package:mg_read/features/plugins/presentation/plugin_runtime_status_page.dart';
 import 'package:mg_read/features/profile/presentation/profile_page.dart';
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
 
@@ -88,19 +90,24 @@ void main() {
     expect(find.byType(LibraryPage), findsOneWidget);
     _expectSelectedDestination(tester, AppNavigationDestination.home);
 
-    await tester.tap(find.byKey(const Key('app-nav-search')));
+    expect(find.byKey(const Key('app-nav-search')), findsNothing);
+    await tester.tap(find.byKey(const Key('app-nav-discover')));
     await tester.pump();
     expect(find.byKey(const Key('top-level-destination-transition')), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 90));
     expect(find.byKey(const Key('app-bottom-navigation-moving-indicator')), findsNothing);
     await tester.pumpAndSettle();
+    expect(find.byType(DiscoveryDestinationPage), findsOneWidget);
+    _expectSelectedDestination(tester, AppNavigationDestination.discover);
+
+    await tester.tap(find.byKey(const Key('discovery-search-action')));
+    await tester.pumpAndSettle();
     expect(find.byType(SearchPage), findsOneWidget);
     expect(find.byKey(const Key('source-search-query')), findsOneWidget);
-    _expectSelectedDestination(tester, AppNavigationDestination.search);
-
-    await tester.tap(find.byKey(const Key('app-nav-discover')));
+    expect(find.byKey(const Key('app-bottom-navigation')), findsNothing);
+    expect(find.byKey(const Key('top-level-destination-transition')), findsNothing);
+    await tester.tap(find.byKey(const Key('search-back')));
     await tester.pumpAndSettle();
-    expect(find.byType(DiscoveryDestinationPage), findsOneWidget);
     expect(find.byKey(const Key('discovery-no-sources')), findsOneWidget);
     _expectSelectedDestination(tester, AppNavigationDestination.discover);
 
@@ -114,6 +121,41 @@ void main() {
     expect(find.byType(LibraryPage), findsOneWidget);
     _expectSelectedDestination(tester, AppNavigationDestination.home);
     semantics.dispose();
+  });
+
+  testWidgets('legacy search links preserve the source and build Discovery underneath', (tester) async {
+    final settings = await createTestAppSettings();
+    addTearDown(settings.close);
+    await tester.pumpWidget(testMgReadApp(settings));
+    await tester.pumpAndSettle();
+    final router = ProviderScope.containerOf(tester.element(find.byType(LibraryPage))).read(appRouterProvider);
+    router.go('/search?source-id=example');
+    await tester.pumpAndSettle();
+    expect(router.routerDelegate.currentConfiguration.uri.path, '/discover/search');
+    expect(tester.widget<SearchPage>(find.byType(SearchPage)).initialSourceId, 'example');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(DiscoveryDestinationPage), findsOneWidget);
+    _expectSelectedDestination(tester, AppNavigationDestination.discover);
+  });
+
+  testWidgets('search without sources opens management and keeps the draft when returning', (tester) async {
+    final settings = await createTestAppSettings();
+    addTearDown(settings.close);
+    await tester.pumpWidget(testMgReadApp(settings));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('app-nav-discover')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('discovery-search-action')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('source-search-query')), '山海');
+    await tester.tap(find.byKey(const Key('search-source-selector')));
+    await tester.pumpAndSettle();
+    expect(find.byType(PluginRuntimeStatusPage), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('山海'), findsOneWidget);
+    expect(find.byKey(const Key('search-back')), findsOneWidget);
   });
 
   testWidgets('long pressing home reveals and opens private library mode', (WidgetTester tester) async {

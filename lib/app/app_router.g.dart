@@ -10,7 +10,6 @@ List<RouteBase> get $appRoutes => [
   $libraryRoute,
   $privateLibraryRoute,
   $readingHistoryRoute,
-  $searchRoute,
   $discoveryRoute,
   $profileRoute,
   $readerRoute,
@@ -83,30 +82,12 @@ mixin $ReadingHistoryRoute on GoRouteData {
   void replace(BuildContext context) => context.replace(location);
 }
 
-RouteBase get $searchRoute => GoRouteData.$route(path: '/search', hasOverriddenOnExit: false, factory: $SearchRoute._fromState);
-
-mixin $SearchRoute on GoRouteData {
-  static SearchRoute _fromState(GoRouterState state) => SearchRoute(sourceId: state.uri.queryParameters['source-id']);
-
-  SearchRoute get _self => this as SearchRoute;
-
-  @override
-  String get location => GoRouteData.$location('/search', queryParams: {if (_self.sourceId != null) 'source-id': _self.sourceId});
-
-  @override
-  void go(BuildContext context) => context.go(location);
-
-  @override
-  Future<T?> push<T>(BuildContext context) => context.push<T>(location);
-
-  @override
-  void pushReplacement(BuildContext context) => context.pushReplacement(location);
-
-  @override
-  void replace(BuildContext context) => context.replace(location);
-}
-
-RouteBase get $discoveryRoute => GoRouteData.$route(path: '/discover', hasOverriddenOnExit: false, factory: $DiscoveryRoute._fromState);
+RouteBase get $discoveryRoute => GoRouteData.$route(
+  path: '/discover',
+  hasOverriddenOnExit: false,
+  factory: $DiscoveryRoute._fromState,
+  routes: [GoRouteData.$route(path: 'search', hasOverriddenOnExit: false, factory: $SearchRoute._fromState)],
+);
 
 mixin $DiscoveryRoute on GoRouteData {
   static DiscoveryRoute _fromState(GoRouterState state) => const DiscoveryRoute();
@@ -125,6 +106,52 @@ mixin $DiscoveryRoute on GoRouteData {
 
   @override
   void replace(BuildContext context) => context.replace(location);
+}
+
+mixin $SearchRoute on GoRouteData {
+  static SearchRoute _fromState(GoRouterState state) => SearchRoute(
+    sourceId: state.uri.queryParameters['source-id'],
+    preferVideoSources: _$convertMapValue('prefer-video-sources', state.uri.queryParameters, _$boolConverter) ?? false,
+  );
+
+  SearchRoute get _self => this as SearchRoute;
+
+  @override
+  String get location => GoRouteData.$location(
+    '/discover/search',
+    queryParams: {
+      if (_self.sourceId != null) 'source-id': _self.sourceId,
+      if (_self.preferVideoSources != false) 'prefer-video-sources': _self.preferVideoSources.toString(),
+    },
+  );
+
+  @override
+  void go(BuildContext context) => context.go(location);
+
+  @override
+  Future<T?> push<T>(BuildContext context) => context.push<T>(location);
+
+  @override
+  void pushReplacement(BuildContext context) => context.pushReplacement(location);
+
+  @override
+  void replace(BuildContext context) => context.replace(location);
+}
+
+T? _$convertMapValue<T>(String key, Map<String, String> map, T? Function(String) converter) {
+  final value = map[key];
+  return value == null ? null : converter(value);
+}
+
+bool _$boolConverter(String value) {
+  switch (value) {
+    case 'true':
+      return true;
+    case 'false':
+      return false;
+    default:
+      throw UnsupportedError('Cannot convert "$value" into a bool.');
+  }
 }
 
 RouteBase get $profileRoute => GoRouteData.$route(

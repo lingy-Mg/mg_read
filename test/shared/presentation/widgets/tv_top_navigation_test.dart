@@ -24,7 +24,7 @@ void main() {
     await tester.pumpWidget(
       host(
         Scaffold(
-          appBar: AppBottomNavigation(selected: AppNavigationDestination.search, onSelected: (_) {}),
+          appBar: AppBottomNavigation(selected: AppNavigationDestination.profile, onSelected: (_) {}),
           body: const SizedBox.expand(key: Key('body')),
         ),
       ),
@@ -32,9 +32,10 @@ void main() {
     await tester.pumpAndSettle();
 
     final home = tester.getRect(find.byKey(const Key('app-nav-home')));
-    final search = tester.getRect(find.byKey(const Key('app-nav-search')));
+    final profile = tester.getRect(find.byKey(const Key('app-nav-profile')));
     expect(home.top, greaterThanOrEqualTo(systemPadding.top));
-    expect(search.top, greaterThanOrEqualTo(systemPadding.top));
+    expect(profile.top, greaterThanOrEqualTo(systemPadding.top));
+    expect(find.byKey(const Key('app-nav-search')), findsNothing);
     expect(home.left, greaterThanOrEqualTo(systemPadding.left));
     expect(tester.getRect(find.byKey(const Key('body'))).top, systemPadding.top + AppSpacing.bottomNavigationHeight);
     expect(tester.takeException(), isNull);

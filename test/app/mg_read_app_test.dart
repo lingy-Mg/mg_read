@@ -260,12 +260,14 @@ void main() {
 
     _expectBrightnessForCurrentPage(tester, Brightness.dark);
 
-    await tester.tap(find.byKey(const Key('app-nav-search')));
+    await tester.tap(find.byKey(const Key('app-nav-discover')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('discovery-search-action')));
     await tester.pumpAndSettle();
     expect(find.byType(SearchPage), findsOneWidget);
     _expectBrightnessForCurrentPage(tester, Brightness.dark);
 
-    await tester.tap(find.byKey(const Key('app-nav-discover')));
+    await tester.tap(find.byKey(const Key('search-back')));
     await tester.pumpAndSettle();
     expect(find.byType(DiscoveryDestinationPage), findsOneWidget);
     _expectBrightnessForCurrentPage(tester, Brightness.dark);

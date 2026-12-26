@@ -33,7 +33,7 @@ void main() {
     await (FontLoader('MaterialIcons')..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
   });
   for (final route in [
-    '/search',
+    '/discover/search',
     '/discover',
     '/profile',
     '/profile/settings/theme-appearance',
@@ -64,10 +64,11 @@ void main() {
       if (route.startsWith('/profile/')) {
         expect(FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<TvProfilePage>(), isNull);
       }
-      if (route == '/search') {
+      if (route == '/discover/search') {
+        expect(find.byType(AppBottomNavigation), findsNothing);
         expect(
           tester.getRect(find.byKey(const Key('search-page-scroll'))).top,
-          greaterThanOrEqualTo(tester.getRect(find.byType(AppBottomNavigation)).bottom),
+          greaterThanOrEqualTo(tester.getRect(find.byKey(const Key('search-back'))).bottom),
         );
         await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/tv_search_short_large_text.png'));
       }
@@ -117,7 +118,7 @@ void main() {
     await settings.set(AppSettingKeys.sourceAutoUpdateCheckEnabled, false);
     await tester.pumpWidget(testMgReadApp(settings));
     await tester.pumpAndSettle();
-    ProviderScope.containerOf(tester.element(find.byType(TvLibraryShell))).read(appRouterProvider).go('/search');
+    ProviderScope.containerOf(tester.element(find.byType(TvLibraryShell))).read(appRouterProvider).go('/discover/search');
     await tester.pumpAndSettle();
     final query = tester.widget<TextField>(find.byKey(const Key('source-search-query')));
     query.focusNode!.requestFocus();
@@ -134,7 +135,7 @@ void main() {
     await settings.set(AppSettingKeys.sourceAutoUpdateCheckEnabled, false);
     await tester.pumpWidget(testMgReadApp(settings));
     await tester.pumpAndSettle();
-    ProviderScope.containerOf(tester.element(find.byType(TvLibraryShell))).read(appRouterProvider).go('/search');
+    ProviderScope.containerOf(tester.element(find.byType(TvLibraryShell))).read(appRouterProvider).go('/discover/search');
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('tv-search-keyboard')));
     await tester.pumpAndSettle();

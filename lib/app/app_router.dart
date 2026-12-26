@@ -40,6 +40,7 @@ import 'package:mg_read/features/discovery/presentation/search_page.dart';
 import 'package:mg_read/features/app_update/application/github_apk_update.dart';
 import 'package:mg_read/features/app_update/presentation/github_apk_update_prompt.dart';
 import 'package:mg_read/features/library/presentation/library_page.dart';
+import 'package:mg_read/features/library/presentation/library_home_view_data.dart';
 import 'package:mg_read/features/library/presentation/private_library_page.dart';
 import 'package:mg_read/features/library/presentation/reading_history_page.dart';
 import 'package:mg_read/features/import_export/presentation/import_export_page.dart';
@@ -91,7 +92,14 @@ final appRouterProvider = Provider<GoRouter>((Ref ref) {
   final GoRouter router = GoRouter(
     navigatorKey: appRootNavigatorKey,
     observers: [ref.read(appNavigationActivityProvider)],
-    routes: $appRoutes,
+    routes: [
+      ...$appRoutes,
+      // Old links should also build Discovery underneath Search.
+      GoRoute(
+        path: '/search',
+        redirect: (_, state) => state.uri.replace(path: const SearchRoute().location).toString(),
+      ),
+    ],
     errorBuilder: (BuildContext context, GoRouterState state) {
       return const _UnknownRoutePage();
     },
@@ -128,7 +136,7 @@ String _stableRouteName(Uri uri) {
   final segments = uri.pathSegments;
   if (segments.isEmpty) return 'library';
   return switch (segments.first) {
-    'search' => 'search',
+    'discover' when segments.length > 1 && segments[1] == 'search' => 'search',
     'discover' => 'discovery',
     'reader' => 'reader',
     'private-library' => 'library.private',
@@ -153,9 +161,6 @@ void _goToDestination(BuildContext context, AppNavigationDestination destination
     case AppNavigationDestination.home:
       const LibraryRoute().go(context);
       return;
-    case AppNavigationDestination.search:
-      const SearchRoute().go(context);
-      return;
     case AppNavigationDestination.discover:
       const DiscoveryRoute().go(context);
       return;
@@ -174,8 +179,7 @@ Page<void> _topLevelDestinationPage({required BuildContext context, required GoR
     transitionDuration: AppMotion.effectiveDuration(context, AppMotion.destinationTransition),
     reverseTransitionDuration: AppMotion.effectiveDuration(context, AppMotion.destinationReverseTransition),
     child: TvTabSwipeNavigation(
-      selected: switch (state.uri.path) {
-        '/search' => AppNavigationDestination.search,
+      selected: switch (state.matchedLocation) {
         '/discover' => AppNavigationDestination.discover,
         '/profile' => AppNavigationDestination.profile,
         _ => AppNavigationDestination.home,
@@ -201,6 +205,7 @@ class LibraryRoute extends GoRouteData with $LibraryRoute {
       context: context,
       state: state,
       child: LibraryPage(
+        callbacks: LibraryHomeCallbacks(onSearch: () => const SearchRoute(preferVideoSources: true).push<void>(context)),
         onDestinationRequested: (AppNavigationDestination destination) {
           _goToDestination(context, destination);
         },
@@ -255,28 +260,22 @@ class ReadingHistoryRoute extends GoRouteData with $ReadingHistoryRoute {
   }
 }
 
-/// Runtime-backed source search reached from the shared bottom navigation.
-@TypedGoRoute<SearchRoute>(path: '/search')
+/// Search belongs to Discovery. TV shortcuts can still prefer video on entry.
 class SearchRoute extends GoRouteData with $SearchRoute {
-  /// Creates the source search destination.
-  const SearchRoute({this.sourceId});
+  const SearchRoute({this.sourceId, this.preferVideoSources = false});
 
   final String? sourceId;
+  final bool preferVideoSources;
 
   @override
-  Page<void> buildPage(BuildContext context, GoRouterState state) {
-    return _topLevelDestinationPage(context: context, state: state, child: buildContent(context));
-  }
+  Widget build(BuildContext context, GoRouterState state) => buildContent(context);
 
   /// Shares reader/player wiring with the route-local source preview.
   Widget buildContent(BuildContext context) {
     final AppSourceLaunchCallbacks callbacks = _sourceLaunchCallbacks(context);
     return SearchPage(
       initialSourceId: sourceId,
-      preferVideoSources: TvModeScope.isEnabled(context),
-      onDestinationRequested: (AppNavigationDestination destination) {
-        _goToDestination(context, destination);
-      },
+      preferVideoSources: preferVideoSources && TvModeScope.isEnabled(context),
       onSourceManagementRequested: () {
         const PluginCenterRoute().push(context);
       },
@@ -289,7 +288,10 @@ class SearchRoute extends GoRouteData with $SearchRoute {
 }
 
 /// Runtime-backed discovery route reached from the shared bottom navigation.
-@TypedGoRoute<DiscoveryRoute>(path: '/discover')
+@TypedGoRoute<DiscoveryRoute>(
+  path: '/discover',
+  routes: <TypedRoute<RouteData>>[TypedGoRoute<SearchRoute>(path: 'search')],
+)
 class DiscoveryRoute extends GoRouteData with $DiscoveryRoute {
   /// Creates the mobile-first discovery destination.
   const DiscoveryRoute();
@@ -309,7 +311,7 @@ class DiscoveryRoute extends GoRouteData with $DiscoveryRoute {
       onSearchRequested:
           onSearchRequested ??
           (String? sourceId) {
-            SearchRoute(sourceId: sourceId).go(context);
+            SearchRoute(sourceId: sourceId).push<void>(context);
           },
       onSourceManagementRequested: () {
         const PluginCenterRoute().push(context);

@@ -202,7 +202,10 @@ void main() {
       dataRootResolver: () async => appDataRoot,
       appRunner: (app) async => tester.pumpWidget(app),
     );
-    final searchNavigation = find.byKey(const Key('app-nav-search'));
+    final discoveryNavigation = find.byKey(const Key('app-nav-discover'));
+    await _pumpUntil(tester, discoveryNavigation.hitTestable(), timeout: const Duration(minutes: 2));
+    await tester.tap(discoveryNavigation);
+    final searchNavigation = find.byKey(const Key('discovery-search-action'));
     await _pumpUntil(tester, searchNavigation.hitTestable(), timeout: const Duration(minutes: 2));
     await tester.tap(searchNavigation);
     await tester.pumpAndSettle(const Duration(milliseconds: 150));

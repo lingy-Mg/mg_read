@@ -235,11 +235,7 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
                                             textAlign: TextAlign.center,
                                           ),
                                           SizedBox(height: short ? 8 : 20),
-                                          _nav(
-                                            '搜索内容',
-                                            'empty-search',
-                                            () => widget.callbacks.onNavigationSelected?.call(AppNavigationDestination.search),
-                                          ),
+                                          if (widget.callbacks.onSearch != null) _nav('搜索内容', 'empty-search', widget.callbacks.onSearch!),
                                         ],
                                       ),
                                     ),

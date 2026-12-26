@@ -87,6 +87,7 @@ void main() {
         home: RuntimeDiscoveryPage(
           result: result,
           onDestinationRequested: (_) {},
+          onSearchRequested: () {},
           onSourcePressed: () {},
           onTabSelected: (_) {},
           onCategorySelected: (value) => selectedCategory = value,
@@ -122,6 +123,7 @@ void main() {
         home: RuntimeDiscoveryPage(
           result: _result,
           onDestinationRequested: (_) {},
+          onSearchRequested: () {},
           onSourcePressed: () {},
           onTabSelected: (_) {},
           onCategorySelected: (value) => selectedCategory = value,
@@ -180,6 +182,7 @@ void main() {
         home: RuntimeDiscoveryPage(
           result: _result,
           onDestinationRequested: (_) {},
+          onSearchRequested: () {},
           onSourcePressed: () {},
           onTabSelected: (_) {},
           onCategorySelected: (_) {},
@@ -241,6 +244,7 @@ void main() {
           home: RuntimeDiscoveryPage(
             result: _carouselResult,
             onDestinationRequested: (_) {},
+            onSearchRequested: () {},
             onSourcePressed: () {},
             onTabSelected: (_) {},
             onCategorySelected: (_) {},
@@ -394,6 +398,7 @@ void main() {
           home: RuntimeDiscoveryPage(
             result: result,
             onDestinationRequested: (_) {},
+            onSearchRequested: () {},
             onSourcePressed: () {},
             onTabSelected: (_) {},
             onCategorySelected: (_) {},
@@ -442,6 +447,7 @@ void main() {
           home: RuntimeDiscoveryPage(
             result: _mixedMediaResult,
             onDestinationRequested: (_) {},
+            onSearchRequested: () {},
             onSourcePressed: () {},
             onTabSelected: (_) {},
             onCategorySelected: (_) {},
@@ -629,6 +635,7 @@ Widget _hostResult(PluginDiscoveryDocumentResult result) => MaterialApp(
   home: RuntimeDiscoveryPage(
     result: result,
     onDestinationRequested: (_) {},
+    onSearchRequested: () {},
     onSourcePressed: () {},
     onTabSelected: (_) {},
     onCategorySelected: (_) {},

@@ -40,7 +40,7 @@ void main() {
     final selections = <AppNavigationDestination>[];
     await _mount(tester, selected: AppNavigationDestination.home, onSelected: selections.add);
     await tester.drag(find.byKey(_content), const Offset(180, 0));
-    await _mount(tester, selected: AppNavigationDestination.search, onSelected: selections.add);
+    await _mount(tester, selected: AppNavigationDestination.profile, onSelected: selections.add);
     await tester.drag(find.byKey(_content), const Offset(-180, 0));
     await tester.pumpAndSettle();
     expect(selections, isEmpty);

@@ -21,11 +21,12 @@ import 'package:mg_read/features/discovery/application/search_page_state.dart';
 import 'package:mg_read/features/discovery/application/search_page_controller.dart';
 import 'package:mg_read/features/plugins/application/plugin_runtime_connection.dart';
 
+import '../../../app/mg_read_app_test_support.dart';
+
 void main() {
   testWidgets('TV keyboard submit leaves focus on search action through async results', (tester) async {
     final gate = Completer<PluginSearchResult>();
     final gateway = _SearchGateway(searchCompletion: gate);
-    final destinations = <Object>[];
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -35,7 +36,7 @@ void main() {
         child: MaterialApp(
           theme: AppTheme.dark(),
           builder: (_, child) => TvModeScope(enabled: true, onChanged: (_) {}, child: child!),
-          home: SearchPage(onDestinationRequested: destinations.add),
+          home: const SearchPage(),
         ),
       ),
     );
@@ -50,7 +51,7 @@ void main() {
     final afterMove = FocusManager.instance.primaryFocus;
     gate.complete(_searchResult('source.test'));
     await tester.pumpAndSettle();
-    expect(destinations, isEmpty);
+    expect(find.byKey(const Key('search-back')), findsOneWidget);
     expect(FocusManager.instance.primaryFocus, same(afterMove));
   });
 
@@ -67,10 +68,7 @@ void main() {
           sourceContentGatewayProvider.overrideWithValue(gateway),
           searchHistoryStoreProvider.overrideWithValue(_MemorySearchHistoryStore(const [])),
         ],
-        child: MaterialApp(
-          theme: AppTheme.dark(),
-          home: SearchPage(preferVideoSources: true, onDestinationRequested: (_) {}),
-        ),
+        child: MaterialApp(theme: AppTheme.dark(), home: const SearchPage(preferVideoSources: true)),
       ),
     );
     await tester.pumpAndSettle();
@@ -189,10 +187,7 @@ void main() {
           sourceContentGatewayProvider.overrideWithValue(gateway),
           searchHistoryStoreProvider.overrideWithValue(_MemorySearchHistoryStore(const <String>['诡秘之主'])),
         ],
-        child: MaterialApp(
-          theme: AppTheme.light(),
-          home: SearchPage(onDestinationRequested: (_) {}),
-        ),
+        child: MaterialApp(theme: AppTheme.light(), home: const SearchPage()),
       ),
     );
     await tester.pumpAndSettle();
@@ -217,6 +212,61 @@ void main() {
     expect(find.byKey(const Key('search-result-sort')), findsOneWidget);
   });
 
+  testWidgets('Discovery searches all sources and category search can expand to all without losing the category', (tester) async {
+    final gateway = _SearchGateway(sources: [_source('first', '来源一'), _source('second', '来源二')]);
+    final settings = await createTestAppSettings();
+    addTearDown(settings.close);
+    final app = testMgReadApp(settings, sourceGateway: gateway) as ProviderScope;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ...app.overrides,
+          discoverySourceSelectionStoreProvider.overrideWithValue(_MemoryDiscoverySourceSelectionStore()..selectedSourceId = 'second'),
+          searchHistoryStoreProvider.overrideWithValue(_MemorySearchHistoryStore([])),
+        ],
+        child: app.child,
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> tap(String key) async {
+      await tester.tap(find.byKey(Key(key)));
+      await tester.pumpAndSettle();
+    }
+
+    await tap('app-nav-discover');
+    expect(find.text('来源二'), findsOneWidget);
+    await tap('discovery-search-action');
+    expect(find.text('全部数据源'), findsOneWidget);
+    expect(gateway.suggestionSources, unorderedEquals(['first', 'second']));
+    await tester.enterText(find.byKey(const Key('source-search-query')), '山海');
+    await tap('source-search-submit');
+    expect(gateway.pluginIds, unorderedEquals(['first', 'second']));
+    await tap('search-back');
+
+    gateway.suggestionSources.clear();
+    await tester.tap(find.text('分类入口'));
+    await tester.pumpAndSettle();
+    expect(find.text('分类内容'), findsOneWidget);
+    await tap('discovery-search-action');
+    expect(find.text('来源二'), findsOneWidget);
+    expect(gateway.suggestionSources, ['second']);
+    gateway.pluginIds.clear();
+    await tester.tap(find.text('山海'));
+    await tester.pumpAndSettle();
+    expect(gateway.pluginIds, ['second']);
+    await tap('search-source-selector');
+    await tap('discovery-source-picker-all');
+    expect(gateway.pluginIds.skip(1), unorderedEquals(['first', 'second']));
+    expect(gateway.suggestionSources.skip(1), unorderedEquals(['first', 'second']));
+    expect(gateway.queries.toSet(), {'山海'});
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('分类内容'), findsOneWidget);
+    await tap('runtime-discovery-back');
+    expect(find.text('来源二'), findsOneWidget);
+    expect(find.text('分类入口'), findsOneWidget);
+  });
+
   testWidgets('keeps the discovery source when opening search', (tester) async {
     final gateway = _SearchGateway(
       sources: <PluginSourceDescriptor>[_source('source.first', '第一个数据源'), _source('source.second', '第二个数据源')],
@@ -229,7 +279,7 @@ void main() {
         ],
         child: MaterialApp(
           theme: AppTheme.light(),
-          home: SearchPage(initialSourceId: 'source.second', onDestinationRequested: (_) {}),
+          home: const SearchPage(initialSourceId: 'source.second'),
         ),
       ),
     );
@@ -237,6 +287,8 @@ void main() {
 
     expect(gateway.pluginIds, isEmpty);
     expect(find.text('第二个数据源'), findsOneWidget);
+    expect(gateway.suggestionSources, ['source.second']);
+    expect(find.text('热门搜索'), findsOneWidget);
 
     await tester.tap(find.text('诡秘之主').first);
     await tester.pumpAndSettle();
@@ -260,7 +312,7 @@ void main() {
         ),
         child: MaterialApp(
           theme: AppTheme.light(),
-          home: SearchPage(initialSourceId: 'source.first', onDestinationRequested: (_) {}),
+          home: const SearchPage(initialSourceId: 'source.first'),
         ),
       ),
     );
@@ -284,10 +336,7 @@ void main() {
           sourceContentGatewayProvider.overrideWithValue(gateway),
           searchHistoryStoreProvider.overrideWithValue(_MemorySearchHistoryStore(const <String>['诡秘之主'])),
         ],
-        child: MaterialApp(
-          theme: AppTheme.light(),
-          home: SearchPage(onDestinationRequested: (_) {}),
-        ),
+        child: MaterialApp(theme: AppTheme.light(), home: const SearchPage()),
       ),
     );
     await tester.pumpAndSettle();
@@ -309,10 +358,7 @@ void main() {
           searchHistoryStoreProvider.overrideWithValue(_MemorySearchHistoryStore(const <String>[])),
           discoverySourceSelectionStoreProvider.overrideWithValue(_MemoryDiscoverySourceSelectionStore()),
         ],
-        child: MaterialApp(
-          theme: AppTheme.light(),
-          home: SearchPage(onDestinationRequested: (_) {}),
-        ),
+        child: MaterialApp(theme: AppTheme.light(), home: const SearchPage()),
       ),
     );
     await tester.pumpAndSettle();
@@ -340,10 +386,7 @@ void main() {
             ]),
           ),
         ],
-        child: MaterialApp(
-          theme: AppTheme.light(),
-          home: SearchPage(onDestinationRequested: (_) {}),
-        ),
+        child: MaterialApp(theme: AppTheme.light(), home: const SearchPage()),
       ),
     );
     await tester.pumpAndSettle();
@@ -366,10 +409,7 @@ void main() {
           sourceContentGatewayProvider.overrideWithValue(gateway),
           searchHistoryStoreProvider.overrideWithValue(_MemorySearchHistoryStore(const <String>['诡秘之主'])),
         ],
-        child: MaterialApp(
-          theme: AppTheme.light(),
-          home: SearchPage(onDestinationRequested: (_) {}),
-        ),
+        child: MaterialApp(theme: AppTheme.light(), home: const SearchPage()),
       ),
     );
     await tester.pumpAndSettle();
@@ -402,10 +442,7 @@ void main() {
           sourceContentGatewayProvider.overrideWithValue(gateway),
           searchHistoryStoreProvider.overrideWithValue(_MemorySearchHistoryStore(const <String>['诡秘之主'])),
         ],
-        child: MaterialApp(
-          theme: AppTheme.light(),
-          home: SearchPage(onDestinationRequested: (_) {}),
-        ),
+        child: MaterialApp(theme: AppTheme.light(), home: const SearchPage()),
       ),
     );
     await tester.pumpAndSettle();
@@ -442,7 +479,7 @@ void main() {
         ],
         child: MaterialApp(
           theme: AppTheme.light(),
-          home: SearchPage(initialSourceId: 'source.second', onDestinationRequested: (_) {}),
+          home: const SearchPage(initialSourceId: 'source.second'),
         ),
       ),
     );
@@ -471,10 +508,7 @@ void main() {
           sourceContentGatewayProvider.overrideWithValue(gateway),
           searchHistoryStoreProvider.overrideWithValue(_MemorySearchHistoryStore(const <String>['诡秘之主'])),
         ],
-        child: MaterialApp(
-          theme: AppTheme.light(),
-          home: SearchPage(onDestinationRequested: (_) {}),
-        ),
+        child: MaterialApp(theme: AppTheme.light(), home: const SearchPage()),
       ),
     );
     await tester.pumpAndSettle();
@@ -505,7 +539,6 @@ void main() {
         child: MaterialApp(
           theme: AppTheme.light(),
           home: SearchPage(
-            onDestinationRequested: (_) {},
             onTextChapterRequested: ({required detail, required firstCatalogPage, required chapter, required entryCoverBytes}) async {
               requestedDetail = detail;
               requestedCatalog = firstCatalogPage;
@@ -616,6 +649,7 @@ final class _SearchGateway implements SourceContentGateway, CancellableSourceCon
   final Set<String> suggestionFailurePluginIds;
   final List<String> queries = <String>[];
   final List<String> pluginIds = <String>[];
+  final List<String> suggestionSources = <String>[];
   final Completer<PluginSearchResult>? searchCompletion;
   final List<PluginInvocationCancellation> cancellations = <PluginInvocationCancellation>[];
 
@@ -637,6 +671,7 @@ final class _SearchGateway implements SourceContentGateway, CancellableSourceCon
 
   @override
   Future<PluginSearchSuggestionsResult> searchSuggestions({required String pluginId, String? cursor, int pageSize = 20}) async {
+    suggestionSources.add(pluginId);
     if (suggestionFailurePluginIds.contains(pluginId)) {
       throw UnimplementedError();
     }
@@ -650,7 +685,22 @@ final class _SearchGateway implements SourceContentGateway, CancellableSourceCon
     String? cursor,
     String? collectionId,
     int pageSize = 20,
-  }) => throw UnimplementedError();
+  }) async => PluginDiscoveryDocumentResult(
+    pluginId: pluginId,
+    sourceName: sources.firstWhere((source) => source.id == pluginId).displayName,
+    document: PluginDiscoveryDocument(
+      components: [
+        if (target == null)
+          PluginDiscoveryCategoryCollectionComponent(
+            id: 'categories',
+            layout: PluginDiscoveryCategoryLayout.chips,
+            categories: const [PluginDiscoveryCategory(id: 'group', title: '分类入口', target: 'group', count: null, url: null)],
+          )
+        else
+          const PluginDiscoveryTextComponent(id: 'text', text: '分类内容'),
+      ],
+    ),
+  );
 
   @override
   Future<PluginContentDetail> getDetail({required String pluginId, required String id}) async =>

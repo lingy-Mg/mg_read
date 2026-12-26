@@ -8,7 +8,7 @@ import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/features/discovery/application/search_history_store.dart';
 import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
 import 'package:mg_read/features/discovery/presentation/search_page.dart';
-import 'package:mg_read/shared/presentation/widgets/app_page_title.dart';
+import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
 
 void main() {
   setUpAll(() async {
@@ -23,17 +23,18 @@ void main() {
     await tester.pumpWidget(const _SearchPageGoldenHost());
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('search-back')), findsNothing);
+    expect(find.byKey(const Key('search-back')).hitTestable(), findsOneWidget);
     expect(find.byKey(const Key('search-source-selector')), findsOneWidget);
     expect(tester.getSize(find.byKey(const Key('source-search-query'))).height, AppSpacing.searchQueryHeight);
-    final Text pageTitle = tester.widget<Text>(find.descendant(of: find.byType(AppPageTitle), matching: find.text('搜索')));
-    expect(pageTitle.style?.fontSize, AppSpacing.pageTitleSize);
-    expect(pageTitle.style?.fontWeight, FontWeight.w600);
-    expect(tester.getRect(find.byType(AppPageTitle)).top, 30);
+    final header = find.byType(AppSecondaryPageTopBar);
+    expect(find.descendant(of: header, matching: find.text('搜索')), findsOneWidget);
+    expect(tester.getRect(header).top, greaterThanOrEqualTo(24));
+    expect(tester.getCenter(find.byKey(const Key('search-source-selector'))).dy, tester.getCenter(header).dy);
+    expect(find.byKey(const Key('app-bottom-navigation')), findsNothing);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/search_page_compact_light.png'));
   });
 
-  testWidgets('uses the shared primary content width on wide windows', (WidgetTester tester) async {
+  testWidgets('uses the shared content width on wide windows', (WidgetTester tester) async {
     await _setViewport(tester, const Size(1600, 900));
     await tester.pumpWidget(const _SearchPageGoldenHost());
     await tester.pumpAndSettle();
@@ -64,7 +65,7 @@ class _SearchPageGoldenHost extends StatelessWidget {
           child: child ?? const SizedBox.shrink(),
         );
       },
-      home: SearchPage(onDestinationRequested: (_) {}),
+      home: const SearchPage(),
     ),
   );
 }

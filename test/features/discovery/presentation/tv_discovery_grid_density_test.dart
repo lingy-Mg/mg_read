@@ -227,6 +227,7 @@ Widget _host({
         ),
       ),
       onDestinationRequested: (_) {},
+      onSearchRequested: () {},
       onSourcePressed: () {},
       onTabSelected: (_) {},
       onCategorySelected: (_) {},

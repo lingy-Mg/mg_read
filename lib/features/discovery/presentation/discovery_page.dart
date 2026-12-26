@@ -48,6 +48,7 @@ class DiscoveryPage extends StatefulWidget {
     required this.onDestinationRequested,
     this.data,
     this.onSourcePressed,
+    this.onSearchRequested,
     this.onTabSelected,
     this.onCategorySelected,
     this.onRefreshRequested,
@@ -58,6 +59,7 @@ class DiscoveryPage extends StatefulWidget {
   final ValueChanged<AppNavigationDestination> onDestinationRequested;
   final DiscoveryPageViewData? data;
   final VoidCallback? onSourcePressed;
+  final VoidCallback? onSearchRequested;
   final ValueChanged<String>? onTabSelected;
   final ValueChanged<String>? onCategorySelected;
   final VoidCallback? onRefreshRequested;
@@ -111,7 +113,7 @@ class _DiscoveryPageState extends State<DiscoveryPage> {
                           DiscoveryTopBar(
                             sourceName: _data.sourceName,
                             onSourcePressed: widget.onSourcePressed ?? _showUnavailableMessage,
-                            onSearchPressed: () => _handleDestinationSelected(AppNavigationDestination.search),
+                            onSearchPressed: widget.onSearchRequested ?? _showUnavailableMessage,
                             onToggleTheme: () => _handleToggleTheme(context),
                             showThemeToggle: false,
                           ),
@@ -244,7 +246,7 @@ class DiscoveryTopBar extends StatelessWidget {
 
   final String sourceName;
   final VoidCallback onSourcePressed;
-  final VoidCallback onSearchPressed;
+  final VoidCallback? onSearchPressed;
   final VoidCallback onToggleTheme;
   final String title;
   final VoidCallback? onRefreshPressed;
@@ -279,12 +281,12 @@ class DiscoveryTopBar extends StatelessWidget {
               icon: Icons.refresh_rounded,
               onPressed: onRefreshPressed!,
             ),
-          if (showSearchAction)
+          if (showSearchAction && onSearchPressed != null)
             DiscoveryTopAction(
               key: const Key('discovery-search-action'),
-              tooltip: '搜索影视',
+              tooltip: '搜索',
               icon: Icons.search_rounded,
-              onPressed: onSearchPressed,
+              onPressed: onSearchPressed!,
             ),
         ],
       );
@@ -341,12 +343,12 @@ class DiscoveryTopBar extends StatelessWidget {
                   ),
                   const SizedBox(width: AppSpacing.unit),
                 ],
-                if (showSearchAction)
+                if (showSearchAction && onSearchPressed != null)
                   DiscoveryTopAction(
                     key: const Key('discovery-search-action'),
-                    tooltip: '搜索书籍',
+                    tooltip: '搜索',
                     icon: Icons.search_rounded,
-                    onPressed: onSearchPressed,
+                    onPressed: onSearchPressed!,
                   ),
               ],
             ),

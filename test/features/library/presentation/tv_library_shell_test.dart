@@ -54,20 +54,18 @@ void main() {
     expect(find.text('剧集收藏'), findsNothing);
   });
 
-  testWidgets('Search is last and only Search requires OK among destination tabs', (tester) async {
+  testWidgets('TV destination tabs stop at settings and activate on focus', (tester) async {
     final requested = <AppNavigationDestination>[];
     await _mount(tester, callbacks: LibraryHomeCallbacks(onNavigationSelected: requested.add));
     _navFocus(tester, 'home').requestFocus();
     await tester.pumpAndSettle();
-    for (final id in ['discover', 'settings', 'search']) {
+    for (final id in ['discover', 'settings']) {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pumpAndSettle();
       expect(FocusManager.instance.primaryFocus, _navFocus(tester, id));
     }
     expect(requested, [AppNavigationDestination.discover, AppNavigationDestination.profile]);
-    await tester.sendKeyEvent(LogicalKeyboardKey.select);
-    await tester.pumpAndSettle();
-    expect(requested, [AppNavigationDestination.discover, AppNavigationDestination.profile, AppNavigationDestination.search]);
+    expect(find.byKey(const Key('app-nav-search')), findsNothing);
   });
 
   testWidgets('focusing refresh still requires remote confirmation', (tester) async {
@@ -332,11 +330,7 @@ FocusNode _navFocus(WidgetTester tester, String id) => tester
       find
           .descendant(
             of: find.byKey(
-              Key(
-                const {'home', 'discover', 'settings', 'search'}.contains(id)
-                    ? 'app-nav-${id == 'settings' ? 'profile' : id}'
-                    : 'tv-nav-$id',
-              ),
+              Key(const {'home', 'discover', 'settings'}.contains(id) ? 'app-nav-${id == 'settings' ? 'profile' : id}' : 'tv-nav-$id'),
             ),
             matching: find.byType(Focus),
           )

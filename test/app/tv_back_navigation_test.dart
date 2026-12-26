@@ -47,7 +47,23 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null);
   });
 
-  for (final destination in ['discover', 'search', 'settings']) {
+  testWidgets('TV back closes search and returns to Discovery without prompting exit', (tester) async {
+    await _startTvApp(tester);
+    await tester.tap(find.byKey(const Key('app-nav-discover')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('discovery-search-action')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('source-search-query')), findsOneWidget);
+    expect(find.byKey(const Key('tv-outer-navigation')), findsNothing);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('discovery-no-sources')), findsOneWidget);
+    expect(find.text('再按一次返回键退出应用'), findsNothing);
+    expect(exitCount, 0);
+  });
+
+  for (final destination in ['discover', 'settings']) {
     testWidgets('TV $destination back restores its own tab before double-back exit', (tester) async {
       final router = await _startTvApp(tester);
       await tester.tap(find.byKey(Key('app-nav-${destination == 'settings' ? 'profile' : destination}')));

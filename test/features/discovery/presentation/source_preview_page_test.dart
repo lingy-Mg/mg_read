@@ -40,7 +40,7 @@ void main() {
                         initiallySearch: false,
                         discoveryBuilder: (context, openSearch) =>
                             DiscoveryDestinationPage(onDestinationRequested: (_) {}, onSearchRequested: (_) => openSearch()),
-                        searchBuilder: (_) => SearchPage(initialSourceId: 'secondary', onDestinationRequested: (_) {}),
+                        searchBuilder: (_) => const SearchPage(initialSourceId: 'secondary'),
                       ),
                     ),
                   ),
@@ -63,6 +63,8 @@ void main() {
     await tester.tap(find.byKey(const Key('source-preview-switch')));
     await tester.pumpAndSettle();
     expect(find.text('临时搜索'), findsOneWidget);
+    expect(find.byKey(const Key('search-back')), findsNothing);
+    expect(find.byKey(const Key('source-preview-back')), findsOneWidget);
     expect(gateway.suggested, isNotEmpty);
     expect(gateway.suggested.toSet(), {'secondary'});
     await tester.tap(find.byKey(const Key('source-preview-switch')));

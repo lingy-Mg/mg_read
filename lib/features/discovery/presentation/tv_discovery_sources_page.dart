@@ -16,6 +16,7 @@ class TvDiscoverySourcesPage extends StatelessWidget {
     required this.onSelected,
     required this.onDestinationRequested,
     required this.onRefresh,
+    this.onSearch,
     this.onManage,
     super.key,
   });
@@ -23,6 +24,7 @@ class TvDiscoverySourcesPage extends StatelessWidget {
   final ValueChanged<String> onSelected;
   final ValueChanged<AppNavigationDestination> onDestinationRequested;
   final VoidCallback onRefresh;
+  final VoidCallback? onSearch;
   final VoidCallback? onManage;
 
   @override
@@ -34,7 +36,12 @@ class TvDiscoverySourcesPage extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.all(28),
           children: [
-            Text('选择数据源', style: Theme.of(context).textTheme.headlineMedium),
+            Row(
+              children: [
+                Expanded(child: Text('选择数据源', style: Theme.of(context).textTheme.headlineMedium)),
+                if (onSearch != null) TvDiscoverySearchAction(onPressed: onSearch!),
+              ],
+            ),
             const SizedBox(height: 16),
             if (state.status == DiscoveryPageStatus.loadingSources || state.status == DiscoveryPageStatus.loadingContent)
               const MotionLinearProgressIndicator(),
@@ -79,5 +86,19 @@ class TvDiscoverySourcesPage extends StatelessWidget {
         ),
       ),
     ),
+  );
+}
+
+/// Search remains available even while the TV source list is empty or loading.
+class TvDiscoverySearchAction extends StatelessWidget {
+  const TvDiscoverySearchAction({required this.onPressed, super.key});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => TvFocusable(
+    key: const Key('discovery-search-action'),
+    onPressed: onPressed,
+    child: const Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.search_rounded), SizedBox(width: 8), Text('全局搜索')]),
   );
 }

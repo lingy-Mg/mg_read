@@ -74,7 +74,7 @@ class SearchPageController extends Notifier<SearchPageState> {
       if (affectsSelected || nextSelected != selected) {
         final query = nextSelected == selected ? state.query : '';
         state = SearchPageState.ready(sources: sources, selectedSourceId: nextSelected, query: query);
-        unawaited(_loadSuggestions(nextSelected, ++_latestSuggestionGeneration));
+        if (_isCurrent(requestGeneration)) unawaited(_loadSuggestions(nextSelected, ++_latestSuggestionGeneration));
         return;
       }
       state = state.withSources(sources);
@@ -214,7 +214,9 @@ class SearchPageController extends Notifier<SearchPageState> {
       if (!_isCurrent(generation)) return;
       _gateway = ref.read(sourceContentGatewayProvider);
       state = SearchPageState.ready(sources: sources, selectedSourceId: null);
-      if (sources.isNotEmpty) unawaited(_loadSuggestions(null, ++_latestSuggestionGeneration));
+      // Publishing ready can synchronously select the route's source. Its
+      // suggestions must not be cancelled by a second, all-source request.
+      if (sources.isNotEmpty && _isCurrent(generation)) unawaited(_loadSuggestions(null, ++_latestSuggestionGeneration));
     } on Object catch (error) {
       if (!_isCurrent(generation)) return;
       state = SearchPageState.failure(

@@ -75,18 +75,17 @@ void main() {
   testWidgets('delegates routes without a discovery theme toggle', (WidgetTester tester) async {
     final List<AppNavigationDestination> requested = <AppNavigationDestination>[];
     await _setViewport(tester, const Size(390, 900));
-    await tester.pumpWidget(_host(onToggleTheme: () {}, onDestinationRequested: requested.add));
+    var searches = 0;
+    await tester.pumpWidget(_host(onToggleTheme: () {}, onDestinationRequested: requested.add, onSearchRequested: () => searches++));
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('theme-mode-toggle')), findsNothing);
 
     await tester.tap(find.byKey(const Key('discovery-search-action')));
     await tester.pump();
-    expect(requested, <AppNavigationDestination>[AppNavigationDestination.search]);
-
-    await tester.tap(find.byKey(const Key('app-nav-search')));
-    await tester.pump();
-    expect(requested, <AppNavigationDestination>[AppNavigationDestination.search, AppNavigationDestination.search]);
+    expect(searches, 1);
+    expect(requested, isEmpty);
+    expect(find.byKey(const Key('app-nav-search')), findsNothing);
 
     await tester.tap(find.byKey(const Key('discovery-source-selector')));
     await tester.pump();
@@ -94,7 +93,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('app-nav-home')));
     await tester.tap(find.byKey(const Key('app-nav-profile')));
-    expect(requested.skip(2), <AppNavigationDestination>[AppNavigationDestination.home, AppNavigationDestination.profile]);
+    expect(requested, <AppNavigationDestination>[AppNavigationDestination.home, AppNavigationDestination.profile]);
   });
 
   testWidgets('keeps the discovery content centered on a wide viewport', (WidgetTester tester) async {
@@ -352,7 +351,12 @@ void main() {
   });
 }
 
-Widget _host({ValueChanged<AppNavigationDestination>? onDestinationRequested, VoidCallback? onToggleTheme, TextScaler? textScaler}) {
+Widget _host({
+  ValueChanged<AppNavigationDestination>? onDestinationRequested,
+  VoidCallback? onSearchRequested,
+  VoidCallback? onToggleTheme,
+  TextScaler? textScaler,
+}) {
   return MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: AppTheme.light(),
@@ -367,7 +371,11 @@ Widget _host({ValueChanged<AppNavigationDestination>? onDestinationRequested, Vo
         child: child ?? const SizedBox.shrink(),
       );
     },
-    home: DiscoveryPage(onDestinationRequested: onDestinationRequested ?? (_) {}, onToggleTheme: onToggleTheme ?? () {}),
+    home: DiscoveryPage(
+      onSearchRequested: onSearchRequested,
+      onDestinationRequested: onDestinationRequested ?? (_) {},
+      onToggleTheme: onToggleTheme ?? () {},
+    ),
   );
 }
 

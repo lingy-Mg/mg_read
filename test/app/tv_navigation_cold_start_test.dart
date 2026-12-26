@@ -79,7 +79,7 @@ void main() {
       final gateway = _Gateway();
       await _mount(tester, gateway, corrupt: corrupt);
       expect(find.text('正在加载分类…'), findsOneWidget);
-      for (final label in ['首页', '发现', '设置', '搜索']) {
+      for (final label in ['首页', '发现', '设置']) {
         expect(find.text(label), findsOneWidget);
       }
       expect(gateway.listCalls, 0);

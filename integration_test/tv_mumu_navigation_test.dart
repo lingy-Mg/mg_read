@@ -60,15 +60,18 @@ void main() {
     await _capture(binding, capture, 'mumu-tv-home');
     _focus(tester, find.byKey(const Key('app-nav-home'))).requestFocus();
     await _settle(tester);
-    for (final entry in {'discover': '/discover', 'profile': '/profile', 'search': '/profile'}.entries) {
+    for (final entry in {'discover': '/discover', 'profile': '/profile'}.entries) {
       await _press(tester, LogicalKeyboardKey.arrowRight);
       expect(router.routeInformationProvider.value.uri.path, entry.value);
       expect(FocusManager.instance.primaryFocus, _focus(tester, find.byKey(Key('app-nav-${entry.key}'))));
       if (entry.key == 'discover') await _capture(binding, capture, 'mumu-tv-empty-sources');
       if (entry.key == 'profile') await _capture(binding, capture, 'mumu-tv-settings-playback');
     }
+    await _press(tester, LogicalKeyboardKey.arrowLeft);
+    await _press(tester, LogicalKeyboardKey.arrowDown);
+    expect(FocusManager.instance.primaryFocus, _focus(tester, find.byKey(const Key('discovery-search-action'))));
     await _press(tester, LogicalKeyboardKey.select);
-    expect(router.routeInformationProvider.value.uri.path, '/search');
+    expect(find.byKey(const Key('tv-outer-navigation')), findsNothing);
     final query = tester.widget<TextField>(find.byKey(const Key('source-search-query')));
     query.focusNode!.requestFocus();
     await _settle(tester);
@@ -77,11 +80,12 @@ void main() {
     await _capture(binding, capture, 'mumu-tv-search');
     await tester.binding.handlePopRoute();
     await _settle(tester);
-    expect(router.routeInformationProvider.value.uri.path, '/search');
-    expect(FocusManager.instance.primaryFocus, _focus(tester, find.byKey(const Key('app-nav-search'))));
-    for (var index = 0; index < 3; index++) {
-      await _press(tester, LogicalKeyboardKey.arrowLeft);
-    }
+    expect(router.routeInformationProvider.value.uri.path, '/discover');
+    expect(find.byKey(const Key('discovery-search-action')), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await _settle(tester);
+    expect(FocusManager.instance.primaryFocus, _focus(tester, find.byKey(const Key('app-nav-discover'))));
+    await _press(tester, LogicalKeyboardKey.arrowLeft);
     expect(router.routeInformationProvider.value.uri.path, '/');
 
     _focus(tester, find.byKey(const Key('app-nav-profile'))).requestFocus();

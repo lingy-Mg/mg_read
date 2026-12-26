@@ -1,4 +1,4 @@
-/// Route-local touch navigation for the four top-level TV destinations.
+/// Route-local touch navigation for the top-level TV destinations.
 /// Owns only a pending horizontal drag; selection, source loading and routing
 /// remain caller-owned. Uses the same order as TvTopNavigation, without wrapping.
 /// Nested horizontal controls and vertical scrollables win their gesture arenas.
@@ -52,7 +52,6 @@ class _TvTabSwipeNavigationState extends State<TvTabSwipeNavigation> {
       for (final _ in entries) AppNavigationDestination.discover,
       AppNavigationDestination.discover,
       AppNavigationDestination.profile,
-      AppNavigationDestination.search,
     ];
     final int current;
     if (widget.selected == AppNavigationDestination.discover && source?.showContent == true) {

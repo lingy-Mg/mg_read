@@ -2,7 +2,7 @@
 ///
 /// 手机选中项只改变图标和标签颜色，图形、字重和位置保持不变。
 /// 页面提供当前目的地、图标覆盖和长按回调，组件不保存独立选中状态。
-/// TV 搜索排最右且需 OK，其余目的地焦点到达即切换。顶栏在固定内容高度外预留系统安全区。
+/// TV 顶级目的地焦点到达即切换，顶栏在固定内容高度外预留系统安全区。
 library;
 
 import 'dart:ui' show ImageFilter;
@@ -175,11 +175,6 @@ class _AppNavigationItem extends StatelessWidget {
   _AppNavigationItemData _dataFor(AppNavigationDestination value) {
     return switch (value) {
       AppNavigationDestination.home => const _AppNavigationItemData(label: '首页', icon: Icons.home_outlined, opticalOffset: Offset(0, 0.25)),
-      AppNavigationDestination.search => const _AppNavigationItemData(
-        label: '搜索',
-        icon: Icons.search_rounded,
-        opticalOffset: Offset(-0.5, -0.5),
-      ),
       AppNavigationDestination.discover => const _AppNavigationItemData(
         label: '发现',
         icon: Icons.explore_outlined,

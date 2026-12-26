@@ -4,6 +4,8 @@ import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mg_read/app/app_router.dart';
+import 'package:mg_read/app/app_tv_companion.dart';
+import 'package:mg_read/features/tv_companion/application/companion_text_input.dart';
 import 'package:mg_read/features/profile/presentation/profile_general_setting_page.dart';
 import 'package:mg_read/features/profile/presentation/profile_page.dart';
 import 'package:mg_read/features/profile/presentation/tv_profile_page.dart';
@@ -14,7 +16,7 @@ import '../core/settings/settings_testkit.dart';
 import 'mg_read_app_test_support.dart';
 
 void main() {
-  testWidgets('TV destinations open on focus and Search at the right requires OK', (tester) async {
+  testWidgets('TV destinations open on focus and Discovery search opens on OK', (tester) async {
     const renderingChannel = MethodChannel('mgread/rendering_settings');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
       renderingChannel,
@@ -34,7 +36,7 @@ void main() {
     final home = find.byKey(const Key('app-nav-home'));
     tester.widget<Focus>(find.descendant(of: home, matching: find.byType(Focus)).first).focusNode!.requestFocus();
     await tester.pumpAndSettle();
-    for (final entry in {'discover': '/discover', 'profile': '/profile', 'search': '/profile'}.entries) {
+    for (final entry in {'discover': '/discover', 'profile': '/profile'}.entries) {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pumpAndSettle();
       expect(router.routeInformationProvider.value.uri.path, entry.value);
@@ -42,20 +44,75 @@ void main() {
       final focus = tester.widget<Focus>(find.descendant(of: action, matching: find.byType(Focus)).first).focusNode;
       expect(FocusManager.instance.primaryFocus, focus);
     }
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(router.routeInformationProvider.value.uri.path, '/discover');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('source-search-query')), findsNothing);
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.pumpAndSettle();
-    expect(router.routeInformationProvider.value.uri.path, '/search');
     expect(find.byKey(const Key('source-search-query')), findsOneWidget);
-    for (final entry in {'profile': '/profile', 'discover': '/discover', 'home': '/'}.entries) {
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-      await tester.pumpAndSettle();
-      expect(router.routeInformationProvider.value.uri.path, entry.value);
-    }
+    expect(find.byKey(const Key('tv-outer-navigation')), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('discovery-search-action')), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(router.routeInformationProvider.value.uri.path, '/');
     expect(
       FocusManager.instance.primaryFocus,
       tester.widget<Focus>(find.descendant(of: find.byKey(const Key('app-nav-home')), matching: find.byType(Focus)).first).focusNode,
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('TV empty shelf search returns directly to the shelf', (tester) async {
+    final settings = await createTestAppSettings();
+    addTearDown(settings.close);
+    await settings.set(AppSettingKeys.tvMode, true);
+    await tester.pumpWidget(testMgReadApp(settings));
+    await tester.pumpAndSettle();
+    final shortcut = find.byKey(const Key('tv-nav-empty-search'));
+    await tester.ensureVisible(shortcut);
+    await tester.tap(shortcut);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('source-search-query')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('search-back')));
+    await tester.pumpAndSettle();
+    expect(find.byType(TvLibraryShell), findsOneWidget);
+  });
+
+  testWidgets('phone opens one TV search editor and back detaches it', (tester) async {
+    final settings = await createTestAppSettings();
+    addTearDown(settings.close);
+    await settings.set(AppSettingKeys.tvMode, true);
+    await tester.pumpWidget(testMgReadApp(settings));
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(tester.element(find.byType(TvLibraryShell)));
+    final input = container.read(companionTextInputProvider);
+    final openSearch = container.read(
+      Provider(
+        (ref) =>
+            () => openCompanionSearch(ref),
+      ),
+    );
+    final opened = openSearch();
+    await tester.pumpAndSettle();
+    await opened;
+    expect(input.attached, isTrue);
+    await openSearch();
+    final session = input.begin('phone', 'search');
+    input.update('phone', {...session, 'text': '山海', 'revision': 1});
+    await tester.pumpAndSettle();
+    expect(find.text('山海'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(input.attached, isFalse);
+    expect(input.active, isFalse);
+    expect(find.byType(TvLibraryShell), findsOneWidget);
   });
 
   testWidgets('TV activation repeats never retrigger standard controls', (tester) async {

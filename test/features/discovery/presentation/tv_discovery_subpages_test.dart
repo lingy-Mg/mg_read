@@ -38,10 +38,7 @@ void main() {
         ProviderScope(
           overrides: [sourceContentGatewayProvider.overrideWithValue(_Gateway()), searchHistoryStoreProvider.overrideWithValue(history)],
           child: _app(
-            SearchPage(
-              onDestinationRequested: (_) {},
-              onVideoEpisodeRequested: ({required detail, required firstCatalogPage, required chapter}) async {},
-            ),
+            SearchPage(onVideoEpisodeRequested: ({required detail, required firstCatalogPage, required chapter}) async {}),
             scale: size.width == 640 ? 1.6 : 1,
           ),
         ),

@@ -1,25 +1,28 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 
-import 'package:mg_read/app/app.dart';
+import '../test/app/mg_read_app_test_support.dart';
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('search reference preview renders in light mode', (
-    WidgetTester tester,
-  ) async {
-    await tester.pumpWidget(const ProviderScope(child: MgReadApp()));
-    await tester.pumpAndSettle(const Duration(seconds: 45));
+  testWidgets('search reference preview renders in light mode', (WidgetTester tester) async {
+    final settings = await createTestAppSettings(themeMode: 'light');
+    addTearDown(settings.close);
+    await tester.pumpWidget(testMgReadApp(settings));
+    await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const Key('app-nav-search')));
-    await tester.pumpAndSettle(const Duration(seconds: 45));
+    await tester.tap(find.byKey(const Key('app-nav-discover')));
+    await tester.pumpAndSettle(const Duration(milliseconds: 150));
+    await tester.tap(find.byKey(const Key('discovery-search-action')));
+    await tester.pumpAndSettle();
 
-    expect(find.text('搜索历史'), findsOneWidget);
-    expect(find.text('搜索结果'), findsOneWidget);
-    expect(find.text('诡秘之主'), findsWidgets);
+    expect(find.byKey(const Key('search-back')), findsOneWidget);
+    expect(find.byKey(const Key('app-bottom-navigation')), findsNothing);
+    expect(find.text('历史'), findsOneWidget);
+    expect(find.text('先添加一个数据源'), findsOneWidget);
+    expect(find.text('全部数据源'), findsOneWidget);
     expect(find.byKey(const Key('search-page-scroll')), findsOneWidget);
 
     await binding.convertFlutterSurfaceToImage();

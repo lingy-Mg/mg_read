@@ -167,13 +167,15 @@ class RuntimeDiscoveryPage extends StatelessWidget {
                                 onPressed: onRefreshRequested,
                                 child: const Icon(Icons.refresh_rounded),
                               ),
-                              const SizedBox(width: 12),
-                              TvFocusable(
-                                key: const Key('discovery-search-action'),
-                                label: '搜索',
-                                onPressed: onSearchRequested ?? () => onDestinationRequested(AppNavigationDestination.search),
-                                child: const Icon(Icons.search_rounded),
-                              ),
+                              if (onSearchRequested != null) ...[
+                                const SizedBox(width: 12),
+                                TvFocusable(
+                                  key: const Key('discovery-search-action'),
+                                  label: '搜索',
+                                  onPressed: onSearchRequested,
+                                  child: const Icon(Icons.search_rounded),
+                                ),
+                              ],
                             ],
                           ),
                         ),
@@ -224,8 +226,7 @@ class RuntimeDiscoveryPage extends StatelessWidget {
                                               title: isNestedPage ? _nestedPageTitle(components) ?? '发现' : '发现',
                                               sourceName: resolvedSourceName,
                                               onSourcePressed: onSourcePressed,
-                                              onSearchPressed:
-                                                  onSearchRequested ?? () => onDestinationRequested(AppNavigationDestination.search),
+                                              onSearchPressed: onSearchRequested,
                                               onToggleTheme: () =>
                                                   AppThemeModeScope.of(context).onToggleTheme(Theme.of(context).brightness),
                                               onRefreshPressed: onRefreshRequested,

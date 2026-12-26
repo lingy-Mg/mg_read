@@ -67,6 +67,7 @@ class _GoldenHost extends StatelessWidget {
       sourceName: loading ? '爱丽丝书屋' : null,
       isContentLoading: loading,
       onDestinationRequested: (_) {},
+      onSearchRequested: () {},
       onSourcePressed: () {},
       onTabSelected: (_) {},
       onCategorySelected: (_) {},

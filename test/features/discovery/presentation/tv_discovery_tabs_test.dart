@@ -195,7 +195,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('long outer navigation fits a short screen and Search still requires OK', (tester) async {
+  testWidgets('long outer navigation fits a short screen and Discovery can search all sources', (tester) async {
     final gateway = TvDiscoveryTestGateway()
       ..autoComplete = true
       ..includeLibrary = true;
@@ -204,17 +204,27 @@ void main() {
     final router = container.read(appRouterProvider);
     _focus(tester, find.byKey(const Key('app-nav-home'))).requestFocus();
     await tester.pumpAndSettle();
-    for (var i = 0; i < 9; i++) {
+    for (var i = 0; i < 8; i++) {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pumpAndSettle();
     }
-    final search = find.byKey(const Key('app-nav-search'));
-    expect(FocusManager.instance.primaryFocus, _focus(tester, search));
-    expect(search.hitTestable(), findsOneWidget);
+    final settings = find.byKey(const Key('app-nav-profile'));
+    expect(FocusManager.instance.primaryFocus, _focus(tester, settings));
+    expect(settings.hitTestable(), findsOneWidget);
     expect(router.routeInformationProvider.value.uri.path, '/profile');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('tv-discovery-sources')), findsOneWidget);
+    final search = find.byKey(const Key('discovery-search-action'));
+    _focus(tester, search).requestFocus();
+    await tester.pumpAndSettle();
+    expect(search.hitTestable(), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.pumpAndSettle();
-    expect(router.routeInformationProvider.value.uri.path, '/search');
+    expect(find.text('全部数据源'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('tv-discovery-sources')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

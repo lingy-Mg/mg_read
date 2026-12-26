@@ -1,4 +1,4 @@
-/// One outer TV bar for library, source content, discovery, settings and search.
+/// One outer TV bar for library, source content, discovery and settings.
 /// Source tabs come from the root scope, never from hard-coded movie/series
 /// categories. The bar scrolls horizontally as remote focus reveals each item.
 library;
@@ -101,8 +101,6 @@ class TvTopNavigation extends StatelessWidget {
                     destination(AppNavigationDestination.discover, '发现'),
                     const SizedBox(width: 12),
                     destination(AppNavigationDestination.profile, '设置'),
-                    const SizedBox(width: 12),
-                    destination(AppNavigationDestination.search, '搜索'),
                   ],
                 ),
               ),

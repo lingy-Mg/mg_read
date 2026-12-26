@@ -111,10 +111,11 @@ void main() {
     await tester.pumpAndSettle();
     final router = ProviderScope.containerOf(tester.element(find.byType(TvLibraryShell))).read(appRouterProvider);
 
-    for (final route in ['/', '/discover', '/search', '/profile']) {
+    for (final route in ['/', '/discover', '/discover/search', '/profile']) {
       router.go(route);
       await tester.pumpAndSettle();
-      expect(tester.getRect(find.byKey(const Key('app-nav-home'))).top, greaterThanOrEqualTo(32), reason: route);
+      final control = route == '/discover/search' ? 'search-back' : 'app-nav-home';
+      expect(tester.getRect(find.byKey(Key(control))).top, greaterThanOrEqualTo(32), reason: route);
       expect(tester.takeException(), isNull, reason: route);
     }
 

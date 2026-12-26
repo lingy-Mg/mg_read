@@ -74,7 +74,7 @@ Future<void> openCompanionSearch(Ref ref) async {
   if (ref.read(companionTextInputProvider).attached) return;
   final navigator = appRootNavigatorKey.currentState;
   if (navigator == null) throw const CompanionFailure('search_unavailable');
-  unawaited(const SearchRoute().push<void>(navigator.context));
+  unawaited(const SearchRoute(preferVideoSources: true).push<void>(navigator.context));
   await WidgetsBinding.instance.endOfFrame;
   await WidgetsBinding.instance.endOfFrame;
   if (!ref.read(companionTextInputProvider).attached) throw const CompanionFailure('search_unavailable');
