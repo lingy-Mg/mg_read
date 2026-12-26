@@ -10,7 +10,8 @@
 ///   on this app-global mini player after its window is restored.
 /// - No system overlay permission is requested on either platform.
 /// - Playback settings callbacks persist host preferences without reloads.
-/// - Mini-player bounds include scaled bar text and fixed square touch targets.
+/// - A minimized session uses the mobile navigation's trailing cover. Pages
+///   without a bottom bar keep the draggable bar or square from settings.
 library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
@@ -26,6 +27,7 @@ import 'package:flutter/services.dart';
 import 'package:mg_read_audio_player/mg_read_audio_player.dart';
 
 import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/widgets/app_bottom_navigation.dart';
 import 'package:mg_read/shared/presentation/widgets/app_cover_image.dart';
 import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/media/application/source_audio_playback_service.dart';
@@ -35,6 +37,7 @@ import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:mg_read/shared/presentation/widgets/async_book_cover_loader.dart';
 
 part 'source_audio_mini_player.dart';
+part 'source_audio_navigation_player.dart';
 
 /// Owns a transparent local Navigator for playback above the app router.
 ///
@@ -43,9 +46,10 @@ part 'source_audio_mini_player.dart';
 /// without a [Navigator]. The local route is non-opaque so routed app content
 /// remains visible whenever playback is minimized.
 final class SourceAudioPlaybackNavigator extends ConsumerStatefulWidget {
-  const SourceAudioPlaybackNavigator({required this.backButtonDispatcher, super.key});
+  const SourceAudioPlaybackNavigator({required this.backButtonDispatcher, this.child = const SizedBox.shrink(), super.key});
 
   final BackButtonDispatcher backButtonDispatcher;
+  final Widget child;
 
   @override
   ConsumerState<SourceAudioPlaybackNavigator> createState() => _SourceAudioPlaybackNavigatorState();
@@ -54,12 +58,79 @@ final class SourceAudioPlaybackNavigator extends ConsumerStatefulWidget {
 final class _SourceAudioPlaybackNavigatorState extends ConsumerState<SourceAudioPlaybackNavigator> {
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>(debugLabel: 'sourceAudioPlaybackNavigator');
   Offset? _miniPlayerPosition;
+  int _navigationPlayers = 0;
+  bool _placementScheduled = false;
+  bool _showFloatingPlayer = false;
+
+  // Two routed bars can coexist during a fade. Decide on the floating fallback
+  // after the frame, once both entering and leaving bars have reported in.
+  void _updatePlacement() {
+    if (_placementScheduled) return;
+    _placementScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _placementScheduled = false;
+      if (!mounted) return;
+      final floating =
+          _navigationPlayers == 0 && ref.read(sourceAudioPlaybackServiceProvider).presentation == SourceAudioPresentation.minimized;
+      if (_showFloatingPlayer != floating) setState(() => _showFloatingPlayer = floating);
+    });
+  }
+
+  void _navigationPlayerChanged(bool visible) {
+    _navigationPlayers += visible ? 1 : -1;
+    _updatePlacement();
+  }
 
   @override
   Widget build(BuildContext context) {
     final playback = ref.watch(sourceAudioPlaybackServiceProvider);
-    if (!playback.isActive) return const SizedBox.shrink();
+    final minimized = playback.presentation == SourceAudioPresentation.minimized;
+    final controller = playback.controller;
     final service = ref.read(sourceAudioPlaybackServiceProvider.notifier);
+    if (minimized || _showFloatingPlayer) _updatePlacement();
+    void stop() => unawaited(service.stop(sessionId: playback.sessionId));
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        AppBottomNavigationScope(
+          trailing: minimized && controller != null
+              ? _SourceAudioNavigationPlayer(
+                  key: ValueKey(playback.sessionId),
+                  request: playback.request!,
+                  controller: controller,
+                  onVisibilityChanged: _navigationPlayerChanged,
+                  onExpand: service.expand,
+                  onStop: stop,
+                )
+              : null,
+          child: widget.child,
+        ),
+        // The player Navigator's modal barrier must also leave the semantics
+        // tree when minimized, so the routed page and its cover stay reachable.
+        if (playback.isActive)
+          Offstage(
+            offstage: minimized,
+            child: HeroControllerScope.none(
+              child: Navigator(
+                key: _navigatorKey,
+                onGenerateRoute: (settings) => PageRouteBuilder<void>(
+                  settings: settings,
+                  opaque: false,
+                  transitionDuration: Duration.zero,
+                  reverseTransitionDuration: Duration.zero,
+                  pageBuilder: (context, animation, secondaryAnimation) =>
+                      SourceAudioPlaybackHost(backButtonDispatcher: widget.backButtonDispatcher, playbackNavigatorKey: _navigatorKey),
+                ),
+              ),
+            ),
+          ),
+        if (minimized && controller != null && _showFloatingPlayer) _floatingPlayer(playback.request!, controller, service.expand, stop),
+      ],
+    );
+  }
+
+  Widget _floatingPlayer(SourceAudioPlaybackRequest request, AudioPlayerController controller, VoidCallback onExpand, VoidCallback onStop) {
     final settings = ref.read(appSettingsProvider);
     return StreamBuilder<SettingsSnapshot>(
       stream: settings.changes,
@@ -68,38 +139,14 @@ final class _SourceAudioPlaybackNavigatorState extends ConsumerState<SourceAudio
         final String style = settings.supports(AppSettingKeys.audioMiniPlayerStyle)
             ? settingsSnapshot.data?.get(AppSettingKeys.audioMiniPlayerStyle) ?? settings.get(AppSettingKeys.audioMiniPlayerStyle)
             : 'bar';
-        final minimized = playback.presentation == SourceAudioPresentation.minimized;
-        final controller = playback.controller;
-        return Stack(
-          fit: StackFit.expand,
-          children: <Widget>[
-            IgnorePointer(
-              ignoring: minimized,
-              child: HeroControllerScope.none(
-                child: Navigator(
-                  key: _navigatorKey,
-                  onGenerateRoute: (settings) => PageRouteBuilder<void>(
-                    settings: settings,
-                    opaque: false,
-                    transitionDuration: Duration.zero,
-                    reverseTransitionDuration: Duration.zero,
-                    pageBuilder: (context, animation, secondaryAnimation) =>
-                        SourceAudioPlaybackHost(backButtonDispatcher: widget.backButtonDispatcher, playbackNavigatorKey: _navigatorKey),
-                  ),
-                ),
-              ),
-            ),
-            if (minimized && controller != null)
-              _SourceAudioMiniOverlay(
-                style: style,
-                request: playback.request!,
-                controller: controller,
-                initialPosition: _miniPlayerPosition,
-                onPositionChanged: (position) => _miniPlayerPosition = position,
-                onExpand: service.expand,
-                onStop: () => unawaited(service.stop(sessionId: playback.sessionId)),
-              ),
-          ],
+        return _SourceAudioMiniOverlay(
+          style: style,
+          request: request,
+          controller: controller,
+          initialPosition: _miniPlayerPosition,
+          onPositionChanged: (position) => _miniPlayerPosition = position,
+          onExpand: onExpand,
+          onStop: onStop,
         );
       },
     );
@@ -297,7 +344,7 @@ final class _ActiveSourceAudioPlaybackHostState extends ConsumerState<_ActiveSou
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  const Text('继续后可从应用内播放条恢复；Android 也可从系统媒体通知控制。'),
+                  const Text('继续后可点按底栏右侧封面或悬浮播放条返回播放器。Android 也可从系统媒体通知控制。'),
                   const SizedBox(height: AppSpacing.compact),
                   MotionCheckboxListTile(
                     key: const Key('audio-background-remember-choice'),
@@ -654,12 +701,13 @@ Widget _sourceAudioArtworkFor(
   required Uri? artwork,
   required SourceAudioPlaybackRequest request,
   required Key imageKey,
+  Widget placeholder = const _SourceAudioArtworkFallback(),
 }) {
   Widget cover(List<int>? bytes, {bool loading = false, bool failed = false}) => AppCoverImage(
     image: bytes?.isNotEmpty == true ? MemoryImage(normalizeBookCoverBytes(bytes!)) : null,
     imageKey: imageKey,
     label: '${request.detail.summary.title} 的封面',
-    placeholder: const _SourceAudioArtworkFallback(),
+    placeholder: placeholder,
     loading: loading,
     failed: failed,
   );

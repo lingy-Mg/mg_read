@@ -15,6 +15,23 @@ import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_top_navigation.dart';
 
+/// The app can place an action beside each visible mobile bar without the
+/// shared navigation widget depending on the feature that supplies it.
+class AppBottomNavigationScope extends InheritedWidget {
+  const AppBottomNavigationScope({required this.trailing, required super.child, super.key});
+
+  final Widget? trailing;
+
+  static Widget? trailingOf(BuildContext context) {
+    final trailing = context.dependOnInheritedWidgetOfExactType<AppBottomNavigationScope>()?.trailing;
+    // Navigator retains covered routes with their tickers disabled.
+    return trailing != null && TickerMode.of(context) ? trailing : null;
+  }
+
+  @override
+  bool updateShouldNotify(AppBottomNavigationScope oldWidget) => trailing != oldWidget.trailing;
+}
+
 /// Shared destinations: floating mobile bar or remote-operable TV app bar.
 class AppBottomNavigation extends StatelessWidget implements PreferredSizeWidget {
   /// Creates a navigation bar with one selected destination.
@@ -50,6 +67,47 @@ class AppBottomNavigation extends StatelessWidget implements PreferredSizeWidget
     }
 
     final AppThemeTokens tokens = AppThemeTokens.of(context);
+    final trailing = AppBottomNavigationScope.trailingOf(context);
+    final bar = SizedBox(
+      key: const Key('app-bottom-navigation'),
+      width: double.infinity,
+      height: height,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.regular, vertical: AppSpacing.compact),
+        child: ClipRRect(
+          borderRadius: AppRadii.card,
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+            child: DecoratedBox(
+              key: const Key('app-bottom-navigation-backdrop'),
+              decoration: BoxDecoration(
+                color: tokens.surface.withValues(alpha: 0.68),
+                border: Border.all(color: tokens.divider.withValues(alpha: 0.86)),
+                borderRadius: AppRadii.card,
+                boxShadow: <BoxShadow>[
+                  BoxShadow(color: tokens.shadow.withValues(alpha: 0.22), blurRadius: AppSpacing.comfortable, offset: const Offset(0, 3)),
+                ],
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final destination in AppNavigationDestination.values)
+                    Expanded(
+                      child: _AppNavigationItem(
+                        destination: destination,
+                        selected: destination == selected,
+                        onSelected: onSelected,
+                        onLongPressed: onLongPressed,
+                        iconOverride: iconOverrides[destination],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
 
     return SizedBox(
       width: double.infinity,
@@ -57,49 +115,15 @@ class AppBottomNavigation extends StatelessWidget implements PreferredSizeWidget
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: AppSpacing.bottomNavigationMaxWidth),
-          child: SizedBox(
-            key: const Key('app-bottom-navigation'),
-            width: double.infinity,
-            height: height,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.regular, vertical: AppSpacing.compact),
-              child: ClipRRect(
-                borderRadius: AppRadii.card,
-                child: BackdropFilter(
-                  filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-                  child: DecoratedBox(
-                    key: const Key('app-bottom-navigation-backdrop'),
-                    decoration: BoxDecoration(
-                      color: tokens.surface.withValues(alpha: 0.68),
-                      border: Border.all(color: tokens.divider.withValues(alpha: 0.86)),
-                      borderRadius: AppRadii.card,
-                      boxShadow: <BoxShadow>[
-                        BoxShadow(
-                          color: tokens.shadow.withValues(alpha: 0.22),
-                          blurRadius: AppSpacing.comfortable,
-                          offset: const Offset(0, 3),
-                        ),
-                      ],
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (final destination in AppNavigationDestination.values)
-                          Expanded(
-                            child: _AppNavigationItem(
-                              destination: destination,
-                              selected: destination == selected,
-                              onSelected: onSelected,
-                              onLongPressed: onLongPressed,
-                              iconOverride: iconOverrides[destination],
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
+          child: Row(
+            children: [
+              Expanded(child: bar),
+              if (trailing != null)
+                Padding(
+                  padding: const EdgeInsets.only(right: AppSpacing.regular),
+                  child: SizedBox.square(dimension: height - AppSpacing.compact * 2, child: trailing),
                 ),
-              ),
-            ),
+            ],
           ),
         ),
       ),

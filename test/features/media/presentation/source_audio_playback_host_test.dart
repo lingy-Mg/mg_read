@@ -1,5 +1,5 @@
 /// Global audio host behavior and mini-player layout tests with no media I/O.
-/// Exercise the same controller across full, bar and square presentations;
+/// Exercise the same controller across full, navigation, bar and square presentations;
 /// geometry assertions cover touch targets, status bounds and text scaling.
 library;
 
@@ -19,6 +19,8 @@ import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
 import 'package:mg_read/features/media/application/source_audio_playback_service.dart';
 import 'package:mg_read/features/media/presentation/source_audio_playback_host.dart';
+import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
+import 'package:mg_read/shared/presentation/widgets/app_bottom_navigation.dart';
 
 import '../../../core/settings/settings_testkit.dart';
 import '../../../support/visual_evidence.dart';
@@ -26,6 +28,129 @@ import '../../../support/visual_evidence.dart';
 part 'source_audio_visual_evidence_part.dart';
 
 void main() {
+  testWidgets('minimized audio follows the mobile bar and keeps the same session on pages without one', (tester) async {
+    tester.view.physicalSize = const Size(360, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final settings = AppSettingsManager(store: FakeSettingsStore(), registry: AppSettingKeys.registry);
+    await settings.initialize();
+    addTearDown(settings.close);
+    final request = _request();
+    final backend = _FakeAudioBackend();
+    final dispatcher = RootBackButtonDispatcher();
+    Future<bool> routerFallback() async => false;
+    dispatcher.addCallback(routerFallback);
+    addTearDown(() => dispatcher.removeCallback(routerFallback));
+    final navigator = GlobalKey<NavigatorState>();
+    late WidgetRef rootRef;
+    var selected = AppNavigationDestination.home;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appSettingsProvider.overrideWithValue(settings),
+          sourceContentGatewayProvider.overrideWithValue(_AudioGateway(request)),
+          sourceAudioPlaybackBackendFactoryProvider.overrideWithValue(() => backend),
+        ],
+        child: MaterialApp(
+          navigatorKey: navigator,
+          theme: AppTheme.light(color: AppThemeColor.purple),
+          home: StatefulBuilder(
+            builder: (context, setState) => Scaffold(
+              bottomNavigationBar: SafeArea(
+                top: false,
+                child: AppBottomNavigation(selected: selected, onSelected: (value) => setState(() => selected = value)),
+              ),
+            ),
+          ),
+          builder: (context, child) => Consumer(
+            builder: (context, ref, _) {
+              rootRef = ref;
+              return MediaQuery(
+                data: MediaQuery.of(context).copyWith(
+                  padding: const EdgeInsets.only(bottom: 24),
+                  viewPadding: const EdgeInsets.only(bottom: 24),
+                  disableAnimations: true,
+                ),
+                child: SourceAudioPlaybackNavigator(backButtonDispatcher: dispatcher, child: child!),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+
+    final bar = find.byKey(const Key('app-bottom-navigation-backdrop'));
+    final cover = find.byKey(const Key('source-audio-navigation-player'));
+    final floating = find.byKey(const Key('source-audio-mini-drag-region'));
+    final normalBar = tester.getRect(bar);
+    expect(cover, findsNothing);
+    final service = rootRef.read(sourceAudioPlaybackServiceProvider.notifier);
+    final playback = service.open(request);
+    await _pumpUntil(tester, () => find.byKey(const Key('audio-back')).evaluate().isNotEmpty);
+    final sessionId = rootRef.read(sourceAudioPlaybackServiceProvider).sessionId!;
+    final controller = service.controller!;
+    service.minimize(sessionId);
+    await _pumpUntil(tester, () => cover.evaluate().isNotEmpty);
+    await tester.pump();
+    expect(floating, findsNothing);
+    final docked = tester.getRect(cover);
+    expect(docked.left, greaterThan(tester.getRect(bar).right));
+    expect(docked.center.dy, normalBar.center.dy);
+    expect(docked.right, normalBar.right);
+    expect(docked.size, Size.square(normalBar.height));
+    expect(normalBar.bottom, lessThanOrEqualTo(720 - 24));
+
+    await backend.seek(const Duration(seconds: 30));
+    await tester.pump();
+    expect(tester.getSemantics(cover).label, contains('测试音频'));
+    expect(tester.getSemantics(cover).value, '25%');
+    await tester.tap(find.byKey(const Key('app-nav-discover')));
+    await tester.pump();
+    expect(selected, AppNavigationDestination.discover);
+    expect(tester.getRect(cover), docked);
+    await tester.longPress(cover);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('暂停'));
+    await tester.pumpAndSettle();
+    expect(backend.snapshot.playing, isFalse);
+    expect(tester.getSemantics(cover).value, '25%');
+    await tester.longPress(cover);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('继续播放'));
+    await tester.pumpAndSettle();
+    expect(backend.snapshot.playing, isTrue);
+
+    unawaited(navigator.currentState!.push<void>(MaterialPageRoute(builder: (_) => const Scaffold(body: Text('详情页')))));
+    await _pumpUntil(tester, () => floating.evaluate().isNotEmpty);
+    expect(cover, findsNothing);
+    await backend.seek(const Duration(seconds: 90));
+    navigator.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(floating, findsNothing);
+    expect(cover, findsOneWidget);
+    expect(tester.getSemantics(cover).value, '75%');
+
+    await tester.tap(cover);
+    await _pumpUntil(tester, () => find.byKey(const Key('audio-back')).evaluate().isNotEmpty);
+    expect(cover, findsNothing);
+    expect(service.controller, same(controller));
+    expect(backend.openCalls, 1);
+    service.minimize(sessionId);
+    await _pumpUntil(tester, () => cover.evaluate().isNotEmpty);
+    await tester.longPress(cover);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('停止并关闭'));
+    await tester.pumpAndSettle();
+    await playback;
+    expect(cover, findsNothing);
+    expect(floating, findsNothing);
+    expect(tester.getRect(bar), normalBar);
+    expect(backend.disposeCalls, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 350));
+  });
+
   testWidgets('remembers continue choice and restores from the mini player', (tester) async {
     final settings = AppSettingsManager(store: FakeSettingsStore(), registry: AppSettingKeys.registry);
     await settings.initialize();

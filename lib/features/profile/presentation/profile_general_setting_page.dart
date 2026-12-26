@@ -109,6 +109,10 @@ class ProfileGeneralSettingPage extends ConsumerWidget {
       ),
       const SizedBox(height: AppSpacing.section),
       Text('迷你播放条', style: Theme.of(context).textTheme.titleMedium),
+      if (!TvModeScope.isEnabled(context)) ...[
+        const SizedBox(height: AppSpacing.compact),
+        Text('底栏右侧的封面显示播放进度，点按返回播放器，长按控制播放。没有底栏时使用下方选择的样式。', style: Theme.of(context).textTheme.bodySmall),
+      ],
       const SizedBox(height: AppSpacing.regular),
       _AudioMiniPlayerStyleCard(
         value: settings.get(AppSettingKeys.audioMiniPlayerStyle),

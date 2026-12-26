@@ -241,7 +241,7 @@ class _AudioExitBehaviorCardState extends State<_AudioExitBehaviorCard> {
     final tokens = AppThemeTokens.of(context);
     const options = <(String, String, String)>[
       ('ask', '每次询问', '返回时选择继续后台播放或停止'),
-      ('continue', '继续播放', '返回后自动收起到应用内播放条'),
+      ('continue', '继续播放', '返回后收起播放器，音频继续播放'),
       ('stop', '停止播放', '返回后立即停止并释放播放器'),
     ];
     if (TvModeScope.isEnabled(context)) {
