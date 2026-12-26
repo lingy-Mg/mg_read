@@ -83,13 +83,30 @@ async function search(request) {
 async function searchSuggestions(_request) {
   return frozen({ items: [], nextCursor: null });
 }
+var account = {
+  async getState() {
+    const snapshot = await readUserSnapshot();
+    if (snapshot.status !== "loggedIn" || snapshot.profile === null) {
+      return { status: snapshot.status === "loggedOut" ? "signedOut" : "unknown", components: [] };
+    }
+    return {
+      status: "signedIn",
+      components: [accountProfile(snapshot)],
+      entries: [{ id: "shelf", label: "番茄书架", icon: "books", target: "bookshelf" }]
+    };
+  },
+  async getPage(request) {
+    if (request.target !== "bookshelf") throw new Error("Unknown account page.");
+    return openBookshelf(request);
+  }
+};
 async function discover(request) {
   if (request.target === null) {
-    const account = accountSection(await readHomeUserSnapshot());
+    const legacy = requireContext().account ? [] : [accountSection(await readHomeUserSnapshot())];
     return frozen({
       kind: "document",
       document: {
-        components: [account, {
+        components: [...legacy, {
           type: "section",
           id: "fanqie-channels",
           title: "番茄小说",
@@ -105,8 +122,10 @@ async function discover(request) {
       }
     });
   }
-  if (request.target === "login") return openLogin();
-  if (request.target === "bookshelf") return openBookshelf(request);
+  if (!requireContext().account) {
+    if (request.target === "login") return openLogin();
+    if (request.target === "bookshelf") return openBookshelf(request);
+  }
   const channel = CHANNELS.find(([id]) => request.target === `channel:${id}`);
   if (!channel) throw new Error("Discovery target is invalid.");
   const page = cursorPage(request.cursor, request.target);
@@ -143,19 +162,29 @@ async function openLogin() {
 }
 async function openBookshelf(request) {
   const snapshot = await readBookshelfSnapshot();
+  if (requireContext().account) {
+    if (snapshot.status === "loggedOut") requireContext().errors.raise("interaction_required");
+    if (snapshot.status !== "loggedIn") throw new Error("Unable to verify bookshelf.");
+    if (snapshot.bookIds.length === 0 && request.collectionId === null) {
+      return statusDocument("番茄书架", "书架还是空的。在番茄小说加入作品后，回来刷新即可查看。");
+    }
+  }
   if (snapshot.status === "loggedOut") return statusDocument("番茄未登录", "请先使用“登录番茄小说”在官方 WebView 中完成登录。");
   if (snapshot.status !== "loggedIn") return statusDocument("登录状态无法确认", "番茄书架接口没有返回明确的登录状态，请先在官方 WebView 中完成登录，然后重试。");
   const offset = bookshelfOffset(request.cursor);
-  const pageSize = clamp(request.pageSize);
+  const privateShelf = !!requireContext().account;
+  const pageSize = privateShelf ? Math.min(12, clamp(request.pageSize)) : clamp(request.pageSize);
   const ids = snapshot.bookIds.slice(offset, offset + pageSize);
   const details = (await Promise.all(ids.map(async (bookId) => {
     try {
+      if (privateShelf) return parseWebDetail(await getText(`${WEB_HOST}/page/${bookId}`, WEB_HEADERS), bookId);
       return await getDetail({ id: `novel:${bookId}` });
     } catch {
-      requireContext().log.warn(`bookshelf_detail_failed:${bookId}`);
+      requireContext().log.warn("bookshelf_detail_failed");
       return null;
     }
   }))).filter(notNull);
+  if (ids.length && !details.length) throw new Error("Bookshelf details unavailable.");
   const collectionId = "fanqie:bookshelf";
   const nextOffset = offset + ids.length;
   const continuation = nextOffset < snapshot.bookIds.length ? frozen({ target: "bookshelf", cursor: `bookshelf:${nextOffset}` }) : null;
@@ -170,7 +199,7 @@ async function openBookshelf(request) {
       type: "section",
       id: "fanqie-bookshelf:section",
       title: "番茄书架",
-      subtitle: `已读取 ${snapshot.bookIds.length} 本书的 ID，并通过来源接口加载详情。`,
+      subtitle: requireContext().account ? `共 ${snapshot.bookIds.length} 本` : `已读取 ${snapshot.bookIds.length} 本书的 ID，并通过来源接口加载详情。`,
       icon: "books",
       children: [{ type: "contentCollection", id: collectionId, layout: "coverGrid", items, continuation }]
     }] }
@@ -203,7 +232,8 @@ async function readBookshelfSnapshot() {
   const response = await requestBrowserJson(BOOKSHELF_URL);
   if (response.code !== 0) return { status: loginState(response.code), bookIds: [] };
   const data = isObject(response.data) ? response.data : {};
-  const shelf = Array.isArray(data.book_shelf_info) ? data.book_shelf_info : [];
+  if (!Array.isArray(data.book_shelf_info)) return { status: "unknown", bookIds: [] };
+  const shelf = data.book_shelf_info;
   const bookIds = [...new Set(shelf.flatMap((entry) => {
     if (!isObject(entry)) return [];
     const bookId = text(entry.book_id);
@@ -226,7 +256,8 @@ async function requestBrowserJson(url, timeoutMs = 3e4) {
     timeoutMs,
     maxResponseBytes: 2 * 1024 * 1024
   };
-  const raw = typeof browser.session?.fetch === "function" ? await browser.session.fetch(request) : await browser.sessionV1.request({
+  const session = requireContext().account?.session;
+  const raw = session ? await session.fetch({ id: url === USER_INFO_URL ? "me" : "shelf" }) : typeof browser.session?.fetch === "function" ? await browser.session.fetch(request) : await browser.sessionV1.request({
     ...request,
     version: 1,
     sessionKey: BROWSER_SESSION_KEY,
@@ -252,12 +283,23 @@ function statusDocument(title, subtitle) {
     document: { components: [{ type: "section", id: `fanqie-status:${title}`, title, subtitle, icon: "books", children: [] }] }
   });
 }
-function accountSection(snapshot) {
+function accountProfile(snapshot) {
   const loggedIn = snapshot.status === "loggedIn";
   const title = loggedIn ? "番茄已登录" : snapshot.status === "loggedOut" ? "番茄未登录" : "登录状态待确认";
   const profile = snapshot.profile;
   const avatar = profile?.avatar && safeUrl(profile.avatar) ? requireContext().resource.proxy({ kind: "image", url: profile.avatar, headers: COVER_HEADERS }) : null;
-  const actions = loggedIn ? [
+  return {
+    type: "profileCard",
+    id: "fanqie-account-profile",
+    name: loggedIn ? profile?.name || "番茄用户" : title,
+    subtitle: loggedIn ? profile?.description || null : snapshot.status === "loggedOut" ? "登录后可查看个人资料和官方书架" : "当前无法确认账号状态，请刷新重试",
+    badge: loggedIn ? "已登录" : snapshot.status === "loggedOut" ? "未登录" : "待确认",
+    avatarUrl: avatar,
+    details: loggedIn && profile?.id ? [{ label: "用户 ID", value: profile.id }] : []
+  };
+}
+function accountSection(snapshot) {
+  const actions = snapshot.status === "loggedIn" ? [
     { id: "bookshelf", title: "查看番茄书架", target: "bookshelf", count: null, url: null, icon: "books" },
     { id: "login", title: "打开番茄小说", target: "login", count: null, url: null, icon: "globe" }
   ] : [
@@ -269,15 +311,7 @@ function accountSection(snapshot) {
     title: "我的番茄账号",
     subtitle: null,
     icon: "books",
-    children: [{
-      type: "profileCard",
-      id: "fanqie-account-profile",
-      name: loggedIn ? profile?.name || "番茄用户" : title,
-      subtitle: loggedIn ? profile?.description || "已连接番茄小说账号" : snapshot.status === "loggedOut" ? "登录后可查看个人资料和官方书架" : "当前无法确认账号状态，请刷新重试",
-      badge: loggedIn ? "已登录" : snapshot.status === "loggedOut" ? "未登录" : "待确认",
-      avatarUrl: avatar,
-      details: loggedIn && profile?.id ? [{ label: "用户 ID", value: profile.id }] : []
-    }, {
+    children: [accountProfile(snapshot), {
       type: "categoryCollection",
       id: "fanqie-account-actions",
       layout: "chips",
@@ -597,6 +631,7 @@ function requireContext() {
   return context;
 }
 export {
+  account,
   activate,
   discover,
   getChapters,

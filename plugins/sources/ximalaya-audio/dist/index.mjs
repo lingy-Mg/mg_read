@@ -643,7 +643,8 @@ async function profile(c) {
     if (r.ret !== 0 || String(r.uid) !== uid || !member.matches(c)) return null;
     return {
       name: text(r.nickname)?.slice(0, 80) ?? "喜马拉雅账号 · 尾号 " + uid.slice(-4),
-      avatarUrl: cover(r.mobileMiddleLogo ?? r.mobileLargeLogo ?? r.mobileSmallLogo)
+      avatarUrl: cover(r.mobileMiddleLogo ?? r.mobileLargeLogo ?? r.mobileSmallLogo),
+      details: [{ label: "账号尾号", value: String(r.uid).slice(-4) }]
     };
   } catch (error) {
     if (error instanceof SessionExpired) await member.expire(c);
@@ -657,7 +658,11 @@ var account = {
       const identity = await profile(c);
       if (member.matches(c)) {
         const components = await member.components();
-        return { status: "signedIn", components: components.map((component) => component.type === "profileCard" && identity ? { ...component, ...identity } : component) };
+        return {
+          status: "signedIn",
+          components: components.map((component) => component.type === "profileCard" && identity ? { ...component, ...identity } : component),
+          entries: [{ id: "membership", label: "会员中心", icon: "star", target: "member-center" }]
+        };
       }
     }
     return { status: "signedOut", components: (await member.components()).filter((item) => item.type === "formDialog") };
