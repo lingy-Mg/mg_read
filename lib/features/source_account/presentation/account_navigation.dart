@@ -12,11 +12,19 @@ import '../application/source_account.dart';
 IconData accountIcon(String icon) => switch (icon) {
   'star' => Icons.star_outline_rounded,
   'history' => Icons.history_rounded,
+  'book' => Icons.menu_book_rounded,
+  'audio' => Icons.headphones_rounded,
+  'video' => Icons.movie_outlined,
   _ => Icons.library_books_outlined,
 };
 
 void openAccountDestination(BuildContext context, String source, String id) {
-  context.go('/source-account/${Uri.encodeComponent(source)}/${Uri.encodeComponent(id)}');
+  final path = '/source-account/${Uri.encodeComponent(source)}/${Uri.encodeComponent(id)}';
+  if (AccountShortcut.isChild(id)) {
+    context.push<void>(path);
+  } else {
+    context.go(path);
+  }
 }
 
 class SourceAccountNavigation extends ConsumerWidget {

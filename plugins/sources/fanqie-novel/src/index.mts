@@ -7,7 +7,7 @@
  * 稳定标识：作品使用 book_id，章节使用 item_id，均不会用标题或数组位置替代。
  * 边界：旧版 legado 设置页、设备签名、段评回调没有对应公开 Source API，因此不在本插件伪造。
  */
-import type { MgReadPluginContext, PluginJsonValue } from '@mgread/source-api';
+import type { MgReadPluginContext, PluginAccountProfile, PluginJsonValue } from '@mgread/source-api';
 
 type Context = MgReadPluginContext;
 type Json = Record<string, unknown>;
@@ -93,8 +93,11 @@ export const account = {
     if (snapshot.status !== 'loggedIn' || snapshot.profile === null) {
       return { status: snapshot.status === 'loggedOut' ? 'signedOut' as const : 'unknown' as const, components: [] };
     }
-    const section = accountSection(snapshot);
-    return { status: 'signedIn' as const, components: section.children };
+    return {
+      status: 'signedIn' as const,
+      components: [accountProfile(snapshot)],
+      entries: [{ id: 'shelf', label: '番茄书架', icon: 'books' as const, target: 'bookshelf' }],
+    };
   },
   async getPage(request) {
     if (request.target !== 'bookshelf') throw new Error('Unknown account page.');
@@ -293,17 +296,30 @@ function statusDocument(title: string, subtitle: string) {
   });
 }
 
-function accountSection(snapshot: UserSnapshot) {
+function accountProfile(snapshot: UserSnapshot): PluginAccountProfile {
   const loggedIn = snapshot.status === 'loggedIn';
   const title = loggedIn ? '番茄已登录' : snapshot.status === 'loggedOut' ? '番茄未登录' : '登录状态待确认';
   const profile = snapshot.profile;
   const avatar = profile?.avatar && safeUrl(profile.avatar)
     ? requireContext().resource.proxy({ kind: 'image', url: profile.avatar, headers: COVER_HEADERS })
     : null;
-  const actions = loggedIn
+  return {
+    type: 'profileCard', id: 'fanqie-account-profile',
+    name: loggedIn ? profile?.name || '番茄用户' : title,
+    subtitle: loggedIn ? profile?.description || null :
+      snapshot.status === 'loggedOut' ? '登录后可查看个人资料和官方书架' : '当前无法确认账号状态，请刷新重试',
+    badge: loggedIn ? '已登录' : snapshot.status === 'loggedOut' ? '未登录' : '待确认',
+    avatarUrl: avatar,
+    details: loggedIn && profile?.id ? [{ label: '用户 ID', value: profile.id }] : [],
+  };
+}
+
+// Only the legacy discovery host needs the standalone account section.
+function accountSection(snapshot: UserSnapshot) {
+  const actions = snapshot.status === 'loggedIn'
     ? [
         { id: 'bookshelf', title: '查看番茄书架', target: 'bookshelf', count: null, url: null, icon: 'books' as const },
-        ...(requireContext().account ? [] : [{ id: 'login', title: '打开番茄小说', target: 'login', count: null, url: null, icon: 'globe' as const }]),
+        { id: 'login', title: '打开番茄小说', target: 'login', count: null, url: null, icon: 'globe' as const },
       ]
     : [
         { id: 'login', title: '登录番茄小说', target: 'login', count: null, url: null, icon: 'globe' as const },
@@ -314,16 +330,7 @@ function accountSection(snapshot: UserSnapshot) {
     title: '我的番茄账号',
     subtitle: null,
     icon: 'books' as const,
-    children: [{
-      type: 'profileCard' as const,
-      id: 'fanqie-account-profile',
-      name: loggedIn ? profile?.name || '番茄用户' : title,
-      subtitle: loggedIn ? profile?.description || '已连接番茄小说账号' :
-        snapshot.status === 'loggedOut' ? '登录后可查看个人资料和官方书架' : '当前无法确认账号状态，请刷新重试',
-      badge: loggedIn ? '已登录' : snapshot.status === 'loggedOut' ? '未登录' : '待确认',
-      avatarUrl: avatar,
-      details: loggedIn && profile?.id ? [{ label: '用户 ID', value: profile.id }] : [],
-    }, {
+    children: [accountProfile(snapshot), {
       type: 'categoryCollection' as const,
       id: 'fanqie-account-actions',
       layout: 'chips' as const,

@@ -19,10 +19,13 @@ final sourceDialogInvokeProvider = Provider<InvokeSourceDialog>((ref) {
 });
 
 class DiscoveryFormDialog extends ConsumerStatefulWidget {
-  const DiscoveryFormDialog({super.key, required this.pluginId, required this.component, this.onDone});
+  const DiscoveryFormDialog({super.key, required this.pluginId, required this.component, this.onDone, this.triggerBuilder});
   final String pluginId;
   final PluginDiscoveryFormDialogComponent component;
   final VoidCallback? onDone;
+
+  /// Keeps form ownership and cancellation in this widget even when triggered by a menu.
+  final Widget Function(VoidCallback open)? triggerBuilder;
 
   @override
   ConsumerState<DiscoveryFormDialog> createState() => _DiscoveryFormDialogState();
@@ -82,10 +85,12 @@ class _DiscoveryFormDialogState extends ConsumerState<DiscoveryFormDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => Align(
-    alignment: AlignmentDirectional.centerStart,
-    child: FilledButton.tonal(onPressed: _open, child: Text(widget.component.label)),
-  );
+  Widget build(BuildContext context) =>
+      widget.triggerBuilder?.call(_open) ??
+      Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: FilledButton.tonal(onPressed: _open, child: Text(widget.component.label)),
+      );
 }
 
 class _FormSheet extends StatefulWidget {

@@ -16,13 +16,20 @@
 
 ## 实现边界
 
-- 可选网站账号见 `PluginWebsiteAccount`、`PluginAccountModule`、`PluginBottomItem` 和番茄小说来源。
+- 个人中心见 `PluginAccountModule`、`PluginAccountProfile`、`PluginAccountEntry` 和 `PluginBottomItem`。
+  在 `getState().components` 中提供真实资料。昵称、头像、简介、状态由宿主排版，详情项收在账号菜单。
+  登录后的 `entries` 依次声明 `id/label/target` 和可选 `icon/count`，空数组隐藏快捷入口。
+  `target` 与底栏相同时共用一个页面，其他目标进入个人子页。只在点击时执行 `getPage`。
+  旧版 `categoryCollection` 与 `entries` 互斥。没有栏目声明时保留旧底栏入口。
+- 网站登录见 `PluginWebsiteAccount` 和番茄小说来源。
   在 `account.loginUrl` 声明与 `sourceUrl` 同源的 HTTPS 网页，将只读地址注册到 `account.reads`。
   网站自行处理短信、验证码和密码。账号模块的 `getState()` 返回登录状态和资料组件，
   `getPage(request)` 返回 `document` 或 `append`。只在这两个回调内按 ID 使用
   `ctx.account.session.fetch({id})`。未登录的私有页用 `ctx.errors.raise('interaction_required')`。
   `navigation.bottom` 可声明至多两个账号页，当前源切走后入口与私有视图一并撤下。
   匿名发现与自动检查不可发码或登录。旧入口只在 `ctx.account` 不存在时保留。
+- 短信表单账号见 `PluginFormAccount` 和喜马拉雅来源。状态中保留当前的 `formDialog`，
+  由宿主触发登录或通过账号菜单触发退出。状态检查不能发码或弹出验证窗口。
 
 - Node 来源使用兼容固定后端版本的 ESM。单文件直接开发时以 `@mgread-source-v1` 文件头为元数据；工程开发时以
   `package.json.mgread` 和包版本为准。

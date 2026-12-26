@@ -74,7 +74,9 @@ test('active source account verifies identity, separates discovery, pages shelf 
   const state = await plugin.account.getState();
   assert.equal(state.status, 'signedIn');
   assert.equal(state.components[0].name, '小禾');
-  assert.deepEqual(state.components[1].categories.map(c => c.target), ['bookshelf']);
+  assert.deepEqual(state.components[0].details, [{ label:'用户 ID', value:'27' }]);
+  assert.equal(state.components.length, 1);
+  assert.deepEqual(state.entries, [{ id:'shelf', label:'番茄书架', icon:'books', target:'bookshelf' }]);
   const shelf = { ...root, target: 'bookshelf' };
   const first = (await plugin.account.getPage(shelf)).document.components[0].children[0];
   assert.equal(first.items[0].content.id, 'novel:12');

@@ -150,6 +150,10 @@ test('发现登录、恢复、授权目录、完整播放、拒绝试听及错�
   const account=await plugin.account.getState();
   assert.equal(account.status,'signedIn');
   assert.equal(account.components[0].name,'山谷里的风');
+  assert.deepEqual(account.components[0].details,[{label:'账号尾号',value:'5678'}]);
+  assert.equal(account.components[1].id,'member-logout');
+  assert.deepEqual(account.entries,[{id:'membership',label:'会员中心',icon:'star',target:'member-center'}]);
+  assert.doesNotMatch(JSON.stringify(account),/synthetic_session|12345678|10000000000/);
   const page=await plugin.account.getPage({target:'member-center',cursor:null,collectionId:null,pageSize:10});
   assert.equal(page.document.components[0].details[0].value,'1 分 40 秒');
   const components=await discover();

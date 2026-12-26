@@ -24,7 +24,8 @@ export const account = {
   async getState() {
     const {body} = await ctx.account.session.fetch({id:"me"});
     ctx.log.info(body);
-    return {status:"signedIn",components:[{type:"profileCard",id:"user",name:body,subtitle:null,badge:null,avatarUrl:null,details:[]}]};
+    return {status:"signedIn",components:[{type:"profileCard",id:"user",name:body,subtitle:null,badge:null,avatarUrl:null,details:[]}],
+      entries:[{id:"saved",label:"我的收藏",icon:"star",target:"favorites",count:0}]};
   },
   async getPage({target}) {
     if (target === 'invalid') return ctx.account.session.fetch({id:'undeclared'});
@@ -39,15 +40,20 @@ test("form accounts share discover actions without a website identity or implici
   const installer = new PluginInstaller(root);
   const config = {...metadata,account:{version:1,mode:"form"}};
   const encode = data => '/* @mgread-source-v1\n'+JSON.stringify(data)+'\n*/\n'+`
-    let active=false;
+    let active=false, entries=[];
     export function activate(ctx){if(ctx.account || !ctx.dialog)throw new Error();}
     export function search(){} export function getChapters(){} export function getContent(){} export function getDetail(){}
     export function discover({dialog}){
-      active = dialog.id === 'login';
+      active = dialog.id !== 'logout';
+      entries = dialog.id === 'invalid'
+        ? [{id:'bad/path',label:'不应显示',target:'bad'}]
+        : dialog.id === 'duplicate'
+        ? [{id:'one',label:'甲',target:'first'},{id:'two',label:'乙',target:'first'}]
+        : dialog.id === 'empty' ? [] : [{id:'member',label:'会员中心',target:'center',icon:'star'}];
       return {kind:'document',document:{components:[]},dialogReply:{state:'done',message:'已完成',retryAfterSeconds:0}};
     }
     export const account={
-      async getState(){return {status:active?'signedIn':'signedOut',components:[{
+      async getState(){return {status:active?'signedIn':'signedOut',entries,components:[{
         type:'formDialog',id:active?'logout':'login',label:'账号',title:'确认',fields:[],description:null,requestLabel:null,submitLabel:'完成'
       }]};},
       async getPage(){return {kind:'document',document:{components:[{id:'a',type:'text',text:'账户页'}]}};}
@@ -67,8 +73,16 @@ test("form accounts share discover actions without a website identity or implici
   await assert.rejects(invoke({accountAction:"login"}),e=>e.code==="unsupported");
   await assert.rejects(invoke({accountAction:"page",target:"shelf"}),e=>e.code==="interaction_required");
   await invoke({dialog:{id:"login",action:"submit",values:{}}});
-  assert.equal((await invoke({accountAction:"state"})).accountStatus,"signedIn");
+  const mine = await invoke({accountAction:"state"});
+  assert.equal(mine.accountStatus,"signedIn");
+  assert.equal(mine.document.components[1].categories[0].target, "center");
   assert.equal((await invoke({accountAction:"page",target:"shelf"})).document.components[0].text,"账户页");
+  await invoke({dialog:{id:"empty",action:"submit",values:{}}});
+  assert.deepEqual((await invoke({accountAction:"state"})).document.components[1].categories,[]);
+  for (const id of ["invalid","duplicate"]) {
+    await invoke({dialog:{id,action:"submit",values:{}}});
+    await assert.rejects(invoke({accountAction:"state"}),e=>e.code==="plugin_invalid_response");
+  }
   await invoke({dialog:{id:"logout",action:"submit",values:{}}});
   assert.equal((await invoke({accountAction:"state"})).accountStatus,"signedOut");
 });
@@ -106,7 +120,11 @@ test("account sessions survive restarts, reject unscoped requests and use a fres
   assert.equal(calls.find(c=>c.operation==="page.navigate").url,site);
   const profile=calls[0].pluginId;
   assert.notEqual(profile,id);
-  assert.equal((await invoke("state")).document.components[0].name,"private-name");
+  const mine = await invoke("state");
+  assert.equal(mine.document.components[0].name,"private-name");
+  assert.deepEqual(mine.document.components[1].categories[0], {
+    id:"saved",title:"我的收藏",icon:"star",target:"favorites",count:0,url:null,
+  });
   assert.equal((await invoke("page","shelf")).document.components[0].text,"private-content");
   await assert.rejects(invoke("page","invalid"),e=>e.code==="invalid_request");
   assert.ok(calls.every(c=>c.pluginId===profile));

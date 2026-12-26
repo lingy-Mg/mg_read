@@ -241,11 +241,35 @@ export type PluginBottomItem = {
 export interface PluginAccountSession {
   fetch(request: { readonly id: string }): Promise<{ readonly status: number; readonly body: string }>;
 }
+/** Ordered shortcuts on the signed-in profile. A matching bottom tab is optional.
+ * The host opens getPage(target) and owns the route, layout and selected tab. */
+export type PluginAccountEntry = {
+  readonly id: string;
+  readonly label: string;
+  readonly target: string;
+  readonly icon?: "books" | "star" | "history" | "audio" | "book" | "video";
+  readonly count?: number | null;
+};
+
+/** Details appear in the account menu. Use a verified badge, or null. */
+export type PluginAccountProfile = {
+  readonly type: "profileCard";
+  readonly id: string;
+  readonly name: string;
+  readonly avatarUrl: string | null;
+  readonly subtitle: string | null;
+  readonly badge: string | null;
+  readonly details: readonly { readonly label: string; readonly value: string }[];
+};
+
 export interface PluginAccountModule {
   getState(): Promise<{
     readonly status: "signedIn" | "signedOut" | "unknown";
-    /** A profileCard, optional categoryCollection and, for form accounts, one formDialog. */
+    /** A PluginAccountProfile and, for form accounts, one current formDialog.
+     * Older sources may still supply a categoryCollection instead of entries. */
     readonly components: readonly PluginJsonObject[];
+    /** An explicit empty list suppresses the legacy bottom-tab fallback. */
+    readonly entries?: readonly PluginAccountEntry[];
   }>;
   getPage(request: {
     readonly target: string | null;

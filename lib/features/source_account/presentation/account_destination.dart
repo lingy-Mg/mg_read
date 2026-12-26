@@ -37,14 +37,21 @@ class AccountDestination extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final account = ref.watch(sourceAccountProvider);
-    final item = account?.destinations.where((entry) => entry.id == itemId).firstOrNull;
+    final item = account?.resolve(itemId);
     if (account == null || account.source.id != sourceId || item == null) {
-      final loading = ref.watch(availablePluginSourcesProvider).isLoading || ref.watch(restoredSourceIdProvider).isLoading;
+      final loading =
+          ref.watch(availablePluginSourcesProvider).isLoading ||
+          ref.watch(restoredSourceIdProvider).isLoading ||
+          (account?.source.id == sourceId && account!.busy);
       if (!loading) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!context.mounted || ModalRoute.of(context)?.isCurrent != true) return;
           final latest = ref.read(sourceAccountProvider);
-          if (latest?.source.id == sourceId && latest!.destinations.any((entry) => entry.id == itemId)) return;
+          if (latest?.source.id == sourceId && latest!.resolve(itemId) != null) return;
+          if (AccountShortcut.isChild(itemId) && Navigator.canPop(context)) {
+            Navigator.pop(context);
+            return;
+          }
           onNavigate(ref.read(activeSourceProvider) == null ? AppNavigationDestination.home : AppNavigationDestination.discover);
         });
       }
@@ -56,12 +63,7 @@ class AccountDestination extends ConsumerWidget {
           child: Center(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(AppSpacing.comfortable),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 460),
-                child: Card(
-                  child: Padding(padding: const EdgeInsets.all(AppSpacing.comfortable), child: const SourceAccountHeader()),
-                ),
-              ),
+              child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: const SourceAccountHeader()),
             ),
           ),
         ),
@@ -122,8 +124,16 @@ class AccountDestination extends ConsumerWidget {
         isContentLoading: page.busy && page.loadingId == null,
         contentFailureMessage: page.error,
         contentIsEmpty: document != null && document.document.components.isEmpty,
-        canNavigateBack: false,
-        onBackRequested: () => onNavigate(AppNavigationDestination.discover),
+        navigationDepth: item.profileOnly ? 1 : 0,
+        canNavigateBack: item.profileOnly,
+        allowsRoutePop: item.profileOnly,
+        onBackRequested: () {
+          if (item.profileOnly && Navigator.canPop(context)) {
+            Navigator.pop(context);
+          } else {
+            onNavigate(item.profileOnly ? AppNavigationDestination.profile : AppNavigationDestination.discover);
+          }
+        },
       ),
     );
   }

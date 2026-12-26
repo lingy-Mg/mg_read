@@ -40,7 +40,7 @@ class DiscoveryProfileCard extends StatelessWidget {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  _ProfileAvatar(url: profile.avatarUrl),
+                  SourceProfileAvatar(url: profile.avatarUrl),
                   const SizedBox(width: 16),
                   Expanded(
                     child: Column(
@@ -111,10 +111,11 @@ class DiscoveryProfileCard extends StatelessWidget {
   }
 }
 
-class _ProfileAvatar extends StatelessWidget {
-  const _ProfileAvatar({required this.url});
+class SourceProfileAvatar extends StatelessWidget {
+  const SourceProfileAvatar({required this.url, this.size = 64, super.key});
 
   final Uri? url;
+  final double size;
 
   @override
   Widget build(BuildContext context) {
@@ -125,7 +126,7 @@ class _ProfileAvatar extends StatelessWidget {
     );
     return ClipOval(
       child: SizedBox.square(
-        dimension: 64,
+        dimension: size,
         child: url == null ? fallback : Image.network(url.toString(), fit: BoxFit.cover, errorBuilder: (_, _, _) => fallback),
       ),
     );

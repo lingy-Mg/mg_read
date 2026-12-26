@@ -28,11 +28,18 @@ PluginAccountResult _signedIn(String name) => PluginAccountResult(
     sourceName: _fanqie.displayName,
     document: PluginDiscoveryDocument(
       components: [
-        PluginDiscoveryProfileCardComponent(id: 'user', name: name, subtitle: '读者', badge: '已登录', avatarUrl: null, details: []),
+        PluginDiscoveryProfileCardComponent(
+          id: 'user',
+          name: name,
+          subtitle: '读者',
+          badge: '已登录',
+          avatarUrl: null,
+          details: const [PluginDiscoveryMetric(label: '用户 ID', value: '180212')],
+        ),
         PluginDiscoveryCategoryCollectionComponent(
           id: 'actions',
           layout: PluginDiscoveryCategoryLayout.chips,
-          categories: const [PluginDiscoveryCategory(id: 'shelf', title: '查看番茄书架', target: 'bookshelf', count: null, url: null)],
+          categories: const [PluginDiscoveryCategory(id: 'personal-shelf', title: '番茄书架', target: 'bookshelf', count: null, url: null)],
         ),
       ],
     ),
@@ -40,6 +47,28 @@ PluginAccountResult _signedIn(String name) => PluginAccountResult(
 );
 
 void main() {
+  test('显式空栏目保留独立底栏，旧来源未声明时沿用原有入口', () {
+    final legacy = SourceAccountState(_fanqie, status: PluginAccountStatus.signedIn);
+    expect(legacy.shortcuts.single.label, '番茄书架');
+    final empty = SourceAccountState(
+      _fanqie,
+      status: PluginAccountStatus.signedIn,
+      document: PluginDiscoveryDocumentResult(
+        pluginId: _fanqie.id,
+        sourceName: _fanqie.displayName,
+        document: PluginDiscoveryDocument(
+          components: [
+            PluginDiscoveryCategoryCollectionComponent(id: 'account-entries', layout: PluginDiscoveryCategoryLayout.chips, categories: []),
+          ],
+        ),
+      ),
+    );
+    expect(empty.shortcuts, isEmpty);
+    expect(empty.destinations.single, _item);
+    expect(empty.resolve(_item.id)?.target, _item.target);
+    expect(empty.resolve(AccountShortcut.childId('missing')), isNull);
+  });
+
   testWidgets('短信表单复用个人页和底部账号入口，退出后隐藏会员中心', (tester) async {
     final settings = await createTestAppSettings();
     addTearDown(settings.close);
@@ -121,6 +150,9 @@ void main() {
     expect(find.text('可用听时'), findsOneWidget);
     await tester.tap(find.byKey(const Key('app-nav-profile')));
     await tester.pumpAndSettle();
+    expect(find.text('退出登录'), findsNothing);
+    await tester.tap(find.byTooltip('账号操作'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('退出登录'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('确定'));
@@ -200,22 +232,49 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('小禾'), findsOneWidget);
     expect(find.text('编辑资料'), findsNothing);
-    await tester.tap(find.text('查看番茄书架'));
+    expect(find.text('本机阅读'), findsOneWidget);
+    expect(find.text('本地书架'), findsOneWidget);
+    expect(find.text('书架收藏'), findsNothing);
+    expect(find.text('用户 ID'), findsNothing);
+    expect(find.text('退出登录'), findsNothing);
+    await tester.tap(find.byTooltip('账号操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('账号详情'));
+    await tester.pumpAndSettle();
+    expect(find.text('180212'), findsOneWidget);
+    await tester.tap(find.text('关闭'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('account-link-shelf')));
     await tester.pumpAndSettle();
     expect(find.text('书架上的第一本书'), findsOneWidget);
     expect(calls.where((a) => a == PluginAccountAction.page), hasLength(1));
     await tester.tap(find.byKey(const Key('app-nav-profile')));
     await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('账号操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('账号详情'));
+    await tester.pumpAndSettle();
+    expect(find.text('180212'), findsOneWidget);
     scope.read(activeSourceChoiceProvider.notifier).select(_guest.id);
     await tester.pumpAndSettle();
+    expect(find.text('180212'), findsNothing);
+    expect(find.text('账号详情'), findsNothing);
     expect(find.text('小禾'), findsNothing);
     expect(find.text('番茄书架'), findsNothing);
+    expect(find.text('本机阅读'), findsNothing);
     expect(find.byTooltip('编辑资料'), findsOneWidget);
     scope.read(activeSourceChoiceProvider.notifier).select(_fanqie.id);
     await tester.pumpAndSettle();
     expect(requested.map((r) => r.pluginId), everyElement(_fanqie.id));
     expect(requested.singleWhere((r) => r.action == PluginAccountAction.page).target, 'bookshelf');
     expect(find.text('小禾'), findsOneWidget);
+    await tester.tap(find.byTooltip('账号操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('刷新账号'));
+    await tester.pumpAndSettle();
+    expect(calls.last, PluginAccountAction.state);
+    await tester.tap(find.byTooltip('账号操作'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('退出登录'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('退出登录').last);
@@ -223,6 +282,84 @@ void main() {
     expect(find.text('小禾'), findsNothing);
     expect(find.text('登录番茄小说'), findsOneWidget);
     expect(find.text('番茄书架'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('个人栏目独立于底栏，窄屏大字号可进入独立页面并返回我的', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 780);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.45;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final settings = await createTestAppSettings(themeMode: 'dark');
+    addTearDown(settings.close);
+    final app = testMgReadApp(settings) as ProviderScope;
+    final targets = <String?>[];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ...app.overrides,
+          availablePluginSourcesProvider.overrideWith((_) async => [_fanqie]),
+          restoredSourceIdProvider.overrideWith((_) async => _fanqie.id),
+          accountInvokeProvider.overrideWithValue((request, _) async {
+            final page = request.action == PluginAccountAction.page;
+            if (page) targets.add(request.target);
+            return PluginAccountResult(
+              PluginAccountStatus.signedIn,
+              PluginDiscoveryDocumentResult(
+                pluginId: _fanqie.id,
+                sourceName: _fanqie.displayName,
+                document: PluginDiscoveryDocument(
+                  components: page
+                      ? const [PluginDiscoveryTextComponent(id: 'private', text: '当前来源的收藏内容')]
+                      : [
+                          PluginDiscoveryProfileCardComponent(
+                            id: 'reader',
+                            name: '一位有很长很长昵称的读者',
+                            subtitle: '读很多书，听很多故事。',
+                            badge: '已登录',
+                            avatarUrl: null,
+                            details: [],
+                          ),
+                          PluginDiscoveryCategoryCollectionComponent(
+                            id: 'account-entries',
+                            layout: PluginDiscoveryCategoryLayout.chips,
+                            categories: const [
+                              PluginDiscoveryCategory(
+                                id: 'shelf',
+                                title: '我的收藏',
+                                target: 'favorites',
+                                count: 0,
+                                url: null,
+                                icon: PluginDiscoveryIcon.star,
+                              ),
+                            ],
+                          ),
+                        ],
+                ),
+              ),
+            );
+          }),
+        ],
+        child: app.child,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('我的收藏'), findsNothing);
+    await tester.tap(find.byKey(const Key('app-nav-profile')));
+    await tester.pumpAndSettle();
+    expect(find.text('番茄书架'), findsOneWidget);
+    expect(find.text('我的收藏'), findsOneWidget);
+    expect(find.text('0'), findsOneWidget);
+    await tester.tap(find.text('我的收藏'));
+    await tester.pumpAndSettle();
+    expect(find.text('当前来源的收藏内容'), findsOneWidget);
+    expect(targets, ['favorites']);
+    await tester.tap(find.byKey(const Key('runtime-discovery-back')));
+    await tester.pumpAndSettle();
+    expect(find.text('本机阅读'), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
   });
 

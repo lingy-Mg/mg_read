@@ -45,67 +45,280 @@ class SourceAccountHeader extends ConsumerWidget {
     final source = account.source;
     final usesForm = source.account!.usesForm;
     final form = account.components.whereType<PluginDiscoveryFormDialogComponent>().firstOrNull;
-    final theme = Theme.of(context);
     final tokens = AppThemeTokens.of(context);
-    return Column(
+    final profile = account.profile;
+    final signedIn = account.signedIn;
+
+    Widget menu([VoidCallback? submitForm]) => PopupMenuButton<_AccountAction>(
+      tooltip: '账号操作',
+      position: PopupMenuPosition.under,
+      icon: const Icon(Icons.more_horiz_rounded),
+      onSelected: (action) {
+        if (!context.mounted || !identical(ref.read(sourceAccountProvider), account)) return;
+        switch (action) {
+          case _AccountAction.details:
+            showDialog<void>(context: context, builder: (_) => _AccountDetails(account));
+          case _AccountAction.refresh:
+            controller.refresh();
+          case _AccountAction.logout:
+            if (submitForm != null) {
+              submitForm();
+            } else {
+              _confirm(context, ref, account, logout: true);
+            }
+        }
+      },
+      itemBuilder: (_) => [
+        if (profile != null) const PopupMenuItem(value: _AccountAction.details, child: Text('账号详情')),
+        const PopupMenuItem(value: _AccountAction.refresh, child: Text('刷新账号')),
+        if (!usesForm || submitForm != null) ...[
+          const PopupMenuDivider(),
+          PopupMenuItem(value: _AccountAction.logout, child: Text(submitForm == null ? '退出登录' : form!.label)),
+        ],
+      ],
+    );
+
+    Widget? trailing;
+    if (account.busy) {
+      trailing = const Padding(
+        padding: EdgeInsets.all(AppSpacing.regular),
+        child: SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+      );
+    } else if (signedIn) {
+      trailing = usesForm && form != null
+          ? DiscoveryFormDialog(key: ValueKey((source.id, form.id)), pluginId: source.id, component: form, triggerBuilder: menu)
+          : menu();
+    } else if (!account.waiting) {
+      trailing = IconButton(tooltip: '刷新账号', onPressed: controller.refresh, icon: const Icon(Icons.refresh_rounded));
+    }
+
+    return Material(
       key: ValueKey('account-${source.id}'),
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          children: [
-            Icon(Icons.account_circle_outlined, color: tokens.accent),
-            const SizedBox(width: AppSpacing.compact),
-            Expanded(
-              child: Text(source.displayName, style: theme.textTheme.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
-            ),
-            if (account.busy)
-              const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
-            else if (!account.waiting)
-              IconButton(tooltip: '刷新账号', onPressed: controller.refresh, icon: const Icon(Icons.refresh_rounded)),
-            if (account.signedIn && !usesForm)
-              TextButton(onPressed: account.busy ? null : () => _confirm(context, ref, account, logout: true), child: const Text('退出登录')),
-          ],
-        ),
-        if (account.signedIn && account.profile != null) DiscoveryProfileCard(profile: account.profile!),
-        if (usesForm && !account.busy && form != null)
-          DiscoveryFormDialog(key: ValueKey((source.id, form.id)), pluginId: source.id, component: form),
-        if (usesForm && account.message != null) Text(account.message!),
-        if (!usesForm && !account.signedIn) ...[
-          const SizedBox(height: AppSpacing.compact),
-          Text(
-            account.message ?? (account.busy ? '正在确认登录状态…' : '登录后即可查看个人资料和网站书架。'),
-            style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
-          ),
-          const SizedBox(height: AppSpacing.comfortable),
-          if (account.waiting)
-            Wrap(
-              spacing: AppSpacing.compact,
-              children: [
-                FilledButton(onPressed: account.busy ? null : controller.refresh, child: const Text('我已完成登录')),
-                TextButton(onPressed: account.busy ? null : controller.cancel, child: const Text('取消登录')),
-              ],
-            )
-          else if (!account.busy)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: FilledButton.icon(
-                onPressed: () => _confirm(context, ref, account, logout: false),
-                icon: const Icon(Icons.login_rounded),
-                label: Text('登录${source.displayName}'),
+      color: tokens.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: AppRadii.card,
+        side: BorderSide(color: tokens.divider.withValues(alpha: .72)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Ink(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [tokens.accentSoft.withValues(alpha: .60), tokens.surface],
               ),
             ),
-        ],
-        if (account.signedIn)
-          for (final entry in account.destinations)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              leading: Icon(accountIcon(entry.icon), color: tokens.accent),
-              title: Text(account.links.where((link) => link.target == entry.target).firstOrNull?.title ?? entry.label),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => openAccountDestination(context, source.id, entry.id),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.comfortable,
+                AppSpacing.comfortable,
+                AppSpacing.compact,
+                AppSpacing.comfortable,
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _IdentityRow(account: account, trailing: trailing),
+                  if (!signedIn && (!account.busy || account.waiting)) ...[
+                    const SizedBox(height: AppSpacing.regular),
+                    if (usesForm && form != null)
+                      DiscoveryFormDialog(key: ValueKey((source.id, form.id)), pluginId: source.id, component: form)
+                    else if (account.waiting)
+                      Wrap(
+                        spacing: AppSpacing.compact,
+                        children: [
+                          FilledButton(onPressed: account.busy ? null : controller.refresh, child: const Text('我已完成登录')),
+                          TextButton(onPressed: account.busy ? null : controller.cancel, child: const Text('取消登录')),
+                        ],
+                      )
+                    else if (!usesForm)
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: FilledButton.icon(
+                          onPressed: () => _confirm(context, ref, account, logout: false),
+                          icon: const Icon(Icons.login_rounded),
+                          label: Text('登录${source.displayName}'),
+                        ),
+                      )
+                    else
+                      Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: TextButton(onPressed: controller.refresh, child: const Text('重试')),
+                      ),
+                  ],
+                ],
+              ),
             ),
+          ),
+          for (final entry in account.shortcuts) ...[
+            Divider(height: 1, indent: AppSpacing.comfortable, endIndent: AppSpacing.comfortable, color: tokens.divider),
+            _ShortcutRow(
+              entry: entry,
+              onTap: account.busy
+                  ? null
+                  : () {
+                      if (!identical(ref.read(sourceAccountProvider), account)) return;
+                      openAccountDestination(context, source.id, entry.id);
+                    },
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+enum _AccountAction { details, refresh, logout }
+
+class _IdentityRow extends StatelessWidget {
+  const _IdentityRow({required this.account, required this.trailing});
+  final SourceAccountState account;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = AppThemeTokens.of(context);
+    final profile = account.signedIn ? account.profile : null;
+    final source = account.source.displayName;
+    final description = account.signedIn ? profile?.subtitle : account.message ?? (account.busy ? '正在确认登录状态…' : '登录后即可查看个人资料和站内内容。');
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SourceProfileAvatar(url: profile?.avatarUrl, size: 56),
+        const SizedBox(width: AppSpacing.regular),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                profile?.name ?? source,
+                style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              if (account.signedIn) ...[
+                const SizedBox(height: AppSpacing.unit),
+                Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: AppSpacing.compact,
+                  runSpacing: AppSpacing.unit,
+                  children: [
+                    if (profile != null) Text(source, style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
+                    DecoratedBox(
+                      decoration: BoxDecoration(color: tokens.accentSoft, borderRadius: AppRadii.pill),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.compact, vertical: AppSpacing.unit / 2),
+                        child: Text(
+                          profile?.badge ?? '已登录',
+                          style: theme.textTheme.labelSmall?.copyWith(color: tokens.accent, fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (description != null && description.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.compact),
+                Text(
+                  description,
+                  maxLines: account.signedIn ? 2 : null,
+                  overflow: account.signedIn ? TextOverflow.ellipsis : null,
+                  style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText, height: 1.4),
+                ),
+              ],
+            ],
+          ),
+        ),
+        ?trailing,
       ],
+    );
+  }
+}
+
+class _ShortcutRow extends StatelessWidget {
+  const _ShortcutRow({required this.entry, required this.onTap});
+  final AccountShortcut entry;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppThemeTokens.of(context);
+    final theme = Theme.of(context);
+    return InkWell(
+      key: ValueKey('account-link-${entry.id}'),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.comfortable, vertical: AppSpacing.regular),
+        child: Row(
+          children: [
+            Icon(accountIcon(entry.icon), size: AppSpacing.topBarActionIconSize, color: tokens.accent),
+            const SizedBox(width: AppSpacing.regular),
+            Expanded(
+              child: Text(entry.label, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
+            ),
+            if (entry.count != null)
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 96),
+                child: Text(
+                  '${entry.count}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
+                ),
+              ),
+            const SizedBox(width: AppSpacing.compact),
+            Icon(Icons.chevron_right_rounded, size: AppSpacing.profileChevronSize, color: tokens.mutedText),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A details dialog must disappear as soon as its source or identity changes.
+class _AccountDetails extends ConsumerWidget {
+  const _AccountDetails(this.account);
+  final SourceAccountState account;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!identical(ref.watch(sourceAccountProvider), account)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (context.mounted && ModalRoute.of(context)?.isCurrent == true) Navigator.pop(context);
+      });
+      return const SizedBox.shrink();
+    }
+    final profile = account.profile!;
+    final tokens = AppThemeTokens.of(context);
+    return AlertDialog(
+      title: const Text('账号详情'),
+      scrollable: true,
+      content: SelectionArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(profile.name, style: Theme.of(context).textTheme.titleMedium),
+            Text(
+              [account.source.displayName, profile.badge].whereType<String>().join(' · '),
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.mutedText),
+            ),
+            if (profile.subtitle != null) ...[const SizedBox(height: AppSpacing.regular), Text(profile.subtitle!)],
+            for (final detail in profile.details) ...[
+              const SizedBox(height: AppSpacing.comfortable),
+              Text(detail.label, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
+              const SizedBox(height: AppSpacing.unit),
+              Text(detail.value),
+            ],
+          ],
+        ),
+      ),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('关闭'))],
     );
   }
 }

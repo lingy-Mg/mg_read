@@ -61,6 +61,8 @@ plugins/sources/                    真实数据源及其他能力参考实现
 - 「发现」、个人页和底部导航共用 `activeSourceProvider` 解析出的唯一当前来源。只有当前源能贡献账号和底栏入口。
   切源时撤销旧调用，清空私有视图，重新激活后由网站复核身份。来源声明 `account` 和可选的 `navigation.bottom`，
   Flutter 通过 `InstalledPlugin.account` 与 `SourceAccountInvocation` 使用，私有页面复用发现文档与追加校验。
+  `account.getState().entries` 独立于底栏。个人栏目和底栏项指向同一目标时共用路由与分页，其他栏目从「我的」进入子页。
+  账号资料、菜单与站内入口由宿主统一布局，本机阅读统计与本地书架单独展示。
   网页登录在平台独立的网页资料内完成。授权绑定来源代码、版本与同源 GET 清单。退出先撤销绑定，再清理本机资料，
   不影响本地书架。详细范围见[当前来源账号试点](planning/source-accounts.md)。
 

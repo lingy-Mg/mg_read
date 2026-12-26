@@ -8,12 +8,12 @@ import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/features/profile/presentation/profile_view_data.dart';
 
 class ProfileOverviewCard extends StatelessWidget {
-  const ProfileOverviewCard({required this.data, required this.onEdit, required this.actions, this.accountHeader, super.key});
+  const ProfileOverviewCard({required this.data, required this.onEdit, required this.actions, this.showIdentity = true, super.key});
 
   final ProfileViewData data;
   final VoidCallback onEdit;
   final List<Widget> actions;
-  final Widget? accountHeader;
+  final bool showIdentity;
 
   @override
   Widget build(BuildContext context) {
@@ -31,42 +31,45 @@ class ProfileOverviewCard extends StatelessWidget {
         children: [
           Container(
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.regular, vertical: AppSpacing.regular),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [tokens.accentSoft.withValues(alpha: .52), tokens.surface],
-              ),
-            ),
+            decoration: !showIdentity
+                ? null
+                : BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [tokens.accentSoft.withValues(alpha: .52), tokens.surface],
+                    ),
+                  ),
             child: Column(
               children: [
-                accountHeader ??
-                    Row(
-                      children: [
-                        const _ProfileAvatar(),
-                        const SizedBox(width: AppSpacing.regular),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              _ProfileName(data: data, theme: theme, tokens: tokens),
-                              const SizedBox(height: AppSpacing.unit),
-                              Text(
-                                data.motto,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText),
-                              ),
-                            ],
-                          ),
+                if (showIdentity) ...[
+                  Row(
+                    children: [
+                      const _ProfileAvatar(),
+                      const SizedBox(width: AppSpacing.regular),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _ProfileName(data: data, theme: theme, tokens: tokens),
+                            const SizedBox(height: AppSpacing.unit),
+                            Text(
+                              data.motto,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: AppSpacing.compact),
-                        MotionIconButtonSurface(
-                          child: IconButton(tooltip: '编辑资料', onPressed: onEdit, icon: const Icon(Icons.edit_outlined, size: 20)),
-                        ),
-                      ],
-                    ),
-                const SizedBox(height: AppSpacing.regular),
+                      ),
+                      const SizedBox(width: AppSpacing.compact),
+                      MotionIconButtonSurface(
+                        child: IconButton(tooltip: '编辑资料', onPressed: onEdit, icon: const Icon(Icons.edit_outlined, size: 20)),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: AppSpacing.regular),
+                ],
                 _ProfileStats(data: data, theme: theme, tokens: tokens),
               ],
             ),

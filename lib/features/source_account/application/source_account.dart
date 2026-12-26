@@ -37,9 +37,47 @@ final class SourceAccountState {
   bool get signedIn => status == PluginAccountStatus.signedIn;
   Iterable<PluginDiscoveryComponent> get components => document?.document.components ?? const [];
   PluginDiscoveryProfileCardComponent? get profile => components.whereType<PluginDiscoveryProfileCardComponent>().firstOrNull;
-  Iterable<PluginDiscoveryCategory> get links =>
-      components.whereType<PluginDiscoveryCategoryCollectionComponent>().expand((group) => group.categories);
   Iterable<PluginAccountDestination> get destinations => source.account!.bottom.where((item) => !item.requiresSignIn || signedIn);
+
+  // A profile shortcut can refer to a tab or to a profile-only child page.
+  // Match by target, never by the displayed title or position in the bar.
+  Iterable<AccountShortcut> get shortcuts sync* {
+    if (!signedIn) return;
+    final groups = components.whereType<PluginDiscoveryCategoryCollectionComponent>();
+    if (groups.isEmpty) {
+      for (final tab in destinations) {
+        yield AccountShortcut(tab.id, tab.label, tab.icon, tab.target);
+      }
+      return;
+    }
+    final seen = <String>{};
+    for (final link in groups.expand((group) => group.categories)) {
+      final tab = destinations.where((tab) => tab.target == link.target).firstOrNull;
+      final id = tab?.id ?? AccountShortcut.childId(link.id);
+      if (!seen.add(id)) continue;
+      yield AccountShortcut(id, link.title, link.icon?.code ?? tab?.icon ?? 'books', link.target, count: link.count);
+    }
+  }
+
+  AccountShortcut? resolve(String id) {
+    if (AccountShortcut.isChild(id)) return shortcuts.where((item) => item.id == id).firstOrNull;
+    final tab = destinations.where((item) => item.id == id).firstOrNull;
+    return tab == null ? null : AccountShortcut(tab.id, tab.label, tab.icon, tab.target);
+  }
+}
+
+final class AccountShortcut {
+  const AccountShortcut(this.id, this.label, this.icon, this.target, {this.count});
+  final String id;
+  final String label;
+  final String icon;
+  final String target;
+  final int? count;
+  // Dots are outside the bottom item id grammar, so tab and child ids cannot collide.
+  static const _prefix = 'my.';
+  static String childId(String id) => '$_prefix$id';
+  static bool isChild(String id) => id.startsWith(_prefix);
+  bool get profileOnly => isChild(id);
 }
 
 class SourceAccountController extends Notifier<SourceAccountState?> {

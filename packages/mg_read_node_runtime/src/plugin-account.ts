@@ -8,10 +8,26 @@ import { createPluginWebViewApi } from "./plugin-webview-page.js";
 import { PluginManagerError, type LoadedPlugin, type PluginInvocationScope } from "./plugin-manager-contract.js";
 import type { JsonObject } from "./protocol.js";
 import type { AsyncLocalStorage } from "node:async_hooks";
-import type { PluginAccountSession } from "@mgread/source-api";
+import type { PluginAccountEntry, PluginAccountSession } from "@mgread/source-api";
 
 type State = "signedOut" | "signedIn" | "unknown";
-function state(status: State, components: readonly JsonObject[] = []) {
+function state(status: State, components: readonly JsonObject[] = [], entries?: readonly PluginAccountEntry[]) {
+  // Project into the existing validated document. Empty and omitted have
+  // different meanings for sources which predate independent profile links.
+  if (status === "signedIn" && entries !== undefined) {
+    const invalid = () => { throw new PluginManagerError("plugin_invalid_response"); };
+    if (!Array.isArray(entries) || components.some(c => c.type === "categoryCollection")) invalid();
+    const seen = new Set<string>();
+    const categories = entries.map(entry => {
+      if (!entry || typeof entry.id !== "string" || !/^[a-z0-9_-]{1,48}$/.test(entry.id) ||
+          typeof entry.target !== "string" || !entry.target.trim() || entry.target.length > 128 || seen.has(entry.target) ||
+          typeof entry.label !== "string" || !entry.label.trim() ||
+          (entry.icon !== undefined && !["books","star","history","audio","book","video"].includes(entry.icon))) invalid();
+      seen.add(entry.target);
+      return { id: entry.id, title: entry.label, target: entry.target, icon: entry.icon ?? null, count: entry.count ?? null, url: null };
+    });
+    components = [...components, { type: "categoryCollection", id: "account-entries", layout: "chips", categories }];
+  }
   return { kind: "document", document: { components }, accountStatus: status };
 }
 
@@ -59,7 +75,7 @@ export class PluginAccountHost {
             result.components.filter(c => c.type === "formDialog").length !== 1) {
           throw new PluginManagerError("plugin_invalid_response");
         }
-        if (action === "state") return state(result.status, result.components);
+        if (action === "state") return state(result.status, result.components, result.entries);
         if (result.status !== "signedIn") throw new PluginManagerError("interaction_required");
         return api.getPage({ target: request.target as string | null, cursor: request.cursor as string | null,
           collectionId: request.collectionId as string | null, pageSize: request.pageSize as number });
@@ -144,7 +160,7 @@ export class PluginAccountHost {
           const result = await api.getState();
           if (result.status === "signedOut" || result.status === "unknown") return state(result.status);
           if (result.status !== "signedIn" || !Array.isArray(result.components)) throw new PluginManagerError("plugin_invalid_response");
-          return state(result.status, result.components);
+          return state(result.status, result.components, result.entries);
         }
         return api.getPage({ target: request.target as string | null, cursor: request.cursor as string | null,
           collectionId: request.collectionId as string | null, pageSize: request.pageSize as number });

@@ -9,6 +9,10 @@
 只在 `getState/getPage` 回调内按清单 ID 调用 `ctx.account.session.fetch`。表单模式 `PluginFormAccount`
 由来源管理自己的登录态，`getState` 返回一个当前可用的表单，不能申请网页会话或在状态检查时启动验证。
 
+`PluginAccountProfile` 只描述身份和详情，`getState().entries` 按 `PluginAccountEntry` 声明登录后的个人栏目。
+栏目与 `navigation.bottom` 独立，指向同一个 `target` 时复用页面。显式空数组表示不展示栏目。
+保留旧来源的 `categoryCollection` 兼容路径，不能与 `entries` 混用。
+
 通用表单的组件、提交、回复与网页回调契约由 `PluginDiscoveryFormDialogComponent`、`PluginDialogSubmission`、
 `PluginDialogReply` 和 `PluginDialogApi` 定义。来源通过 `ctx.dialog` 判断宿主支持，带登录态的请求声明
 `sensitive: true`。表单数据不进入搜索、发现导航、持久化或诊断。

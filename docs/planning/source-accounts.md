@@ -1,15 +1,15 @@
 # MgRead 当前数据源的账号与底部导航设计提案
 
-**首版已接入番茄小说 1.0.8。** 本页保留后续设计，开发以
-[Source API](../../packages/mg_read_source_api/index.d.ts)、[番茄清单](../../plugins/sources/fanqie-novel/package.json)
-和[来源实现](../../plugins/sources/fanqie-novel/src/index.mts)为准。
+**当前已接入番茄小说 1.0.9 和喜马拉雅 1.1.1。** 本页保留后续设计，开发以
+[Source API](../../packages/mg_read_source_api/index.d.ts)、[番茄小说](../../plugins/sources/fanqie-novel/src/index.mts)
+和[喜马拉雅](../../plugins/sources/ximalaya-audio/src/member-center.mts)为准。
 
 | 首版范围 | 当前行为 |
 | --- | --- |
 | 激活与入口 | [当前源](../../lib/features/discovery/application/active_source.dart)取自「发现」。非 TV 底栏支持最多两个账号页，TV 可从「我的」进入。 |
-| 授权与登录 | Windows 和支持独立资料的 Android 打开 `account.loginUrl`。密码、图形码或短信验证由用户在网站完成。宿主复核登录结果。 |
+| 授权与登录 | 番茄在 Windows 和支持独立资料的 Android 打开 `account.loginUrl`。喜马拉雅在 `mode: "form"` 下复用验证码与短信登录表单，凭据由来源管理。 |
 | 资料和书架 | 模块导出 `account.getState()` 与 `account.getPage(request)`。前者提供状态、资料卡和栏目，后者提供发现文档或分页追加。两个书架入口共享数据、分页和滚动位置。 |
-| 会话 | 仅允许按 `reads` 中的 ID 执行同源固定 GET。切源隐藏并保留会话，退出撤销本机绑定，尽力清理独立浏览器资料。网站其他设备的登录不变。 |
+| 会话 | 网页模式按 `reads` 中的 ID 执行同源固定 GET。表单模式没有网页登录授权。切源隐藏并保留会话，退出撤销本机绑定或通过来源表单清除凭据。 |
 | 后续范围 | 标准表单验证、公开发现页插槽、跨域或动态参数授权、网站全局退出、受限下载和任意第三方来源的安全审查仍属后续设计。 |
 
 验收从[应用路由测试](../../test/features/source_account/source_account_test.dart)、
@@ -238,18 +238,35 @@ flowchart TD
 
 ## 6. 当前源自己定义「我的」
 
-复用现有[发现文档组件和分页结构](../../packages/mg_read_node_runtime/src/plugin-content-types.ts)，
-登录后调用当前源的 `account.getPage` 加载根文档，在「我的」中展示站点栏目，个人资料只展示一份。
+复用现有[发现文档组件和分页结构](../../packages/mg_read_node_runtime/src/plugin-content-types.ts)。
+登录后由 `account.getState()` 一次返回身份、可用表单和站点栏目。宿主只渲染一张身份卡，
+把资料详情、刷新与退出放进更多菜单。本机阅读时长、书籍数量和本地书架始终单独统计。
+点击栏目才调用 `getPage`。下例展示一个来源同时提供站点书架和仅在个人页展示的收藏夹。
+
+```ts
+return {
+  status: 'signedIn',
+  components: [profileCard],
+  entries: [
+    { id: 'shelf', label: '站点书架', icon: 'books', target: 'bookshelf' },
+    { id: 'saved', label: '收藏夹', icon: 'star', target: 'folders' },
+  ],
+}
+```
+
+`entries` 按顺序显示，`id` 和 `target` 各自唯一。可选 `count` 只能使用来源返回的真实数量。
+显式 `[]` 隐藏个人栏目。省略时优先兼容旧的 `categoryCollection`，两者均缺省才沿用当前底栏。
 同一来源、激活序号、会话版本和目标共用页面状态。若栏目目标匹配底栏项，统一进入该顶层页面，
 否则在「我的」内逐级进入子页。宿主只比较 `target` 是否相同，不解析其含义，也不把它当作 URL 打开。
 
 | 来源示意 | 个人页可以返回 | 点进去之后 |
 | --- | --- | --- |
 | 番茄小说 | 资料卡、番茄书架 | 书架分页，点击作品进入现有小说详情 |
+| 喜马拉雅 | 资料卡、会员中心、退出表单 | 查看可用听时和授权说明。登录状态与实际单集权限分开判断 |
 | 示例漫画站 | 追更、收藏夹、已购 | 收藏夹列表 → 指定收藏夹 → 漫画网格 |
 | 示例影音站 | 稍后再看、播放记录、订阅 | 按来源提供的分组或筛选加载内容，继续走现有详情与播放流程 |
 
-例如来源返回 `categoryCollection` 中的「收藏夹」和 `target = "folders"`。点击后调用
+例如来源返回 `entries` 中的「收藏夹」和 `target = "folders"`。点击后调用
 `getPage({target: "folders", collectionId: null, cursor: null, pageSize: 20})`。下一层可继续返回分类，
 也可返回 `contentCollection` 与 `continuation`。下一页校验集合归属后追加。空列表、过期、网络失败分别展示。
 资料用 `profileCard`，其他信息可用 `section`、`tabs`、`filters`、`text` 等已有组件。

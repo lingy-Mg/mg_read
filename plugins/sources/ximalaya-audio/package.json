@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/ximalaya-audio",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "description": "喜马拉雅有声专辑与会员收听数据源",
   "type": "module",
@@ -33,7 +33,7 @@
     "schemaVersion": 1,
     "id": "org.mgread.ximalaya-audio",
     "displayName": "喜马拉雅",
-    "description": "浏览喜马拉雅的有声书、相声评书、播客等专辑，按榜单或分类选听，也可搜索专辑或粘贴专辑链接。可在发现页通过短信登录，收听账号已获授权的完整单集。",
+    "description": "浏览喜马拉雅的有声书、相声评书、播客等专辑，按榜单或分类选听，也可搜索专辑或粘贴专辑链接。可在「我的」或发现页通过短信登录，收听账号已获授权的完整单集。",
     "pluginApi": 1,
     "account": { "version": 1, "mode": "form" },
     "navigation": {

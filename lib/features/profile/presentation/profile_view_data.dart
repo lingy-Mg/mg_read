@@ -6,13 +6,13 @@ import 'package:mg_read/features/profile/domain/profile_identity.dart';
 /// 个人概览只展示本地资料和阅读统计。数据尚未载入时不能用示例值代替。
 @immutable
 final class ProfileViewData {
-  ProfileViewData(ProfileIdentity identity, ProfileReadingStats? totals)
+  ProfileViewData(ProfileIdentity identity, ProfileReadingStats? totals, {bool hasSourceAccount = false})
     : displayName = identity.displayName,
       motto = identity.motto,
       stats = [
         ProfileStatViewData(label: '阅读时长', value: totals == null ? '--' : _readingDurationText(totals.totalReadingSeconds)),
         ProfileStatViewData(label: '阅读书籍', value: totals == null ? '--' : '${totals.readBookCount} 本'),
-        ProfileStatViewData(label: '书架收藏', value: totals == null ? '--' : '${totals.shelfBookCount} 本'),
+        ProfileStatViewData(label: hasSourceAccount ? '本地书架' : '书架收藏', value: totals == null ? '--' : '${totals.shelfBookCount} 本'),
       ];
 
   final String displayName;
