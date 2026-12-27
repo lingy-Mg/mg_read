@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/shuqi-novel",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "书旗小说：官方网页分类推荐、搜索、目录与公开章节。",
   "type": "module",

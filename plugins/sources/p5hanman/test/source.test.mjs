@@ -113,7 +113,7 @@ test('fixture chain emits proxied ordered manga pages with guarded Referer reque
 
   const pageRequest = proxied.find((request) => request.purpose === 'page');
   assert.deepEqual(pageRequest, {
-    kind: 'p5-image',
+    kind: 'image',
     purpose: 'page',
     url: 'https://cfpic.se8manhua.club/fixture/001.jpg',
     headers: { Accept: 'image/*', Referer: 'https://www.4p5mha.work/chapter/9001' },

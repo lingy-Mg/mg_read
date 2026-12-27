@@ -68,3 +68,16 @@ test('fixture covers channels, search, detail, one episode and HLS proxy metadat
   assert.equal(media.url, 'https://media.example.test/fixture.m3u8');
   assert.equal(media.headers.Range, undefined);
 });
+
+test('login-only responses are reported without embedding a session in requests', async () => {
+  await plugin.activate({
+    log: { info() {} }, resource: { proxy(v) { return v.url; } },
+    errors: { raise(error) { throw Object.assign(new Error(error.message), { code: error.code }); } },
+    http: { async fetch(_url, init) {
+      assert.equal(new Headers(init?.headers).has('token'), false);
+      return Response.json({ result: 'fail', code: 1, msg: '请登录' });
+    } },
+  });
+  await assert.rejects(plugin.search({ query: '测试', cursor: null, pageSize: 2 }),
+    { code: 'interaction_required', message: /要求登录/ });
+});

@@ -93,13 +93,13 @@ export async function getChapters(request: { id: string }) {
       // a share. It never claims that a file or playback URL was discovered.
       files = [{ id: 'login', name: loginHint(share.provider), path: '', size: 0, token: null }];
     }
-    // `items` is the flattened public catalog, so its order must remain
-    // strictly increasing across share groups. Keep the same global order in
-    // each group's episode references instead of resetting at every share.
-    const episodes = files.map((file, order) => chapterItem(share, file, items.length + order));
+    // The flat catalog uses global order. Each group's episode order restarts
+    // at zero, while its IDs must still point to the exact same flat entries.
+    if (!files.length) continue;
+    const episodes = files.map((file, order) => chapterItem(share, file, order));
     const title = providerLabel(share.provider) + (shares.length > 1 ? ` ${index + 1}` : '');
-    groups.push(frozen({ id: `cloud:${share.provider}:${share.id}:${index}`, title, order: index, episodes }));
-    items.push(...episodes);
+    groups.push(frozen({ id: `cloud:${share.provider}:${share.id}:${index}`, title, order: groups.length, episodes }));
+    for (const episode of episodes) items.push(frozen({ ...episode, order: items.length }));
   }
   return frozen({ items, groups });
 }

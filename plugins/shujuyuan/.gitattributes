@@ -1,0 +1,2 @@
+# Single-file packages contain byte lengths and digests. Preserve the exact bundle.
+*.mgplugin.js -text -diff

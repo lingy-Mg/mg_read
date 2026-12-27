@@ -6,6 +6,7 @@ test('live discovery, search, detail, catalog and playback projection are reacha
   const resources = [];
   const liveFetch = (input, init = {}) => fetch(input, { ...init, signal: AbortSignal.timeout(15_000) });
   await plugin.activate({
+    errors: { raise(error) { throw Object.assign(new Error(error.message), { code: error.code }); } },
     log: { info() {}, warn() {} },
     resource: {
       proxy(value) {

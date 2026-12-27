@@ -7,6 +7,17 @@ import test from 'node:test';
 import * as cheerio from 'cheerio/slim';
 import * as plugin from '../dist/index.mjs';
 
+test('text-only rankings reuse a cover only for the same comic path', async () => {
+  const fixture = await readFile(new URL('./fixtures/home.html', import.meta.url), 'utf8');
+  const html = fixture.replace('/index.php/comic/popular', '/index.php/comic/recent');
+  await plugin.activate({ log: { info() {} }, resource: { proxy: v => v.url },
+    http: { fetch: async () => new Response(html) } });
+  const data = await plugin.discover({ target: 'section:popular', cursor: null, collectionId: null, pageSize: 10 });
+  const row = data.document.components[0].children[0].items[0];
+  assert.equal(row.content.title, 'Popular');
+  assert.equal(row.content.coverUrl, 'https://mh.aikanhanman.top/hmh/recent/cover.webp');
+});
+
 test('synthetic fixture covers public discovery, search, detail, catalog, image manifest, proxy and restricted chapter refusal', async (t) => {
   const cacheDir = await mkdtemp(join(tmpdir(), '66manhua-cache-')); t.after(() => rm(cacheDir, { recursive: true, force: true }));
   const [homeFixture, listFixture, detail, chapter, locked] = await Promise.all(['home.html', 'list.html', 'detail.html', 'chapter.html', 'locked-chapter.html'].map((name) => readFile(new URL(`./fixtures/${name}`, import.meta.url), 'utf8')));

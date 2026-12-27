@@ -124,11 +124,23 @@ function listingIds($: ReturnType<typeof load>) {
   return [...ids];
 }
 
+class MissingBookTitle extends Error {}
+
 async function summaries(ids: string[]) {
   const result: ReturnType<typeof summary>[] = [];
   for (let offset = 0; offset < ids.length; offset += 4) {
-    result.push(...await Promise.all(ids.slice(offset, offset + 4).map(async id => summary(await detail(id)))));
+    // An unavailable recommendation must not hide its valid neighbours. Keep
+    // the cursor on the original ID list, and propagate transport failures.
+    const batch = await Promise.all(ids.slice(offset, offset + 4).map(async id => {
+      try { return summary(await detail(id)); }
+      catch (error) {
+        if (error instanceof MissingBookTitle) return null;
+        throw error;
+      }
+    }));
+    for (const book of batch) if (book !== null) result.push(book);
   }
+  if (ids.length && !result.length) throw new MissingBookTitle('Book title is missing.');
   return result;
 }
 
@@ -143,7 +155,7 @@ async function detail(id: string) {
 
 function parseDetail($: ReturnType<typeof load>, id: string) {
   const title = clean($('.bname').first().text());
-  if (!title) throw new Error('Book title is missing.');
+  if (!title) throw new MissingBookTitle('Book title is missing.');
   const facts = $('.lastchapter li').toArray().map(node => clean($(node).text()));
   return { id, title, author: clean($('.bauthor').first().text()).replace(/^作者[：:]\s*/u, '') || null,
     cover: $('.view > img').first().attr('src') ?? '', description: clean($('.bookDesc').first().text()) || null,

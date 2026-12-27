@@ -52,6 +52,21 @@ test('discovery append uses its original snapshot even when recommendations rota
   assert.equal(pages, 2);
 });
 
+test('one unlisted book does not hide other results or shift the continuation', async t => {
+  await harness(t, u => u.pathname === '/book/2.html' ? new Response('<main>已下架</main>') : null);
+  const request = { query: '正式书名', cursor: null, pageSize: 2 };
+  const page = await plugin.search(request);
+  assert.deepEqual(page.items.map(b => b.id), ['book:1']);
+  const more = await plugin.search({ ...request, cursor: page.nextCursor });
+  assert.deepEqual(more.items.map(b => b.id), ['book:3']);
+  await assert.rejects(plugin.getDetail({ id: 'book:2' }), /Book title is missing/);
+});
+
+test('a page with no readable details still fails', async t => {
+  await harness(t, u => u.pathname.startsWith('/book/') ? new Response('<main></main>') : null);
+  await assert.rejects(plugin.search({ query: '样书', cursor: null, pageSize: 3 }), /Book title is missing/);
+});
+
 test('search follows only the actual next link and does not drop partial pages', async t => {
   await harness(t);
   let cursor = null; const ids = [];

@@ -2,6 +2,25 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as plugin from '../dist/index.mjs';
 
+test('display punctuation can fall back to a creator search without splitting hyphenated names', async () => {
+  const queries = [];
+  const post = { link: '/content/42/album.html', title: { rendered: 'A-B &#8211; 夏季：第二卷' } };
+  await plugin.activate({
+    log: { info() {} }, resource: { proxy(r) { return r.url; } },
+    http: { async fetch(input) {
+      const url = new URL(input);
+      if (url.pathname.startsWith('/search/')) return new Response('');
+      const term = url.searchParams.get('search');
+      if (term !== null) queries.push(term);
+      return Response.json(term === 'A-B' ? [post] : []);
+    } },
+  });
+  const query = 'A-B – 夏季：第二卷';
+  const result = await plugin.search({ query, cursor: null, pageSize: 5 });
+  assert.deepEqual(queries, [query, 'A-B']);
+  assert.equal(result.items[0].title, query);
+});
+
 test('4KHD resolves the current origin and proxies paginated originals', async () => {
   const resources = [];
   const requests = [];

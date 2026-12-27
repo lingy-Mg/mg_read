@@ -1,11 +1,9 @@
 /**
- * 275听书网原生数据源。
- *
- * 职责：解析 i275 首页、检索、详情、目录和音频；发现保留首页全部作品，用页内游标继续浏览。
- * 生命周期：activate 注入 Runtime 上下文；宿主 browser.sessionV1 负责复用站点会话。
- * IO：HTML 走宿主会话 HTTP（Node testkit 无会话时回退 ctx.http），封面与音频经 ctx.resource.proxy。
- * 稳定标识：有声书和章节使用 /book/、/play/ 路径中的数字 ID。
+ * 275听书网的发现和搜索使用当前公开排行与专辑接口。
+ * 旧书签保留原来的 /book/ 和 /play/ 读取路径。历史数字 ID 和新专辑 ID 无可靠映射，
+ * 二者使用独立命名空间，避免将旧书签指向碰巧同号的其他专辑。
  */
+import { albumApi } from './albums.mjs';
 import { load } from 'cheerio';
 import type { MgReadPluginContext } from '@mgread/source-api';
 
@@ -20,19 +18,19 @@ const base = 'https://m.i275.com';
 const ua = 'Mozilla/5.0 (Linux; Android 11; Pixel 5) AppleWebKit/537.36 Chrome/90.0.4430.91 Mobile Safari/537.36';
 const sessionKey = 'i275-public';
 let context: Context | undefined;
+let albums: ReturnType<typeof albumApi>;
+function albumId(id: string) { return /^album:([1-9]\d*)$/u.exec(id)?.[1]; }
 
 export async function activate(next: Context): Promise<void> {
   context = next;
+  albums = albumApi(next);
   next.log.info('source_activated');
 }
 
 export async function search(request: { query: string; cursor: string | null; pageSize: number }) {
   const query = request.query.trim();
   if (query === '') return frozen({ items: [], nextCursor: null, totalCount: 0 });
-  const page = cursorPage(request.cursor, 'search');
-  const limit = clamp(request.pageSize);
-  const values = parseBooks(await fetchText(`${base}/search.php?q=${encodeURIComponent(query)}&page=${page}`)).slice(0, limit);
-  return frozen({ items: values, nextCursor: values.length >= limit ? `search:${page + 1}` : null, totalCount: null });
+  return albums.search(query, request.cursor, clamp(request.pageSize));
 }
 
 export async function searchSuggestions(_request: { cursor: string | null; pageSize: number }) {
@@ -44,29 +42,22 @@ export async function discover(request: { target: string | null; cursor: string 
   if (request.target !== null && request.target !== 'home') throw new Error('Discovery target is invalid.');
   if (request.collectionId !== null && request.collectionId !== 'audio-home-list') throw new Error('Discovery collection is invalid.');
   const offset = request.cursor === null ? 0 : Number(/^home:(\d+)$/u.exec(request.cursor)?.[1]);
-  if (!Number.isSafeInteger(offset) || offset < 0 || offset > 10000) throw new Error('Discovery cursor is invalid.');
-  const all = parseBooks(await fetchText(`${base}/`));
+  if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('Discovery cursor is invalid.');
   const size = request.target === null ? Math.min(10, clamp(request.pageSize)) : clamp(request.pageSize);
-  const values = all.slice(offset, offset + size);
-    const items = values.map((content) => frozen({ content, rank: null, metric: null, recommendation: null }));
-    const continuation = offset + values.length < all.length ? { target: 'home', cursor: `home:${offset + values.length}` } : null;
-    if (request.collectionId !== null) return frozen({ kind: 'append' as const, collectionId: request.collectionId, items, continuation });
-    return frozen({
-      kind: 'document' as const,
-      document: {
-        components: [{
-          type: 'section',
-          id: 'audio-home',
-          title: '有声小说',
-          subtitle: null,
-          icon: 'audio',
-          children: [{ type: 'contentCollection', id: 'audio-home-list', layout: 'coverGrid', items, continuation }],
-        }],
-      },
-    });
+  const { values, total } = await albums.ranking(offset, size);
+  const items = values.map(content => ({ content, rank: null, metric: null, recommendation: null }));
+  const end = offset + items.length;
+  const continuation = end < total ? { target: 'home', cursor: 'home:' + end } : null;
+  if (request.collectionId !== null) return { kind: 'append' as const, collectionId: request.collectionId, items, continuation };
+  return { kind: 'document' as const, document: { components: [{
+    type: 'section', id: 'audio-home', title: '热门提取', subtitle: null, icon: 'audio',
+    children: [{ type: 'contentCollection', id: 'audio-home-list', layout: 'coverGrid', items, continuation }],
+  }] } };
 }
 
 export async function getDetail(request: { id: string }) {
+  const key = albumId(request.id);
+  if (key) return albums.detail(key);
   const id = contentId(request.id);
   const url = bookUrl(id);
   const $ = load(await fetchText(url));
@@ -92,7 +83,9 @@ export async function getDetail(request: { id: string }) {
   });
 }
 
-export async function getChapters(request: { id: string }) {
+export async function getChapters(request: { id: string; refresh?: boolean }) {
+  const key = albumId(request.id);
+  if (key) return albums.chapters(key, request.refresh === true);
   const id = contentId(request.id);
   const $ = load(await fetchText(bookUrl(id)));
   const items = parseChapters($, id);
@@ -101,6 +94,8 @@ export async function getChapters(request: { id: string }) {
 }
 
 export async function getContent(request: { id: string; chapterId: string }) {
+  const key = albumId(request.id);
+  if (key) return albums.content(key, request.chapterId);
   const id = contentId(request.id);
   const chapter = parseChapterId(request.chapterId, id);
   const page = chapterUrl(id, chapter);
@@ -180,21 +175,6 @@ async function fetchPage(url: string, referer: string): Promise<BrowserPageRespo
   });
   if (!response.ok) throw new Error('Source request failed.');
   return { body: await response.text(), status: response.status, sessionUserAgent: ua };
-}
-
-function parseBooks(html: string) {
-  const $ = load(html);
-  const values = new Map<string, ReturnType<typeof summary>>();
-  $('a[href^="/book/"]').each((_, node) => {
-    const href = $(node).attr('href') ?? '';
-    const id = /\/book\/(\d+)\.html/u.exec(href)?.[1];
-    if (id === undefined || values.has(id)) return;
-    const title = clean($(node).find('h3,.font-medium.text-sm,.font-medium').first().text()) || clean($(node).find('img').first().attr('alt') ?? '');
-    const cover = $(node).find('img').first().attr('src') ?? '';
-    const description = clean($(node).find('.line-clamp-2').first().text());
-    if (title !== '') values.set(id, summary(id, title, cover, description));
-  });
-  return [...values.values()];
 }
 
 function parseChapters($: ReturnType<typeof load>, book: string) {
@@ -292,13 +272,6 @@ function isUnsupportedBrowserSession(error: unknown) {
   return /browser session capability|unsupported/iu.test(error instanceof Error ? error.message : String(error));
 }
 function clean(value: string) { return value.replace(/\s+/gu, ' ').trim(); }
-function cursorPage(cursor: string | null, target: string) {
-  if (cursor === null) return 1;
-  const raw = cursor.startsWith(`${target}:`) ? cursor.slice(target.length + 1) : '';
-  const page = Number(raw);
-  if (!Number.isSafeInteger(page) || page < 2 || page > 1000) throw new Error('Cursor is invalid.');
-  return page;
-}
 function clamp(value: number) { return Math.max(1, Math.min(50, Math.floor(value))); }
 function frozen<T>(value: T): T { return Object.freeze(value); }
 function requireContext(): Context { if (context === undefined) throw new Error('Source is not activated.'); return context; }

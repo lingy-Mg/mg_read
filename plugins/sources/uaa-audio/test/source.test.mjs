@@ -12,3 +12,16 @@ test('complete ranking arrays finish locally without requesting a duplicate seco
  const first=await plugin.discover({target:'channel:weekly',cursor:null,collectionId:null,pageSize:50});const list=first.document.components[0].children[0];
  const last=await plugin.discover({...list.continuation,collectionId:list.id,pageSize:50});assert.equal(last.items.length,50);assert.equal(last.continuation,null);assert.equal(last.items.at(-1).rank,100);assert.deepEqual(pages,['1','1']);
 });
+
+test('login-only responses are reported without embedding a session in requests', async () => {
+  await plugin.activate({
+    log: { info() {} }, resource: { proxy(v) { return v.url; } },
+    errors: { raise(error) { throw Object.assign(new Error(error.message), { code: error.code }); } },
+    http: { async fetch(_url, init) {
+      assert.equal(new Headers(init?.headers).has('token'), false);
+      return Response.json({ result: 'fail', code: 1, msg: '请登录' });
+    } },
+  });
+  await assert.rejects(plugin.search({ query: '测试', cursor: null, pageSize: 2 }),
+    { code: 'interaction_required', message: /要求登录/ });
+});

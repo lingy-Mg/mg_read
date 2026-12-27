@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/uaa-comic",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "private": true,
   "description": "MgRead native source for UAA comics.",
   "type": "module",

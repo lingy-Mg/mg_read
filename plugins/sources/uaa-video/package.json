@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/uaa-video",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "description": "MgRead video source converted from the user-provided UAA rule.",
   "type": "module",

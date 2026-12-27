@@ -29,7 +29,8 @@ test('projects Wogg listing, share files and a user-login action through public 
   assert.deepEqual(chapters.groups.map((group) => group.title), ['夸克网盘 1', '百度网盘 2']);
   assert.equal(chapters.items[0].title, '第一集.mp4');
   assert.deepEqual(chapters.items.map((chapter) => chapter.order), [0, 1]);
-  assert.deepEqual(chapters.groups.map((group) => group.episodes.map((chapter) => chapter.order)), [[0], [1]]);
+  assert.deepEqual(chapters.groups.map((group) => group.episodes.map((chapter) => chapter.order)), [[0], [0]]);
+  assert.deepEqual(chapters.groups.flatMap(group => group.episodes.map(x => x.id)), chapters.items.map(x => x.id));
   const content = await plugin.getContent({ id: detail.id, chapterId: chapters.items[0].id });
   assert.equal(content.media.resourceType, 'video');
   assert.equal(resources.at(-1).url, 'https://media.example/fixture.mp4');

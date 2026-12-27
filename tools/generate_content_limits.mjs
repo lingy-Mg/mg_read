@@ -20,6 +20,7 @@ const targets={
  'packages/mg_read_native_runtime/src/limits.rs':rust,
  'packages/mgread_plugin_runtime/android/src/main/kotlin/com/mgread/mgread_plugin_runtime/ContentLimits.kt':kotlin,
  'plugins/sources/aisishuwu/src/content-limits.ts':ts,
+ 'plugins/sources/i275-audio/src/content-limits.ts':ts,
  'plugins/sources/jmcomic/src/content-limits.ts':ts,
  'plugins/sources/tingchina-audio/src/content-limits.ts':ts,
  'plugins/sources/ximalaya-audio/src/content-limits.ts':ts,
