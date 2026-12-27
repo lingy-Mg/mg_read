@@ -8,6 +8,7 @@ export type Row = Record<string, unknown>;
 export const web = 'https://www.ximalaya.com/';
 export const mobile = 'https://mobile.ximalaya.com/mobile/';
 const headers = { Referer: web };
+export const mobileGetHeaders = { ...headers, 'User-Agent':'Mozilla/5.0' };
 
 let context: MgReadPluginContext;
 export let member: Member;
@@ -54,7 +55,7 @@ export async function request(endpoint: string, params: Record<string, string | 
   const url = new URL(endpoint);
   for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
   const session = endpoint.startsWith(mobile + 'v1/album/') ? await member.current() : undefined;
-  const init = { headers: { ...headers, Accept: 'application/json' } };
+  const init = { headers: { ...(session ? mobileGetHeaders : headers), Accept: 'application/json' } };
   const response = session ? await accountFetch(context, url.href, init, session).catch(async error => {
     if (error instanceof SessionExpired) {
       await member.expire(session);
@@ -100,23 +101,12 @@ export function cover(value: unknown) {
   return context.resource.proxy({ kind: 'image', url: url.href, headers });
 }
 
-export function audio(track: Row, id: string, authorized = false) {
-  for (const value of [track.playUrl64, track.playUrl32]) {
-    if (typeof value !== 'string' || /[\u0000-\u0020#]|_preview_/iu.test(value)) continue;
-    const url = resourceUrl(value);
-    if (!url) continue;
-    // 免费单集也可能经站点重定向，最终音频容器由服务器决定。
-    const redirect = url.hostname === 'mobile.ximalaya.com' &&
-      [0, 1].some(quality => url.pathname === '/mobile/redirect/free/play/' + id + '/' + quality);
-    const cdn = url.hostname.endsWith('.xmcdn.com') && !url.hostname.startsWith('image') &&
-      (cdnPath.test(url.pathname) || (authorized && url.pathname.startsWith('/download/'))) && /\.(?:mp3|m4a|aac)$/iu.test(url.pathname);
-    if (!cdn && !redirect) continue;
-    return {
-      url: context.resource.proxy({ kind: 'audio', url: url.href, headers }),
-      resourceType: 'audio', resourcePolicy: 'sessionOnly', headers, expiresAt: null,
-      mimeType: redirect ? null : /\.mp3$/iu.test(url.pathname) ? 'audio/mpeg'
-        : /\.m4a$/iu.test(url.pathname) ? 'audio/mp4' : 'audio/aac',
-    };
-  }
-  return context.errors.raise({ code: 'source_media_resolution_failed', message: '该单集暂时没有可用的完整音频。' });
+export function audio(url: URL | null) {
+  if (!url) return context.errors.raise({ code: 'source_media_resolution_failed', message: '该单集暂时没有可用的完整音频。' });
+  return {
+    url: context.resource.proxy({ kind: 'audio', url: url.href, headers }),
+    resourceType: 'audio', resourcePolicy: 'sessionOnly', headers, expiresAt: null,
+    mimeType: /\.mp3$/iu.test(url.pathname) ? 'audio/mpeg' : /\.m4a$/iu.test(url.pathname) ? 'audio/mp4'
+      : /\.aac$/iu.test(url.pathname) ? 'audio/aac' : null,
+  };
 }

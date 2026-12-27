@@ -4,8 +4,9 @@ import type { MgReadPluginContext } from '@mgread/source-api';
 import { canonical, validCredentials, SmsCooldown, normalizedBase64, type Params } from './auth-policy.mjs';
 
 export interface Credentials { token: string; device: string; }
+export const listenAgent = 'ting_3.4.10.3(Android,30)';
 export interface ListenQuota { newDevice: boolean; remaining: number; }
-export interface Captcha { captcha_id: string; lot_number: string; pass_token: string; gen_time: string; captcha_output: string; }
+export interface Captcha { captcha_id: string; lot_number: string; pass_token: string; gen_time: string | number; captcha_output: string; }
 interface Reply { ret?: number | string; nonce?: string; bizKey?: string; smsKey?: string; uid?: number | string; token?: string; data?: ReplyData; }
 interface ReplyData { newDevice?: string; availableListenDuration?: string; uid?: number | string; token?: string; }
 
@@ -73,7 +74,21 @@ export class Account {
 
   cancel() { this.cancelled = true; this.clear(); }
   private check() { if (this.cancelled) throw new Error('操作已取消'); }
-  clear(): void { clearTimeout(this.timer); this.encryptedPhone = ''; this.challengePhone = ''; this.expires = 0; this.device = ''; this.attempts = 0; this.smsKey = ''; this.pendingCredentials = undefined; }
+  private clear(): void {
+    clearTimeout(this.timer);
+    this.encryptedPhone = this.challengePhone = this.device = this.smsKey = '';
+    this.expires = this.attempts = 0;
+    this.pendingCredentials = undefined;
+  }
+  phoneChanged(phone: string) {
+    if (this.challengePhone && phone !== this.challengePhone) this.clear();
+  }
+  private armExpiry() {
+    clearTimeout(this.timer);
+    this.expires = Date.now() + 600000;
+    this.timer = setTimeout(() => this.clear(), 600000);
+    this.timer.unref?.();
+  }
 
   private requireChallenge(): void {
     this.check();
@@ -85,7 +100,7 @@ export class Account {
     // 保留原包 Account.ets 的两套移动端请求头。取 nonce、发短信、验码和快捷登录共用本次设备标识。
     const headers: Record<string,string> = {
       'Content-Type':'application/json', Accept:'application/json, text/plain, */*',
-      Cookie2:'$version=1', 'User-Agent':credentials ? 'ting_3.4.10.3(Android,30)' : 'ting_9.5.1(M2102J2SC,Android31)',
+      Cookie2:'$version=1', 'User-Agent':credentials ? listenAgent : 'ting_9.5.1(M2102J2SC,Android31)',
     };
     if (device) {
       headers.Cookie = '1&_device=android&' + device + '&9.5.1;channel=and-d10;impl=com.ximalaya.ting.android;' +
@@ -132,8 +147,12 @@ export class Account {
       padding:constants.RSA_PKCS1_PADDING },Buffer.from(phone)).toString('base64');
   }
   async send(phone: string, cap: Captcha): Promise<void> {
+    // 保留网页返回的时间字段类型，签名和请求体共用同一份验证结果。
+    const validField = (v: unknown) => typeof v === 'string' && /^[\x21-\x7e]{1,8192}$/.test(v);
+    const validTime = typeof cap.gen_time === 'number'
+      ? Number.isSafeInteger(cap.gen_time) && cap.gen_time > 0 : validField(cap.gen_time);
     if (this.busy || this.seconds() > 0 || !/^\+?[0-9]{6,18}$/.test(phone) || cap.captcha_id !== '3723312ce42a04b5c0b40e605a882037' ||
-      ![cap.lot_number, cap.pass_token, cap.gen_time, cap.captcha_output].every((v: string) => typeof v === 'string' && /^[\x21-\x7e]{1,8192}$/.test(v))) throw new LoginError('请检查手机号和验证状态');
+      !validTime || ![cap.lot_number, cap.pass_token, cap.captcha_output].every(validField)) throw new LoginError('请检查手机号和验证状态');
     this.busy = true;
     let stage = '手机号加密';
     try {
@@ -145,10 +164,8 @@ export class Account {
       stage = '短信发送';
       await this.post('mobile/sms/v3/send', { mobile:this.encryptedPhone, sendType:'1', biz:'1', nonce:nonce, fdsOtp:JSON.stringify(cap) } as Params, this.device);
       this.cooldown.sent(Date.now());
-      this.expires = Date.now() + 600000;
       this.challengePhone = phone;
-      this.timer = setTimeout(() => this.clear(), 600000);
-      this.timer.unref?.();
+      this.armExpiry();
     } catch (error) {
       this.cooldown.failed();
       this.clear();
@@ -163,15 +180,16 @@ export class Account {
     this.busy = true;
     let stage = '短信验证';
     try {
-      if (!this.smsKey) {
+      if (!this.pendingCredentials && !this.smsKey) {
         if (this.attempts >= 5) throw new Error('请重新发送验证码');
         const nonce = await this.nonce(this.device);
         this.requireChallenge();
         this.attempts++;
         const r = await this.post('mobile/sms/v2/verify', { mobile:this.encryptedPhone, code:code, nonce:nonce } as Params, this.device);
+        this.requireChallenge();
         this.smsKey = r.bizKey || r.smsKey || '';
         if (typeof this.smsKey !== 'string' || !this.smsKey || this.smsKey.length > 8192) {
-          this.smsKey = ''; throw new Error('验证响应无效');
+          this.smsKey = ''; throw new RequestFailure('响应缺少有效的短信验证结果');
         }
       }
       stage = '快捷登录';
@@ -183,23 +201,30 @@ export class Account {
         this.requireChallenge();
         const uid = login.uid || login.data?.uid;
         const token = login.token || login.data?.token;
-        if (typeof token !== 'string' || !token || (typeof uid !== 'string' && !Number.isSafeInteger(uid))) throw new Error('登录响应无效');
+        if (typeof token !== 'string' || !token || (typeof uid !== 'string' && !Number.isSafeInteger(uid)) ||
+            (login.data?.uid != null && String(login.data.uid) !== String(uid))) {
+          throw new RequestFailure('响应缺少有效的账号信息');
+        }
         const c: Credentials = { token:String(uid) + '&' + String(token), device:this.device };
-        if (!validCredentials(c.token,c.device)) throw new Error('登录响应无效');
+        if (!validCredentials(c.token,c.device)) throw new RequestFailure('返回的登录信息格式异常');
+        // 快捷登录已完成。销毁短信材料，单独保留十分钟供同一弹窗重试校验和落盘。
+        this.encryptedPhone = this.device = this.smsKey = '';
         this.pendingCredentials = c;
+        this.armExpiry();
       }
       stage = '账号校验';
       const c = this.pendingCredentials;
       await this.quota(c);
       this.requireChallenge();
-      this.clear();
       return c;
     } catch (e) {
+      if (e instanceof SessionExpired) { this.clear(); throw new LoginError('账号校验失败 · 登录已失效，请重新获取验证码'); }
       if (e instanceof LoginError) { this.clear(); throw e; }
       if (stage === '短信验证' && this.attempts >= 5 && !this.smsKey) {
         this.clear(); throw new LoginError('验证码尝试次数已用完，请重新发送');
       }
       if (stage === '快捷登录' && e instanceof RequestFailure && e.rejected) this.smsKey = '';
+      if (this.pendingCredentials) throw new LoginError(failureAt(stage, e).message + '。可直接重试登录。');
       throw failureAt(stage, e);
     } finally { this.busy = false; }
   }
@@ -213,24 +238,28 @@ export class Account {
     const signature = digest('MD5', (canonical + 'q35435432sadks2i3546p2ndkcaqiwurhqfebt4kn').toLowerCase());
     const body = { deviceId:c.device, timestamp:p.timestamp, signature };
     const r = await this.request('https://mobile.ximalaya.com/lite-mobile/audi/func/v1/config', body, '', c);
-    if (!r.data?.newDevice) throw new Error('账号验证失败');
+    if (!r.data?.newDevice) throw new RequestFailure('响应缺少设备状态');
     const flag = this.decodeQuota(r.data.newDevice);
-    if (!['true','false'].includes(flag)) throw new Error('账号验证失败');
+    if (!['true','false'].includes(flag)) throw new RequestFailure('设备状态异常');
     const newDevice = flag === 'true';
     if (!r.data?.availableListenDuration) {
       if (newDevice) return { newDevice:true, remaining:0 };
-      throw new Error('听时余额无效');
+      throw new RequestFailure('响应缺少听时余额');
     }
     const remaining = this.decodeQuota(r.data.availableListenDuration);
-    if (!/^[0-9]+$/.test(remaining) || !Number.isSafeInteger(Number(remaining))) throw new Error('听时余额无效');
+    if (!/^[0-9]+$/.test(remaining) || !Number.isSafeInteger(Number(remaining))) throw new RequestFailure('听时余额无效');
     return { newDevice:newDevice, remaining:Number(remaining) };
   }
   private decodeQuota(value: string) {
     const cipher = createDecipheriv('aes-128-ecb',Buffer.from('jkq1hsksjxg4mf2y'),null);
-    const decoded = Buffer.concat([cipher.update(Buffer.from(normalizedBase64(value),'base64')),cipher.final()]).toString('utf8');
+    let decoded: string;
+    try {
+      decoded = Buffer.concat([cipher.update(Buffer.from(normalizedBase64(value),'base64')),cipher.final()]).toString('utf8');
+    } catch { throw new RequestFailure('账号校验数据格式异常'); }
     const split = decoded.lastIndexOf('|');
-    if (split < 0 || !Number.isFinite(Number(decoded.substring(split + 1))) ||
-      Math.abs(Date.now() - Number(decoded.substring(split + 1))) >= 180000) throw new Error('账号验证失败');
+    const timestamp = Number(decoded.substring(split + 1));
+    if (split < 0 || !Number.isSafeInteger(timestamp)) throw new RequestFailure('账号校验时间无效');
+    if (Math.abs(Date.now() - timestamp) >= 180000) throw new RequestFailure('校验时间超出 3 分钟，请检查系统时间');
     return decoded.substring(0, split);
   }
 }

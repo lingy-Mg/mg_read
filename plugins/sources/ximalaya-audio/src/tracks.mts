@@ -1,7 +1,8 @@
 /** 专辑按录入方向请求正序目录。播放地址只在 getContent 中解析，不从目录保留。 */
 import type { PluginChaptersRequest } from '@mgread/source-api';
 import { albumId, albumInfo, trackId, trackPage } from './albums.mjs';
-import { memberAccess, memberTrack, PlaybackDenied } from './member-audio.mjs';
+import { memberLocked, memberTrack, PlaybackDenied, SignedInfoUnavailable } from './member-audio.mjs';
+import { audioUrl } from './media-url.mjs';
 import { SessionExpired } from './account.mjs';
 import { audio, blocked, count, date, member, mobile, nativeId, request, row, rows, text, type Row } from './api.mjs';
 import { contentLimits } from './content-limits.js';
@@ -12,7 +13,7 @@ const groupSize = 1000;
 export const deferredGroups = true;
 
 function isPublicTrack(track: Row) {
-  if (audioFlag(track.isPublic) !== true || audioFlag(track.isNoCopyright) === true ||
+  if (audioFlag(track.isPublic) !== true || audioFlag(track.isNoCopyright) === true || audioFlag(track.isDeleted) === true ||
       audioAccess(track) === 'denied') return false;
   // 免费专辑也有付费单集。普通免费单集的 isFree / isAuthorized 可能同时为 false，
   // 这两个字段仅在付费内容中指示整集免费开放。
@@ -21,13 +22,24 @@ function isPublicTrack(track: Row) {
     audioFlag(track.isAuthorized ?? track.is_authorized) === true);
 }
 
+/** 原包 publicFreeUrl 的匿名回退条件比普通目录更严格。明确免费时可没有 isPublic。 */
+function confirmedFree(track: Row) {
+  if ((track.isPublic != null && audioFlag(track.isPublic) !== true) || audioFlag(track.isNoCopyright) === true ||
+      audioFlag(track.isDeleted) === true || audioAccess(track) !== 'full') return false;
+  const paid = audioFlag(track.isPaid ?? track.is_paid);
+  const free = audioFlag(track.isFree ?? track.is_free);
+  const authorized = audioFlag(track.isAuthorized ?? track.is_authorized);
+  return paid !== true && (free === true || (paid === false && authorized !== false && free !== false));
+}
+
 function episode(track: Row, album: string, order: number, signedIn: boolean) {
   const id = nativeId(track.trackId ?? track.track_id ?? track.id);
   const title = text(track.title);
   if (!id || !title || !audioMatches(track, id, album)) throw new Error('单集信息不匹配');
   return {
     id: trackId(album, id), order, title, url: trackPage(id), volumeTitle: null,
-    wordCount: null, updatedAt: date(track.createdAt), isLocked: !isPublicTrack(track) && !(signedIn && memberAccess(track)), attributes: [],
+    wordCount: null, updatedAt: date(track.createdAt),
+    isLocked: isPublicTrack(track) ? false : signedIn ? memberLocked(track) : true, attributes: [],
   };
 }
 
@@ -103,27 +115,45 @@ export async function getContent({ id, chapterId }: { id: string; chapterId: str
   const prefix = id + ':track:';
   const key = chapterId.startsWith(prefix) ? nativeId(chapterId.slice(prefix.length)) : null;
   if (!key) throw new Error('单集 ID 无效');
-  const session = await member.current();
-  let denied: string | undefined;
+  const owner = member;
+  const session = await owner.current();
+  let unavailable: SignedInfoUnavailable | undefined;
   if (session) {
     try {
-      const track = await memberTrack(member, session, key, album);
-      if (!member.matches(session)) throw new SessionExpired();
+      const track = await memberTrack(owner, session, key, album);
+      if (member !== owner || !member.matches(session)) throw new SessionExpired();
       return {
         chapterId, contentKind:'audio', title:text(track.title), updatedAt:date(track.createdAt),
-        text:null, pages:[], media:audio(track, key, true),
+        text:null, pages:[], media:audio(track.url),
       };
     } catch (error) {
-      if (error instanceof SessionExpired) await member.expire(session);
-      denied = error instanceof PlaybackDenied || error instanceof SessionExpired ? error.message : '会员音频授权失败，请稍后重试。';
+      if (member !== owner || !member.matches(session)) blocked('登录状态已变化，请重新播放。');
+      if (error instanceof SessionExpired) {
+        await owner.expire(session);
+        blocked(error.message);
+      }
+      if (!(error instanceof SignedInfoUnavailable)) {
+        blocked(error instanceof PlaybackDenied ? error.message : '会员音频解析失败，请稍后重试。');
+      }
+      unavailable = error;
+      if (error.expired) await owner.expire(session);
     }
   }
-  // 会员接口不可用时仅可回退到独立匿名请求确认的公开整集。
-  const track = await request(mobile + 'track/' + key, { device: 'android' });
-  if (!audioMatches(track, key, album)) throw new Error('单集与专辑不匹配');
-  if (!isPublicTrack(track)) blocked(denied ?? '该单集未开放完整收听，请在喜马拉雅查看收听权限。');
+  // 仅授权请求本身失败时可尝试匿名公开整集。不得覆盖已明确的试听、错集或无权限结论。
+  const track = await request(mobile + 'track/' + key, { device: 'android' }).catch(error => {
+    if (unavailable) blocked(unavailable.message);
+    throw error;
+  });
+  if (owner !== member || !member.matches(unavailable?.expired ? undefined : session)) blocked('登录状态已变化，请重新播放。');
+  const url = audioUrl(track.playUrl64,key) ?? audioUrl(track.playUrl32,key);
+  if (unavailable) {
+    if (!audioMatches(track,key,album) || !confirmedFree(track) || !url) blocked(unavailable.message);
+  } else {
+    if (!audioMatches(track, key, album)) throw new Error('单集与专辑不匹配');
+    if (!isPublicTrack(track)) blocked('该单集未开放完整收听，请在喜马拉雅查看收听权限。');
+  }
   return {
     chapterId, contentKind: 'audio', title: text(track.title), updatedAt: date(track.createdAt),
-    text: null, pages: [], media: audio(track, key),
+    text: null, pages: [], media: audio(url),
   };
 }

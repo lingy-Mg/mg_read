@@ -2,13 +2,13 @@
 import type { PluginAccountModule, PluginJsonObject } from '@mgread/source-api';
 import { Account, accountFetch, SessionExpired, type Credentials } from './account.mjs';
 import { SmsCooldown } from './auth-policy.mjs';
-import { cover, member, row, text } from './api.mjs';
+import { cover, member, mobileGetHeaders, row, text } from './api.mjs';
 
 async function profile(c: Credentials) {
   const uid = c.token.split('&')[0]!;
   try {
     const url = 'https://mobile.ximalaya.com/fmobile-user/homePage/ts-' + Date.now() + '?device=android&uid=' + uid;
-    const response = await accountFetch(member.ctx,url,{method:'GET'},c);
+    const response = await accountFetch(member.ctx,url,{method:'GET',headers:mobileGetHeaders},c);
     if (!response.ok) return null;
     const r = row(await response.json());
     if (Number(r.ret) === 401) throw new SessionExpired();

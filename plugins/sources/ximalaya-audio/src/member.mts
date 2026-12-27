@@ -26,6 +26,7 @@ export class Member {
   #session: Credentials | undefined;
   #restoring?: Promise<void>;
   #challenge: Account | undefined;
+  #revision = 0;
   #cooldown = new SmsCooldown();
   #busy = false;
   #expired = false;
@@ -82,6 +83,7 @@ export class Member {
   }
 
   cancel() {
+    this.#revision++;
     this.#challenge?.cancel();
     this.#challenge = undefined;
   }
@@ -97,7 +99,9 @@ export class Member {
     if (this.#busy) return reply('error','请等待上次操作结束。');
     this.#busy = true;
     try {
+      const revision = this.#revision;
       const current = await this.current();
+      if (revision !== this.#revision) return reply('done','已取消');
       if (id === logout.id && action === 'submit') {
         this.cancel();
         await this.#write(async()=>{ await rm(this.file,{force:true}); this.#session = undefined; });
@@ -107,6 +111,7 @@ export class Member {
       if (id !== login.id || !this.ctx.dialog) return reply('error','请更新应用后重试。');
       if (current) return reply('done','已登录喜马拉雅');
       const phone = values.phone?.trim() ?? '';
+      this.#challenge?.phoneChanged(phone);
       if (!/^\+?[0-9]{6,18}$/u.test(phone)) return reply('error','请检查手机号。');
       const pending = this.#challenge ??= new Account(this.ctx, this.#cooldown);
       if (action === 'request') {
@@ -124,6 +129,7 @@ export class Member {
       if (action !== 'submit') return reply('error','操作无效。');
       const c = await pending.verify(values.code?.trim() ?? '',phone);
       await this.#write(async()=>{
+        if (pending !== this.#challenge) throw new Error();
         const tmp = this.file + '.' + randomUUID();
         try {
           await writeFile(tmp, JSON.stringify(c), {mode:0o600,flag:'wx'});
@@ -132,6 +138,9 @@ export class Member {
           if (pending !== this.#challenge) { await rm(this.file,{force:true}); throw new Error(); }
           this.#session = Object.freeze(c);
           this.#readError = this.#expired = false;
+        } catch {
+          if (pending !== this.#challenge) throw new LoginError('已取消登录。');
+          throw new LoginError('账号校验已通过，保存登录信息失败。请检查本机存储后直接重试登录。');
         } finally { await rm(tmp,{force:true}).catch(()=>{}); }
       });
       this.cancel();
