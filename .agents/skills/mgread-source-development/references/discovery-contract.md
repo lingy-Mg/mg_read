@@ -18,9 +18,9 @@
 - 容器：`tabs`、`section`、`group`、`text`、`divider`。
 - 输入：`searchInput` 提供必填有界 `label/placeholder/submitLabel`；宿主在内容区收集文本，仅提交时调用
   当前来源 `source.search.v1`，就地显示结果并复用详情入口。来源负责链接/BV/关键词解析；不得在宿主硬编码站点入口。
-- 接入“我的”时，来源自管会话声明 `mgread.account: {version: 1, mode: "form"}`，不声明 loginUrl 或 reads。
-  导出 `account.getState/getPage`。getState 返回状态和一个登录或退出表单，已登录可附 profileCard。
-  可声明 `navigation.bottom`，私人页面使用 `visibleWhen: "signedIn"`。状态查询不能打开验证页。
+- 接入「我的」时按[当前源账号](source-account.md)选择网页登录或来源自管表单。`getState().entries` 与
+  `navigation.bottom` 独立声明，相同 `target` 共用账号页。`active` 允许先显示登录引导，`signedIn` 仅登录后显示。
+  来源自管账号在状态中保留一个登录或退出表单，状态查询不能打开验证页。
 - 通用弹窗使用 `formDialog`，仅在有 `ctx.dialog` 时声明。字段为 `id/label/title/description/fields/requestLabel/submitLabel`。
   最多 8 个字段，每个用 `id/label/kind/maxLength` 指定，支持 `text/phone/code/password`，长度 1 到 1024。
   空字段表用于确认，`requestLabel: null` 隐藏附加动作。来源在 `discover({dialog})` 中单独处理

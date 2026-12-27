@@ -35,7 +35,8 @@ import type { MgReadPluginContext, PluginWebViewPage } from '@mgread/source-api'
 | 需要什么 | 首选 | 关键差异 |
 | --- | --- | --- |
 | 普通网页、JSON 接口、无需浏览器登录态 | `ctx.http.fetch(url, init?)` | 返回标准 `Response`，无需占用页面 |
-| 只需沿用浏览器登录态的 HTTPS 文本请求 | `ctx.browser.session.fetch({ url })` | 宿主 HTTP，不导航、不改变显隐，可与页面任务并行 |
+| [当前源账号](source-account.md)的网页登录资料或站内栏目 | `ctx.account.session.fetch({ id })` | 独立授权，仅限 `getState/getPage` 内的清单 GET |
+| 沿用普通浏览器会话的 HTTPS 文本请求 | `ctx.browser.session.fetch({ url })` | 宿主 HTTP，不导航、不改变显隐，可与页面任务并行 |
 | 依赖文档上下文、浏览器凭据和 CORS 的请求 | `page.fetch({ url })` | 先导航到可信页面，在该文档中请求 |
 | 动态 DOM、SPA、等待页面渲染或运行页面脚本 | `ctx.webview.withPage(async page => …)` | 同一来源在整个回调内独占一个页面 |
 | 访客可读内容在 Android 上需跟随来源 HTTP 网络 | `ctx.webview.withPage({ network: 'source' }, …)` | 有来源代理时用独立进程，不沿用主页面的登录资料 |

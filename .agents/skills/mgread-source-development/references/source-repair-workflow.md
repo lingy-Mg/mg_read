@@ -2,6 +2,8 @@
 
 ## 先定位首个断点
 
+若问题是重启、升级或切换来源后登录丢失，先按[账号排查](source-account.md)区分授权未复用、来源未恢复会话和网站判定过期。保留原有数据和授权，公共内容检查无法区分这些情况。
+
 先运行目标来源的声明检查、离线测试、必要的 live smoke 和 Node 单源 CLI，沿
 `discover -> search -> detail -> catalog -> content -> resource` 记录首个失败阶段。修改前先分类：
 

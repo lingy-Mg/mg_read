@@ -1,6 +1,6 @@
 ---
 name: mgread-source-development
-description: Build, migrate, repair, retire, audit or test MgRead 数据源插件 and public Source API, discovery and resource contracts. Use for ctx.webview, browser sessions, 动态正文, 原生点击和输入, hidden/headless WebView, concurrent downloads and prefetch, or Windows WebView2 and Android provider work. Exclude unrelated reader UI, bookshelf, player and plugin management.
+description: Build, migrate, repair, retire, audit or test MgRead 数据源插件 and public Source API, discovery and resource contracts. Use for 数据源账号、网页登录、短信验证、个人中心栏目、站内书架、底栏入口、插件升级后登录丢失, ctx.webview, browser sessions, 动态正文, 原生点击和输入, hidden/headless WebView, concurrent downloads and prefetch, or Windows WebView2 and Android provider work. Exclude unrelated reader UI, local bookshelf, player and plugin management.
 ---
 
 # MgRead 数据源开发
@@ -13,6 +13,7 @@ description: Build, migrate, repair, retire, audit or test MgRead 数据源插�
 | 当前任务 | 只读这个主参考 |
 | --- | --- |
 | 新建或修改单个来源、项目结构、缓存、资源代理、artifact、开发加载 | [source-plugin-contract.md](references/source-plugin-contract.md) |
+| 接入或修复当前源账号、网站或短信登录、「我的」栏目、站内书架、底栏、升级后保留登录 | [source-account.md](references/source-account.md) |
 | 封面或正文图片需要来源专用解码、重排或实时拼接 | [source-image-proxy.md](references/source-image-proxy.md) |
 | 修复失效来源、搜索/分页/解析或资源链路 | [source-repair-workflow.md](references/source-repair-workflow.md) |
 | 批量健康检查、同类来源整顿、全源回归、简介审计 | [source-batch-audit.md](references/source-batch-audit.md) |
@@ -27,7 +28,8 @@ description: Build, migrate, repair, retire, audit or test MgRead 数据源插�
 
 ## 只在命中条件时增加一个参考
 
-- 新建、迁移、修复来源时发现官网要求浏览器会话、页面渲染或用户操作，先按
+- 新建、迁移或修复时，涉及「我的」和登录后内容先按[当前源账号](references/source-account.md)选择宿主管理的网页授权或来源自管的表单会话。普通浏览器会话不能代替账号授权。
+- 官网要求普通浏览器会话、页面渲染或用户操作，先按
   [WebView 选型与实战](references/webview-recipes.md) 区分 HTTP、隐藏读取、原生输入和人工处理。
   实现时查 [公开接口和可编译示例](references/webview-api.md)。已有可用的静态接口无需引入页面。
 - 需要确认当前网页路由、DOM、选择器、脚本渲染或验证页：
@@ -69,6 +71,7 @@ description: Build, migrate, repair, retire, audit or test MgRead 数据源插�
 ## 收尾
 
 按主参考定义的范围运行直接测试；公开契约、testkit 或跨来源共用逻辑变化时扩大到受影响来源和全源模式。
+涉及账号时单列登录、重启与升级、切源和退出结果。公共内容检查不证明私人页面或登录恢复可用。
 交付时将“快速检查”与“实际检查”分成两组结果，再分列发现各表面封面、搜索封面、详情封面、目录、正文、
 漫画页图、音频、视频/HLS、外部阻塞和未执行项。任何适用项未验证都只能报 `partial`，不得写“全链路通过”。
 只提交本次拥有的明确文件。
