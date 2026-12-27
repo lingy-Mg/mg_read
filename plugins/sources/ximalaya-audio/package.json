@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/ximalaya-audio",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "private": true,
   "description": "喜马拉雅有声专辑与会员收听数据源",
   "type": "module",

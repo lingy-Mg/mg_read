@@ -25,6 +25,26 @@ export class SessionExpired extends Error {
   constructor() { super('账号授权已失效，请在发现页重新登录。'); }
 }
 
+/** 仅用本地文案、HTTP 状态和有界数字错误码构建界面提示。 */
+export class LoginError extends Error {}
+
+class RequestFailure extends Error {
+  constructor(detail: string, readonly rejected = false) { super(detail); }
+}
+
+function requestFailure(error: unknown) {
+  // Runtime 包装了网络异常。只检查错误类别，不能把请求地址、原始异常或响应体带到界面。
+  for (let i = 0; i < 4 && error instanceof Error; i++, error = error.cause) {
+    if (error.name === 'TimeoutError' || error.name === 'AbortError') return new RequestFailure('请求超时或已取消');
+  }
+  return new RequestFailure('网络请求未完成');
+}
+
+function failureAt(stage: string, error: unknown) {
+  const detail = error instanceof RequestFailure ? error.message : '请求未完成';
+  return new LoginError(stage + '失败 · ' + detail);
+}
+
 /** 所有带登录态的 HTTP 请求在此限定站点并禁止重定向，不向媒体代理传递账号。 */
 export async function accountFetch(ctx: MgReadPluginContext, url: string, init: RequestInit, c?: Credentials) {
   const host = new URL(url).origin;
@@ -57,35 +77,55 @@ export class Account {
 
   private requireChallenge(): void {
     this.check();
-    if (Date.now() >= this.expires) throw new Error('验证码已过期，请重新发送');
+    if (Date.now() >= this.expires) throw new LoginError('验证码已过期，请重新发送');
   }
   seconds(): number { return this.cooldown.remaining(Date.now()); }
   private async request(url: string, data?: Params, device = '', credentials?: Credentials): Promise<Reply> {
     this.check();
-    const headers: Record<string,string> = { 'Content-Type':'application/json', Accept:'application/json, text/plain, */*' };
-    if (device) headers.Cookie = '1&_device=android&' + device + '&9.5.1';
-    const response = await accountFetch(this.ctx, url, {
-      headers, ...(data ? {method:'POST', body:JSON.stringify(data)} : {method:'GET'}),
-    }, credentials);
-    if (!response.ok) throw new Error('网络请求失败');
-    const v = await response.json() as Reply;
+    // 保留原包 Account.ets 的两套移动端请求头。取 nonce、发短信、验码和快捷登录共用本次设备标识。
+    const headers: Record<string,string> = {
+      'Content-Type':'application/json', Accept:'application/json, text/plain, */*',
+      Cookie2:'$version=1', 'User-Agent':credentials ? 'ting_3.4.10.3(Android,30)' : 'ting_9.5.1(M2102J2SC,Android31)',
+    };
+    if (device) {
+      headers.Cookie = '1&_device=android&' + device + '&9.5.1;channel=and-d10;impl=com.ximalaya.ting.android;' +
+        'qimei36=;osversion=31;device_model=M2102J2SC;XIM=;net-mode=WIFI;manufacturer=Xiaomi;';
+    }
+    let response: Response;
+    try {
+      response = await accountFetch(this.ctx, url, {
+        headers, ...(data ? {method:'POST', body:JSON.stringify(data)} : {method:'GET'}),
+      }, credentials);
+    } catch (error) {
+      if (error instanceof SessionExpired) throw error;
+      throw requestFailure(error);
+    }
+    const v: Reply | null = await response.json().catch(() => null);
     this.check();
-    if (credentials && String(v.ret) === '401') throw new SessionExpired();
-    if (v.ret !== undefined && !/^0$/.test(String(v.ret))) {
-      const code = /^-?[0-9]{1,9}$/.test(String(v.ret)) ? String(v.ret) : '未知';
-      throw new Error('服务拒绝请求（错误码 ' + code + '）');
+    const ret = v?.ret;
+    if (credentials && String(ret) === '401') throw new SessionExpired();
+    const code = (typeof ret === 'number' || typeof ret === 'string') && /^-?[0-9]{1,9}$/.test(String(ret))
+      ? String(ret) : null;
+    if (response.status !== 200) {
+      const hint = response.status === 429 ? '，请求频繁，请稍后重试' : '';
+      throw new RequestFailure('HTTP ' + response.status + (code && code !== '0' ? '，错误码 ' + code : '') + hint);
+    }
+    if (!v || typeof v !== 'object' || Array.isArray(v)) throw new RequestFailure('响应格式异常');
+    if (ret !== undefined && code !== '0') {
+      throw new RequestFailure('服务拒绝请求（错误码 ' + (code ?? '未知') + '）', true);
     }
     return v;
   }
   private async nonce(device: string): Promise<string> {
     const r = await this.request('https://passport.ximalaya.com/mobile/nonce/' + Date.now(), undefined, device);
-    if (typeof r.nonce !== 'string' || !r.nonce || r.nonce.length > 1024) throw new Error('验证失败');
+    if (typeof r.nonce !== 'string' || !r.nonce || r.nonce.length > 1024) throw new RequestFailure('响应缺少有效的登录参数');
     return r.nonce;
   }
   private async post(path: string, p: Params, device: string): Promise<Reply> {
     p.signature = digest('SHA1', canonical(p).toUpperCase() + SALT);
     const r = await this.request('https://passport.ximalaya.com/' + path, p, device);
-    if (r.ret === undefined || String(r.ret) !== '0') throw new Error('验证响应无效'); return r;
+    if (r.ret === undefined) throw new RequestFailure('响应缺少结果码');
+    return r;
   }
   private encryptPhone(phone: string) {
     return publicEncrypt({ key:createPublicKey({key:Buffer.from(PUBLIC_KEY,'base64'), format:'der', type:'spki'}),
@@ -93,26 +133,33 @@ export class Account {
   }
   async send(phone: string, cap: Captcha): Promise<void> {
     if (this.busy || this.seconds() > 0 || !/^\+?[0-9]{6,18}$/.test(phone) || cap.captcha_id !== '3723312ce42a04b5c0b40e605a882037' ||
-      ![cap.lot_number, cap.pass_token, cap.gen_time, cap.captcha_output].every((v: string) => typeof v === 'string' && /^[\x21-\x7e]{1,8192}$/.test(v))) throw new Error('请检查手机号和验证状态');
+      ![cap.lot_number, cap.pass_token, cap.gen_time, cap.captcha_output].every((v: string) => typeof v === 'string' && /^[\x21-\x7e]{1,8192}$/.test(v))) throw new LoginError('请检查手机号和验证状态');
     this.busy = true;
+    let stage = '手机号加密';
     try {
       this.clear();
       this.device = randomUUID();
       this.encryptedPhone = this.encryptPhone(phone);
+      stage = '获取登录参数';
       const nonce = await this.nonce(this.device);
+      stage = '短信发送';
       await this.post('mobile/sms/v3/send', { mobile:this.encryptedPhone, sendType:'1', biz:'1', nonce:nonce, fdsOtp:JSON.stringify(cap) } as Params, this.device);
       this.cooldown.sent(Date.now());
       this.expires = Date.now() + 600000;
       this.challengePhone = phone;
       this.timer = setTimeout(() => this.clear(), 600000);
-      this.timer.unref();
-    } catch (_) { this.cooldown.failed(); this.clear(); throw new Error('发送失败'); } finally { this.busy = false; }
+      this.timer.unref?.();
+    } catch (error) {
+      this.cooldown.failed();
+      this.clear();
+      throw failureAt(stage, error);
+    } finally { this.busy = false; }
   }
   async verify(code: string, phone: string): Promise<Credentials> {
-    if (this.busy) throw new Error('登录处理中');
-    if (!this.challengePhone || this.challengePhone !== phone.trim()) throw new Error('请为当前手机号发送验证码');
-    if (Date.now() >= this.expires) { this.clear(); throw new Error('验证码已过期，请重新发送'); }
-    if (!/^[0-9]{4,8}$/.test(code)) throw new Error('请输入 4 至 8 位验证码');
+    if (this.busy) throw new LoginError('登录处理中');
+    if (!this.challengePhone || this.challengePhone !== phone.trim()) throw new LoginError('请为当前手机号发送验证码');
+    if (Date.now() >= this.expires) { this.clear(); throw new LoginError('验证码已过期，请重新发送'); }
+    if (!/^[0-9]{4,8}$/.test(code)) throw new LoginError('请输入 4 至 8 位验证码');
     this.busy = true;
     let stage = '短信验证';
     try {
@@ -148,13 +195,12 @@ export class Account {
       this.clear();
       return c;
     } catch (e) {
-      if (e instanceof Error && e.message === '验证码已过期，请重新发送') { this.clear(); throw e; }
+      if (e instanceof LoginError) { this.clear(); throw e; }
       if (stage === '短信验证' && this.attempts >= 5 && !this.smsKey) {
-        this.clear(); throw new Error('验证码尝试次数已用完，请重新发送');
+        this.clear(); throw new LoginError('验证码尝试次数已用完，请重新发送');
       }
-      if (stage === '快捷登录' && e instanceof Error && e.message.startsWith('服务拒绝请求')) this.smsKey = '';
-      const detail = e instanceof Error && /^服务拒绝请求（错误码 (-?[0-9]{1,9}|未知)）$/.test(e.message) ? e.message : '请求未完成';
-      throw new Error(stage + '失败 · ' + detail);
+      if (stage === '快捷登录' && e instanceof RequestFailure && e.rejected) this.smsKey = '';
+      throw failureAt(stage, e);
     } finally { this.busy = false; }
   }
 

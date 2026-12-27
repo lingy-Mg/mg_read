@@ -99,6 +99,76 @@ async function login() {
   assert.equal(result.state,'done',result.message);
 }
 
+test('取登录参数、发短信、验码、快捷登录使用同一设备，账号校验切换到原包的听时客户端',async t=>{
+  const {ctx}=await setup(t);
+  const requests=[];
+  const transport=ctx.http.fetch;
+  ctx.http.fetch=async (url,init)=>{
+    requests.push({url:new URL(url),init,headers:new Headers(init.headers)});
+    return transport(url,init);
+  };
+  await login();
+  const paths=requests.map(r=>r.url.pathname.replace(/\/nonce\/\d+$/,'/nonce'));
+  assert.deepEqual(paths,[
+    '/mobile/nonce','/mobile/sms/v3/send','/mobile/nonce','/mobile/sms/v2/verify',
+    '/mobile/nonce','/mobile/login/quick/v2','/lite-mobile/audi/func/v1/config',
+  ]);
+  const device=/^1&_device=android&([a-f0-9-]{36})&/.exec(requests[0].headers.get('cookie'))?.[1];
+  assert.ok(device);
+  for(const {url,init,headers} of requests.slice(0,-1)){
+    assert.equal(url.origin,'https://passport.ximalaya.com');
+    assert.equal(headers.get('user-agent'),'ting_9.5.1(M2102J2SC,Android31)');
+    assert.equal(headers.get('cookie2'),'$version=1');
+    assert.equal(headers.get('cookie'),'1&_device=android&'+device+
+      '&9.5.1;channel=and-d10;impl=com.ximalaya.ting.android;qimei36=;osversion=31;device_model=M2102J2SC;XIM=;net-mode=WIFI;manufacturer=Xiaomi;');
+    assert.equal(init.sensitive,true);
+    assert.equal(init.redirect,'error');
+    assert.equal(init.method,url.pathname.includes('/nonce/')?'GET':'POST');
+  }
+  const sent=JSON.parse(requests[1].init.body);
+  assert.equal(sent.sendType,'1');
+  assert.equal(sent.biz,'1');
+  assert.equal(sent.nonce,'nonce');
+  assert.equal(JSON.parse(requests[3].init.body).mobile,sent.mobile);
+  assert.equal(JSON.parse(requests[5].init.body).mobile,sent.mobile);
+  assert.equal(requests[6].headers.get('user-agent'),'ting_3.4.10.3(Android,30)');
+  assert.ok(requests[6].headers.get('cookie').includes(device+'&3.4.10'));
+});
+
+test('获取登录参数失败会停止，拒绝发短信只显示安全错误码，不自动重发',async t=>{
+  const {ctx}=await setup(t);
+  const transport=ctx.http.fetch;
+  let submitted=0;
+  for(const [stage,fail,expected] of [
+    ['nonce',()=>Response.json({ret:0}),/获取登录参数失败.*缺少/],
+    ['nonce',()=>{throw new Error(phone,{cause:new DOMException(code,'TimeoutError')});},/获取登录参数失败.*超时/],
+    ['nonce',()=>new Response('private',{status:403}),/获取登录参数失败.*HTTP 403/],
+    ['send',()=>Response.json({ret:-123,msg:phone+' '+code}),/短信发送失败.*错误码 -123/],
+    ['send',()=>Response.json({ret:phone,msg:code}),/短信发送失败.*错误码 未知/],
+    ['send',()=>new Response('private',{status:429}),/短信发送失败.*HTTP 429.*频繁/],
+    ['send',()=>new Response('<html>private</html>'),/短信发送失败.*响应格式异常/],
+    ['send',()=>Response.json({msg:phone}),/短信发送失败.*缺少结果码/],
+    ['send',()=>{throw new Error('private '+phone);},/短信发送失败.*网络请求/],
+  ]){
+    const before=submitted;
+    ctx.http.fetch=async (url,init)=>{
+      const sending=init.method==='POST';
+      if(sending) submitted++;
+      if ((sending?'send':'nonce')===stage) return fail();
+      return transport(url,init);
+    };
+    const result=await dialog('request',{phone});
+    assert.equal(result.state,'error');
+    assert.match(result.message,expected);
+    assert.ok(![phone,code,'private','synthetic'].some(part=>result.message.includes(part)));
+    assert.equal(result.retryAfterSeconds,0);
+    assert.equal(submitted-before,stage==='nonce'?0:1);
+  }
+  assert.deepEqual(await readdir(ctx.dataDir),[]);
+  ctx.http.fetch=transport;
+  await login();
+});
+
 test('手机号、人机验证、重发限时和号码绑定，取消或失败不落盘',async t=>{
   const {ctx,state}=await setup(t);
   assert.equal((await dialog('request',{phone:'xx'})).state,'error');

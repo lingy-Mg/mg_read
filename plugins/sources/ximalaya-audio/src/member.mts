@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import type {
   MgReadPluginContext, PluginJsonObject, PluginDialogReply, PluginDialogSubmission, PluginDiscoveryFormDialogComponent,
 } from '@mgread/source-api';
-import { Account, type Captcha, type Credentials } from './account.mjs';
+import { Account, LoginError, type Captcha, type Credentials } from './account.mjs';
 import { SmsCooldown, validCredentials } from './auth-policy.mjs';
 import { captchaHtml } from './captcha.mjs';
 
@@ -137,8 +137,7 @@ export class Member {
       this.cancel();
       return reply('done','已登录喜马拉雅');
     } catch (error) {
-      const safe = error instanceof Error && /^(?:请检查手机号和验证状态|发送失败|请为当前手机号发送验证码|验证码已过期，请重新发送|请输入 4 至 8 位验证码|验证码尝试次数已用完，请重新发送|(?:短信验证|快捷登录|账号校验)失败 · (?:服务拒绝请求（错误码 (?:-?\d{1,9}|未知)）|请求未完成))$/u.test(error.message);
-      return reply('error',safe ? error.message : '操作失败，请检查网络和本机存储后重试。',this.#cooldown.remaining(Date.now()));
+      return reply('error',error instanceof LoginError ? error.message : '操作失败，请检查网络和本机存储后重试。',this.#cooldown.remaining(Date.now()));
     } finally { this.#busy = false; }
   }
 }

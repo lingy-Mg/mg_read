@@ -57,6 +57,25 @@ var SessionExpired = class extends Error {
     super("账号授权已失效，请在发现页重新登录。");
   }
 };
+var LoginError = class extends Error {
+};
+var RequestFailure = class extends Error {
+  constructor(detail, rejected = false) {
+    super(detail);
+    this.rejected = rejected;
+  }
+  rejected;
+};
+function requestFailure(error) {
+  for (let i = 0; i < 4 && error instanceof Error; i++, error = error.cause) {
+    if (error.name === "TimeoutError" || error.name === "AbortError") return new RequestFailure("请求超时或已取消");
+  }
+  return new RequestFailure("网络请求未完成");
+}
+function failureAt(stage, error) {
+  const detail = error instanceof RequestFailure ? error.message : "请求未完成";
+  return new LoginError(stage + "失败 · " + detail);
+}
 async function accountFetch(ctx, url, init, c) {
   const host = new URL(url).origin;
   if (c ? !["https://mobile.ximalaya.com", "https://mpaywsa.ximalaya.com"].includes(host) : host !== "https://passport.ximalaya.com") throw new Error("账号请求地址无效");
@@ -102,38 +121,56 @@ var Account = class {
   }
   requireChallenge() {
     this.check();
-    if (Date.now() >= this.expires) throw new Error("验证码已过期，请重新发送");
+    if (Date.now() >= this.expires) throw new LoginError("验证码已过期，请重新发送");
   }
   seconds() {
     return this.cooldown.remaining(Date.now());
   }
   async request(url, data, device = "", credentials) {
     this.check();
-    const headers2 = { "Content-Type": "application/json", Accept: "application/json, text/plain, */*" };
-    if (device) headers2.Cookie = "1&_device=android&" + device + "&9.5.1";
-    const response = await accountFetch(this.ctx, url, {
-      headers: headers2,
-      ...data ? { method: "POST", body: JSON.stringify(data) } : { method: "GET" }
-    }, credentials);
-    if (!response.ok) throw new Error("网络请求失败");
-    const v = await response.json();
+    const headers2 = {
+      "Content-Type": "application/json",
+      Accept: "application/json, text/plain, */*",
+      Cookie2: "$version=1",
+      "User-Agent": credentials ? "ting_3.4.10.3(Android,30)" : "ting_9.5.1(M2102J2SC,Android31)"
+    };
+    if (device) {
+      headers2.Cookie = "1&_device=android&" + device + "&9.5.1;channel=and-d10;impl=com.ximalaya.ting.android;qimei36=;osversion=31;device_model=M2102J2SC;XIM=;net-mode=WIFI;manufacturer=Xiaomi;";
+    }
+    let response;
+    try {
+      response = await accountFetch(this.ctx, url, {
+        headers: headers2,
+        ...data ? { method: "POST", body: JSON.stringify(data) } : { method: "GET" }
+      }, credentials);
+    } catch (error) {
+      if (error instanceof SessionExpired) throw error;
+      throw requestFailure(error);
+    }
+    const v = await response.json().catch(() => null);
     this.check();
-    if (credentials && String(v.ret) === "401") throw new SessionExpired();
-    if (v.ret !== void 0 && !/^0$/.test(String(v.ret))) {
-      const code = /^-?[0-9]{1,9}$/.test(String(v.ret)) ? String(v.ret) : "未知";
-      throw new Error("服务拒绝请求（错误码 " + code + "）");
+    const ret = v?.ret;
+    if (credentials && String(ret) === "401") throw new SessionExpired();
+    const code = (typeof ret === "number" || typeof ret === "string") && /^-?[0-9]{1,9}$/.test(String(ret)) ? String(ret) : null;
+    if (response.status !== 200) {
+      const hint = response.status === 429 ? "，请求频繁，请稍后重试" : "";
+      throw new RequestFailure("HTTP " + response.status + (code && code !== "0" ? "，错误码 " + code : "") + hint);
+    }
+    if (!v || typeof v !== "object" || Array.isArray(v)) throw new RequestFailure("响应格式异常");
+    if (ret !== void 0 && code !== "0") {
+      throw new RequestFailure("服务拒绝请求（错误码 " + (code ?? "未知") + "）", true);
     }
     return v;
   }
   async nonce(device) {
     const r = await this.request("https://passport.ximalaya.com/mobile/nonce/" + Date.now(), void 0, device);
-    if (typeof r.nonce !== "string" || !r.nonce || r.nonce.length > 1024) throw new Error("验证失败");
+    if (typeof r.nonce !== "string" || !r.nonce || r.nonce.length > 1024) throw new RequestFailure("响应缺少有效的登录参数");
     return r.nonce;
   }
   async post(path, p, device) {
     p.signature = digest("SHA1", canonical(p).toUpperCase() + SALT);
     const r = await this.request("https://passport.ximalaya.com/" + path, p, device);
-    if (r.ret === void 0 || String(r.ret) !== "0") throw new Error("验证响应无效");
+    if (r.ret === void 0) throw new RequestFailure("响应缺少结果码");
     return r;
   }
   encryptPhone(phone) {
@@ -143,35 +180,38 @@ var Account = class {
     }, Buffer.from(phone)).toString("base64");
   }
   async send(phone, cap) {
-    if (this.busy || this.seconds() > 0 || !/^\+?[0-9]{6,18}$/.test(phone) || cap.captcha_id !== "3723312ce42a04b5c0b40e605a882037" || ![cap.lot_number, cap.pass_token, cap.gen_time, cap.captcha_output].every((v) => typeof v === "string" && /^[\x21-\x7e]{1,8192}$/.test(v))) throw new Error("请检查手机号和验证状态");
+    if (this.busy || this.seconds() > 0 || !/^\+?[0-9]{6,18}$/.test(phone) || cap.captcha_id !== "3723312ce42a04b5c0b40e605a882037" || ![cap.lot_number, cap.pass_token, cap.gen_time, cap.captcha_output].every((v) => typeof v === "string" && /^[\x21-\x7e]{1,8192}$/.test(v))) throw new LoginError("请检查手机号和验证状态");
     this.busy = true;
+    let stage = "手机号加密";
     try {
       this.clear();
       this.device = randomUUID();
       this.encryptedPhone = this.encryptPhone(phone);
+      stage = "获取登录参数";
       const nonce = await this.nonce(this.device);
+      stage = "短信发送";
       await this.post("mobile/sms/v3/send", { mobile: this.encryptedPhone, sendType: "1", biz: "1", nonce, fdsOtp: JSON.stringify(cap) }, this.device);
       this.cooldown.sent(Date.now());
       this.expires = Date.now() + 6e5;
       this.challengePhone = phone;
       this.timer = setTimeout(() => this.clear(), 6e5);
-      this.timer.unref();
-    } catch (_) {
+      this.timer.unref?.();
+    } catch (error) {
       this.cooldown.failed();
       this.clear();
-      throw new Error("发送失败");
+      throw failureAt(stage, error);
     } finally {
       this.busy = false;
     }
   }
   async verify(code, phone) {
-    if (this.busy) throw new Error("登录处理中");
-    if (!this.challengePhone || this.challengePhone !== phone.trim()) throw new Error("请为当前手机号发送验证码");
+    if (this.busy) throw new LoginError("登录处理中");
+    if (!this.challengePhone || this.challengePhone !== phone.trim()) throw new LoginError("请为当前手机号发送验证码");
     if (Date.now() >= this.expires) {
       this.clear();
-      throw new Error("验证码已过期，请重新发送");
+      throw new LoginError("验证码已过期，请重新发送");
     }
-    if (!/^[0-9]{4,8}$/.test(code)) throw new Error("请输入 4 至 8 位验证码");
+    if (!/^[0-9]{4,8}$/.test(code)) throw new LoginError("请输入 4 至 8 位验证码");
     this.busy = true;
     let stage = "短信验证";
     try {
@@ -208,17 +248,16 @@ var Account = class {
       this.clear();
       return c;
     } catch (e) {
-      if (e instanceof Error && e.message === "验证码已过期，请重新发送") {
+      if (e instanceof LoginError) {
         this.clear();
         throw e;
       }
       if (stage === "短信验证" && this.attempts >= 5 && !this.smsKey) {
         this.clear();
-        throw new Error("验证码尝试次数已用完，请重新发送");
+        throw new LoginError("验证码尝试次数已用完，请重新发送");
       }
-      if (stage === "快捷登录" && e instanceof Error && e.message.startsWith("服务拒绝请求")) this.smsKey = "";
-      const detail = e instanceof Error && /^服务拒绝请求（错误码 (-?[0-9]{1,9}|未知)）$/.test(e.message) ? e.message : "请求未完成";
-      throw new Error(stage + "失败 · " + detail);
+      if (stage === "快捷登录" && e instanceof RequestFailure && e.rejected) this.smsKey = "";
+      throw failureAt(stage, e);
     } finally {
       this.busy = false;
     }
@@ -461,8 +500,7 @@ var Member = class {
       this.cancel();
       return reply("done", "已登录喜马拉雅");
     } catch (error) {
-      const safe = error instanceof Error && /^(?:请检查手机号和验证状态|发送失败|请为当前手机号发送验证码|验证码已过期，请重新发送|请输入 4 至 8 位验证码|验证码尝试次数已用完，请重新发送|(?:短信验证|快捷登录|账号校验)失败 · (?:服务拒绝请求（错误码 (?:-?\d{1,9}|未知)）|请求未完成))$/u.test(error.message);
-      return reply("error", safe ? error.message : "操作失败，请检查网络和本机存储后重试。", this.#cooldown.remaining(Date.now()));
+      return reply("error", error instanceof LoginError ? error.message : "操作失败，请检查网络和本机存储后重试。", this.#cooldown.remaining(Date.now()));
     } finally {
       this.#busy = false;
     }
