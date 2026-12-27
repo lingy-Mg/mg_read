@@ -1,0 +1,16 @@
+{
+  "extends": "../../serial-reader/tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "cheerio/slim": [
+        "./node_modules/cheerio/dist/esm/slim.d.ts"
+      ],
+      "@mgread/source-api": [
+        "./node_modules/@mgread/source-api/index.d.ts"
+      ]
+    }
+  },
+  "include": [
+    "src/**/*.mts"
+  ]
+}

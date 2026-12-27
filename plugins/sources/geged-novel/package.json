@@ -1,0 +1,42 @@
+{
+  "name": "@mgread-plugin/geged-novel",
+  "version": "1.0.0",
+  "private": true,
+  "description": "格格党的图书推荐、站内搜索、章节目录与公开正文。",
+  "type": "module",
+  "main": "dist/index.mjs",
+  "packageManager": "npm@11.19.1",
+  "engines": {
+    "node": ">=24",
+    "npm": "11.13.0 || 11.19.1"
+  },
+  "scripts": {
+    "build": "node tools/mgread.mjs build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test test/source.test.mjs",
+    "pack:plugin": "node tools/mgread.mjs pack",
+    "verify": "npm run typecheck && npm test && npm run pack:plugin"
+  },
+  "dependencies": {
+    "cheerio": "1.1.0"
+  },
+  "devDependencies": {
+    "@mgread/source-api": "file:../../../packages/mg_read_source_api",
+    "@types/node": "24.13.3",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
+  },
+  "mgread": {
+    "schemaVersion": 1,
+    "id": "org.mgread.geged-novel",
+    "displayName": "格格党",
+    "sourceUrl": "https://www.geged.org/",
+    "description": "格格党的图书推荐、站内搜索、章节目录与公开正文。",
+    "pluginApi": 1,
+    "packageMode": "single-file",
+    "contentKinds": [
+      "novel"
+    ],
+    "r18": false
+  }
+}
