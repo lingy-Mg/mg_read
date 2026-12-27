@@ -22,9 +22,15 @@ const logout: PluginDiscoveryFormDialogComponent = {
   description:'清除本机的登录凭据，之后只能收听公开单集。', fields:[], requestLabel:null, submitLabel:'退出登录',
 };
 
+const retry = {
+  type:'formDialog', id:'member-retry', label:'重新读取账号', title:'重新读取账号',
+  description:'本机账号暂时无法读取，已保留登录记录。请稍后重试。', fields:[], requestLabel:null, submitLabel:'重试',
+} satisfies PluginDiscoveryFormDialogComponent;
+
 export class Member {
   #session: Credentials | undefined;
-  #restoring?: Promise<void>;
+  #restoring: Promise<void> | undefined;
+  #unavailable = false;
   #challenge: Account | undefined;
   #revision = 0;
   #cooldown = new SmsCooldown();
@@ -36,15 +42,25 @@ export class Member {
 
   get file() { return join(this.ctx.dataDir, 'member.json'); }
 
+  get retryForm() { return this.#unavailable ? retry : undefined; }
+
   async #restore() {
+    let raw: string;
     try {
-      const stored = JSON.parse(await readFile(this.file, 'utf8'));
+      raw = await readFile(this.file, 'utf8');
+    } catch (error) {
+      // 文件暂时被占用时保留原记录，下次查询重新读取。只有读到内容后才能判断格式损坏。
+      this.#unavailable = (error as NodeJS.ErrnoException)?.code !== 'ENOENT';
+      if (this.#unavailable) this.#restoring = undefined;
+      return;
+    }
+    this.#unavailable = false;
+    try {
+      const stored = JSON.parse(raw);
       if (typeof stored?.token !== 'string' || typeof stored?.device !== 'string' ||
           !validCredentials(stored.token, stored.device)) throw new Error();
       this.#session = Object.freeze({token:stored.token,device:stored.device});
-    } catch (error) {
-      this.#readError = (error as NodeJS.ErrnoException)?.code !== 'ENOENT';
-    }
+    } catch { this.#readError = true; }
   }
 
   async current() {
@@ -73,6 +89,7 @@ export class Member {
   async components(): Promise<PluginJsonObject[]> {
     if (!this.ctx.dialog) return [];
     const c = await this.current();
+    if (this.retryForm) return [this.retryForm];
     if (c) return [{
       type:'profileCard', id:'member', name:'喜马拉雅账号 · 尾号 ' + c.token.split('&')[0]!.slice(-4),
       badge:'已登录', avatarUrl:null, subtitle:'会员及已购内容以每集实际授权为准。', details:[],
@@ -102,6 +119,8 @@ export class Member {
       const revision = this.#revision;
       const current = await this.current();
       if (revision !== this.#revision) return reply('done','已取消');
+      if (this.retryForm) return reply('error',this.retryForm.description);
+      if (id === retry.id && action === 'submit') return reply('done','已重新读取本机账号。');
       if (id === logout.id && action === 'submit') {
         this.cancel();
         await this.#write(async()=>{ await rm(this.file,{force:true}); this.#session = undefined; });

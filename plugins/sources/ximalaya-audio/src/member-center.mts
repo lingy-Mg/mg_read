@@ -27,6 +27,7 @@ async function profile(c: Credentials) {
 export const account: PluginAccountModule = {
   async getState() {
     const c = await member.current();
+    if (member.retryForm) return {status:'unknown', components:[member.retryForm]};
     if (c) {
       const identity = await profile(c);
       if (member.matches(c)) {

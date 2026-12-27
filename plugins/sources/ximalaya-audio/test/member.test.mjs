@@ -1,6 +1,6 @@
 /** 离线合成账号及固定时钟下的服务端响应。绝不请求真实短信、扣费或播放会员媒体。 */
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, rm, rmdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
@@ -357,6 +357,32 @@ test('验证码失败次数、账号校验、错误详情和存储边界',async 
   assert.match((await dialog('submit',{phone,code})).message,/账号校验失败/);
   assert.deepEqual(await readdir(ctx.dataDir),[]);
   await dialog('cancel');
+});
+
+test('重启时账号文件暂不可读，恢复后原地刷新且不覆盖已有登录',async t=>{
+  const {ctx,state}=await setup(t);
+  await login();
+  const file=join(ctx.dataDir,'member.json');
+  const held=join(ctx.dataDir,'held');
+  const before=await readFile(file);
+  // 临时让该路径不可读，模拟冷启动时文件被占用，不依赖平台文件锁。
+  await rename(file,held);
+  await mkdir(file);
+  await plugin.activate(ctx);
+  const unavailable=await plugin.account.getState();
+  assert.equal(unavailable.status,'unknown');
+  assert.deepEqual(unavailable.components.map(c=>c.id),['member-retry']);
+  assert.equal((await dialog('request',{phone})).state,'error');
+  assert.equal(state.sms,1);
+  assert.equal(state.opens,1);
+  await rmdir(file);
+  await rename(held,file);
+
+  const restored=await plugin.account.getState();
+  assert.equal(restored.status,'signedIn');
+  assert.equal(restored.components[0].name,'山谷里的风');
+  assert.equal((await readFile(file)).equals(before),true);
+  assert.equal(state.sms,1);
 });
 
 test('发现登录、恢复、授权目录、完整播放、拒绝试听及错集、退出',async t=>{
