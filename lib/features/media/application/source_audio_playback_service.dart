@@ -35,6 +35,7 @@ import 'package:mg_read/features/network_proxy/application/network_proxy_setting
 import 'android_audio_background_service.dart';
 import 'source_audio_playback_lifecycle.dart';
 import 'source_audio_playlist_data_source.dart';
+import 'source_audio_usage.dart';
 import 'transient_source_audio_playback_state_store.dart';
 
 /// Source inputs retained only while their global audio session is active.
@@ -156,6 +157,41 @@ final class SourceAudioPlaybackService extends Notifier<SourceAudioPlaybackState
   AudioPlayerEngine? _engine;
   AudioPlayerController? _controller;
   SourceAudioPlaylistDataSource? _dataSource;
+  final usagePrompt = ValueNotifier<({String message, bool stopped})?>(null);
+  Completer<bool>? _consent;
+
+  bool get hasMeteredAudio => _dataSource?.usage?.active == true;
+
+  Future<bool> _askUsage(int sessionId, String notice, PluginInvocationCancellation cancellation) async {
+    if (_disposed || state.sessionId != sessionId || cancellation.isCancelled || usagePrompt.value != null) return false;
+    final pending = _consent = Completer<bool>();
+    final remove = cancellation.onCancel(() {
+      if (!pending.isCompleted) pending.complete(false);
+    });
+    expand();
+    usagePrompt.value = (message: notice, stopped: false);
+    try {
+      return await pending.future;
+    } finally {
+      remove();
+      if (identical(_consent, pending)) {
+        _consent = null;
+        if (!_disposed) usagePrompt.value = null;
+      }
+    }
+  }
+
+  void resolveUsage(bool accept) {
+    final pending = _consent;
+    if (pending != null && !pending.isCompleted) pending.complete(accept);
+  }
+
+  void _stopUsage(int sessionId, String message) {
+    if (_disposed || state.sessionId != sessionId) return;
+    expand();
+    usagePrompt.value = (message: message, stopped: true);
+  }
+
   SourceAudioPlaybackLifecycle? _screenLifecycle;
   Completer<void>? _completion;
   Future<void>? _stopFuture;
@@ -178,6 +214,8 @@ final class SourceAudioPlaybackService extends Notifier<SourceAudioPlaybackState
     });
     ref.onDispose(() {
       _disposed = true;
+      resolveUsage(false);
+      usagePrompt.dispose();
       unawaited(preferenceSubscription.cancel());
       _operationGeneration++;
       WidgetsBinding.instance.removeObserver(this);
@@ -265,8 +303,19 @@ final class SourceAudioPlaybackService extends Notifier<SourceAudioPlaybackState
       );
       if (!_isCurrent(sessionId, generation)) return;
       final proxyUri = configuredProxyUri?.scheme == 'http' ? configuredProxyUri : null;
+      localController = AudioPlayerController();
+      final gateway = ref.read(sourceContentGatewayProvider);
       localDataSource = SourceAudioPlaylistDataSource(
-        gateway: ref.read(sourceContentGatewayProvider),
+        gateway: gateway,
+        usage: gateway is SourceAudioUsageGateway
+            ? SourceAudioUsage(
+                pluginId: request.detail.pluginId,
+                controller: localController,
+                gateway: gateway as SourceAudioUsageGateway,
+                confirm: (notice, cancel) => _askUsage(sessionId, notice, cancel),
+                onStop: (message) => _stopUsage(sessionId, message),
+              )
+            : null,
         pluginId: request.detail.pluginId,
         initialTrackId: request.chapter.id,
         initialDetail: request.detail,
@@ -279,7 +328,6 @@ final class SourceAudioPlaybackService extends Notifier<SourceAudioPlaybackState
         libraryItemId: itemId,
         rememberPosition: () => _rememberPosition(settings),
       );
-      localController = AudioPlayerController();
       final serviceObserver = _SourceAudioPlaybackServiceObserver(
         service: this,
         sessionId: sessionId,
@@ -322,6 +370,7 @@ final class SourceAudioPlaybackService extends Notifier<SourceAudioPlaybackState
     } on Object catch (error) {
       if (!_isCurrent(sessionId, generation)) return;
       localDataSource?.cancelPendingLoads();
+      await localDataSource?.usage?.close();
       if (localController != null) {
         await AndroidAudioBackgroundService.instance.detach(localController);
         localController.dispose();
@@ -413,6 +462,8 @@ final class SourceAudioPlaybackService extends Notifier<SourceAudioPlaybackState
   }
 
   Future<void> _disposeCurrentResources() async {
+    resolveUsage(false);
+    if (!_disposed) usagePrompt.value = null;
     final engine = _engine;
     final controller = _controller;
     final dataSource = _dataSource;
@@ -423,6 +474,7 @@ final class SourceAudioPlaybackService extends Notifier<SourceAudioPlaybackState
     _screenLifecycle = null;
     dataSource?.cancelPendingLoads();
     if (controller != null) await controller.pause();
+    await dataSource?.usage?.close();
     if (engine != null) await engine.close();
     if (controller != null) {
       await AndroidAudioBackgroundService.instance.detach(controller);

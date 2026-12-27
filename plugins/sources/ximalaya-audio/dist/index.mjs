@@ -1,5 +1,10 @@
 import { createRequire as __mgreadCreateRequire } from 'node:module'; const require = __mgreadCreateRequire(import.meta.url);
 
+// src/member-store.mts
+import { readFile, rename, rm, writeFile } from "node:fs/promises";
+import { randomUUID as randomUUID2 } from "node:crypto";
+import { join } from "node:path";
+
 // src/account.mts
 import { constants, createHash, createDecipheriv, createPublicKey, publicEncrypt, randomUUID } from "node:crypto";
 
@@ -241,12 +246,12 @@ var Account = class {
         this.requireChallenge();
         const login2 = await this.post("mobile/login/quick/v2", { mobile: this.encryptedPhone, smsKey: this.smsKey, nonce: n }, this.device);
         this.requireChallenge();
-        const uid = login2.uid || login2.data?.uid;
+        const uid2 = login2.uid || login2.data?.uid;
         const token = login2.token || login2.data?.token;
-        if (typeof token !== "string" || !token || typeof uid !== "string" && !Number.isSafeInteger(uid) || login2.data?.uid != null && String(login2.data.uid) !== String(uid)) {
+        if (typeof token !== "string" || !token || typeof uid2 !== "string" && !Number.isSafeInteger(uid2) || login2.data?.uid != null && String(login2.data.uid) !== String(uid2)) {
           throw new RequestFailure("响应缺少有效的账号信息");
         }
-        const c2 = { token: String(uid) + "&" + String(token), device: this.device };
+        const c2 = { token: String(uid2) + "&" + String(token), device: this.device };
         if (!validCredentials(c2.token, c2.device)) throw new RequestFailure("返回的登录信息格式异常");
         this.encryptedPhone = this.device = this.smsKey = "";
         this.pendingCredentials = c2;
@@ -277,26 +282,31 @@ var Account = class {
       this.busy = false;
     }
   }
-  /** 只校验登录态和服务端余额。不发起计费或报告听时。 */
-  async quota(c) {
-    const uid = c.token.split("&")[0];
-    const p = { deviceId: c.device, timestamp: String(Date.now()), uid };
-    const fields = ["deviceId=" + c.device, "timestamp=" + p.timestamp, "uid=" + uid];
+  /** 默认只查余额。只有已确认的播放台账可传入整秒数。 */
+  async quota(c, seconds = 0, knownNewDevice = false) {
+    if (!Number.isInteger(seconds) || seconds < 0 || seconds > 2147483647) throw new RequestFailure("听时请求无效");
+    const uid2 = c.token.split("&")[0];
+    const p = { deviceId: c.device, timestamp: String(Date.now()), uid: uid2 };
+    const fields = ["deviceId=" + c.device, "timestamp=" + p.timestamp, "uid=" + uid2];
+    if (seconds > 0) fields.push("duration=" + seconds);
     const canonical2 = fields.sort().join("&") + "&";
     const signature = digest("MD5", (canonical2 + "q35435432sadks2i3546p2ndkcaqiwurhqfebt4kn").toLowerCase());
-    const body = { deviceId: c.device, timestamp: p.timestamp, signature };
-    const r = await this.request("https://mobile.ximalaya.com/lite-mobile/audi/func/v1/config", body, "", c);
-    if (!r.data?.newDevice) throw new RequestFailure("响应缺少设备状态");
-    const flag = this.decodeQuota(r.data.newDevice);
-    if (!["true", "false"].includes(flag)) throw new RequestFailure("设备状态异常");
-    const newDevice = flag === "true";
+    const body = { deviceId: c.device, timestamp: p.timestamp, signature, ...seconds ? { duration: String(seconds) } : {} };
+    const r = await this.request("https://mobile.ximalaya.com/lite-mobile/audi/func/v1/" + (seconds ? "report" : "config"), body, "", c);
+    let newDevice = knownNewDevice;
+    if (!seconds) {
+      if (!r.data?.newDevice) throw new RequestFailure("响应缺少设备状态");
+      const flag = this.decodeQuota(r.data.newDevice);
+      if (!["true", "false"].includes(flag)) throw new RequestFailure("设备状态异常");
+      newDevice = flag === "true";
+    } else if (String(r.ret) !== "0") throw new RequestFailure("听时结算响应缺少结果码");
     if (!r.data?.availableListenDuration) {
       if (newDevice) return { newDevice: true, remaining: 0 };
       throw new RequestFailure("响应缺少听时余额");
     }
-    const remaining = this.decodeQuota(r.data.availableListenDuration);
-    if (!/^[0-9]+$/.test(remaining) || !Number.isSafeInteger(Number(remaining))) throw new RequestFailure("听时余额无效");
-    return { newDevice, remaining: Number(remaining) };
+    const remaining2 = this.decodeQuota(r.data.availableListenDuration);
+    if (!/^[0-9]+$/.test(remaining2) || !Number.isSafeInteger(Number(remaining2))) throw new RequestFailure("听时余额无效");
+    return { newDevice, remaining: Number(remaining2) };
   }
   decodeQuota(value) {
     const cipher = createDecipheriv("aes-128-ecb", Buffer.from("jkq1hsksjxg4mf2y"), null);
@@ -314,10 +324,275 @@ var Account = class {
   }
 };
 
-// src/member.mts
-import { readFile, rename, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { randomUUID as randomUUID2 } from "node:crypto";
+// src/member-store.mts
+function uid(c) {
+  return c.token.split("&")[0];
+}
+async function atomicSave(file, data, valid = () => true) {
+  const tmp = file + "." + randomUUID2();
+  try {
+    await writeFile(tmp, JSON.stringify(data), { mode: 384, flag: "wx" });
+    if (!valid()) throw new LoginError("操作已取消。");
+    await rename(tmp, file);
+  } finally {
+    await rm(tmp, { force: true }).catch(() => {
+    });
+  }
+}
+function decode(raw) {
+  const data = JSON.parse(raw);
+  const legacy = data?.version === void 0;
+  const accounts = legacy ? [{ ...data, ref: randomUUID2() }] : data.accounts;
+  if (!legacy && data.version !== 2 || !Array.isArray(accounts)) throw new Error();
+  const ids = /* @__PURE__ */ new Set(), refs = /* @__PURE__ */ new Set();
+  const saved = accounts.map((item) => {
+    const { token, device, ref } = item;
+    if (typeof token !== "string" || typeof device !== "string" || !validCredentials(token, device) || typeof ref !== "string" || !/^[0-9a-f-]{36}$/.test(ref) || ids.has(uid(item)) || refs.has(ref)) throw new Error();
+    ids.add(uid(item));
+    refs.add(ref);
+    return { token, device, ref };
+  });
+  const active = legacy ? saved[0].ref : data.active;
+  if (active !== null && !refs.has(active)) throw new Error();
+  return { active, accounts: saved };
+}
+var MemberStore = class {
+  #file;
+  #state = { active: null, accounts: [] };
+  #session;
+  #loading;
+  #writing = Promise.resolve();
+  unavailable = false;
+  readError = false;
+  expired = false;
+  constructor(dir) {
+    this.#file = join(dir, "member.json");
+  }
+  get saved() {
+    return this.#state.accounts.filter((a) => a.ref !== this.#state.active);
+  }
+  matches(c) {
+    return this.#session === c;
+  }
+  async current() {
+    await (this.#loading ??= this.#restore());
+    return this.#session;
+  }
+  async #restore() {
+    let raw;
+    try {
+      raw = await readFile(this.#file, "utf8");
+    } catch (error) {
+      this.unavailable = error?.code !== "ENOENT";
+      if (this.unavailable) this.#loading = void 0;
+      return;
+    }
+    this.unavailable = false;
+    try {
+      this.#state = decode(raw);
+      const active = this.#state.accounts.find((c) => c.ref === this.#state.active);
+      if (active) this.#session = Object.freeze({ token: active.token, device: active.device });
+    } catch {
+      this.readError = true;
+    }
+  }
+  async #save(state, valid) {
+    if (!valid()) throw new LoginError("操作已取消。");
+    if (!state.accounts.length) return rm(this.#file, { force: true });
+    if (state.accounts.length === 1 && state.active) {
+      const { token, device } = state.accounts[0];
+      return atomicSave(this.#file, { token, device }, valid);
+    }
+    return atomicSave(this.#file, { version: 2, ...state }, valid);
+  }
+  #queue(work) {
+    const task = this.#writing.then(work);
+    this.#writing = task.catch(() => {
+    });
+    return task;
+  }
+  activate(c, valid) {
+    return this.#queue(async () => {
+      if (this.unavailable) throw new LoginError("本机账号暂时无法读取，请稍后刷新。");
+      if (this.readError) throw new LoginError("本机账号列表无法读取，请先在账号管理中清理损坏的记录。");
+      const accounts = this.#state.accounts.slice();
+      const i = accounts.findIndex((a) => uid(a) === uid(c));
+      const ref = accounts[i]?.ref ?? randomUUID2();
+      accounts[i < 0 ? accounts.length : i] = { ref, token: c.token, device: c.device };
+      const next = { accounts, active: ref };
+      try {
+        await this.#save(next, valid);
+        if (!valid()) {
+          await this.#save(this.#state, () => true);
+          throw new LoginError("操作已取消。");
+        }
+      } catch (error) {
+        if (error instanceof LoginError) throw error;
+        throw new LoginError("账号校验已通过，保存登录信息失败。请检查本机存储后直接重试登录。");
+      }
+      this.#state = next;
+      this.#session = Object.freeze({ token: c.token, device: c.device });
+      this.expired = false;
+    });
+  }
+  remove(ref) {
+    return this.#queue(async () => {
+      if (!this.saved.some((a) => a.ref === ref)) throw new LoginError("账号不可移除，请刷新列表。");
+      const next = { ...this.#state, accounts: this.#state.accounts.filter((a) => a.ref !== ref) };
+      await this.#save(next, () => true);
+      this.#state = next;
+    });
+  }
+  logout(c, expired = false) {
+    if (expired && this.matches(c)) this.#session = void 0;
+    return this.#queue(async () => {
+      if (expired ? this.#session !== void 0 : !this.matches(c)) return;
+      const next = { active: null, accounts: this.#state.accounts.filter((a) => uid(a) !== uid(c)) };
+      await this.#save(next, () => true);
+      this.#state = next;
+      this.#session = void 0;
+      this.expired = expired;
+    });
+  }
+  clearDamaged() {
+    return this.#queue(async () => {
+      if (!this.readError || this.#session) throw new LoginError("账号状态已更新，请刷新。");
+      await rm(this.#file, { force: true });
+      this.#state = { active: null, accounts: [] };
+      this.readError = false;
+    });
+  }
+};
+
+// src/usage-ledger.mts
+import { readFile as readFile2 } from "node:fs/promises";
+import { createHash as createHash2, randomUUID as randomUUID3 } from "node:crypto";
+import { join as join2 } from "node:path";
+var uncertain = "扣时结果待核对，请检查官方听时余额。不会重复扣时。";
+var insufficient = "可用听时已用完，请检查官方听时余额。";
+var invalid = "播放会话已变化，请重新打开专辑。";
+var MeterError = class extends Error {
+};
+function remaining(q, debt) {
+  return q.newDevice || q.remaining > 72e3 ? null : Math.max(0, q.remaining * 1e3 - debt);
+}
+function stopped(message) {
+  return { status: "stop", message, remainingMs: null };
+}
+async function restore(file) {
+  let journal;
+  try {
+    journal = JSON.parse(await readFile2(file, "utf8"));
+  } catch (error) {
+    if (error?.code === "ENOENT") return { debtMs: 0, pending: 0, before: 0 };
+    throw new MeterError("听时记录无法读取，请先核对本机记录。");
+  }
+  if (!journal || ![journal.debtMs, journal.pending, journal.before].every((n) => Number.isSafeInteger(n) && n >= 0) || journal.pending * 1e3 > journal.debtMs) throw new MeterError("听时记录异常，已停止结算。");
+  return journal;
+}
+var UsageLedger = class {
+  constructor(ctx, matches) {
+    this.ctx = ctx;
+    this.matches = matches;
+    this.#account = new Account(ctx, new SmsCooldown());
+  }
+  ctx;
+  matches;
+  #account;
+  #offered;
+  #active;
+  #queue = Promise.resolve();
+  balance(c) {
+    return this.#account.quota(c);
+  }
+  // Identity changes invalidate unopened offers. A confirmed session keeps
+  // its original binding only until the player closes and settles it.
+  discardOffer() {
+    this.#offered = void 0;
+  }
+  offer(credentials, album, session, quota) {
+    const existing = this.#active ?? this.#offered;
+    const same = existing?.credentials === credentials && existing.session === session && existing.album === album;
+    if (!same && this.#active) throw new MeterError(invalid);
+    const scope = same ? existing.scope : randomUUID3();
+    if (!this.#active) this.#offered = { credentials, album, session, scope, quota };
+    return { scope, remainingMs: remaining(quota, 0), notice: quota.newDevice ? "当前为新设备，听时待结算。" : "当前听时余额为 " + quota.remaining + " 秒。" + (quota.remaining > 72e3 ? "当前为免扣时段，结算时将重新核对余额。" : "") };
+  }
+  handle(event) {
+    const job = this.#queue.then(() => this.#apply(event));
+    this.#queue = job.then(() => {
+    }, () => {
+    });
+    return job.catch((error) => stopped(error instanceof MeterError ? error.message : "听时记录或结算失败，请检查网络和本机存储。"));
+  }
+  async #apply(e) {
+    const binding = this.#active ?? this.#offered;
+    if (!binding || e.session !== binding.session || e.scope !== binding.scope) return stopped(invalid);
+    let a = this.#active;
+    if (e.action === "open") {
+      if (a || e.playedMs !== 0 || !this.matches(binding.credentials)) return stopped(invalid);
+      const key = createHash2("sha256").update(uid(binding.credentials)).digest("hex");
+      const file = join2(this.ctx.dataDir, "usage-" + key + ".json");
+      const journal = await restore(file);
+      const quota = await this.balance(binding.credentials);
+      if (journal.pending) {
+        if (quota.remaining !== journal.before - journal.pending) throw new MeterError(uncertain);
+        journal.debtMs -= journal.pending * 1e3;
+        journal.pending = journal.before = 0;
+        await atomicSave(file, journal);
+      }
+      if (!this.matches(binding.credentials)) return stopped(invalid);
+      a = { ...binding, quota, file, journal, playedMs: 0 };
+      await this.#settle(a);
+      if (!this.matches(a.credentials)) return stopped(invalid);
+      if (remaining(a.quota, a.journal.debtMs) === 0) return stopped(insufficient);
+      this.#active = a;
+      this.discardOffer();
+    } else {
+      if (!a || !Number.isSafeInteger(e.playedMs) || e.playedMs < a.playedMs) return stopped(invalid);
+      try {
+        if (a.journal.pending) throw new MeterError(uncertain);
+        const delta = e.playedMs - a.playedMs;
+        const available = remaining(a.quota, a.journal.debtMs);
+        a.journal.debtMs += available === null ? delta : Math.min(delta, available);
+        a.playedMs = e.playedMs;
+        if (delta) await atomicSave(a.file, a.journal);
+        if (e.action === "settle" || e.action === "close") await this.#settle(a);
+      } finally {
+        if (e.action === "close") {
+          this.#active = void 0;
+          this.#offered = void 0;
+        }
+      }
+      if (e.action !== "close" && !this.matches(a.credentials)) return stopped(invalid);
+    }
+    const remainingMs = remaining(a.quota, a.journal.debtMs);
+    return remainingMs === 0 && e.action !== "close" ? stopped(insufficient) : { status: "ok", remainingMs, message: null };
+  }
+  async #settle(a) {
+    const j = a.journal;
+    if (j.pending) throw new MeterError(uncertain);
+    const seconds = Math.floor(j.debtMs / 1e3);
+    if (!seconds) return;
+    const current = await this.balance(a.credentials);
+    if (current.remaining > 72e3) {
+      a.quota = current;
+    } else {
+      if (!current.newDevice && seconds > current.remaining) throw new MeterError(insufficient);
+      j.pending = seconds;
+      j.before = current.remaining;
+      await atomicSave(a.file, j);
+      try {
+        a.quota = await this.#account.quota(a.credentials, seconds, current.newDevice);
+      } catch {
+        throw new MeterError(uncertain);
+      }
+    }
+    const next = { debtMs: j.debtMs - seconds * 1e3, pending: 0, before: 0 };
+    await atomicSave(a.file, next);
+    a.journal = next;
+  }
+};
 
 // src/captcha.mts
 var captchaHtml = String.raw`<!doctype html>
@@ -388,64 +663,105 @@ var logout = {
   id: "member-logout",
   label: "退出登录",
   title: "退出喜马拉雅",
-  description: "清除本机的登录凭据，之后只能收听公开单集。",
+  description: "删除本机当前账号的登录凭据。其他已保存账号会保留。",
   fields: [],
   requestLabel: null,
   submitLabel: "退出登录"
 };
+var cookieLogin = {
+  type: "formDialog",
+  id: "member-cookie",
+  label: "Cookie 登录",
+  title: "用喜马拉雅 Cookie 登录",
+  description: "仅粘贴本人账号的 1&_token 和 1&_device 两项，用分号分隔。校验成功后在本机保存账号和设备信息，原始 Cookie 不保存。",
+  fields: [{ id: "cookie", kind: "password", label: "账号 Cookie", maxLength: 1024 }],
+  requestLabel: null,
+  submitLabel: "验证并登录"
+};
+function cookieCredentials(value) {
+  const tokens = [...value.matchAll(/(?:^|[;\s])1&_token=([^;\s]+)/g)];
+  const devices = [...value.matchAll(/(?:^|[;\s])1&_device=android&([^&;\s]+)&/g)];
+  const token = tokens[0]?.[1], device = devices[0]?.[1];
+  if (tokens.length !== 1 || devices.length !== 1 || !token || !device || !validCredentials(token, device)) {
+    throw new LoginError("请检查 Cookie 中的账号和设备信息，且只粘贴一个账号。");
+  }
+  return { token, device };
+}
+function confirm(id, label, description, submitLabel) {
+  return { type: "formDialog", id, label, title: label, description, fields: [], requestLabel: null, submitLabel };
+}
+var retry = confirm("member-retry", "重新读取账号", "本机账号暂时无法读取，已保留登录记录。请稍后重试。", "重试");
 var Member = class {
   constructor(ctx) {
     this.ctx = ctx;
+    this.#store = new MemberStore(ctx.dataDir);
+    this.usage = new UsageLedger(ctx, (c) => this.matches(c));
   }
   ctx;
-  #session;
-  #restoring;
+  #store;
   #challenge;
   #revision = 0;
   #cooldown = new SmsCooldown();
   #busy = false;
-  #expired = false;
-  #readError = false;
-  #writing = Promise.resolve();
-  get file() {
-    return join(this.ctx.dataDir, "member.json");
-  }
-  async #restore() {
-    try {
-      const stored = JSON.parse(await readFile(this.file, "utf8"));
-      if (typeof stored?.token !== "string" || typeof stored?.device !== "string" || !validCredentials(stored.token, stored.device)) throw new Error();
-      this.#session = Object.freeze({ token: stored.token, device: stored.device });
-    } catch (error) {
-      this.#readError = error?.code !== "ENOENT";
-    }
-  }
+  usage;
   async current() {
-    if (!this.ctx.dialog) return void 0;
-    await (this.#restoring ??= this.#restore());
-    return this.#session;
+    return this.ctx.dialog ? this.#store.current() : void 0;
   }
-  matches(session) {
-    return this.#session === session;
+  get retryForm() {
+    return this.#store.unavailable ? retry : void 0;
   }
-  #write(work) {
-    const task = this.#writing.then(work);
-    this.#writing = task.catch(() => {
+  matches(c) {
+    return this.#store.matches(c);
+  }
+  cookieForm() {
+    return { ...cookieLogin, fields: cookieLogin.fields.map((field) => ({ ...field, maxLength: this.ctx.dialog?.maxPasswordLength ?? 1024 })) };
+  }
+  async expire(c) {
+    if (!this.matches(c)) return;
+    this.usage.discardOffer();
+    await this.#store.logout(c, true).catch(() => {
+      this.#store.readError = true;
     });
-    return task;
   }
-  async expire(session) {
-    if (!this.matches(session)) return;
-    this.#expired = true;
-    this.#session = void 0;
-    await this.#write(async () => {
-      if (!this.#session) await rm(this.file, { force: true });
-    }).catch(() => {
-      this.#readError = true;
-    });
+  async management() {
+    if (!this.ctx.dialog) return [];
+    const current = await this.current();
+    if (this.retryForm) return [this.retryForm];
+    if (this.#store.readError) return [confirm(
+      "member-reset",
+      "清理损坏的账号记录",
+      "清理后将删除本机保存的全部喜马拉雅登录凭据。请先确认文件无法恢复。",
+      "删除记录"
+    )];
+    const items = [current ? { ...login, label: "短信添加账号" } : login, this.cookieForm()];
+    for (const [i, account2] of this.#store.saved.entries()) {
+      const name = "账号 " + (i + 1) + " · 尾号 " + uid(account2).slice(-4);
+      items.push(
+        confirm("member-switch-" + account2.ref, "切换到" + name, "验证成功后切换。当前账号的登录信息会保留。", "切换"),
+        confirm("member-remove-" + account2.ref, "移除" + name, "仅删除该账号在本机的登录信息。", "移除")
+      );
+    }
+    return items;
+  }
+  async discovery() {
+    if (!this.ctx.dialog) return [];
+    const components = await this.components();
+    if (this.retryForm) return components;
+    if (!this.#store.readError) components.push(this.cookieForm());
+    if (await this.current() || this.#store.saved.length || this.#store.readError) {
+      components.push({
+        type: "categoryCollection",
+        id: "account-management",
+        layout: "chips",
+        categories: [{ id: "accounts", title: "账号管理", target: "member-accounts", icon: "star", count: null, url: null }]
+      });
+    }
+    return components;
   }
   async components() {
     if (!this.ctx.dialog) return [];
     const c = await this.current();
+    if (this.retryForm) return [this.retryForm];
     if (c) return [{
       type: "profileCard",
       id: "member",
@@ -455,7 +771,7 @@ var Member = class {
       subtitle: "会员及已购内容以每集实际授权为准。",
       details: []
     }, logout];
-    const message = this.#readError ? "本机登录凭据无法读取，请重新登录。" : this.#expired ? "登录已失效，请重新登录。" : "";
+    const message = this.#store.readError ? "本机登录凭据无法读取，请重新登录。" : this.#store.expired ? "登录已失效，请重新登录。" : "";
     return message ? [{ type: "text", id: "member-notice", text: message }, login] : [login];
   }
   cancel() {
@@ -476,17 +792,38 @@ var Member = class {
       const revision = this.#revision;
       const current = await this.current();
       if (revision !== this.#revision) return reply("done", "已取消");
-      if (id === logout.id && action === "submit") {
-        this.cancel();
-        await this.#write(async () => {
-          await rm(this.file, { force: true });
-          this.#session = void 0;
-        });
-        this.#expired = this.#readError = false;
-        return reply("done", "已退出喜马拉雅");
+      if (!this.ctx.dialog) return reply("error", "请更新应用后重试。");
+      if (this.retryForm) return reply("error", this.retryForm.description);
+      if (id === retry.id && action === "submit") return reply("done", "已重新读取本机账号。");
+      if (id !== login.id) {
+        if (action !== "submit") return reply("error", "操作无效。");
+        this.#challenge?.cancel();
+        this.#challenge = void 0;
+        if (id === "member-reset") {
+          await this.#store.clearDamaged();
+          return reply("done", "已清理账号记录");
+        }
+        if (id === logout.id) {
+          if (current) await this.#store.logout(current);
+          this.usage.discardOffer();
+          return { ...reply("done", "已退出喜马拉雅"), accountChanged: true };
+        }
+        const saved = this.#store.saved.find((a) => id === "member-switch-" + a.ref || id === "member-remove-" + a.ref);
+        if (saved && id.startsWith("member-remove-")) {
+          await this.#store.remove(saved.ref);
+          return reply("done", "已移除保存的账号");
+        }
+        const c2 = id === cookieLogin.id ? cookieCredentials(values.cookie?.trim() ?? "") : saved;
+        if (!c2) return reply("error", "该账号不可用，请刷新列表。");
+        try {
+          await new Account(this.ctx, this.#cooldown).quota(c2);
+        } catch (error) {
+          return reply("error", error instanceof SessionExpired ? "账号授权已失效，请重新登录。" : "账号校验失败，请检查登录信息和网络。");
+        }
+        await this.#store.activate(c2, () => revision === this.#revision);
+        this.usage.discardOffer();
+        return { ...reply("done", saved ? "已切换账号" : "已登录喜马拉雅"), accountChanged: true };
       }
-      if (id !== login.id || !this.ctx.dialog) return reply("error", "请更新应用后重试。");
-      if (current) return reply("done", "已登录喜马拉雅");
       const phone = values.phone?.trim() ?? "";
       this.#challenge?.phoneChanged(phone);
       if (!/^\+?[0-9]{6,18}$/u.test(phone)) return reply("error", "请检查手机号。");
@@ -507,29 +844,10 @@ var Member = class {
       }
       if (action !== "submit") return reply("error", "操作无效。");
       const c = await pending.verify(values.code?.trim() ?? "", phone);
-      await this.#write(async () => {
-        if (pending !== this.#challenge) throw new Error();
-        const tmp = this.file + "." + randomUUID2();
-        try {
-          await writeFile(tmp, JSON.stringify(c), { mode: 384, flag: "wx" });
-          if (pending !== this.#challenge) throw new Error();
-          await rename(tmp, this.file);
-          if (pending !== this.#challenge) {
-            await rm(this.file, { force: true });
-            throw new Error();
-          }
-          this.#session = Object.freeze(c);
-          this.#readError = this.#expired = false;
-        } catch {
-          if (pending !== this.#challenge) throw new LoginError("已取消登录。");
-          throw new LoginError("账号校验已通过，保存登录信息失败。请检查本机存储后直接重试登录。");
-        } finally {
-          await rm(tmp, { force: true }).catch(() => {
-          });
-        }
-      });
+      await this.#store.activate(c, () => pending === this.#challenge);
+      this.usage.discardOffer();
       this.cancel();
-      return reply("done", "已登录喜马拉雅");
+      return { ...reply("done", "已登录喜马拉雅"), accountChanged: true };
     } catch (error) {
       return reply("error", error instanceof LoginError ? error.message : "操作失败，请检查网络和本机存储后重试。", this.#cooldown.remaining(Date.now()));
     } finally {
@@ -695,16 +1013,16 @@ function audio(url) {
 
 // src/member-center.mts
 async function profile(c) {
-  const uid = c.token.split("&")[0];
+  const uid2 = c.token.split("&")[0];
   try {
-    const url = "https://mobile.ximalaya.com/fmobile-user/homePage/ts-" + Date.now() + "?device=android&uid=" + uid;
+    const url = "https://mobile.ximalaya.com/fmobile-user/homePage/ts-" + Date.now() + "?device=android&uid=" + uid2;
     const response = await accountFetch(member.ctx, url, { method: "GET", headers: mobileGetHeaders }, c);
     if (!response.ok) return null;
     const r = row(await response.json());
     if (Number(r.ret) === 401) throw new SessionExpired();
-    if (r.ret !== 0 || String(r.uid) !== uid || !member.matches(c)) return null;
+    if (r.ret !== 0 || String(r.uid) !== uid2 || !member.matches(c)) return null;
     return {
-      name: text(r.nickname)?.slice(0, 80) ?? "喜马拉雅账号 · 尾号 " + uid.slice(-4),
+      name: text(r.nickname)?.slice(0, 80) ?? "喜马拉雅账号 · 尾号 " + uid2.slice(-4),
       avatarUrl: cover(r.mobileMiddleLogo ?? r.mobileLargeLogo ?? r.mobileSmallLogo),
       details: [{ label: "账号尾号", value: String(r.uid).slice(-4) }]
     };
@@ -716,6 +1034,7 @@ async function profile(c) {
 var account = {
   async getState() {
     const c = await member.current();
+    if (member.retryForm) return { status: "unknown", components: [member.retryForm] };
     if (c) {
       const identity = await profile(c);
       if (member.matches(c)) {
@@ -746,8 +1065,9 @@ var account = {
     components.splice(1, 0, {
       type: "text",
       id: "rights",
-      text: "可收听账号已获完整授权的会员和已购单集。仅支持试听或需另购的内容会保留锁定，不会自动购买或使用听时兑换。"
+      text: "会员和已购单集按账号授权播放。需要使用听时的专辑会在播放前询问，确认后按实际收听时间和倍速结算。暂停和缓冲不计时。不会自动购买。"
     });
+    components.push(...await member.management());
     return { kind: "document", document: { components } };
   }
 };
@@ -930,7 +1250,7 @@ function document(components) {
 }
 async function home(pageSize2) {
   const [charts, channels] = await Promise.allSettled([rankings(), categories()]);
-  const components = [...await member.components(), {
+  const components = [...await member.discovery(), {
     type: "searchInput",
     id: "search",
     label: "搜索专辑",
@@ -972,6 +1292,7 @@ async function discover({ target, cursor, collectionId, pageSize: pageSize2, dia
   if (dialog) return { ...document([]), dialogReply: await member.act(dialog) };
   if (cursor === null !== (collectionId === null)) throw new Error("发现分页参数不完整");
   if (target === null && cursor === null) return home(pageSize2);
+  if (target === "member-accounts" && cursor === null) return document(await member.management());
   if (!target) throw new Error("发现目标无效");
   const id = "albums:" + target;
   if (collectionId !== null && collectionId !== id) throw new Error("发现列表不匹配");
@@ -1011,11 +1332,11 @@ async function discover({ target, cursor, collectionId, pageSize: pageSize2, dia
 }
 
 // src/audio-crypto.mts
-import { createHash as createHash2, createCipheriv, createDecipheriv as createDecipheriv2, randomUUID as randomUUID3 } from "node:crypto";
+import { createHash as createHash3, createCipheriv, createDecipheriv as createDecipheriv2, randomUUID as randomUUID4 } from "node:crypto";
 var bytes = (value) => Buffer.from(value);
 var hexBytes = (value) => Buffer.from(value, "hex");
-var hash = (name, data) => createHash2(name).update(data).digest();
-var join2 = (parts) => Buffer.concat(parts);
+var hash = (name, data) => createHash3(name).update(data).digest();
+var join3 = (parts) => Buffer.concat(parts);
 var AudioCrypto = class {
   async cipher(data, encrypt, keyBytes) {
     const key = keyBytes ?? hexBytes("bf56792c145e706d1dd26c04feba6a8c");
@@ -1039,18 +1360,18 @@ var AudioCrypto = class {
     return new TextDecoder().decode(await this.cipher(raw, false, hexBytes("6130516e6a54614139596963526a3748"))).trim();
   }
   async ticket(c, attributes) {
-    const uid = c.token.split("&")[0];
-    const identity = hash("MD5", bytes(uid + "|" + c.device));
-    const random = hexBytes(randomUUID3().replaceAll("-", ""));
+    const uid2 = c.token.split("&")[0];
+    const identity = hash("MD5", bytes(uid2 + "|" + c.device));
+    const random = hexBytes(randomUUID4().replaceAll("-", ""));
     const t = Math.floor(Date.now() / 1e3);
     const stamp = new Uint8Array([t >>> 24 & 255, t >>> 16 & 255, t >>> 8 & 255, t & 255]);
     const xor = new Uint8Array(16);
     for (let i = 0; i < 16; i++) xor[i] = random[i] ^ identity[i];
-    const payload = join2([stamp, identity, xor]);
-    const suffix = bytes("com.ximalaya.ting.lite!1.3.24!3.4.10.3!" + (attributes ?? "b=lite&s=lite_track_play_url&&u=" + uid));
+    const payload = join3([stamp, identity, xor]);
+    const suffix = bytes("com.ximalaya.ting.lite!1.3.24!3.4.10.3!" + (attributes ?? "b=lite&s=lite_track_play_url&&u=" + uid2));
     const material = hexBytes("b0b1a8ac34e66efa95c7f4157cf8b6ba33dfc2075e41fb964f2e12dcaa");
-    const digest2 = hash("SHA256", join2([payload, bytes("TAC"), material, suffix]));
-    return "TAC" + join2([payload, digest2, suffix]).toString("base64url");
+    const digest2 = hash("SHA256", join3([payload, bytes("TAC"), material, suffix]));
+    return "TAC" + join3([payload, digest2, suffix]).toString("base64url");
   }
 };
 
@@ -1106,8 +1427,8 @@ function paidDescriptorParts(ep) {
   const parts = new TextDecoder().decode(raw).trim().split("-");
   return parts.length === 4 && parts.every((p) => p.length > 0 && p.length < 2048) && /^[a-fA-F0-9]{32}$/.test(parts[1]) && /^[0-9]{10,20}$/.test(parts[3]) ? parts : [];
 }
-async function paidMediaUrl(r, track, album, uid) {
-  if (r.ret !== 0 || !audioMatches(r, track, album) || audioAccess(r) !== "full" || audioFlag(r.isAuthorized ?? r.is_authorized) !== true || !/^[1-9][0-9]{0,19}$/.test(uid) || !r.fileId || !r.ep || !r.domain || !r.apiVersion || !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(r.apiVersion) || !Number.isInteger(r.duration) || (r.duration ?? 0) <= 0 || (r.duration ?? 0) > 2147483647) return "";
+async function paidMediaUrl(r, track, album, uid2) {
+  if (r.ret !== 0 || !audioMatches(r, track, album) || audioAccess(r) !== "full" || audioFlag(r.isAuthorized ?? r.is_authorized) !== true || !/^[1-9][0-9]{0,19}$/.test(uid2) || !r.fileId || !r.ep || !r.domain || !r.apiVersion || !/^[0-9]+\.[0-9]+\.[0-9]+$/.test(r.apiVersion) || !Number.isInteger(r.duration) || (r.duration ?? 0) <= 0 || (r.duration ?? 0) > 2147483647) return "";
   const domain = /^https?:\/\/((?:[a-z0-9-]+\.)*xmcdn\.com)\/?$/i.exec(r.domain);
   if (!domain) return "";
   try {
@@ -1115,7 +1436,7 @@ async function paidMediaUrl(r, track, album, uid) {
     if (!/^[A-Za-z0-9][A-Za-z0-9/_.-]*\.(?:m4a|mp3)$/.test(filename) || filename.split("/").some((s) => !s || s === "." || s === "..")) return "";
     const parts = paidDescriptorParts(r.ep);
     if (!parts.length) return "";
-    const query = "buy_key=" + encodeURIComponent(parts[0]) + "&duration=" + r.duration + "&sign=" + parts[1] + "&timestamp=" + parts[3] + "&token=" + encodeURIComponent(parts[2]) + "&uid=" + uid + "&is_charge=true";
+    const query = "buy_key=" + encodeURIComponent(parts[0]) + "&duration=" + r.duration + "&sign=" + parts[1] + "&timestamp=" + parts[3] + "&token=" + encodeURIComponent(parts[2]) + "&uid=" + uid2 + "&is_charge=true";
     return mediaUrl("https://" + domain[1] + "/download/" + r.apiVersion + "/" + filename + "?" + query);
   } catch (_) {
     return "";
@@ -1123,11 +1444,12 @@ async function paidMediaUrl(r, track, album, uid) {
 }
 
 // src/member-audio.mts
-function memberLocked(track) {
+function memberLocked(track, supportsUsage = false) {
   const access = audioAccess(track);
   if (access === "denied" || audioFlag(track.isPublic) === false || audioFlag(track.isNoCopyright) === true || audioFlag(track.isDeleted) === true) return true;
   const authorized = audioFlag(track.isAuthorized ?? track.is_authorized);
   if (access === "full" && (authorized === true || audioFlag(track.isPaid ?? track.is_paid) !== true)) return false;
+  if (supportsUsage && access === "quota" && audioFlag(track.isPaid ?? track.is_paid) === true) return null;
   return authorized === void 0 ? null : true;
 }
 var PlaybackDenied = class extends Error {
@@ -1139,9 +1461,13 @@ var SignedInfoUnavailable = class extends Error {
     this.expired = error instanceof SessionExpired;
   }
 };
-async function signedInfo(member2, c, trackId2) {
+async function signedInfo(member2, c, trackId2, quota) {
   const codec = new AudioCrypto();
-  const data = await codec.encrypt(JSON.stringify({ device: "android", trackId: trackId2 }));
+  const data = await codec.encrypt(JSON.stringify({ device: "android", trackId: trackId2, ...quota ? {
+    a1: quota.newDevice ? "1" : String(quota.remaining),
+    a2: String(Date.now()),
+    a3: "0"
+  } : {} }));
   const ticket = await codec.ticket(c);
   if (!member2.matches(c)) throw new SessionExpired();
   const url = "https://mobile.ximalaya.com/fmobile-track/fmobile/track/v2/baseInfo";
@@ -1191,18 +1517,27 @@ async function media(track, member2, c, key, album) {
   if (info.ret !== 0) throw new PlaybackDenied(audioFailure(200, Number(info.ret)));
   return audioUrl(await paidMediaUrl(info, key, album, c.token.split("&")[0]), key, true);
 }
-async function memberTrack(member2, c, key, album) {
-  const track = await signedInfo(member2, c, key).catch((error) => {
+async function memberTrack(member2, c, key, album, playbackSession) {
+  let track = await signedInfo(member2, c, key).catch((error) => {
     throw new SignedInfoUnavailable(error);
   });
   if (!member2.matches(c)) throw new SessionExpired();
-  if (!audioMatches(track, key, album) || memberLocked(track) !== false) {
+  let quota;
+  if (playbackSession && audioMatches(track, key, album) && audioAccess(track) === "quota" && audioFlag(track.isPaid ?? track.is_paid) === true && memberLocked(track, true) === null) {
+    quota = await member2.usage.balance(c);
+    if (!quota.newDevice && quota.remaining <= 0) throw new PlaybackDenied("听时不足，请检查官方听时余额。");
+    if (!member2.matches(c)) throw new SessionExpired();
+    track = await signedInfo(member2, c, key, quota);
+    if (!member2.matches(c)) throw new SessionExpired();
+  }
+  if (!audioMatches(track, key, album) || memberLocked(track) !== false && !(quota && audioAccess(track) === "quota" && audioFlag(track.isPaid ?? track.is_paid) === true && memberLocked(track, true) === null)) {
     throw new PlaybackDenied("该账号未取得本集的完整收听权限。");
   }
   const url = await media(track, member2, c, key, album);
   if (!member2.matches(c)) throw new SessionExpired();
   if (!url) throw new PlaybackDenied("该单集暂时没有可用的完整音频。");
-  return { title: track.title, createdAt: track.createdAt, url };
+  const usage = quota && playbackSession ? member2.usage.offer(c, album, playbackSession, quota) : void 0;
+  return { title: track.title, createdAt: track.createdAt, url, usage };
 }
 
 // src/content-limits.ts
@@ -1269,7 +1604,7 @@ function confirmedFree(track) {
   const authorized = audioFlag(track.isAuthorized ?? track.is_authorized);
   return paid !== true && (free === true || paid === false && authorized !== false && free !== false);
 }
-function episode(track, album, order, signedIn) {
+function episode(track, album, order, signedIn, supportsUsage = false) {
   const id = nativeId(track.trackId ?? track.track_id ?? track.id);
   const title = text(track.title);
   if (!id || !title || !audioMatches(track, id, album)) throw new Error("单集信息不匹配");
@@ -1281,7 +1616,7 @@ function episode(track, album, order, signedIn) {
     volumeTitle: null,
     wordCount: null,
     updatedAt: date(track.createdAt),
-    isLocked: isPublicTrack(track) ? false : signedIn ? memberLocked(track) : true,
+    isLocked: isPublicTrack(track) ? false : signedIn ? memberLocked(track, supportsUsage) : true,
     attributes: []
   };
 }
@@ -1296,7 +1631,7 @@ async function loadPage(album, isAsc, pageId) {
   }
   return { total, tracks };
 }
-async function getChapters({ id, groupId, supportsDeferredGroups }) {
+async function getChapters({ id, groupId, supportsDeferredGroups, supportsAudioUsage }) {
   const album = albumId(id);
   const prefix = id + ":from:";
   const start = groupId === void 0 ? 0 : Number(nativeId(groupId.slice(prefix.length))) - 1;
@@ -1330,7 +1665,7 @@ async function getChapters({ id, groupId, supportsDeferredGroups }) {
     for (const result of batch) {
       if (result.total !== total) throw new Error("专辑目录已变化，请刷新");
       for (const track of result.tracks) {
-        const item = episode(track, album, items.length, !!session);
+        const item = episode(track, album, items.length, !!session, supportsAudioUsage);
         if (seen.has(item.id)) throw new Error("专辑目录包含重复单集");
         seen.add(item.id);
         items.push(item);
@@ -1344,7 +1679,7 @@ async function getChapters({ id, groupId, supportsDeferredGroups }) {
     groups: groupId ? [loaded] : groups.map((g) => g.order === 0 ? loaded : { ...g, deferred: true, episodes: [] })
   };
 }
-async function getContent({ id, chapterId }) {
+async function getContent({ id, chapterId, playbackSession }) {
   const album = albumId(id);
   const prefix = id + ":track:";
   const key = chapterId.startsWith(prefix) ? nativeId(chapterId.slice(prefix.length)) : null;
@@ -1354,7 +1689,7 @@ async function getContent({ id, chapterId }) {
   let unavailable;
   if (session) {
     try {
-      const track2 = await memberTrack(owner, session, key, album);
+      const track2 = await memberTrack(owner, session, key, album, playbackSession);
       if (member !== owner || !member.matches(session)) throw new SessionExpired();
       return {
         chapterId,
@@ -1363,7 +1698,8 @@ async function getContent({ id, chapterId }) {
         updatedAt: date(track2.createdAt),
         text: null,
         pages: [],
-        media: audio(track2.url)
+        media: audio(track2.url),
+        ...track2.usage ? { audioUsage: track2.usage } : {}
       };
     } catch (error) {
       if (member !== owner || !member.matches(session)) blocked("登录状态已变化，请重新播放。");
@@ -1400,9 +1736,13 @@ async function getContent({ id, chapterId }) {
     media: audio(url)
   };
 }
+
+// src/index.mts
+var audioUsage = (event) => member.usage.handle(event);
 export {
   account,
   activate,
+  audioUsage,
   deferredGroups,
   discover,
   getChapters,

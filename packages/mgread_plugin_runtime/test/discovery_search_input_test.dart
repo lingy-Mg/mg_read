@@ -145,6 +145,47 @@ void main() {
         const InstalledPluginsInvocation(),
       )).single;
       expect(installed.account?.usesForm, isTrue);
+      const session = 'fixture-session-001';
+      const source = 'org.test.input';
+      final ordinary = await runtime.invoke(
+        const SourceContentInvocation(
+          pluginId: source,
+          id: 'album',
+          chapterId: 'track',
+        ),
+      );
+      expect(ordinary.audioUsage, isNull);
+      final metered = await runtime.invoke(
+        const SourceContentInvocation(
+          pluginId: source,
+          id: 'album',
+          chapterId: 'track',
+          playbackSession: session,
+        ),
+      );
+      expect(metered.audioUsage!.remainingMs, 12000);
+      final usage = await runtime.invoke(
+        SourceAudioUsageInvocation(
+          pluginId: source,
+          session: session,
+          scope: metered.audioUsage!.scope,
+          action: PluginAudioUsageAction.open,
+          playedMs: 0,
+        ),
+      );
+      expect(usage.stop, isFalse);
+      expect(usage.remainingMs, 12000);
+      final exhausted = await runtime.invoke(
+        SourceAudioUsageInvocation(
+          pluginId: source,
+          session: session,
+          scope: metered.audioUsage!.scope,
+          action: PluginAudioUsageAction.settle,
+          playedMs: 12000,
+        ),
+      );
+      expect(exhausted.stop, isTrue);
+      expect(exhausted.message, '余额不足');
       final status = await runtime.invoke(
         const SourceAccountInvocation(
           pluginId: 'org.test.input',
@@ -242,5 +283,13 @@ export function search() {}
 export function searchSuggestions() { return {items:[], nextCursor:null, totalCount:0}; }
 export function getDetail() {}
 export function getChapters() {}
-export function getContent() {}
+export function getContent({chapterId,playbackSession}) {
+  return {chapterId,contentKind:'audio',title:null,updatedAt:null,text:null,pages:[],
+    media:{url:ctx.resource.proxy({kind:'audio',url:'https://fixture.example/1.mp3',headers:{}}),headers:{},
+      resourceType:'audio',resourcePolicy:'sessionOnly',expiresAt:null,mimeType:'audio/mpeg'},
+    ...(playbackSession ? {audioUsage:{scope:'fixture-scope-0001',notice:'按听时播放',remainingMs:12000}} : {})};
+}
+export async function audioUsage({playedMs}) {
+  return playedMs>=12000 ? {status:'stop',remainingMs:0,message:'余额不足'} : {status:'ok',remainingMs:12000-playedMs,message:null};
+}
 ''';

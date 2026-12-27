@@ -1,5 +1,5 @@
 /** 原包 Api.signedInfo 和 audio 的会员收听路径。仅接受与请求同一专辑、单集的完整授权。 */
-import { accountFetch, listenAgent, SessionExpired, type Credentials } from './account.mjs';
+import { accountFetch, listenAgent, SessionExpired, type Credentials, type ListenQuota } from './account.mjs';
 import { audioAccess, audioFlag, audioMatches, audioFailure } from './audio-policy.mjs';
 import { AudioCrypto } from './audio-crypto.mjs';
 import { paidMediaUrl } from './paid-audio.mjs';
@@ -8,12 +8,13 @@ import { row, type Row } from './api.mjs';
 import type { Member } from './member.mjs';
 
 /** 有的目录没有逐集授权标记，保留未知状态，点播时仍须逐集校验。 */
-export function memberLocked(track: Row): boolean | null {
+export function memberLocked(track: Row, supportsUsage=false): boolean | null {
   const access = audioAccess(track);
   if (access === 'denied' || audioFlag(track.isPublic) === false ||
       audioFlag(track.isNoCopyright) === true || audioFlag(track.isDeleted) === true) return true;
   const authorized = audioFlag(track.isAuthorized ?? track.is_authorized);
   if (access === 'full' && (authorized === true || audioFlag(track.isPaid ?? track.is_paid) !== true)) return false;
+  if (supportsUsage && access === 'quota' && audioFlag(track.isPaid ?? track.is_paid) === true) return null;
   return authorized === undefined ? null : true;
 }
 
@@ -26,9 +27,11 @@ export class SignedInfoUnavailable extends Error {
   }
 }
 
-async function signedInfo(member: Member, c: Credentials, trackId: string) {
+async function signedInfo(member: Member, c: Credentials, trackId: string, quota?: ListenQuota) {
   const codec = new AudioCrypto();
-  const data = await codec.encrypt(JSON.stringify({device:'android',trackId}));
+  const data = await codec.encrypt(JSON.stringify({device:'android',trackId,...(quota ? {
+    a1:quota.newDevice ? '1' : String(quota.remaining),a2:String(Date.now()),a3:'0',
+  } : {})}));
   const ticket = await codec.ticket(c);
   if (!member.matches(c)) throw new SessionExpired();
   const url = 'https://mobile.ximalaya.com/fmobile-track/fmobile/track/v2/baseInfo';
@@ -77,14 +80,25 @@ async function media(track: Row, member: Member, c: Credentials, key: string, al
   return audioUrl(await paidMediaUrl(info,key,album,c.token.split('&')[0]!),key,true);
 }
 
-export async function memberTrack(member: Member, c: Credentials, key: string, album: string) {
-  const track = await signedInfo(member,c,key).catch(error => { throw new SignedInfoUnavailable(error); });
+export async function memberTrack(member: Member, c: Credentials, key: string, album: string, playbackSession?:string) {
+  let track = await signedInfo(member,c,key).catch(error => { throw new SignedInfoUnavailable(error); });
   if (!member.matches(c)) throw new SessionExpired();
-  if (!audioMatches(track,key,album) || memberLocked(track) !== false) {
+  let quota:ListenQuota|undefined;
+  if (playbackSession && audioMatches(track,key,album) && audioAccess(track)==='quota' &&
+      audioFlag(track.isPaid ?? track.is_paid)===true && memberLocked(track,true)===null) {
+    quota=await member.usage.balance(c);
+    if (!quota.newDevice && quota.remaining<=0) throw new PlaybackDenied('听时不足，请检查官方听时余额。');
+    if (!member.matches(c)) throw new SessionExpired();
+    track=await signedInfo(member,c,key,quota);
+    if (!member.matches(c)) throw new SessionExpired();
+  }
+  if (!audioMatches(track,key,album) || (memberLocked(track) !== false &&
+      !(quota && audioAccess(track)==='quota' && audioFlag(track.isPaid ?? track.is_paid)===true && memberLocked(track,true)===null))) {
     throw new PlaybackDenied('该账号未取得本集的完整收听权限。');
   }
   const url = await media(track,member,c,key,album);
   if (!member.matches(c)) throw new SessionExpired();
   if (!url) throw new PlaybackDenied('该单集暂时没有可用的完整音频。');
-  return {title:track.title,createdAt:track.createdAt,url};
+  const usage=quota && playbackSession ? member.usage.offer(c,album,playbackSession,quota) : undefined;
+  return {title:track.title,createdAt:track.createdAt,url,usage};
 }

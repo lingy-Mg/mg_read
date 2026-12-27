@@ -146,6 +146,53 @@ void main() {
     expect(container.read(sourceAudioPlaybackServiceProvider).isActive, isFalse);
   });
 
+  for (final accept in [false, true]) {
+    test('metered playback waits for explicit consent, accepted=$accept', () async {
+      final settings = AppSettingsManager(store: FakeSettingsStore(), registry: AppSettingKeys.registry);
+      await settings.initialize();
+      addTearDown(settings.close);
+      final request = _request();
+      final calls = <SourceAudioUsageInvocation>[];
+      final gateway = _AudioGateway(request, usage: calls);
+      final backend = _RecordingBackend();
+      final container = ProviderContainer(
+        overrides: [
+          appSettingsProvider.overrideWithValue(settings),
+          sourceContentGatewayProvider.overrideWithValue(gateway),
+          sourceAudioPlaybackBackendFactoryProvider.overrideWithValue(() => backend),
+        ],
+      );
+      addTearDown(container.dispose);
+      final service = container.read(sourceAudioPlaybackServiceProvider.notifier);
+      final playback = service.open(request);
+      await _waitUntil(() => service.usagePrompt.value != null);
+      expect(backend.openCalls, 0);
+      expect(calls, isEmpty);
+      service.resolveUsage(accept);
+      if (accept) {
+        await _waitUntil(() => service.controller?.snapshot.playing == true);
+        expect(calls.single.action, PluginAudioUsageAction.open);
+        expect(calls.single.playedMs, 0);
+        expect(service.hasMeteredAudio, isTrue);
+        await service.controller!.next();
+        await _waitUntil(() => backend.openCalls == 2);
+        expect(service.usagePrompt.value, isNull);
+        expect(calls.where((c) => c.action == PluginAudioUsageAction.open), hasLength(1));
+      } else {
+        await _waitUntil(() => service.usagePrompt.value == null);
+        expect(backend.openCalls, 0);
+      }
+      await service.stop();
+      await playback;
+      if (accept) {
+        expect(calls.last.action, PluginAudioUsageAction.close);
+        expect(calls.map((e) => e.session).toSet(), hasLength(1));
+      } else {
+        expect(calls, isEmpty);
+      }
+    });
+  }
+
   test('rapid opens keep only the latest audio request and coalesce repeated taps', () async {
     final settings = AppSettingsManager(store: FakeSettingsStore(), registry: AppSettingKeys.registry);
     await settings.initialize();
@@ -263,8 +310,14 @@ Future<void> _waitUntil(bool Function() condition) async {
   expect(condition(), isTrue);
 }
 
-final class _AudioGateway implements SourceContentGateway {
-  const _AudioGateway(this.request);
+final class _AudioGateway implements SourceContentGateway, SourceAudioUsageGateway {
+  const _AudioGateway(this.request, {this.usage});
+  final List<SourceAudioUsageInvocation>? usage;
+  @override
+  Future<PluginAudioUsageReply> audioUsage(SourceAudioUsageInvocation invocation) async {
+    usage!.add(invocation);
+    return PluginAudioUsageReply(stop: false, remainingMs: 100000 - invocation.playedMs);
+  }
 
   final SourceAudioPlaybackRequest request;
   static final List<String> _empty = <String>[];
@@ -278,7 +331,12 @@ final class _AudioGateway implements SourceContentGateway {
   Future<PluginChaptersResult> getChapters({required String pluginId, required String id}) async => request.firstCatalogPage;
 
   @override
-  Future<PluginChapterContent> getContent({required String pluginId, required String id, required String chapterId}) async {
+  Future<PluginChapterContent> getContent({
+    required String pluginId,
+    required String id,
+    required String chapterId,
+    String? playbackSession,
+  }) async {
     (_loadedChapterIds[this] ??= <String>[]).add(chapterId);
     return PluginChapterContent(
       pluginId: pluginId,
@@ -289,6 +347,9 @@ final class _AudioGateway implements SourceContentGateway {
       updatedAt: null,
       text: null,
       pages: const <PluginMangaPage>[],
+      audioUsage: usage != null && playbackSession != null
+          ? const PluginAudioUsageOffer(scope: 'scope_test_000000', notice: '确认扣听时', remainingMs: 100000)
+          : null,
       media: PluginMediaResource(
         url: Uri.parse('https://example.test/$chapterId.mp3'),
         resourceType: PluginMediaResourceType.audio,

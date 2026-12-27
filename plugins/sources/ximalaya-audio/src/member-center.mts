@@ -59,8 +59,9 @@ export const account: PluginAccountModule = {
     const components: PluginJsonObject[] = (await member.components()).map(component => component.type === 'profileCard' ?
       {...component,details:[{label:'可用听时',value:balance}]} : component);
     components.splice(1,0,{
-      type:'text',id:'rights',text:'可收听账号已获完整授权的会员和已购单集。仅支持试听或需另购的内容会保留锁定，不会自动购买或使用听时兑换。',
+      type:'text',id:'rights',text:'会员和已购单集按账号授权播放。需要使用听时的专辑会在播放前询问，确认后按实际收听时间和倍速结算。暂停和缓冲不计时。不会自动购买。',
     });
+    components.push(...await member.management());
     return {kind:'document',document:{components}};
   },
 };

@@ -71,7 +71,7 @@ function document(components: object[]) {
 async function home(pageSize: number) {
   // 两个站点独立更新，任一站点短暂失败时保留另一处可用的入口。
   const [charts, channels] = await Promise.allSettled([rankings(), categories()]);
-  const components: object[] = [...await member.components(), {
+  const components: object[] = [...await member.discovery(), {
     type: 'searchInput', id: 'search', label: '搜索专辑', placeholder: '输入关键词或粘贴喜马拉雅专辑链接', submitLabel: '搜索',
   }];
   if (charts.status === 'fulfilled') {
@@ -98,6 +98,7 @@ export async function discover({ target, cursor, collectionId, pageSize, dialog 
   if (dialog) return { ...document([]), dialogReply: await member.act(dialog) };
   if ((cursor === null) !== (collectionId === null)) throw new Error('发现分页参数不完整');
   if (target === null && cursor === null) return home(pageSize);
+  if (target === 'member-accounts' && cursor === null) return document(await member.management());
   if (!target) throw new Error('发现目标无效');
   const id = 'albums:' + target;
   if (collectionId !== null && collectionId !== id) throw new Error('发现列表不匹配');

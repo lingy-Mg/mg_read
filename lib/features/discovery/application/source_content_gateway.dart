@@ -82,6 +82,17 @@ abstract interface class CancellableSourceContentGateway {
   Future<T> runCancellable<T>(PluginInvocationCancellation cancellation, Future<T> Function() request);
 }
 
+/// Only the player can opt into session-bound listening and deliver usage.
+abstract interface class SourceAudioUsageGateway {
+  Future<PluginChapterContent> getContent({
+    required String pluginId,
+    required String id,
+    required String chapterId,
+    String? playbackSession,
+  });
+  Future<PluginAudioUsageReply> audioUsage(SourceAudioUsageInvocation invocation);
+}
+
 /// Optional opaque resource routing. Production resolves the current engine and
 /// port immediately before a request; test gateways may keep direct URLs.
 abstract interface class SourceResourceGateway {
@@ -116,7 +127,12 @@ final Object _sourceInvocationCancellationZoneKey = Object();
 /// Production adapter. Runtime owns execution and transport; this adapter owns
 /// only application error normalization and the main-app Facade span.
 final class MgReadSourceContentGateway
-    implements SourceContentGateway, CancellableSourceContentGateway, SourceChapterGroupGateway, SourceResourceGateway {
+    implements
+        SourceContentGateway,
+        CancellableSourceContentGateway,
+        SourceChapterGroupGateway,
+        SourceResourceGateway,
+        SourceAudioUsageGateway {
   const MgReadSourceContentGateway(this._runtime, this._diagnostics, this._loadRuntimeConnection);
 
   final PluginRuntime _runtime;
@@ -267,12 +283,20 @@ final class MgReadSourceContentGateway
   );
 
   @override
-  Future<PluginChapterContent> getContent({required String pluginId, required String id, required String chapterId}) {
+  Future<PluginAudioUsageReply> audioUsage(SourceAudioUsageInvocation invocation) => _runtime.invoke(invocation);
+
+  @override
+  Future<PluginChapterContent> getContent({
+    required String pluginId,
+    required String id,
+    required String chapterId,
+    String? playbackSession,
+  }) {
     return _invoke(
       capability: 'source.getContent.v1',
       pluginId: pluginId,
       action: () => _runtime.invoke(
-        SourceContentInvocation(pluginId: pluginId, id: id, chapterId: chapterId),
+        SourceContentInvocation(pluginId: pluginId, id: id, chapterId: chapterId, playbackSession: playbackSession),
         cancellation: _activeCancellation,
       ),
       resultCount: (result) => switch (result.contentKind) {

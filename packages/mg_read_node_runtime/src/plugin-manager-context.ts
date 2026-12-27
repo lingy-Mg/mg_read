@@ -93,6 +93,7 @@ export async function createPluginContext(options: {
         }, scope.signal, scope.deadlineUnixMs)),
     }) }),
     dialog: Object.freeze({
+      maxPasswordLength: 16384,
       openWebView: (options: Parameters<typeof openWebDialog>[0]) => withScope(scope => {
         if (scope.dialogOwner !== descriptor.id || !browserSession) throw new PluginManagerError("unsupported");
         return openWebDialog(options, descriptor, browserSession, scope);

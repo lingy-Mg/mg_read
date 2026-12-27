@@ -212,6 +212,13 @@ plugins/sources/                    真实数据源及其他能力参考实现
 - `account: { version: 1, mode: "form" }` 使用来源管理的会话，不能声明网页读取权限。`account.getState`
   返回当前身份和一个表单入口，发现和个人页共用同一处理逻辑。状态和账号页面不能自动弹窗，登录成功后才能打开
   `account.getPage`。表单完成后刷新当前源、个人页与分组目录，登录前后的章节权限不得混用。
+- 成功更换或退出当前身份的表单用 `accountChanged: true` 通知宿主停止同源旧音频。自管会话的来源
+  仅接收用户主动提交的表单，不能读取浏览器凭据。单个无附加动作的密码字段可协商 `ctx.dialog.maxPasswordLength`。
+- 按时计量音频由可选 `audioUsage` 导出协商。只有交互播放器在 `getContent` 传入 `playbackSession` 后，
+  来源才能在会话级音频旁返回 `audioUsage` 确认信息。Flutter 在交付音频给后端前确认，使用单调时钟、
+  实际播放状态和倍速累计毫秒。预取、暂停、缓冲和跳转距离不计时。专用 `SourceAudioUsageInvocation`
+  经隔离控制参数传入 `open/sample/settle/close`，不进入导航、表单或诊断。插件按账号和会话串行对账，
+  结果不明时不得重复上报。余额不足或校验失败时播放器暂停。旧宿主、下载及自检不申请计量会话。
 - 发现输入组件 `searchInput` 声明 `label/placeholder/submitLabel`，只在用户提交时调用当前来源搜索；
   宿主就地展示结果并复用详情/阅读入口。链接解析属于来源，不添加站点专用的全局导航操作。
 - 搜索页默认可在 Flutter 应用层并行调用全部启用来源，并按规范化标题与兼容作者聚合；每个聚合条目必须保留来源

@@ -13,6 +13,10 @@
 
 ## Package 所有权
 
+- `plugin-audio-usage.ts` 校验音频计量事件、确认信息与响应。只向导出 `audioUsage` 的来源传入播放器会话。
+  专用控制参数由 Runtime 分派，不调用来源发现函数，不和表单或账号操作混用，不打印会话或累计量。
+  回归见 `test/plugin-audio-usage.test.mjs` 和 `test/plugin-dialog.test.mjs`。
+
 - 账号清单与底栏由 `plugin-package.ts` 校验，冷启动索引和单文件均须保留声明。
   `plugin-account.ts` 拥有网站授权、独立浏览器资料及串行调度。只有该来源在途的账号回调能读取已声明的
   同源 GET。不得记录账号请求、返回内容或浏览器资料标识。回归见 `test/plugin-account.test.mjs`。

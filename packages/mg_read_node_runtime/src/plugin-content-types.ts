@@ -187,6 +187,7 @@ export interface PluginSearchSuggestionsResult extends JsonObject {
 }
 
 export interface PluginDiscoverRequest extends JsonObject {
+  readonly audioUsage?: import("@mgread/source-api").PluginAudioUsageEvent;
   readonly dialog?: import("@mgread/source-api").PluginDialogSubmission;
   readonly collectionId: string | null;
   readonly cursor: string | null;
@@ -398,6 +399,7 @@ export interface PluginMediaGroup extends JsonObject {
 }
 
 export interface PluginContentRequest extends JsonObject {
+  readonly playbackSession?: string;
   readonly chapterId: string;
   readonly id: string;
 }
@@ -414,6 +416,7 @@ export interface PluginMangaPage extends JsonObject {
 }
 
 export interface PluginChapterContent extends JsonObject {
+  readonly audioUsage?: import("@mgread/source-api").PluginAudioUsageOffer;
   readonly chapterId: string;
   readonly contentKind: PluginContentKind;
   /** Present only for audio/video content. `url` must be a Runtime proxy URL,

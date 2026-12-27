@@ -23,6 +23,7 @@ import {
   type PluginRuntimeTraceContext,
 } from "./plugin-manager-contract.js";
 import { throwIfPluginOperationUnavailable } from "./plugin-operation-wait.js";
+import { parseAudioUsage, validateUsageReply } from "./plugin-audio-usage.js";
 
 export async function invokeLoadedPluginContent<TResult extends JsonObject>(options: {
   readonly accounts?: import("./plugin-account.js").PluginAccountHost;
@@ -69,7 +70,9 @@ export async function invokeLoadedPluginContent<TResult extends JsonObject>(opti
 
   const accountCall = operation === "discover" && request.accountAction !== undefined;
   const dialogCall = operation === "discover" && request.dialog !== undefined;
-  const interactive = dialogCall || accountCall;
+  const usageCall = operation === "discover" && request.audioUsage !== undefined;
+  const audioSession = operation === "getContent" && request.playbackSession !== undefined;
+  const interactive = dialogCall || accountCall || usageCall || audioSession;
   const startedAt = performance.now();
   events({ code: "plugin_invocation_started", operation, outcome: "started", pluginId });
   if (!interactive && debugLogEnabled()) events({ code: "plugin_log_emitted", logCategory: "runtime.plugin.invocation", logLevel: "info", logMessage: `能力请求：操作=${operation}，参数=${JSON.stringify(request)}`, outcome: "success", pluginId });
@@ -86,13 +89,26 @@ export async function invokeLoadedPluginContent<TResult extends JsonObject>(opti
       ...(trace === undefined ? {} : { trace }),
     });
     if (accountCall && !options.accounts) throw new PluginManagerError("unsupported");
-    const value = accountCall ? await options.accounts!.run(plugin, request, scope, invocationScope) : await invocationScope.run(
-      scope,
-      () => plugin.module[operation](deferredCatalog ? Object.freeze({ ...request, supportsDeferredGroups: true }) : request),
-    );
+    const usage = plugin.module.audioUsage;
+    if (usageCall && (!usage || dialogCall || accountCall)) throw new PluginManagerError("unsupported");
+    let args = request;
+    if (operation === "getChapters" && (deferredCatalog || usage)) {
+      args = Object.freeze({...request, ...(deferredCatalog ? {supportsDeferredGroups:true} : {}), ...(usage ? {supportsAudioUsage:true} : {})});
+    } else if (audioSession && !usage) {
+      const {playbackSession: _session, ...ordinary} = request;
+      args = Object.freeze(ordinary);
+    }
+    const value = accountCall ? await options.accounts!.run(plugin, request, scope, invocationScope) :
+      await invocationScope.run(scope, () => usageCall
+        ? usage!(parseAudioUsage(request.audioUsage, () => { throw new PluginManagerError("plugin_invalid_response"); }))
+        : plugin.module[operation](args));
     if (developmentIsCurrent?.() === false) throw new PluginManagerError("plugin_execution_failed");
     throwIfPluginOperationUnavailable(signal, deadlineUnixMs);
-    const result = validate(pluginId, plugin.descriptor.displayName, value);
+    const usageReply = usageCall ? validateUsageReply(value, () => { throw new PluginManagerError("plugin_invalid_response"); }) : undefined;
+    const result = validate(pluginId, plugin.descriptor.displayName, usageCall ? {kind:"document",document:{components:[]}} : value);
+    if (operation === "getContent" && result.audioUsage !== undefined && (!usage || !audioSession)) {
+      throw new PluginManagerError("plugin_invalid_response");
+    }
     if (operation === "discover" && dialogCall !== (result.dialogReply !== undefined)) {
       throw new PluginManagerError("plugin_invalid_response");
     }
@@ -109,6 +125,7 @@ export async function invokeLoadedPluginContent<TResult extends JsonObject>(opti
     if (developmentIsCurrent?.() === false) throw new PluginManagerError("plugin_execution_failed");
     events({ code: "plugin_invocation_completed", durationMs: performance.now() - startedAt, operation, outcome: "success", pluginId });
     if (!interactive && operation !== "getContent" && debugLogEnabled()) events({ code: "plugin_log_emitted", logCategory: "runtime.plugin.invocation", logLevel: "info", logMessage: `能力响应：操作=${operation}，耗时毫秒=${Math.round(performance.now() - startedAt)}，结果=${JSON.stringify(result).slice(0, 2000)}`, outcome: "success", pluginId });
+    if (usageReply) return Object.freeze({...result, audioUsageReply:usageReply}) as TResult;
     if (accountCall && request.accountAction !== "page") {
       return Object.freeze({ ...result, accountStatus: (value as JsonObject).accountStatus }) as TResult;
     }
@@ -116,7 +133,7 @@ export async function invokeLoadedPluginContent<TResult extends JsonObject>(opti
   } catch (error) {
     events({ code: "plugin_invocation_failed", durationMs: performance.now() - startedAt, operation, outcome: "error", pluginId });
     if (!interactive && debugLogEnabled()) events({ code: "plugin_log_emitted", logCategory: "runtime.plugin.invocation", logLevel: "error", logMessage: `能力调用出错：操作=${operation}，耗时毫秒=${Math.round(performance.now() - startedAt)}，错误=${error instanceof PluginContentValidationError ? error.message : error instanceof PluginManagerError ? error.code : error instanceof Error ? error.name : "unknown"}`, outcome: "error", pluginId });
-    if (interactive) {
+    if (interactive && !audioSession) {
       throw new PluginManagerError(isPluginManagerError(error) ? error.code : "plugin_execution_failed");
     }
     // Content invocations are initiated by a visible shelf/discovery action.

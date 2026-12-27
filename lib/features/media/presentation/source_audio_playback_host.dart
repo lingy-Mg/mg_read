@@ -204,6 +204,14 @@ final class _ActiveSourceAudioPlaybackHostState extends ConsumerState<_ActiveSou
 
   Future<bool> _handlePlatformBack() async {
     if (widget.playback.presentation != SourceAudioPresentation.expanded) return false;
+    if (_service.usagePrompt.value case final prompt?) {
+      if (prompt.stopped) {
+        await _service.stop(sessionId: widget.playback.sessionId);
+      } else {
+        _service.resolveUsage(false);
+      }
+      return true;
+    }
     final navigator = widget.playbackNavigatorKey.currentState;
     if (navigator != null && navigator.canPop()) {
       return navigator.maybePop();
@@ -273,7 +281,42 @@ final class _ActiveSourceAudioPlaybackHostState extends ConsumerState<_ActiveSou
       onPointerDown: _handlePointerDown,
       child: Stack(
         fit: StackFit.expand,
-        children: <Widget>[_buildExpandedPlayer(context), if (widget.playback.exitDecisionRequested) _buildExitPrompt(context)],
+        children: <Widget>[
+          _buildExpandedPlayer(context),
+          if (widget.playback.exitDecisionRequested) _buildExitPrompt(context),
+          ValueListenableBuilder(
+            valueListenable: _service.usagePrompt,
+            builder: (context, prompt, _) {
+              if (prompt == null) return const SizedBox.shrink();
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  const ModalBarrier(dismissible: false, color: Colors.black54),
+                  AlertDialog(
+                    scrollable: true,
+                    title: Text(prompt.stopped ? '听时播放已暂停' : '使用听时收听'),
+                    content: Text(
+                      prompt.stopped
+                          ? prompt.message
+                          : '${prompt.message}\n本次播放《${widget.playback.request!.detail.summary.title}》及后续需要听时的章节，将按实际播放时间和倍速扣除听时。暂停、缓冲和拖动进度不计时。',
+                    ),
+                    actions: prompt.stopped
+                        ? [
+                            FilledButton(
+                              onPressed: () => _service.stop(sessionId: widget.playback.sessionId),
+                              child: const Text('结束播放'),
+                            ),
+                          ]
+                        : [
+                            TextButton(autofocus: true, onPressed: () => _service.resolveUsage(false), child: const Text('取消')),
+                            FilledButton(onPressed: () => _service.resolveUsage(true), child: const Text('继续收听')),
+                          ],
+                  ),
+                ],
+              );
+            },
+          ),
+        ],
       ),
     ).withSourceMediaImmersion(active: true);
   }

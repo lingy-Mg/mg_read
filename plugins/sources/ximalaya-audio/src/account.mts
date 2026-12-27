@@ -229,19 +229,24 @@ export class Account {
     } finally { this.busy = false; }
   }
 
-  /** 只校验登录态和服务端余额。不发起计费或报告听时。 */
-  async quota(c: Credentials): Promise<ListenQuota> {
+  /** 默认只查余额。只有已确认的播放台账可传入整秒数。 */
+  async quota(c: Credentials, seconds=0, knownNewDevice=false): Promise<ListenQuota> {
+    if (!Number.isInteger(seconds) || seconds < 0 || seconds > 2147483647) throw new RequestFailure('听时请求无效');
     const uid = c.token.split('&')[0]!;
     const p = { deviceId:c.device, timestamp:String(Date.now()), uid };
     const fields = [ 'deviceId=' + c.device, 'timestamp=' + p.timestamp, 'uid=' + uid ];
+    if (seconds > 0) fields.push('duration=' + seconds);
     const canonical = fields.sort().join('&') + '&';
     const signature = digest('MD5', (canonical + 'q35435432sadks2i3546p2ndkcaqiwurhqfebt4kn').toLowerCase());
-    const body = { deviceId:c.device, timestamp:p.timestamp, signature };
-    const r = await this.request('https://mobile.ximalaya.com/lite-mobile/audi/func/v1/config', body, '', c);
-    if (!r.data?.newDevice) throw new RequestFailure('响应缺少设备状态');
-    const flag = this.decodeQuota(r.data.newDevice);
-    if (!['true','false'].includes(flag)) throw new RequestFailure('设备状态异常');
-    const newDevice = flag === 'true';
+    const body = {deviceId:c.device,timestamp:p.timestamp,signature,...(seconds ? {duration:String(seconds)} : {})};
+    const r = await this.request('https://mobile.ximalaya.com/lite-mobile/audi/func/v1/'+(seconds ? 'report':'config'),body,'',c);
+    let newDevice = knownNewDevice;
+    if (!seconds) {
+      if (!r.data?.newDevice) throw new RequestFailure('响应缺少设备状态');
+      const flag = this.decodeQuota(r.data.newDevice);
+      if (!['true','false'].includes(flag)) throw new RequestFailure('设备状态异常');
+      newDevice = flag === 'true';
+    } else if (String(r.ret) !== '0') throw new RequestFailure('听时结算响应缺少结果码');
     if (!r.data?.availableListenDuration) {
       if (newDevice) return { newDevice:true, remaining:0 };
       throw new RequestFailure('响应缺少听时余额');

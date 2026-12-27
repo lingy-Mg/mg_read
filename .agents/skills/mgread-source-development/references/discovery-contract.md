@@ -22,10 +22,12 @@
   `navigation.bottom` 独立声明，相同 `target` 共用账号页。`active` 允许先显示登录引导，`signedIn` 仅登录后显示。
   来源自管账号在状态中保留一个登录或退出表单，状态查询不能打开验证页。
 - 通用弹窗使用 `formDialog`，仅在有 `ctx.dialog` 时声明。字段为 `id/label/title/description/fields/requestLabel/submitLabel`。
-  最多 8 个字段，每个用 `id/label/kind/maxLength` 指定，支持 `text/phone/code/password`，长度 1 到 1024。
+  最多 8 个字段，每个用 `id/label/kind/maxLength` 指定，支持 `text/phone/code/password`，通常长度 1 到 1024。
+  仅一个 `password` 字段且 `requestLabel: null` 时可用 `ctx.dialog.maxPasswordLength ?? 1024`，新宿主上限 16384。
   空字段表用于确认，`requestLabel: null` 隐藏附加动作。来源在 `discover({dialog})` 中单独处理
   `{id,action,values}`，request 仅收到第一个字段，submit 收到全部，cancel 收到空对象。返回空 document 和同级
   `dialogReply: {state,message,retryAfterSeconds}`，stay 保留弹窗，error 就地提示，done 关闭并刷新。
+  只有成功改变当前账号时在 done 回复中加 `accountChanged: true`，让宿主停止同源旧音频会话。
 - 请求或提交中可调用 `await ctx.dialog.openWebView({title,html,timeoutMs})` 加载来源自带 HTML（最多 256 KiB）。
   页面通过 `window.mgreadDialog.complete(object)` 回传最多 32 KiB 的 JSON 对象，`cancel()` 返回 null，`fail()` 抛错。
   如有 CSP 需允许 `connect-src 'self'`。默认等待 120 秒，上限 180 秒且不超过外层调用期限。关闭或取消会回收窗口。

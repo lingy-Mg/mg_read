@@ -27,11 +27,40 @@ export type PluginJsonObject = { readonly [key: string]: PluginJsonValue };
  * refresh bypasses the source's catalog cache. Group IDs must survive reordering.
  */
 export interface PluginChaptersRequest {
+  readonly supportsAudioUsage?: boolean;
   readonly id: string;
   readonly groupId?: string;
   readonly supportsDeferredGroups?: boolean;
   readonly refresh?: boolean;
 }
+
+/** Only the interactive audio player supplies playbackSession. An opted-in
+ * source may return audioUsage beside a session-only audio media resource. */
+export type PluginAudioContentRequest = {
+  readonly id: string;
+  readonly chapterId: string;
+  readonly playbackSession?: string;
+};
+export type PluginAudioUsageOffer = {
+  /** Opaque per-account and collection consent scope. Never put credentials here. */
+  readonly scope: string;
+  readonly notice: string;
+  readonly remainingMs: number | null;
+};
+/** Monotonic cumulative time weighted by playback speed. Open follows explicit
+ * user consent. Prefetch, buffering, pauses and seeks never add time. */
+export type PluginAudioUsageEvent = {
+  readonly session: string;
+  readonly scope: string;
+  readonly action: 'open' | 'sample' | 'settle' | 'close';
+  readonly playedMs: number;
+};
+export type PluginAudioUsageReply = {
+  readonly status: 'ok' | 'stop';
+  readonly remainingMs: number | null;
+  readonly message: string | null;
+};
+export type PluginAudioUsageHandler = (event: PluginAudioUsageEvent) => Promise<PluginAudioUsageReply>;
 
 export interface PluginWebViewCallOptions {
   readonly timeoutMs?: number;
@@ -305,12 +334,16 @@ export type PluginDialogSubmission = {
 
 /** Return alongside an empty discovery document in response to a submission. */
 export type PluginDialogReply = {
+  /** Only on done. Stop the previous account's playback for this source. */
+  readonly accountChanged?: true;
   readonly state: "stay" | "done" | "error";
   readonly message: string;
   readonly retryAfterSeconds: number;
 };
 
 export interface PluginDialogApi {
+  /** Single password field, submit only. Earlier hosts support 1024. */
+  readonly maxPasswordLength?: number;
   /** Only during a user form action. Page calls window.mgreadDialog.complete(object),
    * cancel() or fail(). Cancellation returns null. No browser session is exported. */
   openWebView(options: { readonly html: string; readonly title: string; readonly timeoutMs?: number }): Promise<PluginJsonObject | null>;

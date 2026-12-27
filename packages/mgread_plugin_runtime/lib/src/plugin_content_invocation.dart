@@ -810,8 +810,11 @@ final class SourceContentInvocation
     required this.pluginId,
     required this.id,
     required this.chapterId,
+    this.playbackSession,
   });
 
+  /// Only the interactive player opts into metered audio.
+  final String? playbackSession;
   final String pluginId;
   final String id;
   final String chapterId;
@@ -827,6 +830,7 @@ final class SourceContentInvocation
     'pluginId': pluginId,
     'id': id,
     'chapterId': chapterId,
+    if (playbackSession != null) 'playbackSession': playbackSession,
   };
 
   @override
@@ -874,6 +878,16 @@ final class SourceContentInvocation
             (text != null || pages.isNotEmpty || media == null))) {
       _contentInvalid('Source content result has inconsistent content fields.');
     }
+    final offer = result.containsKey('audioUsage')
+        ? _decodeUsageOffer(result['audioUsage'])
+        : null;
+    if (offer != null &&
+        (playbackSession == null ||
+            contentKind != PluginContentKind.audio ||
+            media?.resourceType != PluginMediaResourceType.audio ||
+            media?.resourcePolicy != PluginMediaResourcePolicy.sessionOnly)) {
+      _contentInvalid('Unexpected metered audio.');
+    }
     return PluginChapterContent(
       pluginId: pluginId,
       sourceName: _contentString(result, 'sourceName', 'Source content result'),
@@ -888,6 +902,7 @@ final class SourceContentInvocation
       text: text,
       pages: pages,
       media: media,
+      audioUsage: offer,
     );
   }
 }
@@ -904,6 +919,7 @@ final class PluginChapterContent {
     required this.text,
     required List<PluginMangaPage> pages,
     this.media,
+    this.audioUsage,
   }) : pages = List<PluginMangaPage>.unmodifiable(pages);
 
   final String pluginId;
@@ -915,6 +931,7 @@ final class PluginChapterContent {
   final String? text;
   final List<PluginMangaPage> pages;
   final PluginMediaResource? media;
+  final PluginAudioUsageOffer? audioUsage;
 }
 
 @immutable

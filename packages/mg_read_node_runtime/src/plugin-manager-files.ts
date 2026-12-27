@@ -48,6 +48,7 @@ export function normalizePluginModule(imported: Record<string, unknown>): Loaded
     getChapters: getChapters as PluginContentFunction,
     ...(imported.deferredGroups === true ? { deferredGroups: true } : {}),
     getContent: getContent as PluginContentFunction,
+    ...(typeof imported.audioUsage === "function" ? { audioUsage: imported.audioUsage as NonNullable<LoadedPluginModule["audioUsage"]> } : {}),
     getDetail: getDetail as PluginContentFunction,
     search: search as PluginContentFunction,
     // Popular search is an opt-in v1 extension. Older source packages remain

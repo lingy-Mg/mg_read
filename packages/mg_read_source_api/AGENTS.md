@@ -17,6 +17,10 @@
 `PluginDialogReply` 和 `PluginDialogApi` 定义。来源通过 `ctx.dialog` 判断宿主支持，带登录态的请求声明
 `sensitive: true`。表单数据不进入搜索、发现导航、持久化或诊断。
 
+单个无附加动作的密码输入用 `ctx.dialog.maxPasswordLength ?? 1024` 协商。只有当前身份变化的成功回复带
+`accountChanged: true`。可选 `audioUsage` 导出按 `PluginAudioUsageHandler` 处理确认后的计量事件。
+`PluginAudioContentRequest.playbackSession` 只由交互播放器提供，`PluginAudioUsageOffer` 与 media 同级。
+
 页面回调 `withPage` 的句柄只在回调内有效。兼容旧宿主的来源通过方法存在性判断选择原有路径，
 不得在新接口抛错后重新执行旧路径。`browser.session.fetch` 由宿主管理 HTTPS 会话，无页面导航。
 `network: "source"` 仅供 `withPage` 的隐藏匿名阅读任务使用。Android 跟随显式来源 HTTP 网络配置，

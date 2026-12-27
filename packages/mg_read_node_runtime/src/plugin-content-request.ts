@@ -4,6 +4,7 @@
  */
 
 import { parseDialog } from "./plugin-content-dialog.js";
+import { parseAudioUsage, usageKey } from "./plugin-audio-usage.js";
 import type { JsonObject } from "./protocol.js";
 import {
   MAX_CURSOR_CHARACTERS,
@@ -50,7 +51,10 @@ export function parseSearchSuggestionsParams(
 export function parseDiscoverParams(
   params: JsonObject,
 ): ParsedPluginRequest<PluginDiscoverRequest> {
-  assertOnlyKeys(params, ["pluginId", "target", "cursor", "collectionId", "pageSize", "accountAction", "dialog"]);
+  assertOnlyKeys(params, ["pluginId", "target", "cursor", "collectionId", "pageSize", "accountAction", "dialog", "audioUsage"]);
+  const usage = params.audioUsage;
+  if (usage !== undefined && (params.dialog !== undefined || params.accountAction !== undefined || params.target != null ||
+      params.collectionId != null || params.cursor != null)) fail();
   const dialog = params.dialog;
   if (dialog !== undefined && (params.accountAction !== undefined || params.target != null || params.collectionId != null || params.cursor != null)) fail();
   const action = params.accountAction;
@@ -67,6 +71,7 @@ export function parseDiscoverParams(
     pluginId: readPluginId(params, "pluginId"),
     request: Object.freeze({
       ...(dialog === undefined ? {} : { dialog: parseDialog(dialog, fail) }),
+      ...(usage === undefined ? {} : { audioUsage: parseAudioUsage(usage, fail) }),
       ...(action === undefined ? {} : { accountAction: action }),
       collectionId,
       cursor,
@@ -106,11 +111,13 @@ export function parseChaptersParams(
 export function parseContentParams(
   params: JsonObject,
 ): ParsedPluginRequest<PluginContentRequest> {
-  assertOnlyKeys(params, ["pluginId", "id", "chapterId"]);
+  assertOnlyKeys(params, ["pluginId", "id", "chapterId", "playbackSession"]);
+  if (params.playbackSession !== undefined && !usageKey(params.playbackSession)) fail();
   return Object.freeze({
     pluginId: readPluginId(params, "pluginId"),
     request: Object.freeze({
       chapterId: readRequiredString(params, "chapterId", MAX_ID_CHARACTERS),
+      ...(params.playbackSession === undefined ? {} : {playbackSession: params.playbackSession}),
       id: readRequiredString(params, "id", MAX_ID_CHARACTERS),
     }),
   });

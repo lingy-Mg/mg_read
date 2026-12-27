@@ -8,6 +8,17 @@
   `packages/mg_read_video_player/lib/mg_read_video_player.dart`
 - 目标来源入口、直接 contract/fixture 测试和一个同媒体类型真实来源
 
+## 按听时收听
+
+只有来源明确支持按时授权时才启用。先核对[公开类型](../../../../packages/mg_read_source_api/index.d.ts)和来源的余额、授权、报告及对账语义。普通免费、会员已授权和已购音频沿用原流程。
+
+1. 导出 `audioUsage: PluginAudioUsageHandler`。新 Runtime 向该源目录传入 `supportsAudioUsage: true`，仅交互播放器在 `getContent` 请求中提供 `playbackSession`。没有协商时不交付需要扣时的资源。目录未确定权限可用 `isLocked: null`，逐集重新核对身份、试听标记和服务端授权。
+2. 完成只读余额和单集授权检查后，在 `sessionOnly` 音频响应中与 `media` 同级返回 `audioUsage: {scope, notice, remainingMs}`。同账号、同专辑、同次播放共用随机不透明 scope。session 与 scope 都为 16 至 128 个字母、数字、下划线或连字符。余额单位为毫秒，未知填 null，notice 为 1 至 512 字符的单行提示。不得把账号凭据放进这些字段。
+3. 用户确认后宿主发 `open`。插件以 `session + scope` 绑定已验证身份，按序处理 `sample / settle / close`。事件中的 `playedMs` 为从零开始的累计值，已按倍速折算。仅取相邻差值，拒绝倒退、错会话和未确认的报告。返回 `{status: "ok" | "stop", remainingMs, message}`，成功可用 null 消息，停止时说明原因。
+4. 播放器排除暂停、缓冲、拖动和预取，约每 5 秒记录，约每 120 秒及暂停、切集、关闭时结算。不要根据下载量、媒体长度或请求次数扣时。按账号持久化未结毫秒数，先记录待扣数和扣前余额再请求。结果不明先对账，无法确认时要求停止，禁止盲目重发。参考[听时台账](../../../../plugins/sources/ximalaya-audio/src/usage-ledger.mts)和[播放器计时](../../../../lib/features/media/application/source_audio_usage.dart)。
+5. 连播预取到需要听时的首集时，等当前集结束再询问。用户拒绝后结束连播，避免自动重试反复弹窗。用户主动点播时可以重新询问。余额不足时用 `source_access_blocked` 返回简短的公开原因。
+6. 用模拟服务和可控时钟覆盖拒绝、预取、倍速、暂停、余额耗尽、重复回调、扣时结果丢失和换号。匿名 CLI 检查只验证可选导出及公开内容。接入私有账号和实际扣费须单独说明是否实测。
+
 ## 类型与所有权
 
 | 维度 | 音频 | 视频 |

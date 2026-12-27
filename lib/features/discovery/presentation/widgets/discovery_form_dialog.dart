@@ -10,6 +10,7 @@ import 'package:mg_read/features/discovery/application/discovery_page_controller
 import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
 import 'package:mg_read/features/plugins/application/plugin_runtime_connection.dart';
 import 'package:mg_read/features/source_account/application/source_account.dart';
+import 'package:mg_read/features/media/application/source_audio_playback_service.dart';
 
 typedef InvokeSourceDialog = Future<PluginDialogReply> Function(SourceDialogInvocation, PluginInvocationCancellation);
 
@@ -32,7 +33,7 @@ class DiscoveryFormDialog extends ConsumerStatefulWidget {
 }
 
 class _DiscoveryFormDialogState extends ConsumerState<DiscoveryFormDialog> {
-  DialogRoute<String>? _route;
+  DialogRoute<PluginDialogReply>? _route;
   PluginInvocationCancellation? _cancellation;
 
   @override
@@ -53,7 +54,7 @@ class _DiscoveryFormDialogState extends ConsumerState<DiscoveryFormDialog> {
     final pluginId = widget.pluginId;
     final component = widget.component;
     final cancel = _cancellation = PluginInvocationCancellation();
-    final route = _route = DialogRoute<String>(
+    final route = _route = DialogRoute<PluginDialogReply>(
       context: context,
       barrierDismissible: false,
       builder: (_) => _FormSheet(component: component, pluginId: pluginId, invoke: invoke, cancel: cancel),
@@ -70,7 +71,14 @@ class _DiscoveryFormDialogState extends ConsumerState<DiscoveryFormDialog> {
       return;
     }
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(done)));
+    if (done.accountChanged && ref.exists(sourceAudioPlaybackServiceProvider)) {
+      final playback = ref.read(sourceAudioPlaybackServiceProvider);
+      if (playback.request?.detail.pluginId == pluginId) {
+        await ref.read(sourceAudioPlaybackServiceProvider.notifier).stop(sessionId: playback.sessionId);
+        if (!mounted) return;
+      }
+    }
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(done.message)));
     if (widget.onDone case final callback?) {
       callback();
     } else {
@@ -159,7 +167,7 @@ class _FormSheetState extends State<_FormSheet> {
       );
       if (!mounted || widget.cancel.isCancelled || ModalRoute.of(context)?.isCurrent != true) return;
       if (result.state == PluginDialogState.done) {
-        Navigator.pop(context, result.message);
+        Navigator.pop(context, result);
         return;
       }
       setState(() {

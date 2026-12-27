@@ -1,5 +1,6 @@
 /** 离线合成账号及固定时钟下的服务端响应。绝不请求真实短信、扣费或播放会员媒体。 */
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, rmdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -434,6 +435,214 @@ test('明确的登录过期信号撤销会话，不登记会员资源',async t=>
   await assert.rejects(plugin.getContent(content),/失效/);
   assert.deepEqual(await readdir(ctx.dataDir),[]);
   assert.equal(state.proxies.length,0);
+});
+
+const cookieFor=id=>'extra=not_saved; 1&_token='+id+'&synthetic_'+id+'; 1&_device=android&device-'+id+'&3.4.10';
+const useCookie=id=>dialog('submit',{cookie:cookieFor(id)},'member-cookie');
+const manage=async()=> (await plugin.discover({...home,target:'member-accounts'})).document.components;
+const activeId=async()=> (await plugin.account.getState()).components[0]?.details?.[0]?.value ??
+  (await plugin.account.getState()).components[0]?.name?.slice(-4);
+
+test('旧登录升级、手动 Cookie、切换校验失败、重启、移除和仅退出当前账号',async t=>{
+  const {ctx,state}=await setup(t);
+  await login();
+  await plugin.activate(ctx);
+  assert.equal(await activeId(),'5678');
+  const before=state.auth.length;
+  for(const cookie of ['', '1&_token=1&synthetic',cookieFor('0000'),cookieFor('1234')+'; '+cookieFor('5678')]){
+    assert.equal((await dialog('submit',{cookie},'member-cookie')).state,'error');
+  }
+  assert.equal(state.auth.length,before);
+  assert.equal((await useCookie('23456789')).state,'done');
+  assert.equal((await useCookie('23456789')).state,'done');
+  const file=join(ctx.dataDir,'member.json');
+  assert.doesNotMatch(await readFile(file,'utf8'),/not_saved|1&_device|1&_token/);
+  await plugin.activate(ctx);
+  assert.equal(await activeId(),'6789');
+  let forms=await manage();
+  assert.equal(forms.find(c=>c.id==='member-cookie').fields[0].kind,'password');
+  assert.equal(forms.filter(c=>c.id.startsWith('member-switch-')).length,1);
+  assert.doesNotMatch(JSON.stringify(forms),/synthetic|23456789|12345678/);
+  const saved=forms.find(c=>c.id.startsWith('member-switch-'));
+  state.account=false;
+  assert.equal((await dialog('submit',{},saved.id)).state,'error');
+  assert.equal(await activeId(),'6789');
+  state.account=true;
+  assert.equal((await dialog('submit',{},saved.id)).state,'done');
+  assert.equal(await activeId(),'5678');
+  assert.equal((await dialog('submit',{},saved.id.replace('switch','remove'))).state,'error');
+  await dialog('submit',{},'member-logout');
+  await plugin.activate(ctx);
+  assert.equal((await plugin.account.getState()).status,'signedOut');
+  forms=await manage();
+  assert.equal(forms.find(c=>c.id.startsWith('member-switch-')).label.endsWith('6789'),true);
+  assert.equal((await dialog('submit',{},forms.find(c=>c.id.startsWith('member-remove-')).id)).state,'done');
+  assert.deepEqual(await readdir(ctx.dataDir),[]);
+  assert.equal(state.sms,1);
+});
+
+test('从当前账号添加短信账号，旧会话的迟到结果不能覆盖新身份',async t=>{
+  const {ctx}=await setup(t);
+  await useCookie('23456789');
+  const fetch=ctx.http.fetch;
+  const started=Promise.withResolvers(),resume=Promise.withResolvers();
+  ctx.http.fetch=async (url,init)=>{
+    if(url.endsWith('/baseInfo')) {started.resolve();await resume.promise;return Response.json({ret:401});}
+    return fetch(url,init);
+  };
+  const stale=plugin.getContent(content);
+  await started.promise;
+  await login();
+  resume.resolve();
+  await assert.rejects(stale,/登录状态已变化/);
+  assert.equal(await activeId(),'5678');
+  assert.ok((await manage()).some(c=>c.label.endsWith('6789')));
+});
+
+// 与原包 usage-ledger 测试使用相同的合成余额场景。
+const balances={
+  "0": "ei5X/cCxvqQDSSHZzoWZMg==",
+  "1": "o6DItg7tRU/gLt6dpf3AAQ==",
+  "10": "ZqT3rsMcjwsionNe63oc5clTKrCIOrJ7DhU+9VM340I=",
+  "94": "NKQJb08Um4bbrG418g2Y98lTKrCIOrJ7DhU+9VM340I=",
+  "95": "If/d1ZdAoM8aMVjTjeLpVMlTKrCIOrJ7DhU+9VM340I=",
+  "98": "w2KUBIXNqzcCktlWCU2Av8lTKrCIOrJ7DhU+9VM340I=",
+  "99": "rA7bgVdZs07ME8wPXqGXo8lTKrCIOrJ7DhU+9VM340I=",
+  "100": "Qb3PdU0r/RTuH9lcpRcAjhyx2q5v5J0RnBSJlAk7v94=",
+  "72001": "cyv11HqVfibZDdNt99bzOqIPnS2CH2BzrieTbiQCVX4=",
+  "true": "5r5v/mSjvggLF62fm6qxg5wpEiSIR1Ma3pdsMfgVWKU="
+};
+const playbackSession='test_player_session_001';
+async function usageFixture(t) {
+  const {ctx,state}=await setup(t);
+  await login();
+  state.payload='locked';
+  const fetch=ctx.http.fetch;
+  const meter={balance:100,reports:[],owners:[],lost:false,charged:true,queries:0,device:false,info:[]};
+  ctx.http.fetch=async (url,init)=>{
+    if(url.endsWith('/baseInfo')) meter.info.push(JSON.parse(init.body).data);
+    if(!url.endsWith('/config')&&!url.endsWith('/report'))return fetch(url,init);
+    assert.equal(init.sensitive,true);
+    assert.equal(init.redirect,'error');
+    const body=JSON.parse(init.body);
+    assert.match(body.signature,/^[0-9a-f]{32}$/);
+    if(url.endsWith('/report')){
+      assert.ok((await readdir(ctx.dataDir)).some(path=>path.startsWith('usage-')));
+      const path=(await readdir(ctx.dataDir)).find(path=>path.startsWith('usage-'));
+      const journal=JSON.parse(await readFile(join(ctx.dataDir,path),'utf8'));
+      assert.equal(journal.pending,Number(body.duration));
+      assert.equal(journal.before,meter.balance);
+      meter.reports.push(body.duration);
+      meter.owners.push(new Headers(init.headers).get('cookie').match(/1&_token=(\d+)&/)[1]);
+      if(meter.charged) meter.balance-=Number(body.duration);
+      if(meter.lost) throw new Error('模拟结算响应丢失');
+      return Response.json({ret:0,data:{availableListenDuration:balances[meter.balance]}});
+    }
+    meter.queries++;
+    return Response.json({ret:0,data:{newDevice:meter.device ? balances.true:responses.newDevice,
+      availableListenDuration:balances[meter.balance]}});
+  };
+  async function prepare(session=playbackSession) {
+    const result=await plugin.getContent({...content,playbackSession:session});
+    const {scope}=result.audioUsage;
+    return (action,playedMs=0)=>plugin.audioUsage({session,scope,action,playedMs});
+  }
+  return {ctx,state,meter,prepare};
+}
+
+test('听时播放需播放器协商、二次逐集授权和明确打开，同一累计值只扣一次',async t=>{
+  const {meter,state,prepare}=await usageFixture(t);
+  assert.deepEqual((await plugin.getChapters({...content,supportsAudioUsage:true})).items.map(c=>c.isLocked),[false,null]);
+  await assert.rejects(plugin.getContent(content),/完整收听/);
+  assert.equal(meter.queries,0);
+  const send=await prepare();
+  assert.notEqual(meter.info.at(-1),meter.info.at(-2));
+  assert.equal((await send('settle',5000)).status,'stop');
+  assert.deepEqual(meter.reports,[]);
+  assert.equal((await send('open')).remainingMs,100000);
+  assert.equal((await send('sample',5500)).remainingMs,94500);
+  assert.deepEqual(meter.reports,[]);
+  const replies=await Promise.all([send('settle',5500),send('settle',5500)]);
+  assert.deepEqual(replies.map(r=>r.remainingMs),[94500,94500]);
+  assert.deepEqual(meter.reports,['5']);
+  assert.equal((await send('sample',5200)).status,'stop');
+  assert.equal((await send('close',6100)).status,'ok');
+  assert.deepEqual(meter.reports,['5','1']);
+  assert.equal((await send('close',6100)).status,'stop');
+  state.payload='full';
+  assert.equal((await plugin.getContent({...content,playbackSession})).audioUsage,undefined);
+  assert.deepEqual(meter.reports,['5','1']);
+});
+
+test('切换账号后只为原账号结算已播放的内容，零头不带入新账号',async t=>{
+  const {meter,prepare}=await usageFixture(t);
+  const first=await prepare();
+  await first('open');
+  await first('sample',5500);
+  const cookie=cookieFor('23456789').replace('synthetic_', 'synthetic_session_');
+  assert.equal((await dialog('submit',{cookie},'member-cookie')).accountChanged,true);
+  assert.equal((await first('close',5500)).status,'ok');
+  assert.deepEqual(meter.owners,['12345678']);
+  assert.deepEqual(meter.reports,['5']);
+  const second=await prepare('second_player_session_01');
+  assert.equal((await second('open')).remainingMs,95000);
+  assert.equal((await first('close',5500)).status,'stop');
+  assert.equal((await second('close')).status,'ok');
+  assert.deepEqual(meter.reports,['5']);
+});
+
+test('听时台账无法写入时停止且不调用扣时接口',async t=>{
+  const {ctx,meter,prepare}=await usageFixture(t);
+  const send=await prepare();
+  assert.equal((await send('open')).status,'ok');
+  const key=createHash('sha256').update('12345678').digest('hex');
+  await mkdir(join(ctx.dataDir,'usage-'+key+'.json'));
+  assert.equal((await send('settle',5000)).status,'stop');
+  assert.equal((await send('close',5000)).status,'stop');
+  assert.deepEqual(meter.reports,[]);
+});
+
+test('异步扣时结果不明时不重发，重启仅在余额对平后恢复',async t=>{
+  const {ctx,meter,prepare}=await usageFixture(t);
+  const send=await prepare();
+  await send('open');
+  meter.lost=true;
+  assert.match((await send('settle',1100)).message,/核对/);
+  assert.equal((await send('close',1100)).status,'stop');
+  assert.equal(meter.balance,99);
+  await plugin.activate(ctx);
+  meter.balance=100;
+  const retry=await prepare();
+  assert.match((await retry('open')).message,/核对/);
+  assert.deepEqual(meter.reports,['1']);
+  meter.balance=99;
+  const recover=await prepare();
+  assert.equal((await recover('open')).remainingMs,98900);
+  assert.equal((await recover('close')).status,'ok');
+  assert.deepEqual(meter.reports,['1']);
+});
+
+test('免扣时段、余额耗尽、新设备和不允许的试听',async t=>{
+  const {meter,prepare,state}=await usageFixture(t);
+  meter.balance=72001;
+  const free=await prepare();
+  assert.equal((await free('open')).remainingMs,null);
+  await free('close',10000);
+  assert.deepEqual(meter.reports,[]);
+  meter.balance=1;
+  const last=await prepare();
+  assert.equal((await last('open')).remainingMs,1000);
+  assert.equal((await last('sample',1050)).status,'stop');
+  await last('close',1050);
+  assert.deepEqual(meter.reports,['1']);
+  await assert.rejects(prepare(),/听时不足/);
+  meter.device=true;
+  const fresh=await prepare();
+  assert.equal((await fresh('open')).remainingMs,null);
+  await fresh('close');
+  state.payload='trial';
+  await assert.rejects(prepare(),/完整收听/);
+  assert.deepEqual(meter.reports,['1']);
 });
 
 test('登录后目录未知权限留待逐集校验，拒绝试听、冲突、错集、删除和缺失授权',async t=>{

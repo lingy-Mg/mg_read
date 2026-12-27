@@ -11,7 +11,7 @@ test('单文件包含可复现的插件入口、版本与原始图标', async ()
   const packageJson = await loadSourcePackage(new URL('../package.json', import.meta.url));
   assertStandardSourceContract({
     plugin, packageJson, pluginId: 'org.mgread.ximalaya-audio',
-    optionalExports: ['searchSuggestions', 'deferredGroups'], icon: 'assets/icon.png',
+    optionalExports: ['searchSuggestions', 'deferredGroups','audioUsage'], icon: 'assets/icon.png',
   });
   const artifact = await buildPluginArtifact();
   assert.deepEqual(artifact.bytes, (await buildPluginArtifact()).bytes);

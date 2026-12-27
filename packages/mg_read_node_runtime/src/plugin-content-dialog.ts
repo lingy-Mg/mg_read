@@ -16,7 +16,8 @@ export function parseDialog(value: unknown, invalid: () => never): PluginDialogS
   const entries = Object.entries(values);
   if (entries.length > 8 || (action === "cancel" && entries.length) || (action === "request" && entries.length !== 1)) invalid();
   for (const [key, input] of entries) {
-    if (!fieldId.test(key) || typeof input !== "string" || input.length > 1024) invalid();
+    const max = action === "submit" && entries.length === 1 ? 16384 : 1024;
+    if (!fieldId.test(key) || typeof input !== "string" || input.length > max) invalid();
   }
   return Object.freeze({ id, action, values: Object.freeze(Object.fromEntries(entries)) });
 }
@@ -26,7 +27,7 @@ export function validateFormDialog(raw: Record<string, unknown>, id: string): Pl
     const field = readRecord(value);
     const key = readRequiredString(field, "id", 64);
     const maxLength = readNullableCount(field, "maxLength");
-    if (!fieldId.test(key) || !maxLength || maxLength > 1024) fail("Invalid dialog field.");
+    if (!fieldId.test(key) || !maxLength || maxLength > 16384) fail("Invalid dialog field.");
     return Object.freeze({
       id: key, maxLength, kind: readEnum(field, "kind", fieldKinds),
       label: readRequiredString(field, "label", MAX_LABEL_CHARACTERS),
@@ -34,6 +35,7 @@ export function validateFormDialog(raw: Record<string, unknown>, id: string): Pl
   }));
   assertUnique(fields.map(field => field.id));
   const requestLabel = readNullableString(raw, "requestLabel", MAX_LABEL_CHARACTERS);
+  if (fields.some(f => f.maxLength > 1024 && (f.kind !== "password" || fields.length !== 1 || requestLabel !== null))) fail("Invalid password form.");
   if (requestLabel !== null && !fields.length) fail("A request button requires a field.");
   return Object.freeze({
     type: "formDialog", id, fields, requestLabel,
@@ -48,7 +50,9 @@ export function validateDialogReply(value: unknown): PluginDialogReply {
   const raw = readRecord(value);
   const retryAfterSeconds = readNullableCount(raw, "retryAfterSeconds");
   if (retryAfterSeconds === null || retryAfterSeconds > 3600) fail("Invalid dialog retry interval.");
+  if (raw.accountChanged !== undefined && (raw.accountChanged !== true || raw.state !== "done")) fail("Invalid account change.");
   return Object.freeze({
+    ...(raw.accountChanged === true ? {accountChanged:true as const} : {}),
     state: readEnum(raw, "state", replyStates), retryAfterSeconds,
     message: readRequiredString(raw, "message", 512),
   });

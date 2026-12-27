@@ -1,6 +1,6 @@
 ---
 name: mgread-source-development
-description: Build, migrate, repair, retire, audit or test MgRead 数据源插件 and public Source API, discovery and resource contracts. Use for 数据源账号、网页登录、短信验证、个人中心栏目、站内书架、底栏入口、插件升级后登录丢失, ctx.webview, browser sessions, 动态正文, 原生点击和输入, hidden/headless WebView, concurrent downloads and prefetch, or Windows WebView2 and Android provider work. Exclude unrelated reader UI, local bookshelf, player and plugin management.
+description: Build, migrate, repair, retire, audit or test MgRead 数据源插件 and public Source API, discovery and resource contracts. Use for 数据源账号、网页登录、短信验证、手动 Cookie 登录、多账号切换、会员音频、听时确认与结算、个人中心栏目、站内书架、底栏入口、插件升级后登录丢失, ctx.webview, browser sessions, 动态正文, 原生点击和输入, hidden/headless WebView, concurrent downloads and prefetch, or Windows WebView2 and Android provider work. Exclude unrelated reader UI, local bookshelf, player and plugin management.
 ---
 
 # MgRead 数据源开发
@@ -13,7 +13,8 @@ description: Build, migrate, repair, retire, audit or test MgRead 数据源插�
 | 当前任务 | 只读这个主参考 |
 | --- | --- |
 | 新建或修改单个来源、项目结构、缓存、资源代理、artifact、开发加载 | [source-plugin-contract.md](references/source-plugin-contract.md) |
-| 接入或修复当前源账号、网站或短信登录、「我的」栏目、站内书架、底栏、升级后保留登录 | [source-account.md](references/source-account.md) |
+| 接入或修复当前源账号、网页或表单登录、手动 Cookie、多账号、「我的」栏目、站内书架、底栏、升级后保留登录 | [source-account.md](references/source-account.md) |
+| 会员音频、听时确认、播放器计时与扣时对账 | [media-source-contract.md](references/media-source-contract.md) |
 | 封面或正文图片需要来源专用解码、重排或实时拼接 | [source-image-proxy.md](references/source-image-proxy.md) |
 | 修复失效来源、搜索/分页/解析或资源链路 | [source-repair-workflow.md](references/source-repair-workflow.md) |
 | 批量健康检查、同类来源整顿、全源回归、简介审计 | [source-batch-audit.md](references/source-batch-audit.md) |

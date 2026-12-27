@@ -212,6 +212,7 @@ export type PluginContentFunction = (
 ) => Promise<unknown> | unknown;
 
 export interface LoadedPluginModule {
+  audioUsage?: import("@mgread/source-api").PluginAudioUsageHandler;
   account?: import("@mgread/source-api").PluginAccountModule;
   deferredGroups?: boolean;
   activate: (context: MgReadPluginContext) => Promise<void> | void;

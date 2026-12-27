@@ -16,6 +16,10 @@
 
 ## Package 所有权
 
+- `SourceContentInvocation.playbackSession` 仅用于前台播放器发起的音频会话。带计量确认信息的资源仅限
+  会话级音频。宿主使用 `SourceAudioUsageInvocation` 发送累计毫秒，禁止将临时会话标识持久化。
+  表单成功切换身份可返回 `PluginDialogReply.accountChanged`。直接回归见 `test/discovery_search_input_test.dart`。
+
 - `PluginInvocationCancellation` 在 JS 内容调用上携带浏览器排队优先级，提级只调整等待顺序。
   平台在 `page.open` 与匹配的 `page.release` 之间保留页面，过期可回收。可见或调试固定的页面拒绝后台操作。
   会话 HTTP 不占页面操作槽，取消 HTTP 不得停止导航或隐藏窗口。

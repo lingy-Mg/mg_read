@@ -17,7 +17,9 @@ library;
 import 'package:mg_read_audio_player/mg_read_audio_player.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
+import 'package:mg_read/core/errors/app_error.dart';
 import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'source_audio_usage.dart';
 
 /// Converts one audio source collection into the audio player's host port.
 final class SourceAudioPlaylistDataSource implements AudioPlaylistQueueDataSource, AudioPlayerCancellationDataSource {
@@ -27,6 +29,7 @@ final class SourceAudioPlaylistDataSource implements AudioPlaylistQueueDataSourc
     this.initialTrackId,
     this.initialDetail,
     this.initialCatalog,
+    this.usage,
   });
 
   final SourceContentGateway gateway;
@@ -34,6 +37,7 @@ final class SourceAudioPlaylistDataSource implements AudioPlaylistQueueDataSourc
   final String? initialTrackId;
   final PluginContentDetail? initialDetail;
   final PluginChaptersResult? initialCatalog;
+  final SourceAudioUsage? usage;
   String? _cachedCollectionId;
   Future<PluginContentDetail>? _detailFuture;
   Future<PluginChaptersResult>? _catalogFuture;
@@ -146,8 +150,12 @@ final class SourceAudioPlaylistDataSource implements AudioPlaylistQueueDataSourc
       final tracks = <AudioTrack>[];
       for (final chapter in following) {
         try {
-          tracks.add(await _loadTrack(detail: detail, collectionId: collectionId, chapter: chapter, cancellation: cancellation));
+          tracks.add(
+            await _loadTrack(detail: detail, collectionId: collectionId, chapter: chapter, cancellation: cancellation, following: true),
+          );
         } on AudioPlayerLoadException catch (error) {
+          // An empty continuation ends auto-play without the network retry loop.
+          if (error.code == SourceAudioUsage.declined.code) return tracks;
           if (error.code != 'audio_resource_missing') rethrow;
           // A structurally missing resource is the only safe reason to skip a
           // chapter. Network/Runtime failures must stop this bounded batch so
@@ -242,20 +250,26 @@ final class SourceAudioPlaylistDataSource implements AudioPlaylistQueueDataSourc
     required String collectionId,
     required PluginChapterSummary chapter,
     required PluginInvocationCancellation cancellation,
+    bool following = false,
   }) async {
     late final PluginChapterContent content;
     try {
       content = await runCancellableSourceRequest(
         gateway,
         cancellation,
-        () => gateway.getContent(pluginId: pluginId, id: collectionId, chapterId: chapter.id),
+        () => usage == null
+            ? gateway.getContent(pluginId: pluginId, id: collectionId, chapterId: chapter.id)
+            : usage!.gateway.getContent(pluginId: pluginId, id: collectionId, chapterId: chapter.id, playbackSession: usage!.session),
       );
     } on Object catch (error) {
       if (error is AudioPlayerLoadException) rethrow;
+      final reason = error is AppError && error.code == AppErrorCode.sourceAccessBlocked ? error.detail?.trim() : null;
       throw AudioPlayerLoadException(
         code: 'audio_resource_request_failed',
         location: '章节播放地址解析',
-        message: '数据源解析“${chapter.title}”的播放地址失败。',
+        message: reason != null && reason.isNotEmpty && reason.length <= 180 && !reason.contains(RegExp(r'[\x00-\x1f]'))
+            ? reason
+            : '数据源解析“${chapter.title}”的播放地址失败。',
         debugDetail: _sourceFailureDetail(error),
       );
     }
@@ -263,7 +277,7 @@ final class SourceAudioPlaylistDataSource implements AudioPlaylistQueueDataSourc
     if (content.contentKind != PluginContentKind.audio || media == null) {
       throw const AudioPlayerLoadException(code: 'audio_resource_missing', location: '播放地址', message: '数据源没有返回该章节的可播放地址。');
     }
-    return AudioTrack(
+    final track = AudioTrack(
       id: chapter.id,
       title: chapter.title,
       collectionTitle: detail.summary.title,
@@ -278,6 +292,11 @@ final class SourceAudioPlaylistDataSource implements AudioPlaylistQueueDataSourc
       expiresAt: media.expiresAt,
       httpHeaders: media.headers,
     );
+    if (content.audioUsage case final offer?) {
+      if (usage == null) throw const AudioPlayerLoadException(code: 'audio_usage_unsupported', location: '听时播放', message: '请更新播放器后使用听时。');
+      await usage!.authorize(offer, track, cancellation, following: following);
+    }
+    return track;
   }
 }
 

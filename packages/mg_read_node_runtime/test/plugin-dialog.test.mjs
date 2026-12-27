@@ -22,6 +22,14 @@ test('dialog payloads validate independently from discovery navigation and ordin
   const validate = form=>check({kind:'document',document:{components:[form]}});
   assert.deepEqual(validate(form).document.components[0],form);
   assert.deepEqual(check(reply).dialogReply,reply.dialogReply);
+  const password={...form,requestLabel:null,fields:[{id:'secret',label:'凭据',kind:'password',maxLength:16384}]};
+  assert.deepEqual(validate(password).document.components[0],password);
+  assert.throws(()=>validate({...password,requestLabel:'不适用'}));
+  const submit=size=>parseDiscoverParams({...params,dialog:{id:'login',action:'submit',values:{secret:'x'.repeat(size)}}});
+  assert.equal(submit(16384).request.dialog.values.secret.length,16384);
+  assert.throws(()=>submit(16385));
+  assert.throws(()=>check({...reply,dialogReply:{...reply.dialogReply,accountChanged:true}}));
+  assert.equal(check({...reply,dialogReply:{...reply.dialogReply,state:'done',accountChanged:true}}).dialogReply.accountChanged,true);
   assert.ok(Object.isFrozen(parseDiscoverParams(params).request.dialog.values));
   for(const fields of [[],[...form.fields,...form.fields],[{...form.fields[0],maxLength:1025}],[{...form.fields[0],kind:'url'}]]) {
     assert.throws(()=>validate({...form,fields}));

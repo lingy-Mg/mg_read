@@ -29,6 +29,11 @@ part 'source_audio_visual_evidence_part.dart';
 
 void main() {
   testWidgets('minimized audio follows the mobile bar and keeps the same session on pages without one', (tester) async {
+    // Complete platform futures in this test's fake clock before the next
+    // window takes over the shared media system UI coordinator.
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (_) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
     tester.view.physicalSize = const Size(360, 720);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -147,6 +152,63 @@ void main() {
     expect(floating, findsNothing);
     expect(tester.getRect(bar), normalBar);
     expect(backend.disposeCalls, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 350));
+  });
+
+  testWidgets('metered audio remains unopened until the listener confirms', (tester) async {
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (_) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    final settings = AppSettingsManager(store: FakeSettingsStore(), registry: AppSettingKeys.registry);
+    await settings.initialize();
+    addTearDown(settings.close);
+    final request = _request();
+    final backend = _FakeAudioBackend();
+    final dispatcher = RootBackButtonDispatcher();
+    Future<bool> fallback() async => false;
+    dispatcher.addCallback(fallback);
+    addTearDown(() => dispatcher.removeCallback(fallback));
+    final calls = <PluginAudioUsageAction>[];
+    late WidgetRef root;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appSettingsProvider.overrideWithValue(settings),
+          sourceContentGatewayProvider.overrideWithValue(_AudioGateway(request, calls: calls)),
+          sourceAudioPlaybackBackendFactoryProvider.overrideWithValue(() => backend),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const Scaffold(),
+          builder: (context, child) => Consumer(
+            builder: (context, ref, _) {
+              root = ref;
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  child!,
+                  SourceAudioPlaybackNavigator(backButtonDispatcher: dispatcher),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    final service = root.read(sourceAudioPlaybackServiceProvider.notifier);
+    final playback = service.open(request);
+    await _pumpUntil(tester, () => find.text('使用听时收听').evaluate().isNotEmpty);
+    expect(find.textContaining('当前听时 100 秒'), findsOneWidget);
+    expect(backend.openCalls, 0);
+    expect(calls, isEmpty);
+    await tester.tap(find.text('继续收听'));
+    await _pumpUntil(tester, () => backend.snapshot.playing && find.text('使用听时收听').evaluate().isEmpty);
+    expect(calls, [PluginAudioUsageAction.open]);
+    expect(find.text('使用听时收听'), findsNothing);
+    await service.stop();
+    await playback;
+    expect(calls.last, PluginAudioUsageAction.close);
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 350));
   });
@@ -470,8 +532,14 @@ Future<void> _pumpUntil(WidgetTester tester, bool Function() condition, {String 
   expect(condition(), isTrue, reason: describeFailure?.call());
 }
 
-final class _AudioGateway implements SourceContentGateway {
-  const _AudioGateway(this.request);
+final class _AudioGateway implements SourceContentGateway, SourceAudioUsageGateway {
+  const _AudioGateway(this.request, {this.calls});
+  final List<PluginAudioUsageAction>? calls;
+  @override
+  Future<PluginAudioUsageReply> audioUsage(SourceAudioUsageInvocation invocation) async {
+    calls!.add(invocation.action);
+    return PluginAudioUsageReply(stop: false, remainingMs: 100000 - invocation.playedMs);
+  }
 
   final SourceAudioPlaybackRequest request;
 
@@ -482,25 +550,30 @@ final class _AudioGateway implements SourceContentGateway {
   Future<PluginChaptersResult> getChapters({required String pluginId, required String id}) async => request.firstCatalogPage;
 
   @override
-  Future<PluginChapterContent> getContent({required String pluginId, required String id, required String chapterId}) async =>
-      PluginChapterContent(
-        pluginId: pluginId,
-        sourceName: '测试源',
-        contentKind: PluginContentKind.audio,
-        chapterId: chapterId,
-        title: '第一章',
-        updatedAt: null,
-        text: null,
-        pages: const <PluginMangaPage>[],
-        media: PluginMediaResource(
-          url: Uri.parse('https://example.test/audio.mp3'),
-          resourceType: PluginMediaResourceType.audio,
-          resourcePolicy: PluginMediaResourcePolicy.sessionOnly,
-          expiresAt: null,
-          mimeType: 'audio/mpeg',
-          headers: const <String, String>{},
-        ),
-      );
+  Future<PluginChapterContent> getContent({
+    required String pluginId,
+    required String id,
+    required String chapterId,
+    String? playbackSession,
+  }) async => PluginChapterContent(
+    pluginId: pluginId,
+    sourceName: '测试源',
+    contentKind: PluginContentKind.audio,
+    chapterId: chapterId,
+    title: '第一章',
+    updatedAt: null,
+    text: null,
+    pages: const <PluginMangaPage>[],
+    audioUsage: calls == null ? null : const PluginAudioUsageOffer(scope: 'test_session_scope', notice: '当前听时 100 秒', remainingMs: 100000),
+    media: PluginMediaResource(
+      url: Uri.parse('https://example.test/audio.mp3'),
+      resourceType: PluginMediaResourceType.audio,
+      resourcePolicy: PluginMediaResourcePolicy.sessionOnly,
+      expiresAt: null,
+      mimeType: 'audio/mpeg',
+      headers: const <String, String>{},
+    ),
+  );
 
   @override
   Future<List<PluginSourceDescriptor>> listSources() => throw UnimplementedError();

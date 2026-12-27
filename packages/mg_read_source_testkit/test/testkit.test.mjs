@@ -251,6 +251,7 @@ test('checks a standalone JS source without a project or build script', async (t
     sourceUrl: 'https://fixture.example/', contentKinds: ['novel'] };
   await writeFile(file, `/* @mgread-source-v1\n${JSON.stringify(metadata)}\n*/\n
     export function activate() {}
+    export function audioUsage() { throw new Error('Anonymous checks cannot start playback sessions'); }
     export function discover() {
       const input = { type: 'searchInput', id: 'link', label: '链接', placeholder: 'URL', submitLabel: '读取' };
       return { kind: 'document', document: { components: [{ type: 'section', children: [input] }] } };
@@ -258,7 +259,10 @@ test('checks a standalone JS source without a project or build script', async (t
     export function search({ query }) { return { items: query === 'fixture' ? [{ id: 'novel:1' }] : [] }; }
     export function getDetail({ id }) { return { id, title: 'fixture', contentKind: 'novel' }; }
     export function getChapters() { return { items: [{ id: 'chapter:1' }] }; }
-    export function getContent({ chapterId }) { return { chapterId, contentKind: 'novel', text: 'fixture', pages: [] }; }
+    export function getContent({ chapterId, playbackSession }) {
+      if (playbackSession !== undefined) throw new Error('Unexpected playback session');
+      return { chapterId, contentKind: 'novel', text: 'fixture', pages: [] };
+    }
   `);
   const report = await runSourceProjects(parseSourceTestArguments(['--source-file', file, '--search-query', 'fixture'], {
     cwd: repositoryRoot,

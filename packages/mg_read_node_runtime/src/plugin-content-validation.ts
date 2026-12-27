@@ -5,6 +5,7 @@
 
 import type { JsonObject } from "./protocol.js";
 import { contentLimits } from './content-limits.js';
+import { validateUsageOffer } from "./plugin-audio-usage.js";
 import {
   MAX_ATTRIBUTES,
   MAX_CATEGORIES,
@@ -161,6 +162,7 @@ export function validateContentResult(
     readArray(raw, "pages", MAX_MANGA_PAGES).map(validateMangaPage),
   );
   const media = Object.hasOwn(raw, "media") ? readNullableObject(raw, "media", validateMediaResource) : null;
+  if (raw.audioUsage !== undefined && (contentKind !== "audio" || media?.resourceType !== "audio" || media.resourcePolicy !== "sessionOnly")) fail();
   if (
     (contentKind === "novel" && (text === null || pages.length !== 0 || media !== null)) ||
     (contentKind === "manga" && (text !== null || pages.length === 0 || media !== null)) ||
@@ -174,6 +176,7 @@ export function validateContentResult(
   }
   const result = Object.freeze({
     chapterId: readRequiredString(raw, "chapterId", MAX_ID_CHARACTERS),
+    ...(raw.audioUsage === undefined ? {} : {audioUsage: validateUsageOffer(raw.audioUsage, fail)}),
     contentKind,
     media,
     pages,

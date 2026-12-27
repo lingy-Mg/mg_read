@@ -8,6 +8,7 @@
   不读取网站会话。账号流程由来源模拟和 Runtime 独立资料测试覆盖。
 - 匿名测试可以展示表单但不能自动完成验证。`createSourceTestHarness` 提供一次性数据目录，网页弹窗仅允许
   显式注入 `openWebView` 模拟回调，默认返回 `source_dialog_interaction_required`。
+- CLI 接受可选函数 `audioUsage`，匿名检查不传 `playbackSession`，不确认听时或执行结算。
 - `withPage` 仅模拟有期限的串行回调、重入与句柄失效。`browser.session.fetch` 使用测试传输，
   不证明原生浏览器会话、DOM、交互或站点可用。
 - `proxyMode: direct` 的响应按 fetch 语义流式解压 gzip/deflate/br/zstd；取消读取必须同时关闭解码器与上游连接。

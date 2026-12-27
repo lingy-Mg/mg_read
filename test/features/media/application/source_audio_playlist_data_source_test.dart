@@ -4,8 +4,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read_audio_player/mg_read_audio_player.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
+import 'package:mg_read/core/errors/app_error.dart';
 import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
 import 'package:mg_read/features/media/application/source_audio_playlist_data_source.dart';
+import 'package:mg_read/features/media/application/source_audio_usage.dart';
 
 void main() {
   test('loads only the selected URL while exposing the complete catalog', () async {
@@ -67,6 +69,51 @@ void main() {
             .having((error) => error.debugDetail, 'debugDetail', contains('fixture unavailable')),
       ),
     );
+  });
+
+  test('preserves public access errors, including a zero balance before playback', () async {
+    final source = SourceAudioPlaylistDataSource(
+      gateway: _AudioGateway(blocked: AppError.fromCode(AppErrorCode.sourceAccessBlocked, detail: '听时不足，请检查官方听时余额。')),
+      pluginId: _pluginId,
+      initialDetail: _detail(),
+      initialCatalog: _catalog(),
+    );
+    await expectLater(
+      source.loadPlaylist('audio:book-1'),
+      throwsA(isA<AudioPlayerLoadException>().having((e) => e.message, 'message', '听时不足，请检查官方听时余额。')),
+    );
+  });
+
+  test('declining metered continuation ends auto-play and asks again only on manual selection', () async {
+    var prompts = 0;
+    final controller = _CompletedController();
+    addTearDown(controller.dispose);
+    final gateway = _AudioGateway();
+    final usage = SourceAudioUsage(
+      pluginId: _pluginId,
+      controller: controller,
+      gateway: gateway,
+      confirm: (_, _) async {
+        prompts++;
+        return false;
+      },
+      onStop: fail,
+    );
+    addTearDown(usage.close);
+    final source = SourceAudioPlaylistDataSource(
+      gateway: gateway,
+      pluginId: _pluginId,
+      initialDetail: _detail(),
+      initialCatalog: _catalog(),
+      usage: usage,
+    );
+    for (var i = 0; i < 2; i++) {
+      expect(await source.loadFollowingTracks('audio:book-1', afterTrackId: 'chapter:free-1', limit: 1), isEmpty);
+    }
+    expect(prompts, 1);
+    await expectLater(source.loadTrackById('audio:book-1', trackId: 'chapter:free-2'), throwsA(isA<AudioPlayerLoadException>()));
+    expect(prompts, 2);
+    expect(usage.active, isFalse);
   });
 
   test('retains detail request failure diagnostics', () async {
@@ -273,9 +320,15 @@ PluginChapterSummary _chapter(String id, int order, {bool isLocked = false}) => 
   attributes: const <PluginContentAttribute>[],
 );
 
-final class _AudioGateway implements SourceContentGateway, CancellableSourceContentGateway {
+class _CompletedController extends AudioPlayerController {
+  @override
+  AudioPlayerSnapshot get snapshot => AudioPlayerSnapshot(status: AudioPlayerStatus.ready, queue: const [], completed: true);
+}
+
+final class _AudioGateway implements SourceContentGateway, CancellableSourceContentGateway, SourceAudioUsageGateway {
   _AudioGateway({
     this.failingChapterId,
+    this.blocked,
     this.catalogGate,
     this.contentGate,
     this.failDetail = false,
@@ -285,6 +338,7 @@ final class _AudioGateway implements SourceContentGateway, CancellableSourceCont
   });
 
   final String? failingChapterId;
+  final AppError? blocked;
   final Completer<void>? catalogGate;
   final Completer<void>? contentGate;
   final bool failDetail;
@@ -297,13 +351,25 @@ final class _AudioGateway implements SourceContentGateway, CancellableSourceCont
   int catalogCalls = 0;
 
   @override
-  Future<PluginChapterContent> getContent({required String pluginId, required String id, required String chapterId}) async {
+  Future<PluginAudioUsageReply> audioUsage(SourceAudioUsageInvocation invocation) => fail('Unexpected usage event');
+
+  @override
+  Future<PluginChapterContent> getContent({
+    required String pluginId,
+    required String id,
+    required String chapterId,
+    String? playbackSession,
+  }) async {
     contentCalls.add(chapterId);
+    if (blocked != null) throw blocked!;
     if (chapterId == failingChapterId) throw StateError('fixture unavailable');
     await contentGate?.future;
     return PluginChapterContent(
       pluginId: pluginId,
       sourceName: '示例音频源',
+      audioUsage: playbackSession == null
+          ? null
+          : const PluginAudioUsageOffer(scope: 'test_session_0001', notice: '确认听时', remainingMs: 10000),
       contentKind: PluginContentKind.audio,
       chapterId: chapterId,
       title: null,

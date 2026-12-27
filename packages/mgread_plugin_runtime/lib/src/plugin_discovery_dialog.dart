@@ -65,7 +65,11 @@ PluginDiscoveryFormDialogComponent _decodeDiscoveryFormDialog(
       if (!ids.add(key) ||
           !RegExp(r'^[A-Za-z][A-Za-z0-9_-]{0,63}$').hasMatch(key) ||
           maxLength < 1 ||
-          maxLength > 1024) {
+          maxLength > 16384 ||
+          (maxLength > 1024 &&
+              (kind != 'password' ||
+                  fields.length != 1 ||
+                  item['requestLabel'] != null))) {
         _contentInvalid('Invalid dialog field.');
       }
       return PluginDialogField(
@@ -82,7 +86,13 @@ PluginDiscoveryFormDialogComponent _decodeDiscoveryFormDialog(
 }
 
 final class PluginDialogReply {
-  const PluginDialogReply(this.state, this.message, this.retryAfterSeconds);
+  const PluginDialogReply(
+    this.state,
+    this.message,
+    this.retryAfterSeconds, {
+    this.accountChanged = false,
+  });
+  final bool accountChanged;
   final PluginDialogState state;
   final String message;
   final int retryAfterSeconds;
@@ -128,7 +138,11 @@ final class SourceDialogInvocation extends PluginInvocation<PluginDialogReply> {
     final state = _contentString(reply, 'state', context);
     final seconds = _contentInt(reply, 'retryAfterSeconds', context);
     final message = _contentString(reply, 'message', context);
-    if (seconds < 0 || seconds > 3600 || message.length > 512)
+    if (seconds < 0 ||
+        seconds > 3600 ||
+        message.length > 512 ||
+        (reply.containsKey('accountChanged') &&
+            (reply['accountChanged'] != true || state != 'done')))
       _contentInvalid('Invalid dialog reply.');
     return PluginDialogReply(
       PluginDialogState.values.firstWhere(
@@ -137,6 +151,7 @@ final class SourceDialogInvocation extends PluginInvocation<PluginDialogReply> {
       ),
       message,
       seconds,
+      accountChanged: reply['accountChanged'] == true,
     );
   }
 }

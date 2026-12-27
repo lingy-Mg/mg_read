@@ -1,5 +1,5 @@
 /** 专辑按录入方向请求正序目录。播放地址只在 getContent 中解析，不从目录保留。 */
-import type { PluginChaptersRequest } from '@mgread/source-api';
+import type { PluginChaptersRequest, PluginAudioContentRequest } from '@mgread/source-api';
 import { albumId, albumInfo, trackId, trackPage } from './albums.mjs';
 import { memberLocked, memberTrack, PlaybackDenied, SignedInfoUnavailable } from './member-audio.mjs';
 import { audioUrl } from './media-url.mjs';
@@ -32,14 +32,14 @@ function confirmedFree(track: Row) {
   return paid !== true && (free === true || (paid === false && authorized !== false && free !== false));
 }
 
-function episode(track: Row, album: string, order: number, signedIn: boolean) {
+function episode(track: Row, album: string, order: number, signedIn: boolean, supportsUsage=false) {
   const id = nativeId(track.trackId ?? track.track_id ?? track.id);
   const title = text(track.title);
   if (!id || !title || !audioMatches(track, id, album)) throw new Error('单集信息不匹配');
   return {
     id: trackId(album, id), order, title, url: trackPage(id), volumeTitle: null,
     wordCount: null, updatedAt: date(track.createdAt),
-    isLocked: isPublicTrack(track) ? false : signedIn ? memberLocked(track) : true, attributes: [],
+    isLocked: isPublicTrack(track) ? false : signedIn ? memberLocked(track,supportsUsage) : true, attributes: [],
   };
 }
 
@@ -56,7 +56,7 @@ async function loadPage(album: string, isAsc: boolean, pageId: number) {
   return { total, tracks };
 }
 
-export async function getChapters({ id, groupId, supportsDeferredGroups }: PluginChaptersRequest) {
+export async function getChapters({ id, groupId, supportsDeferredGroups, supportsAudioUsage }: PluginChaptersRequest) {
   const album = albumId(id);
   const prefix = id + ':from:';
   const start = groupId === undefined ? 0 : Number(nativeId(groupId.slice(prefix.length))) - 1;
@@ -95,7 +95,7 @@ export async function getChapters({ id, groupId, supportsDeferredGroups }: Plugi
     for (const result of batch) {
       if (result.total !== total) throw new Error('专辑目录已变化，请刷新');
       for (const track of result.tracks) {
-        const item = episode(track, album, items.length, !!session);
+        const item = episode(track, album, items.length, !!session, supportsAudioUsage);
         if (seen.has(item.id)) throw new Error('专辑目录包含重复单集');
         seen.add(item.id);
         items.push(item);
@@ -110,7 +110,7 @@ export async function getChapters({ id, groupId, supportsDeferredGroups }: Plugi
   };
 }
 
-export async function getContent({ id, chapterId }: { id: string; chapterId: string }) {
+export async function getContent({ id, chapterId, playbackSession }: PluginAudioContentRequest) {
   const album = albumId(id);
   const prefix = id + ':track:';
   const key = chapterId.startsWith(prefix) ? nativeId(chapterId.slice(prefix.length)) : null;
@@ -120,11 +120,12 @@ export async function getContent({ id, chapterId }: { id: string; chapterId: str
   let unavailable: SignedInfoUnavailable | undefined;
   if (session) {
     try {
-      const track = await memberTrack(owner, session, key, album);
+      const track = await memberTrack(owner, session, key, album,playbackSession);
       if (member !== owner || !member.matches(session)) throw new SessionExpired();
       return {
         chapterId, contentKind:'audio', title:text(track.title), updatedAt:date(track.createdAt),
         text:null, pages:[], media:audio(track.url),
+        ...(track.usage ? {audioUsage:track.usage} : {}),
       };
     } catch (error) {
       if (member !== owner || !member.matches(session)) blocked('登录状态已变化，请重新播放。');

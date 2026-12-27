@@ -186,6 +186,7 @@ async function runProject(project, options) {
     const plugin = await import(`${pathToFileURL(mainPath).href}?source-test=${Date.now()}`);
     const optionalExports = [
       ...(plugin.deferredGroups === true ? ['deferredGroups'] : []),
+      ...(typeof plugin.audioUsage === 'function' ? ['audioUsage'] : []),
       ...(typeof plugin.searchSuggestions === 'function' ? ['searchSuggestions'] : []),
       ...(typeof plugin.getResource === 'function' ? ['getResource'] : []),
     ];
