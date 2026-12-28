@@ -4,10 +4,35 @@
 /// output policy and retain their own video output defaults.
 library;
 
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:media_kit_video/media_kit_video.dart';
 
 import '../api/playback_options.dart';
+
+/// The local producer owns prefetch and storage. A long seek can wait for
+/// an entire verified block before HTTP sends any bytes. If the client gives
+/// up first, FFmpeg can silently resume reading the old position instead.
+Map<String, String> mediaKitLoopbackOptions(
+  Uri resource,
+  Duration? readTimeout,
+) {
+  if (readTimeout == null ||
+      readTimeout <= Duration.zero ||
+      resource.scheme != 'http' ||
+      InternetAddress.tryParse(resource.host)?.isLoopback != true) {
+    return const {};
+  }
+  return {
+    'network-timeout': '${readTimeout.inSeconds + 5}',
+    'cache-on-disk': 'no',
+    'cache-secs': '3',
+    'cache-pause-wait': '0.5',
+    'demuxer-max-bytes': '4MiB',
+    'demuxer-max-back-bytes': '2MiB',
+  };
+}
 
 /// Resolves a valid native decoder/output combination for one playback session.
 VideoControllerConfiguration mediaKitVideoConfiguration({

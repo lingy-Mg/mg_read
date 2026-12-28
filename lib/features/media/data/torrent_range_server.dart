@@ -21,7 +21,9 @@ final class TorrentRangeServer {
 
   // A whole piece must be verified before mpv can read even its first byte.
   // Cold peers can take tens of seconds to unchoke and finish a large piece.
-  static Future<TorrentRangeServer> bind({Duration readTimeout = const Duration(seconds: 75)}) async {
+  static const defaultReadTimeout = Duration(seconds: 75);
+
+  static Future<TorrentRangeServer> bind({Duration readTimeout = defaultReadTimeout}) async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     return TorrentRangeServer._(server, readTimeout);
   }

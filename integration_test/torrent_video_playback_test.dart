@@ -13,6 +13,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:mg_read/features/media/application/source_video_player_launcher.dart';
 import 'package:mg_read/features/media/application/torrent_video_playback.dart';
 import 'package:mg_read/features/media/application/torrent_video_session.dart';
+import 'package:mg_read/features/media/data/torrent_range_server.dart';
 import 'package:mg_read_video_player/mg_read_video_player.dart';
 
 void main() {
@@ -45,7 +46,7 @@ void main() {
               controller: controller,
               observer: prefetch,
               controlsAutoHideDelay: const Duration(minutes: 2),
-              backendFactory: () => createMediaKitVideoPlaybackBackend(),
+              backendFactory: () => createMediaKitVideoPlaybackBackend(loopbackReadTimeout: TorrentRangeServer.defaultReadTimeout),
             ),
           ),
         );

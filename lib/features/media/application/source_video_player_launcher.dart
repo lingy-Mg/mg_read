@@ -41,6 +41,7 @@ import 'package:mg_read/features/media/application/torrent_video_playback.dart';
 import 'package:mg_read/features/media/application/torrent_video_catalog.dart';
 import 'package:mg_read/features/media/application/torrent_video_session.dart';
 import 'package:mg_read/features/media/application/transient_source_video_playback_state_store.dart';
+import 'package:mg_read/features/media/data/torrent_range_server.dart';
 import 'package:mg_read/features/media/presentation/media_entry_cover.dart';
 import 'package:mg_read/features/media/presentation/source_video_downloads_page.dart';
 import 'package:mg_read/features/network_proxy/application/flutter_network_proxy_manager.dart';
@@ -634,6 +635,7 @@ Future<void> _openLocalVideoPlayer(
             ? null
             : (label: 'BT 传输状态', icon: Icons.swap_vert_rounded, onPressed: () => _showTorrentStats(playerContext, stats)),
         backendFactory: () => createMediaKitVideoPlaybackBackend(
+          loopbackReadTimeout: torrent == null ? null : TorrentRangeServer.defaultReadTimeout,
           preferAndroidSurface: preferAndroidSurface,
           decoderMode: preferences.decoderMode,
           androidOutputMode: preferences.androidOutputMode,

@@ -45,6 +45,18 @@ struct Window {
   int first, end;
 };
 
+// A new Range starts at the demuxer's byte offset, not at a piece boundary.
+// If its small probe straddles two large pieces, the first piece alone may
+// yield only a few KiB. Start both before waiting for either to verify.
+constexpr int probe_bytes = 2 * MiB;
+constexpr bool split_probe(std::int64_t cursor, int piece_size, int ahead) {
+  return piece_size >= probe_bytes && piece_size <= ahead / 2 &&
+         piece_size - cursor % piece_size < probe_bytes;
+}
+static_assert(split_probe(5LL * 1024 * MiB - 105 * 1024, 16 * MiB, 64 * MiB));
+static_assert(!split_probe(14 * MiB, 16 * MiB, 64 * MiB));
+static_assert(!split_probe(15 * MiB, 16 * MiB, 24 * MiB));
+
 // One short-lived, RAM-only handoff between independent playback sessions.
 // No torrent handle, file or network thread survives the old session.
 struct Replay {
@@ -242,18 +254,19 @@ struct Session {
         // Keep its requested piece available, but move all speculative
         // downloads and deadlines to the newest Range until it closes.
         bool const latest = id == readers.rbegin()->first;
-        int const bytes = r.streaming ? ahead : std::min(ahead, 2 * MiB);
         int const first = int(r.cursor / piece_size);
-        int const end = latest ? std::min(last + 1, first + (bytes + piece_size - 1) / piece_size) : first + 1;
+        bool const split = latest && !r.streaming && first < last && !pressured &&
+                           !cache->constrained() && split_probe(r.cursor, piece_size, ahead);
+        int const bytes = r.streaming ? ahead : std::min(ahead, probe_bytes);
+        int const count = split ? 2 : (bytes + piece_size - 1) / piece_size;
+        int const end = latest ? std::min(last + 1, first + count) : first + 1;
         wanted.push_back({first, end});
         boundaries.push_back(first);
         boundaries.push_back(end);
         if (!latest) continue;
         // Only the immediate runway uses deadlines. Applying thousands of
         // deadlines suppresses ordinary parallel piece selection.
-        // With a large piece, give only the one blocking playback a
-        // deadline. Leave subsequent pieces to ordinary parallel requests.
-        int const urgent = std::clamp(4 * MiB / piece_size, r.streaming ? 2 : 1, 48);
+        int const urgent = std::clamp(4 * MiB / piece_size, r.streaming || split ? 2 : 1, 48);
         for (int n = 0; n < urgent && first + n < end; ++n) {
           auto [i, added] = next.emplace(first + n, 60 * n);
           if (!added) i->second = std::min(i->second, 60 * n);

@@ -38,11 +38,13 @@ import 'media_kit_video_configuration.dart';
 /// Creates the package default backend without exposing MediaKit publicly.
 VideoPlaybackBackend createMediaKitVideoPlaybackBackend({
   Uri? proxyUri,
+  Duration? loopbackReadTimeout,
   bool preferAndroidSurface = false,
   VideoDecoderMode decoderMode = VideoDecoderMode.automatic,
   VideoAndroidOutputMode androidOutputMode = VideoAndroidOutputMode.automatic,
 }) => MediaKitVideoPlaybackBackend(
   proxyUri: proxyUri,
+  loopbackReadTimeout: loopbackReadTimeout,
   preferAndroidSurface: preferAndroidSurface,
   decoderMode: decoderMode,
   androidOutputMode: androidOutputMode,
@@ -53,6 +55,7 @@ final class MediaKitVideoPlaybackBackend implements VideoPlaybackBackend {
   /// Prepares MediaKit without choosing a host native-library bundle.
   MediaKitVideoPlaybackBackend({
     this.proxyUri,
+    this.loopbackReadTimeout,
     this.preferAndroidSurface = false,
     this.decoderMode = VideoDecoderMode.automatic,
     this.androidOutputMode = VideoAndroidOutputMode.automatic,
@@ -63,6 +66,10 @@ final class MediaKitVideoPlaybackBackend implements VideoPlaybackBackend {
 
   /// Optional HTTP proxy sampled for this backend session.
   final Uri? proxyUri;
+
+  /// Maximum read wait of an app-buffered loopback HTTP producer.
+  /// Unset for ordinary downloads, files and remote media.
+  final Duration? loopbackReadTimeout;
 
   /// Uses Android's direct codec surface on host-selected compatible hardware.
   /// Other platforms retain their default output.
@@ -190,7 +197,17 @@ final class MediaKitVideoPlaybackBackend implements VideoPlaybackBackend {
     if (!_isCurrent(session, generation)) return;
 
     try {
-      await session.applyProxy(Uri.parse(uri));
+      final resource = Uri.parse(uri);
+      await session.applyProxy(resource);
+      final native = session.player.platform;
+      if (native is NativePlayer) {
+        for (final entry in mediaKitLoopbackOptions(
+          resource,
+          loopbackReadTimeout,
+        ).entries) {
+          await native.setProperty(entry.key, entry.value);
+        }
+      }
       await session.setEnhancementMode(_enhancementMode);
       await session.player.setVolume(_volume);
       if (!_isCurrent(session, generation)) return;
