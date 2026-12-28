@@ -211,6 +211,9 @@ async function fetchJson(path, parameters) {
   } catch {
     throw new Error("Source response is invalid.");
   }
+  if (isObject(value) && value.result === "fail" && (value.message === "请登录" || value.msg === "请登录")) {
+    requireContext().errors.raise({ code: "interaction_required", message: "UAA 接口要求登录，当前插件仅支持公开访问。" });
+  }
   if (!isObject(value) || value.result !== "success") throw new Error("Source response indicates failure.");
   return value;
 }

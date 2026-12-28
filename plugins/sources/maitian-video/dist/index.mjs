@@ -44763,7 +44763,7 @@ async function getDetail(request) {
   return frozen({ ...item, description: description || null, chapterCount: episodes.length, latestChapter: episodes.length ? { id: episodeId(id, episodes.at(-1)), title: episodes.at(-1)?.title ?? "", url: null, updatedAt: null } : null, aliases: [], catalogUrl: `${base}/voddetail/${id}.html` });
 }
 async function getChapters(request) {
-  const id = contentId(request.id), episodes = parseEpisodes(await get2(`/voddetail/${id}.html`)), items = episodes.map((episode, index2) => frozen({ id: episodeId(id, episode), title: episode.title, order: index2, url: null, volumeTitle: episode.group, wordCount: null, updatedAt: null, isLocked: false, attributes: [] })), groups = [...new Set(episodes.map((value) => value.group))].map((title, index2) => frozen({ id: `group:${id}:${index2}`, title, order: index2, episodes: items.filter((item) => item.volumeTitle === title) }));
+  const id = contentId(request.id), episodes = parseEpisodes(await get2(`/voddetail/${id}.html`)), items = episodes.map((episode, index2) => frozen({ id: episodeId(id, episode), title: episode.title, order: index2, url: null, volumeTitle: episode.group, wordCount: null, updatedAt: null, isLocked: false, attributes: [] })), groups = [...new Set(episodes.map((value) => value.group))].map((title, index2) => frozen({ id: `group:${id}:${index2}`, title, order: index2, episodes: items.filter((item) => item.volumeTitle === title).map((item, order) => frozen({ ...item, order })) }));
   return frozen({ items, groups });
 }
 async function getContent(request) {

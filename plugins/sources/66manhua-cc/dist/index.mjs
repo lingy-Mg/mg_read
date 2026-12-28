@@ -6524,13 +6524,27 @@ var ManhuaSource = class {
       if (identity === null) return;
       rankings.push(Object.freeze({ id: identity.id, title: identity.title, items: this.#rankedItems($, root2.find(".rank-item"), url, identity.metric) }));
     });
+    const featured = this.#cards($, featuredRoot.find(".in-fine__big, .in-comic--type-a"), url);
+    const recent = this.#cards($, recentRoot.find(".in-comic--type-b"), url);
+    const popular = this.#rankedItems($, $(".recent-wr .in-rank-box--aside .rank-item"), url, null);
+    const rising = this.#rankedItems($, risingRoot.find(".in-comic--type-b"), url, null);
+    const completed = this.#cards($, completedRoot.find(".in-comic--type-b"), url);
+    const covers = /* @__PURE__ */ new Map();
+    const ranked = [...popular, ...rising, ...rankings.flatMap((group) => group.items)];
+    for (const item of [...featured, ...recent, ...completed, ...ranked.map((row) => row.content)]) {
+      if (item.coverUrl) covers.set(item.id, item.coverUrl);
+    }
+    const fill = (rows) => Object.freeze(rows.map((row) => {
+      const coverUrl = covers.get(row.content.id);
+      return row.content.coverUrl || !coverUrl ? row : Object.freeze({ ...row, content: Object.freeze({ ...row.content, coverUrl }) });
+    }));
     return Object.freeze({
-      featured: this.#cards($, featuredRoot.find(".in-fine__big, .in-comic--type-a"), url),
-      recent: this.#cards($, recentRoot.find(".in-comic--type-b"), url),
-      popular: this.#rankedItems($, $(".recent-wr .in-rank-box--aside .rank-item"), url, null),
-      rising: this.#rankedItems($, risingRoot.find(".in-comic--type-b"), url, null),
-      completed: this.#cards($, completedRoot.find(".in-comic--type-b"), url),
-      rankings: Object.freeze(rankings)
+      featured,
+      recent,
+      completed,
+      popular: fill(popular),
+      rising: fill(rising),
+      rankings: Object.freeze(rankings.map((group) => Object.freeze({ ...group, items: fill(group.items) })))
     });
   }
   parseList(html3, base) {

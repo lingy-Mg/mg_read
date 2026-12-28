@@ -79,10 +79,11 @@ async function getChapters(request) {
       requireContext().log.warn(`share_listing_failed:${share.provider}:${safeError(error)}`);
       files = [{ id: "login", name: loginHint(share.provider), path: "", size: 0, token: null }];
     }
-    const episodes = files.map((file, order) => chapterItem(share, file, items.length + order));
+    if (!files.length) continue;
+    const episodes = files.map((file, order) => chapterItem(share, file, order));
     const title = providerLabel(share.provider) + (shares.length > 1 ? ` ${index + 1}` : "");
-    groups.push(frozen({ id: `cloud:${share.provider}:${share.id}:${index}`, title, order: index, episodes }));
-    items.push(...episodes);
+    groups.push(frozen({ id: `cloud:${share.provider}:${share.id}:${index}`, title, order: groups.length, episodes }));
+    for (const episode of episodes) items.push(frozen({ ...episode, order: items.length }));
   }
   return frozen({ items, groups });
 }

@@ -20,8 +20,7 @@ function window(all, target, page, offset, size, hasNext2) {
 var main = "https://www.uaa.com";
 var origin = "https://www.uaa001.com";
 var root = `${origin}/api/audio/app/audio/`;
-var token = "eyJhbGciOiJIUzI1NiJ9.eyJpZCI6ODYwNzIxNzA0MDMxMzU4OTc2LCJ0eXBlIjoiY3VzdG9tZXIiLCJ0aW1lc3RhbXAiOjE2ODUzNzg1MTE1NzQsImV4cCI6MTY4NTk4MzMxMX0.-FX7rOJP7I10ApjeM5NVaGj57aeYnkVyopniC7U_Dv8";
-var headers = Object.freeze({ Accept: "application/json,text/plain,*/*", "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8", Referer: `${main}/audio/`, "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0.0.0 Safari/537.36", token });
+var headers = Object.freeze({ Accept: "application/json,text/plain,*/*", "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8", Referer: `${main}/audio/`, "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0.0.0 Safari/537.36" });
 var channels = Object.freeze([{ id: "latest", title: "最新", path: "search", parameters: { category: "", orderType: "0", searchType: "1" } }, { id: "novel", title: "有声小说", path: "search", parameters: { category: "有声小说", orderType: "1", searchType: "1" } }, { id: "asmr", title: "ASMR", path: "search", parameters: { category: "ASMR", orderType: "1", searchType: "1" } }, { id: "songs", title: "淫词艳曲", path: "search", parameters: { category: "淫词艳曲", orderType: "1", searchType: "1" } }, { id: "voice", title: "激情骚麦", path: "search", parameters: { category: "激情骚麦", orderType: "1", searchType: "1" } }, { id: "training", title: "寸止训练", path: "search", parameters: { category: "寸止训练", orderType: "1", searchType: "1" } }, { id: "weekly", title: "周榜", path: "rank", parameters: { type: "1" } }, { id: "monthly", title: "月榜", path: "rank", parameters: { type: "2" } }, { id: "yearly", title: "年榜", path: "rank", parameters: { type: "3" } }, { id: "all-time", title: "总榜", path: "rank", parameters: { type: "4" } }]);
 var context;
 var throttle = Promise.resolve();
@@ -94,6 +93,9 @@ async function fetchJson(path, params) {
     value = JSON.parse(raw);
   } catch {
     throw new Error("Source response is invalid.");
+  }
+  if (isObject(value) && value.result === "fail" && (value.message === "请登录" || value.msg === "请登录")) {
+    requireContext().errors.raise({ code: "interaction_required", message: "UAA 接口要求登录，当前插件仅支持公开访问。" });
   }
   if (!isObject(value) || value.result !== "success") throw new Error("Source response indicates failure.");
   return value;

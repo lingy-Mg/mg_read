@@ -22,7 +22,7 @@ export class RehanmanSource {
     async chapters(id) { const entry = await this.#entry(id); this.#assertFree(entry); const chapters = entry.entries_data?.chapters ?? []; return Object.freeze({ items: Object.freeze(chapters.map((chapter) => Object.freeze({ id: chapterId(entry, chapter), title: chapter.name, order: chapter.index, url: chapterUrl(entry, chapter).toString(), volumeTitle: entry.entries_data?.volume_name ?? null, wordCount: null, updatedAt: entry.modified_date, isLocked: false, attributes: Object.freeze([]) }))) }); }
     async content(id, idForChapter) { const entry = await this.#entry(id); this.#assertFree(entry); const chapter = (entry.entries_data?.chapters ?? []).find((value) => chapterId(entry, value) === idForChapter); if (chapter === undefined)
         throw new Error('Chapter ID is invalid.'); const images = chapter.images.flatMap((path) => imageUrl(path) === null ? [] : [imageUrl(path)]); if (images.length === 0)
-        throw new Error('Chapter images are missing.'); const referer = chapterUrl(entry, chapter); return Object.freeze({ chapterId: idForChapter, contentKind: 'manga', title: chapter.name, updatedAt: entry.modified_date, text: null, pages: Object.freeze(images.map((url, index) => Object.freeze({ id: `page:${index + 1}`, index, url: this.#proxyImage(url, referer), mimeType: mime(url), width: null, height: null }))) }); }
+        throw new Error('Chapter images are missing.'); const referer = chapterUrl(entry, chapter); return Object.freeze({ chapterId: idForChapter, contentKind: 'manga', title: chapter.name, updatedAt: entry.modified_date, text: null, pages: Object.freeze(images.map((url, index) => Object.freeze({ id: `page:${index + 1}`, index, url: this.#proxyImage(url, referer), mimeType: null, width: null, height: null }))) }); }
     async #entry(id) { const url = bookUrlFromId(id); const page = await this.#page(url); const entry = parseEntry(object(object(page.props)?.pageProps)?.entrySSR); if (entry === null || entry.title_normalized !== tokenFromId(id))
         throw new Error('Content detail is invalid.'); return entry; }
     async #entries(inputs) { const response = await this.context.http.fetch(graphQlUrl, { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify({ query: entriesQuery, variables: { inputs: { ...inputs, adult: true, is_hide: false } } }) }); if (!response.ok)
@@ -31,8 +31,9 @@ export class RehanmanSource {
     #summary(entry) { const cover = entry.thumbnail === null ? null : imageUrl(entry.thumbnail); return summary(entry, cover === null ? null : this.#proxyImage(cover, bookUrl(entry))); }
     async #page(url) { const response = await this.context.http.fetch(url, { headers: { accept: 'text/html,application/xhtml+xml', referer: `${siteOrigin}/` } }); if (!response.ok)
         throw new Error('Source page is unavailable.'); return parseNextData(await response.text()); }
+    // The CDN can label WebP bytes as JPEG. Let the host read the signature.
     #proxyImage(url, referer) { if (imageUrl(url.toString()) === null || referer.origin !== siteOrigin)
-        throw new Error('Image request is invalid.'); return this.context.resource.proxy({ kind: 'rehanman-image', url: url.toString(), headers: { Accept: 'image/*', Referer: `${siteOrigin}/` } }); }
+        throw new Error('Image request is invalid.'); return this.context.resource.proxy({ kind: 'image', resourceTransform: 'sniff-image-content-type-v1', url: url.toString(), headers: { Accept: 'image/*', Referer: `${siteOrigin}/` } }); }
     #assertFree(entry) { if (entry.entries_setting.some((setting) => setting.premium || setting.isHide))
         throw new Error('Content is not publicly available.'); }
 }
@@ -65,4 +66,3 @@ function array(value) { return Array.isArray(value) ? value : []; }
 function text(value) { return typeof value === 'string' && value.trim() !== '' ? value.trim() : null; }
 function number(value) { return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null; }
 function names(value) { return Object.freeze(array(value).flatMap((item) => text(object(item)?.name) ?? [])); }
-function mime(url) { const extension = /\.([^.]+)$/u.exec(url.pathname)?.[1]?.toLowerCase(); return extension === 'jpg' || extension === 'jpeg' ? 'image/jpeg' : extension === 'png' ? 'image/png' : extension === 'webp' ? 'image/webp' : extension === 'gif' ? 'image/gif' : null; }

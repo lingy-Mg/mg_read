@@ -6970,7 +6970,7 @@ var P5HanmanSource = class {
     const page = this.#readAllowedReferer(referer.toString(), purpose);
     if (image === null || page === null) throw new Error("Image request is invalid.");
     return this.context.resource.proxy({
-      kind: "p5-image",
+      kind: "image",
       purpose,
       url: image.toString(),
       headers: { Accept: "image/*", Referer: page.toString() }

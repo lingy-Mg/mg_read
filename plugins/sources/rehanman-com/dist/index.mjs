@@ -96,7 +96,7 @@ var RehanmanSource = class {
     const images = chapter.images.flatMap((path) => imageUrl(path) === null ? [] : [imageUrl(path)]);
     if (images.length === 0) throw new Error("Chapter images are missing.");
     const referer = chapterUrl(entry, chapter);
-    return Object.freeze({ chapterId: idForChapter, contentKind: "manga", title: chapter.name, updatedAt: entry.modified_date, text: null, pages: Object.freeze(images.map((url, index) => Object.freeze({ id: `page:${index + 1}`, index, url: this.#proxyImage(url, referer), mimeType: mime(url), width: null, height: null }))) });
+    return Object.freeze({ chapterId: idForChapter, contentKind: "manga", title: chapter.name, updatedAt: entry.modified_date, text: null, pages: Object.freeze(images.map((url, index) => Object.freeze({ id: `page:${index + 1}`, index, url: this.#proxyImage(url, referer), mimeType: null, width: null, height: null }))) });
   }
   async #entry(id) {
     const url = bookUrlFromId(id);
@@ -129,9 +129,10 @@ var RehanmanSource = class {
     if (!response.ok) throw new Error("Source page is unavailable.");
     return parseNextData(await response.text());
   }
+  // The CDN can label WebP bytes as JPEG. Let the host read the signature.
   #proxyImage(url, referer) {
     if (imageUrl(url.toString()) === null || referer.origin !== siteOrigin) throw new Error("Image request is invalid.");
-    return this.context.resource.proxy({ kind: "rehanman-image", url: url.toString(), headers: { Accept: "image/*", Referer: `${siteOrigin}/` } });
+    return this.context.resource.proxy({ kind: "image", resourceTransform: "sniff-image-content-type-v1", url: url.toString(), headers: { Accept: "image/*", Referer: `${siteOrigin}/` } });
   }
   #assertFree(entry) {
     if (entry.entries_setting.some((setting) => setting.premium || setting.isHide)) throw new Error("Content is not publicly available.");
@@ -212,10 +213,6 @@ function number(value) {
 }
 function names(value) {
   return Object.freeze(array(value).flatMap((item) => text(object(item)?.name) ?? []));
-}
-function mime(url) {
-  const extension = /\.([^.]+)$/u.exec(url.pathname)?.[1]?.toLowerCase();
-  return extension === "jpg" || extension === "jpeg" ? "image/jpeg" : extension === "png" ? "image/png" : extension === "webp" ? "image/webp" : extension === "gif" ? "image/gif" : null;
 }
 
 // src/index.mts

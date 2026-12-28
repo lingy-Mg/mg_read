@@ -5062,18 +5062,18 @@ var require_util = __commonJS({
         return (sTag === "Blob" || sTag === "File") && ("stream" in object && typeof object.stream === "function" || "arrayBuffer" in object && typeof object.arrayBuffer === "function");
       }
     }
-    function pathHasQueryOrFragment(url) {
-      return url.includes("?") || url.includes("#");
+    function pathHasQueryOrFragment(url2) {
+      return url2.includes("?") || url2.includes("#");
     }
-    function serializePathWithQuery(url, queryParams) {
-      if (pathHasQueryOrFragment(url)) {
+    function serializePathWithQuery(url2, queryParams) {
+      if (pathHasQueryOrFragment(url2)) {
         throw new Error('Query params cannot be passed when url already contains "?" or "#".');
       }
       const stringified = stringify2(queryParams);
       if (stringified) {
-        url += "?" + stringified;
+        url2 += "?" + stringified;
       }
-      return url;
+      return url2;
     }
     function isValidPort(port) {
       const value = parseInt(port, 10);
@@ -5082,39 +5082,39 @@ var require_util = __commonJS({
     function isHttpOrHttpsPrefixed(value) {
       return value != null && value[0] === "h" && value[1] === "t" && value[2] === "t" && value[3] === "p" && (value[4] === ":" || value[4] === "s" && value[5] === ":");
     }
-    function parseURL(url) {
-      if (typeof url === "string") {
-        url = new URL(url);
-        if (!isHttpOrHttpsPrefixed(url.origin || url.protocol)) {
+    function parseURL(url2) {
+      if (typeof url2 === "string") {
+        url2 = new URL(url2);
+        if (!isHttpOrHttpsPrefixed(url2.origin || url2.protocol)) {
           throw new InvalidArgumentError("Invalid URL protocol: the URL must start with `http:` or `https:`.");
         }
-        return url;
+        return url2;
       }
-      if (!url || typeof url !== "object") {
+      if (!url2 || typeof url2 !== "object") {
         throw new InvalidArgumentError("Invalid URL: The URL argument must be a non-null object.");
       }
-      if (!(url instanceof URL)) {
-        if (url.port != null && url.port !== "" && isValidPort(url.port) === false) {
+      if (!(url2 instanceof URL)) {
+        if (url2.port != null && url2.port !== "" && isValidPort(url2.port) === false) {
           throw new InvalidArgumentError("Invalid URL: port must be a valid integer or a string representation of an integer.");
         }
-        if (url.path != null && typeof url.path !== "string") {
+        if (url2.path != null && typeof url2.path !== "string") {
           throw new InvalidArgumentError("Invalid URL path: the path must be a string or null/undefined.");
         }
-        if (url.pathname != null && typeof url.pathname !== "string") {
+        if (url2.pathname != null && typeof url2.pathname !== "string") {
           throw new InvalidArgumentError("Invalid URL pathname: the pathname must be a string or null/undefined.");
         }
-        if (url.hostname != null && typeof url.hostname !== "string") {
+        if (url2.hostname != null && typeof url2.hostname !== "string") {
           throw new InvalidArgumentError("Invalid URL hostname: the hostname must be a string or null/undefined.");
         }
-        if (url.origin != null && typeof url.origin !== "string") {
+        if (url2.origin != null && typeof url2.origin !== "string") {
           throw new InvalidArgumentError("Invalid URL origin: the origin must be a string or null/undefined.");
         }
-        if (!isHttpOrHttpsPrefixed(url.origin || url.protocol)) {
+        if (!isHttpOrHttpsPrefixed(url2.origin || url2.protocol)) {
           throw new InvalidArgumentError("Invalid URL protocol: the URL must start with `http:` or `https:`.");
         }
-        const port = url.port != null ? url.port : url.protocol === "https:" ? 443 : 80;
-        let origin = url.origin != null ? url.origin : `${url.protocol || ""}//${url.hostname || ""}:${port}`;
-        let path = url.path != null ? url.path : `${url.pathname || ""}${url.search || ""}`;
+        const port = url2.port != null ? url2.port : url2.protocol === "https:" ? 443 : 80;
+        let origin = url2.origin != null ? url2.origin : `${url2.protocol || ""}//${url2.hostname || ""}:${port}`;
+        let path = url2.path != null ? url2.path : `${url2.pathname || ""}${url2.search || ""}`;
         if (origin[origin.length - 1] === "/") {
           origin = origin.slice(0, origin.length - 1);
         }
@@ -5123,17 +5123,17 @@ var require_util = __commonJS({
         }
         return new URL(`${origin}${path}`);
       }
-      if (!isHttpOrHttpsPrefixed(url.origin || url.protocol)) {
+      if (!isHttpOrHttpsPrefixed(url2.origin || url2.protocol)) {
         throw new InvalidArgumentError("Invalid URL protocol: the URL must start with `http:` or `https:`.");
       }
-      return url;
+      return url2;
     }
-    function parseOrigin(url) {
-      url = parseURL(url);
-      if (url.pathname !== "/" || url.search || url.hash) {
+    function parseOrigin(url2) {
+      url2 = parseURL(url2);
+      if (url2.pathname !== "/" || url2.search || url2.hash) {
         throw new InvalidArgumentError("invalid url");
       }
-      return url;
+      return url2;
     }
     function getHostname(host) {
       if (host[0] === "[") {
@@ -8046,12 +8046,12 @@ var require_data_url = __commonJS({
       }
       return { mimeType: mimeTypeRecord, body };
     }
-    function URLSerializer(url, excludeFragment = false) {
+    function URLSerializer(url2, excludeFragment = false) {
       if (!excludeFragment) {
-        return url.href;
+        return url2.href;
       }
-      const href = url.href;
-      const hashLength = url.hash.length;
+      const href = url2.href;
+      const hashLength = url2.hash.length;
       const serialized = hashLength === 0 ? href : href.substring(0, href.length - hashLength);
       if (!hashLength && href.endsWith("#")) {
         return serialized.slice(0, -1);
@@ -9018,9 +9018,9 @@ var require_util2 = __commonJS({
       }
       return location;
     }
-    function isValidEncodedURL(url) {
-      for (let i = 0; i < url.length; ++i) {
-        const code = url.charCodeAt(i);
+    function isValidEncodedURL(url2) {
+      for (let i = 0; i < url2.length; ++i) {
+        const code = url2.charCodeAt(i);
         if (code > 126 || // Non-US-ASCII + DEL
         code < 32) {
           return false;
@@ -9035,8 +9035,8 @@ var require_util2 = __commonJS({
       return request.urlList[request.urlList.length - 1];
     }
     function requestBadPort(request) {
-      const url = requestCurrentURL(request);
-      if (urlIsHttpHttpsScheme(url) && badPortsSet.has(url.port)) {
+      const url2 = requestCurrentURL(request);
+      if (urlIsHttpHttpsScheme(url2) && badPortsSet.has(url2.port)) {
         return "blocked";
       }
       return "allowed";
@@ -9237,20 +9237,20 @@ var require_util2 = __commonJS({
         }
       }
     }
-    function stripURLForReferrer(url, originOnly = false) {
-      assert(webidl.is.URL(url));
-      url = new URL(url);
-      if (urlIsLocal(url)) {
+    function stripURLForReferrer(url2, originOnly = false) {
+      assert(webidl.is.URL(url2));
+      url2 = new URL(url2);
+      if (urlIsLocal(url2)) {
         return "no-referrer";
       }
-      url.username = "";
-      url.password = "";
-      url.hash = "";
+      url2.username = "";
+      url2.password = "";
+      url2.hash = "";
       if (originOnly === true) {
-        url.pathname = "";
-        url.search = "";
+        url2.pathname = "";
+        url2.search = "";
       }
-      return url;
+      return url2;
     }
     var isPotentialleTrustworthyIPv4 = RegExp.prototype.test.bind(/^127\.(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d|\d)\.){2}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]\d|\d)$/);
     var isPotentiallyTrustworthyIPv6 = RegExp.prototype.test.bind(/^(?:(?:0{1,4}:){7}|(?:0{1,4}:){1,6}:|::)0{0,3}1$/);
@@ -9285,16 +9285,16 @@ var require_util2 = __commonJS({
       }
       return false;
     }
-    function isURLPotentiallyTrustworthy(url) {
-      if (!webidl.is.URL(url)) {
+    function isURLPotentiallyTrustworthy(url2) {
+      if (!webidl.is.URL(url2)) {
         return false;
       }
-      if (url.href === "about:blank" || url.href === "about:srcdoc") {
+      if (url2.href === "about:blank" || url2.href === "about:srcdoc") {
         return true;
       }
-      if (url.protocol === "data:") return true;
-      if (url.protocol === "blob:") return true;
-      return isOriginPotentiallyTrustworthy(url.origin);
+      if (url2.protocol === "data:") return true;
+      if (url2.protocol === "blob:") return true;
+      return isOriginPotentiallyTrustworthy(url2.origin);
     }
     function tryUpgradeRequestToAPotentiallyTrustworthyURL(request) {
     }
@@ -9484,17 +9484,17 @@ var require_util2 = __commonJS({
         failureSteps(e);
       }
     }
-    function urlIsLocal(url) {
-      assert("protocol" in url);
-      const protocol = url.protocol;
+    function urlIsLocal(url2) {
+      assert("protocol" in url2);
+      const protocol = url2.protocol;
       return protocol === "about:" || protocol === "blob:" || protocol === "data:";
     }
-    function urlHasHttpsScheme(url) {
-      return typeof url === "string" && url[5] === ":" && url[0] === "h" && url[1] === "t" && url[2] === "t" && url[3] === "p" && url[4] === "s" || url.protocol === "https:";
+    function urlHasHttpsScheme(url2) {
+      return typeof url2 === "string" && url2[5] === ":" && url2[0] === "h" && url2[1] === "t" && url2[2] === "t" && url2[3] === "p" && url2[4] === "s" || url2.protocol === "https:";
     }
-    function urlIsHttpHttpsScheme(url) {
-      assert("protocol" in url);
-      const protocol = url.protocol;
+    function urlIsHttpHttpsScheme(url2) {
+      assert("protocol" in url2);
+      const protocol = url2.protocol;
       return protocol === "http:" || protocol === "https:";
     }
     function simpleRangeHeaderValue(value, allowWhitespace) {
@@ -9678,8 +9678,8 @@ var require_util2 = __commonJS({
     function hasAuthenticationEntry(request) {
       return false;
     }
-    function includesCredentials(url) {
-      return !!(url.username || url.password);
+    function includesCredentials(url2) {
+      return !!(url2.username || url2.password);
     }
     function isTraversableNavigable(navigable) {
       return navigable != null && navigable !== "client" && navigable !== "no-traversable";
@@ -12617,7 +12617,7 @@ var require_client = __commonJS({
        * @param {string|URL} url
        * @param {import('../../types/client.js').Client.Options} options
        */
-      constructor(url, {
+      constructor(url2, {
         maxHeaderSize,
         headersTimeout,
         socketTimeout,
@@ -12746,7 +12746,7 @@ var require_client = __commonJS({
             ...allowH2 != null ? { allowH2 } : null
           }, callback);
         }
-        this[kUrl] = util.parseOrigin(url);
+        this[kUrl] = util.parseOrigin(url2);
         this[kConnector] = connect2;
         this[kPipelining] = pipelining != null ? pipelining : 1;
         this[kMaxHeadersSize] = maxHeaderSize;
@@ -14342,21 +14342,21 @@ var require_socks5_proxy_agent = __commonJS({
         if (!proxyUrl) {
           throw new InvalidArgumentError("Proxy URL is mandatory");
         }
-        const url = typeof proxyUrl === "string" ? new URL2(proxyUrl) : proxyUrl;
-        if (url.protocol !== "socks5:" && url.protocol !== "socks:") {
+        const url2 = typeof proxyUrl === "string" ? new URL2(proxyUrl) : proxyUrl;
+        if (url2.protocol !== "socks5:" && url2.protocol !== "socks:") {
           throw new InvalidArgumentError("Proxy URL must use socks5:// or socks:// protocol");
         }
-        this[kProxyUrl] = url;
+        this[kProxyUrl] = url2;
         this[kProxyHeaders] = options.headers || {};
         this[kProxyProtocol] = options.proxyTls ? "https:" : "http:";
         this[kRequestTls] = options.requestTls;
         this[kProxyAuth] = {
-          username: options.username || (url.username ? decodeURIComponent(url.username) : null),
-          password: options.password || (url.password ? decodeURIComponent(url.password) : null)
+          username: options.username || (url2.username ? decodeURIComponent(url2.username) : null),
+          password: options.password || (url2.password ? decodeURIComponent(url2.password) : null)
         };
         this[kConnector] = options.connect || buildConnector({
           ...options.proxyTls,
-          servername: options.proxyTls?.servername || url.hostname
+          servername: options.proxyTls?.servername || url2.hostname
         });
         this[kPools] = /* @__PURE__ */ new Map();
       }
@@ -14445,13 +14445,13 @@ var require_socks5_proxy_agent = __commonJS({
               connections: opts.connections,
               connect: async (connectOpts, callback) => {
                 try {
-                  const url = new URL2(origin);
-                  const targetHost = url.hostname;
-                  const targetPort = parseInt(url.port) || (url.protocol === "https:" ? 443 : 80);
+                  const url2 = new URL2(origin);
+                  const targetHost = url2.hostname;
+                  const targetPort = parseInt(url2.port) || (url2.protocol === "https:" ? 443 : 80);
                   debug("establishing SOCKS5 connection to", targetHost, targetPort);
                   const socket = await this.createSocks5Connection(targetHost, targetPort);
                   let finalSocket = socket;
-                  if (url.protocol === "https:") {
+                  if (url2.protocol === "https:") {
                     if (!tls) {
                       tls = __require("node:tls");
                     }
@@ -14600,8 +14600,8 @@ var require_proxy_agent = __commonJS({
         }
         const { proxyTunnel = true } = opts;
         super();
-        const url = this.#getUrl(opts);
-        const { href, origin, port, protocol, username, password, hostname: proxyHostname } = url;
+        const url2 = this.#getUrl(opts);
+        const { href, origin, port, protocol, username, password, hostname: proxyHostname } = url2;
         this[kProxy] = { uri: href, protocol };
         this[kRequestTls] = opts.requestTls;
         this[kProxyTls] = opts.proxyTls;
@@ -14644,7 +14644,7 @@ var require_proxy_agent = __commonJS({
         if (protocol === "socks5:" || protocol === "socks:") {
           this[kClient] = null;
         } else {
-          this[kClient] = clientFactory(url, { connect });
+          this[kClient] = clientFactory(url2, { connect });
         }
         this[kAgent] = new Agent({
           ...opts,
@@ -14803,8 +14803,8 @@ var require_env_http_proxy_agent = __commonJS({
         this.#parseNoProxy();
       }
       [kDispatch](opts, handler) {
-        const url = new URL(opts.origin);
-        const agent = this.#getProxyAgentForUrl(url);
+        const url2 = new URL(opts.origin);
+        const agent = this.#getProxyAgentForUrl(url2);
         return agent.dispatch(opts, handler);
       }
       [kClose]() {
@@ -14821,8 +14821,8 @@ var require_env_http_proxy_agent = __commonJS({
           !this[kHttpsProxyAgent][kDestroyed] && this[kHttpsProxyAgent].destroy(err)
         ]);
       }
-      #getProxyAgentForUrl(url) {
-        let { protocol, host: hostname, port } = url;
+      #getProxyAgentForUrl(url2) {
+        let { protocol, host: hostname, port } = url2;
         hostname = hostname.replace(/:\d*$/, "").toLowerCase();
         port = Number.parseInt(port, 10) || DEFAULT_PORTS[protocol] || 0;
         if (!this.#shouldProxy(hostname, port)) {
@@ -16875,10 +16875,10 @@ var require_mock_utils = __commonJS({
       };
     }
     function checkNetConnect(netConnect, origin) {
-      const url = new URL(origin);
+      const url2 = new URL(origin);
       if (netConnect === true) {
         return true;
-      } else if (Array.isArray(netConnect) && netConnect.some((matcher) => matchValue(matcher, url.host))) {
+      } else if (Array.isArray(netConnect) && netConnect.some((matcher) => matchValue(matcher, url2.host))) {
         return true;
       }
       return false;
@@ -17199,12 +17199,12 @@ var require_mock_call_history = __commonJS({
     }
     function computeUrlWithMaybeSearchParameters(requestInit) {
       try {
-        const url = new URL(requestInit.path, requestInit.origin);
-        if (url.search.length !== 0) {
-          return url;
+        const url2 = new URL(requestInit.path, requestInit.origin);
+        if (url2.search.length !== 0) {
+          return url2;
         }
-        url.search = new URLSearchParams(requestInit.query).toString();
-        return url;
+        url2.search = new URLSearchParams(requestInit.query).toString();
+        return url2;
       } catch (error) {
         throw new InvalidArgumentError("An error occurred when computing MockCallHistoryLog.url", { cause: error });
       }
@@ -17214,15 +17214,15 @@ var require_mock_call_history = __commonJS({
         this.body = requestInit.body;
         this.headers = requestInit.headers;
         this.method = requestInit.method;
-        const url = computeUrlWithMaybeSearchParameters(requestInit);
-        this.fullUrl = url.toString();
-        this.origin = url.origin;
-        this.path = url.pathname;
-        this.searchParams = Object.fromEntries(url.searchParams);
-        this.protocol = url.protocol;
-        this.host = url.host;
-        this.port = url.port;
-        this.hash = url.hash;
+        const url2 = computeUrlWithMaybeSearchParameters(requestInit);
+        this.fullUrl = url2.toString();
+        this.origin = url2.origin;
+        this.path = url2.pathname;
+        this.searchParams = Object.fromEntries(url2.searchParams);
+        this.protocol = url2.protocol;
+        this.host = url2.host;
+        this.port = url2.port;
+        this.hash = url2.hash;
       }
       toMap() {
         return /* @__PURE__ */ new Map(
@@ -17661,18 +17661,18 @@ var require_snapshot_utils = __commonJS({
       if (excludePatterns.length === 0) {
         return () => false;
       }
-      return function isUrlExcluded(url) {
+      return function isUrlExcluded(url2) {
         let urlLowerCased;
         for (const pattern of excludePatterns) {
           if (typeof pattern === "string") {
             if (!urlLowerCased) {
-              urlLowerCased = url.toLowerCase();
+              urlLowerCased = url2.toLowerCase();
             }
             if (urlLowerCased.includes(pattern.toLowerCase())) {
               return true;
             }
           } else if (pattern instanceof RegExp) {
-            if (pattern.test(url)) {
+            if (pattern.test(url2)) {
               return true;
             }
           }
@@ -17734,14 +17734,14 @@ var require_snapshot_recorder = __commonJS({
     var { InvalidArgumentError, UndiciError } = require_errors();
     var { hashId, isUrlExcludedFactory, normalizeHeaders, createHeaderFilters } = require_snapshot_utils();
     function formatRequestKey(opts, headerFilters, matchOptions = {}) {
-      const url = new URL(opts.path, opts.origin);
+      const url2 = new URL(opts.path, opts.origin);
       const normalized = opts._normalizedHeaders || normalizeHeaders(opts.headers);
       if (!opts._normalizedHeaders) {
         opts._normalizedHeaders = normalized;
       }
       return {
         method: opts.method || "GET",
-        url: matchOptions.matchQuery !== false ? url.toString() : `${url.origin}${url.pathname}`,
+        url: matchOptions.matchQuery !== false ? url2.toString() : `${url2.origin}${url2.pathname}`,
         headers: filterHeadersForMatching(normalized, headerFilters, matchOptions),
         body: matchOptions.matchBody !== false && opts.body ? String(opts.body) : ""
       };
@@ -17890,8 +17890,8 @@ var require_snapshot_recorder = __commonJS({
        * @returns {boolean} - True if URL is excluded
        */
       isUrlExcluded(requestOpts) {
-        const url = new URL(requestOpts.path, requestOpts.origin).toString();
-        return this.#isUrlExcluded(url);
+        const url2 = new URL(requestOpts.path, requestOpts.origin).toString();
+        return this.#isUrlExcluded(url2);
       }
       /**
        * Finds a matching snapshot for the given request
@@ -18306,12 +18306,12 @@ var require_snapshot_agent = __commonJS({
       #setupMockInterceptors() {
         for (const snapshot of this[kSnapshotRecorder].getSnapshots()) {
           const { request, responses, response } = snapshot;
-          const url = new URL(request.url);
-          const mockPool = this.get(url.origin);
+          const url2 = new URL(request.url);
+          const mockPool = this.get(url2.origin);
           const responseData = responses ? responses[0] : response;
           if (!responseData) continue;
           mockPool.intercept({
-            path: url.pathname + url.search,
+            path: url2.pathname + url2.search,
             method: request.method,
             headers: request.headers,
             body: request.body
@@ -19154,17 +19154,17 @@ var require_dns = __commonJS({
         const timestamp = Date.now();
         const records = { records: { 4: null, 6: null } };
         let minTTL = this.#maxTTL;
-        for (const record of addresses) {
-          record.timestamp = timestamp;
-          if (typeof record.ttl === "number") {
-            record.ttl = Math.min(record.ttl, this.#maxTTL);
-            minTTL = Math.min(minTTL, record.ttl);
+        for (const record2 of addresses) {
+          record2.timestamp = timestamp;
+          if (typeof record2.ttl === "number") {
+            record2.ttl = Math.min(record2.ttl, this.#maxTTL);
+            minTTL = Math.min(minTTL, record2.ttl);
           } else {
-            record.ttl = this.#maxTTL;
+            record2.ttl = this.#maxTTL;
           }
-          const familyRecords = records.records[record.family] ?? { ips: [] };
-          familyRecords.ips.push(record);
-          records.records[record.family] = familyRecords;
+          const familyRecords = records.records[record2.family] ?? { ips: [] };
+          familyRecords.ips.push(record2);
+          records.records[record2.family] = familyRecords;
         }
         this.storage.set(origin.hostname, records, { ttl: minTTL });
       }
@@ -22371,7 +22371,7 @@ var require_sqlite_cache_store = __commonJS({
        */
       set(key, value) {
         assertCacheKey(key);
-        const url = this.#makeValueUrl(key);
+        const url2 = this.#makeValueUrl(key);
         const body = Array.isArray(value.body) ? Buffer.concat(value.body) : value.body;
         const size = body?.byteLength;
         if (size && size > this.#maxEntrySize) {
@@ -22393,7 +22393,7 @@ var require_sqlite_cache_store = __commonJS({
           );
         } else {
           this.#insertValueQuery.run(
-            url,
+            url2,
             key.method,
             body,
             value.deleteAt,
@@ -22485,9 +22485,9 @@ var require_sqlite_cache_store = __commonJS({
        * @returns {SqliteStoreValue | undefined}
        */
       #findValue(key, canBeExpired = false) {
-        const url = this.#makeValueUrl(key);
+        const url2 = this.#makeValueUrl(key);
         const { headers, method } = key;
-        const values = this.#getValuesQuery.all(url, method);
+        const values = this.#getValuesQuery.all(url2, method);
         if (values.length === 0) {
           return void 0;
         }
@@ -23047,15 +23047,15 @@ var require_response = __commonJS({
         return responseObject;
       }
       // Creates a redirect Response that redirects to url with status status.
-      static redirect(url, status = 302) {
+      static redirect(url2, status = 302) {
         webidl.argumentLengthCheck(arguments, 1, "Response.redirect");
-        url = webidl.converters.USVString(url);
+        url2 = webidl.converters.USVString(url2);
         status = webidl.converters["unsigned short"](status);
         let parsedURL;
         try {
-          parsedURL = new URL(url, relevantRealm.settingsObject.baseUrl);
+          parsedURL = new URL(url2, relevantRealm.settingsObject.baseUrl);
         } catch (err) {
-          throw new TypeError(`Failed to parse URL from ${url}`, { cause: err });
+          throw new TypeError(`Failed to parse URL from ${url2}`, { cause: err });
         }
         if (!redirectStatusSet.has(status)) {
           throw new RangeError(`Invalid status code ${status}`);
@@ -23096,11 +23096,11 @@ var require_response = __commonJS({
       get url() {
         webidl.brandCheck(this, _Response);
         const urlList = this.#state.urlList;
-        const url = urlList[urlList.length - 1] ?? null;
-        if (url === null) {
+        const url2 = urlList[urlList.length - 1] ?? null;
+        if (url2 === null) {
           return "";
         }
-        return URLSerializer(url, true);
+        return URLSerializer(url2, true);
       }
       // Returns whether response was obtained through a redirect.
       get redirected() {
@@ -25268,14 +25268,14 @@ var require_fetch = __commonJS({
       }
       return response;
       function dispatch({ body }) {
-        const url = requestCurrentURL(request);
+        const url2 = requestCurrentURL(request);
         const agent = fetchParams.controller.dispatcher;
-        const path = url.pathname + url.search;
-        const hasTrailingQuestionMark = url.search.length === 0 && url.href[url.href.length - url.hash.length - 1] === "?";
+        const path = url2.pathname + url2.search;
+        const hasTrailingQuestionMark = url2.search.length === 0 && url2.href[url2.href.length - url2.hash.length - 1] === "?";
         return new Promise((resolve, reject) => agent.dispatch(
           {
             path: hasTrailingQuestionMark ? `${path}?` : path,
-            origin: url.origin,
+            origin: url2.origin,
             method: request.method,
             body: agent.isMockActive ? request.body && (request.body.source || request.body.stream) : body,
             headers: request.headersList.entries,
@@ -27072,10 +27072,10 @@ var require_util5 = __commonJS({
       const num = Number.parseInt(value, 10);
       return num >= 8 && num <= 15;
     }
-    function getURLRecord(url, baseURL) {
+    function getURLRecord(url2, baseURL) {
       let urlRecord;
       try {
-        urlRecord = new URL(url, baseURL);
+        urlRecord = new URL(url2, baseURL);
       } catch (e) {
         throw new DOMException(e, "SyntaxError");
       }
@@ -27260,9 +27260,9 @@ var require_connection = __commonJS({
     var { runtimeFeatures } = require_runtime_features();
     var crypto = runtimeFeatures.has("crypto") ? __require("node:crypto") : null;
     var warningEmitted = false;
-    function establishWebSocketConnection(url, protocols, client, handler, options) {
-      const requestURL = url;
-      requestURL.protocol = url.protocol === "ws:" ? "http:" : "https:";
+    function establishWebSocketConnection(url2, protocols, client, handler, options) {
+      const requestURL = url2;
+      requestURL.protocol = url2.protocol === "ws:" ? "http:" : "https:";
       const request = makeRequest({
         urlList: [requestURL],
         client,
@@ -28026,16 +28026,16 @@ var require_websocket = __commonJS({
        * @param {string} url
        * @param {string|string[]} protocols
        */
-      constructor(url, protocols = []) {
+      constructor(url2, protocols = []) {
         super();
         webidl.util.markAsUncloneable(this);
         const prefix = "WebSocket constructor";
         webidl.argumentLengthCheck(arguments, 1, prefix);
         const options = webidl.converters["DOMString or sequence<DOMString> or WebSocketInit"](protocols, prefix, "options");
-        url = webidl.converters.USVString(url);
+        url2 = webidl.converters.USVString(url2);
         protocols = options.protocols;
         const baseURL = environmentSettingsObject.settingsObject.baseUrl;
-        const urlRecord = getURLRecord(url, baseURL);
+        const urlRecord = getURLRecord(url2, baseURL);
         if (typeof protocols === "string") {
           protocols = [protocols];
         }
@@ -28567,7 +28567,7 @@ var require_websocketstream = __commonJS({
       };
       /** @type {import('../receiver').ByteParser} */
       #parser;
-      constructor(url, options = void 0) {
+      constructor(url2, options = void 0) {
         if (!emittedExperimentalWarning) {
           process.emitWarning("WebSocketStream is experimental! Expect it to change at any time.", {
             code: "UNDICI-WSS"
@@ -28575,12 +28575,12 @@ var require_websocketstream = __commonJS({
           emittedExperimentalWarning = true;
         }
         webidl.argumentLengthCheck(arguments, 1, "WebSocket");
-        url = webidl.converters.USVString(url);
+        url2 = webidl.converters.USVString(url2);
         if (options !== null) {
           options = webidl.converters.WebSocketStreamOptions(options);
         }
         const baseURL = environmentSettingsObject.settingsObject.baseUrl;
-        const urlRecord = getURLRecord(url, baseURL);
+        const urlRecord = getURLRecord(url2, baseURL);
         const protocols = options.protocols;
         if (protocols.length !== new Set(protocols.map((p) => p.toLowerCase())).size) {
           throw new DOMException("Invalid Sec-WebSocket-Protocol value", "SyntaxError");
@@ -29107,7 +29107,7 @@ var require_eventsource = __commonJS({
        * @param {EventSourceInit} [eventSourceInitDict={}]
        * @see https://html.spec.whatwg.org/multipage/server-sent-events.html#the-eventsource-interface
        */
-      constructor(url, eventSourceInitDict = {}) {
+      constructor(url2, eventSourceInitDict = {}) {
         super();
         webidl.util.markAsUncloneable(this);
         const prefix = "EventSource constructor";
@@ -29118,7 +29118,7 @@ var require_eventsource = __commonJS({
             code: "UNDICI-ES"
           });
         }
-        url = webidl.converters.USVString(url);
+        url2 = webidl.converters.USVString(url2);
         eventSourceInitDict = webidl.converters.EventSourceInitDict(eventSourceInitDict, prefix, "eventSourceInitDict");
         this.#dispatcher = eventSourceInitDict.node.dispatcher || eventSourceInitDict.dispatcher;
         this.#state = {
@@ -29128,7 +29128,7 @@ var require_eventsource = __commonJS({
         const settings = environmentSettingsObject;
         let urlRecord;
         try {
-          urlRecord = new URL(url, settings.settingsObject.baseUrl);
+          urlRecord = new URL(url2, settings.settingsObject.baseUrl);
           this.#state.origin = urlRecord.origin;
         } catch (e) {
           throw new DOMException(e, "SyntaxError");
@@ -29445,12 +29445,12 @@ var require_undici = __commonJS({
       headerNameToString: util.headerNameToString
     };
     function makeDispatcher(fn) {
-      return (url, opts, handler) => {
+      return (url2, opts, handler) => {
         if (typeof opts === "function") {
           handler = opts;
           opts = null;
         }
-        if (!url || typeof url !== "string" && typeof url !== "object" && !(url instanceof URL)) {
+        if (!url2 || typeof url2 !== "string" && typeof url2 !== "object" && !(url2 instanceof URL)) {
           throw new InvalidArgumentError("invalid url");
         }
         if (opts != null && typeof opts !== "object") {
@@ -29464,12 +29464,12 @@ var require_undici = __commonJS({
           if (!opts.path.startsWith("/")) {
             path = `/${path}`;
           }
-          url = new URL(util.parseOrigin(url).origin + path);
+          url2 = new URL(util.parseOrigin(url2).origin + path);
         } else {
           if (!opts) {
-            opts = typeof url === "object" ? url : {};
+            opts = typeof url2 === "object" ? url2 : {};
           }
-          url = util.parseURL(url);
+          url2 = util.parseURL(url2);
         }
         const { agent, dispatcher = getGlobalDispatcher() } = opts;
         if (agent) {
@@ -29477,8 +29477,8 @@ var require_undici = __commonJS({
         }
         return fn.call(dispatcher, {
           ...opts,
-          origin: url.origin,
-          path: url.search ? `${url.pathname}${url.search}` : url.pathname,
+          origin: url2.origin,
+          path: url2.search ? `${url2.pathname}${url2.search}` : url2.pathname,
           method: opts.method || (opts.body ? "PUT" : "GET")
         }, handler);
       };
@@ -29910,6 +29910,220 @@ var require_mime_type = __commonJS({
   }
 });
 
+// src/content-limits.ts
+var contentLimits = Object.freeze({
+  "inlineBytes": 10485760,
+  "novelBytes": 10485760,
+  "novelMetadataBytes": 1048576,
+  "rpcEnvelopeBytes": 65536,
+  "catalogItems": 1e5,
+  "mangaPages": 1e5,
+  "labelCharacters": 4096,
+  "metadataCharacters": 1048576,
+  "idCharacters": 65536,
+  "cursorCharacters": 65536,
+  "resourceTokenCharacters": 262144,
+  "upstreamUrlCharacters": 65536,
+  "urlCharacters": 266240,
+  "httpHeaderBytes": 294912,
+  "headerValueCharacters": 65536,
+  "imageBytes": 52428800,
+  "coverBytes": 52428800,
+  "hlsBytes": 10485760,
+  "sourceHtmlBytes": 67108864,
+  "cacheEntryBytes": 67108864,
+  "cacheTotalBytes": 1073741824,
+  "sourceDecodePixels": 1e8,
+  "novelAttemptSeconds": 90,
+  "contentTimeoutSeconds": 300,
+  "readerWaitSeconds": 330,
+  "localFileBytes": 2147483648,
+  "localExpandedBytes": 17179869184,
+  "localEntries": 2e5,
+  "epubContainerBytes": 67108864,
+  "epubXhtmlBytes": 134217728,
+  "epubMetadataBytes": 16777216,
+  "epubResourceBytes": 104857600,
+  "epubBlocks": 1e6,
+  "epubDepth": 512,
+  "epubNodes": 2e6,
+  "epubTableRows": 1e5,
+  "epubTableColumns": 1e4,
+  "shelfItems": 1e4,
+  "pluginArtifactBytes": 268435456,
+  "pluginBatchBytes": 2147483648,
+  "pluginArchiveBytes": 268435456,
+  "pluginArchiveEntryBytes": 268435456,
+  "pluginArchiveExpandedBytes": 536870912,
+  "pluginArchiveEntries": 1e5
+});
+
+// src/albums.mts
+var record = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+var text = (v) => typeof v === "string" ? v.trim() : "";
+function numberKey(v) {
+  const key = String(v);
+  return /^[1-9]\d*$/u.test(key) ? key : null;
+}
+function url(value) {
+  if (!text(value) || !URL.canParse(text(value))) return null;
+  const u = new URL(text(value));
+  return /^https?:$/u.test(u.protocol) && !u.username && !u.password ? u.href : null;
+}
+var base = "https://m.i275.com";
+var pageSize = 2e3;
+function albumApi(ctx) {
+  let home;
+  let last2;
+  async function request(path) {
+    const response = await ctx.http.fetch(base + path, { headers: { Accept: "application/json", Referer: base + "/" } });
+    if (!response.ok) throw Error("i275 HTTP " + response.status);
+    const body = await response.json();
+    if (!record(body) || body.code !== void 0 && Number(body.code) !== 200) throw Error("Invalid i275 response");
+    return body;
+  }
+  function card(row) {
+    const id = numberKey(row.album_id);
+    const title = text(row.title) || text(row.album_name);
+    if (!id || !title) throw Error("Invalid i275 album");
+    const cover = url(row.cover_url);
+    return {
+      id: "album:" + id,
+      title,
+      contentKind: "audio",
+      coverOrientation: "portrait",
+      author: text(row.teller) || text(row.author) || null,
+      url: base + "/book.html?id=" + id,
+      coverUrl: cover ? ctx.resource.proxy({ kind: "image", url: cover, headers: { Referer: base + "/" } }) : null,
+      description: text(row.description) || null,
+      language: "zh-CN",
+      status: "unknown",
+      access: "unknown",
+      wordCount: null,
+      chapterCount: Number(row.count) || null,
+      publishedAt: null,
+      updatedAt: null,
+      latestChapter: null,
+      categories: text(row.cat) ? [text(row.cat)] : [],
+      tags: [],
+      attributes: []
+    };
+  }
+  async function list(path) {
+    const { data: data2 } = await request(path);
+    if (!record(data2) || !Array.isArray(data2.items)) throw Error("Missing i275 listing");
+    const rows = /* @__PURE__ */ new Map();
+    for (const row of data2.items) {
+      if (!record(row)) continue;
+      const id = numberKey(row.album_id);
+      if (id && text(row.title) && !rows.has(id)) rows.set(id, row);
+    }
+    return { rows: [...rows.values()], more: data2.has_more === true };
+  }
+  async function tracks(id, page, size) {
+    const body = await request("/api/albums/" + id + "/tracks?user_id=-1&page=" + page + "&page_size=" + size);
+    if (!Array.isArray(body.data) || !body.data.every(record)) throw Error("Missing i275 tracks");
+    const rows = body.data;
+    const total = Number(body.total);
+    if (!Number.isSafeInteger(total) || total < 1 || total > contentLimits.catalogItems || !rows.length || rows.some((t) => numberKey(t.album_id) !== id)) throw Error("Invalid i275 catalog");
+    return { rows, total };
+  }
+  async function catalog(id) {
+    const { total, rows } = await tracks(id, 1, pageSize);
+    const size = rows.length;
+    for (let page = 2; rows.length < total; page++) {
+      const next2 = await tracks(id, page, pageSize);
+      if (next2.total !== total || next2.rows.length !== Math.min(size, total - rows.length)) throw Error("Incomplete i275 catalog");
+      rows.push(...next2.rows);
+    }
+    const seen = /* @__PURE__ */ new Set();
+    const items = rows.map((row, order) => {
+      const key = numberKey(row.id);
+      const title = text(row.title);
+      if (!key || !title || seen.has(key)) throw Error("Invalid i275 track");
+      seen.add(key);
+      return {
+        id: "album:" + id + ":" + key,
+        order,
+        title,
+        url: base + "/book.html?id=" + id + "&track=" + key,
+        volumeTitle: null,
+        wordCount: null,
+        updatedAt: null,
+        attributes: [],
+        isLocked: Number(row.price) > 0 || row.is_locked === true || row.is_paid === true || row.is_free === false
+      };
+    });
+    if (items.length !== total) throw Error("Incomplete i275 catalog");
+    return { items, rows };
+  }
+  function read(id, refresh = false) {
+    if (!refresh && last2?.id === id && last2.expires > Date.now()) return last2.value;
+    const value = catalog(id);
+    last2 = { id, value, expires: Date.now() + 6e4 };
+    value.catch(() => {
+      if (last2?.value === value) last2 = void 0;
+    });
+    return value;
+  }
+  return {
+    async ranking(offset, size) {
+      if (!home || !offset && home.expires <= Date.now()) {
+        const { rows } = await list("/tingyou-app/rank?type=extract&limit=50");
+        if (!rows.length) throw Error("Empty i275 ranking");
+        home = { rows, expires: Date.now() + 6e4 };
+      }
+      return { values: home.rows.slice(offset, offset + size).map(card), total: home.rows.length };
+    },
+    async search(query, cursor, limit) {
+      const match = /^search:([1-9]\d*):(\d+)$/u.exec(cursor ?? "search:1:0");
+      if (!match || !Number.isSafeInteger(Number(match[1])) || !Number.isSafeInteger(Number(match[2]))) throw Error("Invalid search cursor");
+      const page = Number(match[1]), offset = Number(match[2]);
+      const { rows, more } = await list("/tingyou-app/search?keyword=" + encodeURIComponent(query) + "&page=" + page + "&client=h5");
+      const items = rows.slice(offset, offset + limit).map(card);
+      const end2 = offset + items.length;
+      const nextCursor = end2 < rows.length ? "search:" + page + ":" + end2 : more ? "search:" + (page + 1) + ":0" : null;
+      return { items, nextCursor, totalCount: null };
+    },
+    async detail(id) {
+      const { rows, total } = await tracks(id, 1, 1);
+      const item = card({ ...rows[0], title: rows[0]?.album_name, count: total });
+      return { ...item, catalogUrl: item.url, aliases: [] };
+    },
+    async chapters(id, refresh) {
+      const { items } = await read(id, refresh);
+      return { items, groups: [{ id: "album:" + id, title: "专辑", order: 0, episodes: items }] };
+    },
+    async content(id, chapterId) {
+      if (!chapterId.startsWith("album:" + id + ":")) throw Error("Invalid i275 chapter ID");
+      const { items, rows } = await read(id);
+      const track = items.find((item) => item.id === chapterId);
+      if (!track) throw Error("Unknown i275 track");
+      if (track.isLocked) return ctx.errors.raise("interaction_required");
+      const row = rows[track.order];
+      const stream2 = url(row.audio_url) ?? url(row.audio_url2);
+      if (!stream2) return ctx.errors.raise("source_media_resolution_failed");
+      const headers = { Accept: "*/*" };
+      return {
+        chapterId,
+        contentKind: "audio",
+        title: track.title,
+        updatedAt: null,
+        text: null,
+        pages: [],
+        media: {
+          url: ctx.resource.proxy({ kind: "audio", url: stream2, headers }),
+          headers,
+          resourceType: "audio",
+          resourcePolicy: "sessionOnly",
+          expiresAt: null,
+          mimeType: null
+        }
+      };
+    }
+  };
+}
+
 // node_modules/cheerio/dist/esm/options.js
 var defaultOpts = {
   _useHtmlParser2: false
@@ -29944,7 +30158,7 @@ __export(static_exports, {
   merge: () => merge,
   parseHTML: () => parseHTML,
   root: () => root,
-  text: () => text,
+  text: () => text2,
   xml: () => xml
 });
 
@@ -30393,11 +30607,11 @@ var DomHandler = class {
     this.lastNode = null;
   }
   oncdatastart() {
-    const text3 = new Text2("");
-    const node = new CDATA2([text3]);
+    const text4 = new Text2("");
+    const node = new CDATA2([text4]);
     this.addNode(node);
-    text3.parent = node;
-    this.lastNode = text3;
+    text4.parent = node;
+    this.lastNode = text4;
   }
   oncdataend() {
     this.lastNode = null;
@@ -30625,10 +30839,10 @@ var EntityDecoder = class {
     this.state = EntityDecoderState.NumericDecimal;
     return this.stateNumericDecimal(str, offset);
   }
-  addToNumericResult(str, start, end2, base2) {
+  addToNumericResult(str, start, end2, base3) {
     if (start !== end2) {
       const digitCount = end2 - start;
-      this.result = this.result * Math.pow(base2, digitCount) + parseInt(str.substr(start, digitCount), base2);
+      this.result = this.result * Math.pow(base3, digitCount) + parseInt(str.substr(start, digitCount), base3);
       this.consumed += digitCount;
     }
   }
@@ -31732,7 +31946,7 @@ function xml(dom) {
   const options = { ...this._options, xmlMode: true };
   return render2(this, dom, options);
 }
-function text(elements) {
+function text2(elements) {
   const elems = elements !== null && elements !== void 0 ? elements : this ? this.root() : [];
   let ret = "";
   for (let i = 0; i < elems.length; i++) {
@@ -33491,7 +33705,7 @@ function getAttr(elem, name, xmlMode) {
     return !xmlMode && rboolean.test(name) ? name : elem.attribs[name];
   }
   if (elem.name === "option" && name === "value") {
-    return text(elem.children);
+    return text2(elem.children);
   }
   if (elem.name === "input" && (elem.attribs["type"] === "radio" || elem.attribs["type"] === "checkbox") && name === "value") {
     return "on";
@@ -33720,7 +33934,7 @@ function val(value) {
         }
         return this;
       }
-      return this.attr("multiple") ? option.toArray().map((el) => text(el.children)) : option.attr("value");
+      return this.attr("multiple") ? option.toArray().map((el) => text2(el.children)) : option.attr("value");
     }
     case "input":
     case "option": {
@@ -34602,13 +34816,13 @@ function getChildFunc(next2, adapter2) {
   };
 }
 var filters = {
-  contains(next2, text3, { adapter: adapter2 }) {
+  contains(next2, text4, { adapter: adapter2 }) {
     return function contains2(elem) {
-      return next2(elem) && adapter2.getText(elem).includes(text3);
+      return next2(elem) && adapter2.getText(elem).includes(text4);
     };
   },
-  icontains(next2, text3, { adapter: adapter2 }) {
-    const itext = text3.toLowerCase();
+  icontains(next2, text4, { adapter: adapter2 }) {
+    const itext = text4.toLowerCase();
     return function icontains(elem) {
       return next2(elem) && adapter2.getText(elem).toLowerCase().includes(itext);
     };
@@ -35709,7 +35923,7 @@ __export(manipulation_exports, {
   prependTo: () => prependTo,
   remove: () => remove,
   replaceWith: () => replaceWith,
-  text: () => text2,
+  text: () => text3,
   toString: () => toString,
   unwrap: () => unwrap,
   wrap: () => wrap,
@@ -36053,12 +36267,12 @@ function html2(str) {
 function toString() {
   return this._render(this);
 }
-function text2(str) {
+function text3(str) {
   if (str === void 0) {
-    return text(this);
+    return text2(this);
   }
   if (typeof str === "function") {
-    return domEach(this, (el, i) => this._make(el).text(str.call(el, i, text([el]))));
+    return domEach(this, (el, i) => this._make(el).text(str.call(el, i, text2([el]))));
   }
   return domEach(this, (el) => {
     if (!hasChildren(el))
@@ -36886,10 +37100,10 @@ var EntityDecoder3 = class {
     this.state = EntityDecoderState3.NumericDecimal;
     return this.stateNumericDecimal(input, offset);
   }
-  addToNumericResult(input, start, end2, base2) {
+  addToNumericResult(input, start, end2, base3) {
     if (start !== end2) {
       const digitCount = end2 - start;
-      this.result = this.result * Math.pow(base2, digitCount) + Number.parseInt(input.substr(start, digitCount), base2);
+      this.result = this.result * Math.pow(base3, digitCount) + Number.parseInt(input.substr(start, digitCount), base3);
       this.consumed += digitCount;
     }
   }
@@ -40745,22 +40959,22 @@ var defaultTreeAdapter = {
       node.parentNode = null;
     }
   },
-  insertText(parentNode, text3) {
+  insertText(parentNode, text4) {
     if (parentNode.childNodes.length > 0) {
       const prevNode = parentNode.childNodes[parentNode.childNodes.length - 1];
       if (defaultTreeAdapter.isTextNode(prevNode)) {
-        prevNode.value += text3;
+        prevNode.value += text4;
         return;
       }
     }
-    defaultTreeAdapter.appendChild(parentNode, defaultTreeAdapter.createTextNode(text3));
+    defaultTreeAdapter.appendChild(parentNode, defaultTreeAdapter.createTextNode(text4));
   },
-  insertTextBefore(parentNode, text3, referenceNode) {
+  insertTextBefore(parentNode, text4, referenceNode) {
     const prevNode = parentNode.childNodes[parentNode.childNodes.indexOf(referenceNode) - 1];
     if (prevNode && defaultTreeAdapter.isTextNode(prevNode)) {
-      prevNode.value += text3;
+      prevNode.value += text4;
     } else {
-      defaultTreeAdapter.insertBefore(parentNode, defaultTreeAdapter.createTextNode(text3), referenceNode);
+      defaultTreeAdapter.insertBefore(parentNode, defaultTreeAdapter.createTextNode(text4), referenceNode);
     }
   },
   adoptAttributes(recipient, attrs) {
@@ -44459,20 +44673,20 @@ var adapter = {
       node.parent = null;
     }
   },
-  insertText(parentNode, text3) {
+  insertText(parentNode, text4) {
     const lastChild = parentNode.children[parentNode.children.length - 1];
     if (lastChild && isText(lastChild)) {
-      lastChild.data += text3;
+      lastChild.data += text4;
     } else {
-      adapter.appendChild(parentNode, adapter.createTextNode(text3));
+      adapter.appendChild(parentNode, adapter.createTextNode(text4));
     }
   },
-  insertTextBefore(parentNode, text3, referenceNode) {
+  insertTextBefore(parentNode, text4, referenceNode) {
     const prevNode = parentNode.children[parentNode.children.indexOf(referenceNode) - 1];
     if (prevNode && isText(prevNode)) {
-      prevNode.data += text3;
+      prevNode.data += text4;
     } else {
-      adapter.insertBefore(parentNode, adapter.createTextNode(text3), referenceNode);
+      adapter.insertBefore(parentNode, adapter.createTextNode(text4), referenceNode);
     }
   },
   adoptAttributes(recipient, attrs) {
@@ -44707,21 +44921,23 @@ var import_whatwg_mimetype = __toESM(require_mime_type(), 1);
 import { Writable as Writable2, finished } from "node:stream";
 
 // src/index.mts
-var base = "https://m.i275.com";
+var base2 = "https://m.i275.com";
 var ua = "Mozilla/5.0 (Linux; Android 11; Pixel 5) AppleWebKit/537.36 Chrome/90.0.4430.91 Mobile Safari/537.36";
 var sessionKey = "i275-public";
 var context;
+var albums;
+function albumId(id) {
+  return /^album:([1-9]\d*)$/u.exec(id)?.[1];
+}
 async function activate(next2) {
   context = next2;
+  albums = albumApi(next2);
   next2.log.info("source_activated");
 }
 async function search(request) {
   const query = request.query.trim();
   if (query === "") return frozen({ items: [], nextCursor: null, totalCount: 0 });
-  const page = cursorPage(request.cursor, "search");
-  const limit = clamp(request.pageSize);
-  const values = parseBooks(await fetchText(`${base}/search.php?q=${encodeURIComponent(query)}&page=${page}`)).slice(0, limit);
-  return frozen({ items: values, nextCursor: values.length >= limit ? `search:${page + 1}` : null, totalCount: null });
+  return albums.search(query, request.cursor, clamp(request.pageSize));
 }
 async function searchSuggestions(_request) {
   return frozen({ items: [], nextCursor: null });
@@ -44731,31 +44947,28 @@ async function discover(request) {
   if (request.target !== null && request.target !== "home") throw new Error("Discovery target is invalid.");
   if (request.collectionId !== null && request.collectionId !== "audio-home-list") throw new Error("Discovery collection is invalid.");
   const offset = request.cursor === null ? 0 : Number(/^home:(\d+)$/u.exec(request.cursor)?.[1]);
-  if (!Number.isSafeInteger(offset) || offset < 0 || offset > 1e4) throw new Error("Discovery cursor is invalid.");
-  const all = parseBooks(await fetchText(`${base}/`));
+  if (!Number.isSafeInteger(offset) || offset < 0) throw new Error("Discovery cursor is invalid.");
   const size = request.target === null ? Math.min(10, clamp(request.pageSize)) : clamp(request.pageSize);
-  const values = all.slice(offset, offset + size);
-  const items = values.map((content) => frozen({ content, rank: null, metric: null, recommendation: null }));
-  const continuation = offset + values.length < all.length ? { target: "home", cursor: `home:${offset + values.length}` } : null;
-  if (request.collectionId !== null) return frozen({ kind: "append", collectionId: request.collectionId, items, continuation });
-  return frozen({
-    kind: "document",
-    document: {
-      components: [{
-        type: "section",
-        id: "audio-home",
-        title: "有声小说",
-        subtitle: null,
-        icon: "audio",
-        children: [{ type: "contentCollection", id: "audio-home-list", layout: "coverGrid", items, continuation }]
-      }]
-    }
-  });
+  const { values, total } = await albums.ranking(offset, size);
+  const items = values.map((content) => ({ content, rank: null, metric: null, recommendation: null }));
+  const end2 = offset + items.length;
+  const continuation = end2 < total ? { target: "home", cursor: "home:" + end2 } : null;
+  if (request.collectionId !== null) return { kind: "append", collectionId: request.collectionId, items, continuation };
+  return { kind: "document", document: { components: [{
+    type: "section",
+    id: "audio-home",
+    title: "热门提取",
+    subtitle: null,
+    icon: "audio",
+    children: [{ type: "contentCollection", id: "audio-home-list", layout: "coverGrid", items, continuation }]
+  }] } };
 }
 async function getDetail(request) {
+  const key = albumId(request.id);
+  if (key) return albums.detail(key);
   const id = contentId(request.id);
-  const url = bookUrl(id);
-  const $2 = load(await fetchText(url));
+  const url2 = bookUrl(id);
+  const $2 = load(await fetchText(url2));
   const title = clean($2("h1.text-2xl").first().text()) || clean($2("title").first().text()).replace(/\s*-\s*.*$/u, "");
   const cover = $2(".bg-white .w-32 img,.bg-white .w-48 img,img[alt]").first().attr("src") ?? "";
   const description = clean($2(".line-clamp-3").first().text());
@@ -44774,10 +44987,12 @@ async function getDetail(request) {
       updatedAt: null
     },
     aliases: [],
-    catalogUrl: url
+    catalogUrl: url2
   });
 }
 async function getChapters(request) {
+  const key = albumId(request.id);
+  if (key) return albums.chapters(key, request.refresh === true);
   const id = contentId(request.id);
   const $2 = load(await fetchText(bookUrl(id)));
   const items = parseChapters($2, id);
@@ -44785,6 +45000,8 @@ async function getChapters(request) {
   return frozen({ items, groups: [frozen({ id: `group:${id}:default`, title: "默认线路", order: 0, episodes: items })] });
 }
 async function getContent(request) {
+  const key = albumId(request.id);
+  if (key) return albums.content(key, request.chapterId);
   const id = contentId(request.id);
   const chapter = parseChapterId(request.chapterId, id);
   const page = chapterUrl(id, chapter);
@@ -44797,7 +45014,7 @@ async function getContent(request) {
     throw new Error("Audio address is unavailable.");
   }
   const mediaHeaders = {
-    Origin: base,
+    Origin: base2,
     Referer: page,
     "User-Agent": pageResponse.sessionUserAgent ?? ua
   };
@@ -44818,10 +45035,10 @@ async function getContent(request) {
     }
   });
 }
-async function fetchText(url, referer = `${base}/`) {
-  return (await fetchPage(url, referer)).body;
+async function fetchText(url2, referer = `${base2}/`) {
+  return (await fetchPage(url2, referer)).body;
 }
-async function fetchPage(url, referer) {
+async function fetchPage(url2, referer) {
   const current = requireContext();
   const sessionRequest = current.browser?.sessionV1?.request;
   if (typeof sessionRequest === "function") {
@@ -44829,7 +45046,7 @@ async function fetchPage(url, referer) {
       const raw = await sessionRequest.call(current.browser.sessionV1, {
         version: 1,
         sessionKey,
-        url,
+        url: url2,
         method: "GET",
         headers: { Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", Referer: referer },
         body: null,
@@ -44848,30 +45065,16 @@ async function fetchPage(url, referer) {
       if (!isUnsupportedBrowserSession(error)) throw error;
     }
   }
-  const response = await current.http.fetch(url, {
+  const response = await current.http.fetch(url2, {
     headers: {
       Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-      Origin: base,
+      Origin: base2,
       Referer: referer,
       "User-Agent": ua
     }
   });
   if (!response.ok) throw new Error("Source request failed.");
   return { body: await response.text(), status: response.status, sessionUserAgent: ua };
-}
-function parseBooks(html3) {
-  const $2 = load(html3);
-  const values = /* @__PURE__ */ new Map();
-  $2('a[href^="/book/"]').each((_, node) => {
-    const href = $2(node).attr("href") ?? "";
-    const id = /\/book\/(\d+)\.html/u.exec(href)?.[1];
-    if (id === void 0 || values.has(id)) return;
-    const title = clean($2(node).find("h3,.font-medium.text-sm,.font-medium").first().text()) || clean($2(node).find("img").first().attr("alt") ?? "");
-    const cover = $2(node).find("img").first().attr("src") ?? "";
-    const description = clean($2(node).find(".line-clamp-2").first().text());
-    if (title !== "") values.set(id, summary(id, title, cover, description));
-  });
-  return [...values.values()];
 }
 function parseChapters($2, book) {
   const values = [];
@@ -44933,10 +45136,10 @@ function audioFromHtml(html3) {
   return "";
 }
 function bookUrl(id) {
-  return `${base}/book/${id}.html`;
+  return `${base2}/book/${id}.html`;
 }
 function chapterUrl(book, chapter) {
-  return `${base}/play/${book}/${chapter}.html`;
+  return `${base2}/play/${book}/${chapter}.html`;
 }
 function contentId(id) {
   const value = /^audio:(\d+)$/u.exec(id)?.[1];
@@ -44949,25 +45152,25 @@ function parseChapterId(id, book) {
   return value;
 }
 function proxyImage(value) {
-  const url = absolute(value);
-  return url === null ? null : requireContext().resource.proxy({ kind: "image", url, headers: { Referer: `${base}/` } });
+  const url2 = absolute(value);
+  return url2 === null ? null : requireContext().resource.proxy({ kind: "image", url: url2, headers: { Referer: `${base2}/` } });
 }
 function absolute(value) {
   const raw = value.trim();
   if (raw === "") return null;
   try {
-    return new URL(raw.replaceAll("\\/", "/"), base).toString();
+    return new URL(raw.replaceAll("\\/", "/"), base2).toString();
   } catch {
     return null;
   }
 }
-function isAudio(url) {
-  return /\.(?:mp3|m4a|aac|flac|wav|ogg|opus|ape|wma)(?:$|[?#])/iu.test(url);
+function isAudio(url2) {
+  return /\.(?:mp3|m4a|aac|flac|wav|ogg|opus|ape|wma)(?:$|[?#])/iu.test(url2);
 }
-function mime(url) {
-  if (/\.m4a(?:$|[?#])/iu.test(url)) return "audio/mp4";
-  if (/\.aac(?:$|[?#])/iu.test(url)) return "audio/aac";
-  if (/\.flac(?:$|[?#])/iu.test(url)) return "audio/flac";
+function mime(url2) {
+  if (/\.m4a(?:$|[?#])/iu.test(url2)) return "audio/mp4";
+  if (/\.aac(?:$|[?#])/iu.test(url2)) return "audio/aac";
+  if (/\.flac(?:$|[?#])/iu.test(url2)) return "audio/flac";
   return "audio/mpeg";
 }
 function isUnsupportedBrowserSession(error) {
@@ -44976,13 +45179,6 @@ function isUnsupportedBrowserSession(error) {
 }
 function clean(value) {
   return value.replace(/\s+/gu, " ").trim();
-}
-function cursorPage(cursor, target) {
-  if (cursor === null) return 1;
-  const raw = cursor.startsWith(`${target}:`) ? cursor.slice(target.length + 1) : "";
-  const page = Number(raw);
-  if (!Number.isSafeInteger(page) || page < 2 || page > 1e3) throw new Error("Cursor is invalid.");
-  return page;
 }
 function clamp(value) {
   return Math.max(1, Math.min(50, Math.floor(value)));

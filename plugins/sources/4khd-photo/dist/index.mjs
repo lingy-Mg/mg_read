@@ -32,12 +32,11 @@ async function search(request) {
   return frozen({ items: values, nextCursor: values.length >= size ? `search:${page + 1}` : null, totalCount: null });
 }
 function searchCandidates(query) {
-  const values = /* @__PURE__ */ new Set([query]);
   const unwrapped = query.replace(/^[《「『【](.*)[》」』】]$/u, "$1");
-  if (unwrapped !== query) values.add(unwrapped);
-  const prefix = query.split(/[：:（(]/u, 1)[0]?.trim();
-  if (prefix !== void 0 && prefix.length >= 2) values.add(prefix);
-  return [...values].filter((value) => value.length >= 2).slice(0, 3);
+  const prefix = unwrapped.split(/\s+[–—-]\s+|[：:（(]/u, 1)[0]?.trim();
+  const values = /* @__PURE__ */ new Set([query, unwrapped]);
+  if (prefix && prefix.length >= 2) values.add(prefix);
+  return [...values];
 }
 async function searchSuggestions(_request) {
   return frozen({ items: [], nextCursor: null });

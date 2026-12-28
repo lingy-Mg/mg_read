@@ -15,12 +15,34 @@ async function activate(next) {
   channelsPromise = void 0;
   next.log.info("source_activated");
 }
+var upstreamSize = 24;
+async function channelPage(id, page) {
+  const response = await getJson(`cloud/v2/theater/home_page?theater_class_id=${encodeURIComponent(id)}&class2_ids=0&type=1&page_num=${page}&page_size=${upstreamSize}`);
+  return records(object(response.data).list);
+}
 async function search(request) {
   const query = request.query.trim();
-  if (query === "") return frozen({ items: [], nextCursor: null, totalCount: 0 });
+  if (!query) return frozen({ items: [], nextCursor: null, totalCount: 0 });
   if (request.cursor !== null) throw new Error("Cursor is invalid.");
-  const response = await postJson("v3/search", { text: query }), data = object(response.data), theater = object(data.theater), values = records(theater.search_data), items = summaries(values).slice(0, clamp(request.pageSize));
+  const response = await postJson("v3/search", { text: query });
+  const theater = object(object(response.data).theater);
+  const results = summaries(records(theater.search_data));
+  if (!results.some((item) => item.title === query)) {
+    const matches = await featuredMatches(query).catch(() => []);
+    const ids = new Set(matches.map((item) => item.id));
+    results.splice(0, results.length, ...matches, ...results.filter((item) => !ids.has(item.id)));
+  }
+  const items = results.slice(0, clamp(request.pageSize));
   return frozen({ items, nextCursor: null, totalCount: items.length });
+}
+async function featuredMatches(query) {
+  const channel = (await loadChannels())[0];
+  if (!channel) return [];
+  const matches = (await channelPage(channel.id, 1)).filter((row) => {
+    const item = isObject(row.theater) ? row.theater : row;
+    return text(item.title) === query;
+  });
+  return summaries(matches);
 }
 async function searchSuggestions(_request) {
   return frozen({ items: [], nextCursor: null });
@@ -32,7 +54,19 @@ async function discover(request) {
   }
   const channels = await loadChannels(), channel = channels.find((value) => request.target === `channel:${value.id}`);
   if (!channel) throw new Error("Discovery target is invalid.");
-  const page = cursorPage(request.cursor, request.target), size = clamp(request.pageSize), response = await getJson(`cloud/v2/theater/home_page?theater_class_id=${encodeURIComponent(channel.id)}&class2_ids=0&type=1&page_num=${page}&page_size=24`), values = records(object(response.data).list), contents = summaries(values).slice(0, size), collectionId = `xingya:${channel.id}`, items = contents.map((content) => frozen({ content, rank: null, metric: null, recommendation: null })), continuation = values.length >= size ? frozen({ target: request.target, cursor: `channel:${channel.id}:${page + 1}` }) : null;
+  const match = request.cursor === null ? null : /^(.+):(\d+):(\d+)$/u.exec(request.cursor);
+  if (match && match[1] !== request.target) throw new Error("Cursor is invalid.");
+  const page = match ? Number(match[2]) : cursorPage(request.cursor, request.target);
+  const offset = match ? Number(match[3]) : 0;
+  if (!Number.isSafeInteger(page) || page < 1 || offset >= upstreamSize) throw new Error("Cursor is invalid.");
+  const values = await channelPage(channel.id, page);
+  const all = summaries(values);
+  const contents = all.slice(offset, offset + clamp(request.pageSize));
+  const end = offset + contents.length;
+  const collectionId = `xingya:${channel.id}`;
+  const items = contents.map((content) => frozen({ content, rank: null, metric: null, recommendation: null }));
+  const cursor = end < all.length ? `${request.target}:${page}:${end}` : values.length >= upstreamSize ? `${request.target}:${page + 1}:0` : null;
+  const continuation = cursor ? frozen({ target: request.target, cursor }) : null;
   if (request.collectionId !== null) {
     if (request.collectionId !== collectionId) throw new Error("Discovery collection is invalid.");
     return frozen({ kind: "append", collectionId, items, continuation });
