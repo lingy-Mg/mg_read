@@ -84,10 +84,13 @@ function failureAt(stage, error) {
 }
 async function accountFetch(ctx, url, init, c) {
   const host = new URL(url).origin;
-  if (c ? !["https://mobile.ximalaya.com", "https://mpaywsa.ximalaya.com"].includes(host) : host !== "https://passport.ximalaya.com") throw new Error("账号请求地址无效");
+  const rewards = /^https:\/\/m\.ximalaya\.com\/lite-earn\/ting\/welfare\/rewardDuration\/ts-\d+$/u.test(url) && init.method === "POST";
+  if (c ? !rewards && !["https://mobile.ximalaya.com", "https://mpaywsa.ximalaya.com"].includes(host) : host !== "https://passport.ximalaya.com") throw new Error("账号请求地址无效");
   const headers2 = new Headers(init.headers);
   if (c) headers2.set("Cookie", sessionHeader(c));
-  const response = await ctx.http.fetch(url, { ...init, sensitive: true, headers: headers2, redirect: "error", signal: AbortSignal.timeout(25e3) });
+  const limit = AbortSignal.timeout(25e3);
+  const signal = init.signal ? AbortSignal.any([limit, init.signal]) : limit;
+  const response = await ctx.http.fetch(url, { ...init, sensitive: true, headers: headers2, redirect: "error", signal });
   if (c && response.status === 401) throw new SessionExpired();
   return response;
 }
@@ -296,9 +299,9 @@ var Account = class {
     let newDevice = knownNewDevice;
     if (!seconds) {
       if (!r.data?.newDevice) throw new RequestFailure("响应缺少设备状态");
-      const flag = this.decodeQuota(r.data.newDevice);
-      if (!["true", "false"].includes(flag)) throw new RequestFailure("设备状态异常");
-      newDevice = flag === "true";
+      const flag2 = this.decodeQuota(r.data.newDevice);
+      if (!["true", "false"].includes(flag2)) throw new RequestFailure("设备状态异常");
+      newDevice = flag2 === "true";
     } else if (String(r.ret) !== "0") throw new RequestFailure("听时结算响应缺少结果码");
     if (!r.data?.availableListenDuration) {
       if (newDevice) return { newDevice: true, remaining: 0 };
@@ -505,6 +508,24 @@ var UsageLedger = class {
   balance(c) {
     return this.#account.quota(c);
   }
+  #file(c) {
+    const key = createHash2("sha256").update(uid(c)).digest("hex");
+    return join2(this.ctx.dataDir, "usage-" + key + ".json");
+  }
+  // A credit must never change the balance while a debit is awaiting reconciliation.
+  // Share the playback queue, including the window between the report and the journal write.
+  credit(c, change) {
+    const job = this.#queue.then(async () => {
+      if ((await restore(this.#file(c))).pending) throw new MeterError(uncertain);
+      const quota = await change();
+      if (quota && this.#active && uid(this.#active.credentials) === uid(c)) this.#active.quota = quota;
+      return quota;
+    });
+    this.#queue = job.then(() => {
+    }, () => {
+    });
+    return job;
+  }
   // Identity changes invalidate unopened offers. A confirmed session keeps
   // its original binding only until the player closes and settles it.
   discardOffer() {
@@ -531,8 +552,7 @@ var UsageLedger = class {
     let a = this.#active;
     if (e.action === "open") {
       if (a || e.playedMs !== 0 || !this.matches(binding.credentials)) return stopped(invalid);
-      const key = createHash2("sha256").update(uid(binding.credentials)).digest("hex");
-      const file = join2(this.ctx.dataDir, "usage-" + key + ".json");
+      const file = this.#file(binding.credentials);
       const journal = await restore(file);
       const quota = await this.balance(binding.credentials);
       if (journal.pending) {
@@ -591,6 +611,219 @@ var UsageLedger = class {
     const next = { debtMs: j.debtMs - seconds * 1e3, pending: 0, before: 0 };
     await atomicSave(a.file, next);
     a.journal = next;
+  }
+};
+
+// src/listening-rewards.mts
+import { createHash as createHash4, randomUUID as randomUUID5 } from "node:crypto";
+import { readFile as readFile3 } from "node:fs/promises";
+import { join as join4 } from "node:path";
+
+// src/audio-crypto.mts
+import { createHash as createHash3, createCipheriv, createDecipheriv as createDecipheriv2, randomUUID as randomUUID4 } from "node:crypto";
+var bytes = (value) => Buffer.from(value);
+var hexBytes = (value) => Buffer.from(value, "hex");
+var hash = (name, data) => createHash3(name).update(data).digest();
+var join3 = (parts) => Buffer.concat(parts);
+var AudioCrypto = class {
+  async cipher(data, encrypt, keyBytes) {
+    const key = keyBytes ?? hexBytes("bf56792c145e706d1dd26c04feba6a8c");
+    const c = encrypt ? createCipheriv("aes-128-ecb", key, null) : createDecipheriv2("aes-128-ecb", key, null);
+    return Buffer.concat([c.update(data), c.final()]);
+  }
+  async encrypt(text2) {
+    const raw = Buffer.from(await this.cipher(bytes(text2), true)).toString("base64").replaceAll("+", "-").replaceAll("/", "_");
+    let result = "";
+    for (let i = 0; i < raw.length; i += 76) result += raw.substring(i, i + 76) + "\n";
+    return result;
+  }
+  async decrypt(text2) {
+    if (text2.length > 4194304) throw new Error("响应过大");
+    const raw = Buffer.from(normalizedBase64(text2), "base64");
+    return new TextDecoder().decode(await this.cipher(raw, false));
+  }
+  async paidFilename(text2) {
+    if (text2.length > 16384 || !/^[A-Za-z0-9+/_-]+={0,2}$/.test(text2)) throw new Error("音源信息无效");
+    const raw = Buffer.from(normalizedBase64(text2), "base64");
+    return new TextDecoder().decode(await this.cipher(raw, false, hexBytes("6130516e6a54614139596963526a3748"))).trim();
+  }
+  async ticket(c, attributes) {
+    const uid2 = c.token.split("&")[0];
+    const identity = hash("MD5", bytes(uid2 + "|" + c.device));
+    const random = hexBytes(randomUUID4().replaceAll("-", ""));
+    const t = Math.floor(Date.now() / 1e3);
+    const stamp = new Uint8Array([t >>> 24 & 255, t >>> 16 & 255, t >>> 8 & 255, t & 255]);
+    const xor = new Uint8Array(16);
+    for (let i = 0; i < 16; i++) xor[i] = random[i] ^ identity[i];
+    const payload = join3([stamp, identity, xor]);
+    const suffix = bytes("com.ximalaya.ting.lite!1.3.24!3.4.10.3!" + (attributes ?? "b=lite&s=lite_track_play_url&&u=" + uid2));
+    const material = hexBytes("b0b1a8ac34e66efa95c7f4157cf8b6ba33dfc2075e41fb964f2e12dcaa");
+    const digest2 = hash("SHA256", join3([payload, bytes("TAC"), material, suffix]));
+    return "TAC" + join3([payload, digest2, suffix]).toString("base64url");
+  }
+};
+
+// src/listening-rewards.mts
+function quotaLabel(seconds) {
+  return Math.floor(seconds / 3600) + " 小时 " + Math.floor(seconds % 3600 / 60) + " 分 " + seconds % 60 + " 秒";
+}
+async function flag(file, damaged) {
+  try {
+    const value = JSON.parse(await readFile3(file, "utf8"));
+    return typeof value === "boolean" ? value : damaged;
+  } catch (error) {
+    return error?.code === "ENOENT" ? false : damaged;
+  }
+}
+var ListeningRewards = class {
+  constructor(ctx, ledger) {
+    this.ctx = ctx;
+    this.ledger = ledger;
+    this.#settings = join4(ctx.dataDir, "listen-automatic.json");
+  }
+  ctx;
+  ledger;
+  #settings;
+  #bindings = /* @__PURE__ */ new WeakMap();
+  #busy = false;
+  #generation = 0;
+  #lastCheck;
+  #file(c) {
+    const key = createHash4("sha256").update(uid(c)).digest("hex");
+    return join4(this.ctx.dataDir, "listen-claim-" + key + ".json");
+  }
+  automatic() {
+    return flag(this.#settings, false);
+  }
+  paused(c) {
+    return flag(this.#file(c), true);
+  }
+  async actions(c) {
+    const ref = this.#bindings.get(c) ?? randomUUID5();
+    this.#bindings.set(c, ref);
+    const button = (id, label, description, submitLabel) => ({ type: "formDialog", id: "listen-" + id + "-" + ref, label, title: label, description, fields: [], requestLabel: null, submitLabel });
+    const items = [{ ...button("query", "查询", "查询当前账号的听时余额。", "查询"), direct: true }];
+    if (await this.paused(c)) {
+      items.push(
+        { type: "text", id: "listen-paused", text: "领取已暂停，请先在官方 App 核对余额。" },
+        button("resume", "核对后恢复领取", "请确认已在官方 App 核对上一次领取结果和余额。恢复不会重发上一次请求。", "已核对，恢复领取")
+      );
+    } else {
+      items.push(button("claim", "领取一次", "为当前账号发送一次听时领取请求？", "领取一次"));
+    }
+    if (this.ctx.dialog?.accountForeground) {
+      const on = await this.automatic();
+      const rule = "对已保存账号生效。前台每 5 分钟检查，余额不足 2 小时时尝试补充至 4 小时。领取结果不确定时暂停该账号的领取。";
+      items.push({
+        ...button(on ? "off" : "on", "自动领取听时", rule, on ? "关闭" : "开启"),
+        title: on ? "关闭自动领取听时" : "开启自动领取听时",
+        toggleValue: on,
+        ...on ? { direct: true } : {}
+      });
+    } else {
+      items.push({ type: "text", id: "listen-upgrade", text: "请更新 MgRead 主程序后开启自动领取听时。" });
+    }
+    return items;
+  }
+  async submit(id, c, allowed) {
+    const ref = this.#bindings.get(c);
+    const stale = new LoginError("当前账号或设置已变化，请刷新后重试。");
+    if (!ref || !allowed()) throw stale;
+    if (id === "listen-query-" + ref) {
+      const q = await this.ledger.balance(c);
+      if (!allowed()) throw stale;
+      return "听时余额 " + quotaLabel(q.remaining);
+    }
+    if (id === "listen-resume-" + ref) {
+      await this.resume(c);
+      return "已恢复领取。";
+    }
+    if (id === "listen-claim-" + ref) {
+      const q = await this.once(c, allowed);
+      if (!q || !allowed()) throw stale;
+      return "领取成功，听时余额 " + quotaLabel(q.remaining);
+    }
+    const on = await this.automatic();
+    if (!this.ctx.dialog?.accountForeground || id !== "listen-" + (on ? "off" : "on") + "-" + ref || !allowed()) throw stale;
+    await this.setAutomatic(!on);
+    return on ? "已关闭自动领取听时。" : "已开启自动领取听时。";
+  }
+  async setAutomatic(enabled) {
+    this.#generation++;
+    await atomicSave(this.#settings, enabled);
+    this.#lastCheck = void 0;
+  }
+  async resume(c) {
+    if (this.#busy) throw new LoginError("正在检查听时，请稍后再试。");
+    await atomicSave(this.#file(c), false);
+  }
+  async once(c, allowed) {
+    if (this.#busy) throw new LoginError("正在检查听时，请稍后再试。");
+    this.#busy = true;
+    try {
+      return await this.#claim(c, allowed);
+    } finally {
+      this.#busy = false;
+    }
+  }
+  async #claim(c, allowed, signal) {
+    return this.ledger.credit(c, async () => {
+      if (!allowed()) return;
+      if (await this.paused(c)) throw new LoginError("领取已暂停，请先核对官方余额。");
+      if (signal && (await this.ledger.balance(c)).remaining >= 14400) return;
+      const id = uid(c);
+      if (!/^[1-9][0-9]{0,19}$/u.test(id) || !allowed()) return;
+      const requestId = randomUUID5(), ts = Date.now();
+      const signature = createHash4("md5").update(requestId + "&" + id + "&" + ts + "&0ab3443b71834b33be675af744d76ef0aaa74cd2b60c4b67").digest("hex");
+      const ticket = await new AudioCrypto().ticket(c, "b=lite&s=lite_time_reward&u=" + id);
+      if (!allowed()) return;
+      const file = this.#file(c);
+      await atomicSave(file, true);
+      if (!allowed()) {
+        await atomicSave(file, false);
+        return;
+      }
+      const response = await accountFetch(this.ctx, "https://m.ximalaya.com/lite-earn/ting/welfare/rewardDuration/ts-" + ts, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "User-Agent": listenAgent },
+        body: '{"requestId":' + JSON.stringify(requestId) + ',"uid":' + id + ',"ts":' + ts + ',"signature":' + JSON.stringify(signature) + ',"ticket":' + JSON.stringify(ticket) + "}",
+        ...signal ? { signal } : {}
+      }, c);
+      if (response.status !== 200 || (await response.json())?.data?.success !== true) {
+        throw new LoginError("领取结果待核对，请先查看官方余额。");
+      }
+      const quota = await this.ledger.balance(c);
+      await atomicSave(file, false);
+      return quota;
+    });
+  }
+  async foreground(accounts, saved, signal) {
+    const generation = this.#generation;
+    const allowed = () => !signal.aborted && generation === this.#generation;
+    if (!await this.automatic() || this.#busy || !allowed()) return;
+    const now = Date.now();
+    if (this.#lastCheck !== void 0 && now >= this.#lastCheck && now - this.#lastCheck < 3e5) return;
+    this.#lastCheck = now;
+    this.#busy = true;
+    try {
+      for (const c of accounts) {
+        if (!allowed()) break;
+        const valid = () => allowed() && saved(c);
+        try {
+          if (!valid() || await this.paused(c)) continue;
+          let quota = await this.ledger.balance(c);
+          if (quota.remaining >= 7200) continue;
+          for (let i = 0; i < 64 && valid() && quota.remaining < 14400; i++) {
+            const next = await this.#claim(c, valid, signal);
+            if (!next || next.remaining <= quota.remaining) break;
+            quota = next;
+          }
+        } catch {
+        }
+      }
+    } finally {
+      this.#busy = false;
+    }
   }
 };
 
@@ -696,6 +929,7 @@ var Member = class {
     this.ctx = ctx;
     this.#store = new MemberStore(ctx.dataDir);
     this.usage = new UsageLedger(ctx, (c) => this.matches(c));
+    this.rewards = new ListeningRewards(ctx, this.usage);
   }
   ctx;
   #store;
@@ -704,6 +938,12 @@ var Member = class {
   #cooldown = new SmsCooldown();
   #busy = false;
   usage;
+  rewards;
+  async foreground(signal) {
+    const current = await this.current();
+    if (!current || !this.ctx.dialog?.accountForeground || this.#busy || signal.aborted) return;
+    await this.rewards.foreground([current, ...this.#store.saved], (c) => this.matches(current) && (c === current || this.#store.saved.some((saved) => saved === c)), signal);
+  }
   async current() {
     return this.ctx.dialog ? this.#store.current() : void 0;
   }
@@ -733,7 +973,7 @@ var Member = class {
       "清理后将删除本机保存的全部喜马拉雅登录凭据。请先确认文件无法恢复。",
       "删除记录"
     )];
-    const items = [current ? { ...login, label: "短信添加账号" } : login, this.cookieForm()];
+    const items = [current ? { ...login, label: "添加账号" } : login, this.cookieForm()];
     for (const [i, account2] of this.#store.saved.entries()) {
       const name = "账号 " + (i + 1) + " · 尾号 " + uid(account2).slice(-4);
       items.push(
@@ -797,6 +1037,21 @@ var Member = class {
       if (id === retry.id && action === "submit") return reply("done", "已重新读取本机账号。");
       if (id !== login.id) {
         if (action !== "submit") return reply("error", "操作无效。");
+        if (id.startsWith("listen-")) {
+          if (!current) return reply("error", "请先登录。");
+          try {
+            const message = await this.rewards.submit(id, current, () => revision === this.#revision && this.matches(current));
+            return reply("done", message);
+          } catch (error) {
+            if (error instanceof LoginError) return reply("error", error.message);
+            if (error instanceof SessionExpired) {
+              await this.expire(current);
+              return reply("error", error.message);
+            }
+            if (await this.rewards.paused(current)) return reply("error", "领取已暂停，请先在官方 App 核对余额，刷新后可恢复领取。");
+            return reply("error", "听时操作未完成，请先核对余额和扣时记录。");
+          }
+        }
         this.#challenge?.cancel();
         this.#challenge = void 0;
         if (id === "member-reset") {
@@ -894,15 +1149,15 @@ function sameId(value, id) {
 }
 function audioAccess(r) {
   const previews = [r.isPreview, r.is_preview, r.isTrial, r.is_trial, r.isSample, r.is_sample];
-  for (const flag of previews) {
-    if (flag != null && audioFlag(flag) !== false) return "denied";
+  for (const flag2 of previews) {
+    if (flag2 != null && audioFlag(flag2) !== false) return "denied";
   }
   const pairs = [[r.isPaid, r.is_paid], [r.isAuthorized, r.is_authorized], [r.isFree, r.is_free]];
   for (const pair of pairs) {
     let value;
-    for (const flag of pair) {
-      if (flag == null) continue;
-      const parsed = audioFlag(flag);
+    for (const flag2 of pair) {
+      if (flag2 == null) continue;
+      const parsed = audioFlag(flag2);
       if (parsed === void 0 || value !== void 0 && value !== parsed) return "denied";
       value = parsed;
     }
@@ -912,6 +1167,11 @@ function audioAccess(r) {
   const free = audioFlag(r.isFree ?? r.is_free);
   if (authorized === true || free === true || paid === false && authorized !== false && free !== false) return "full";
   return "quota";
+}
+function isPublicTrack(track) {
+  if (audioFlag(track.isPublic) !== true || audioFlag(track.isNoCopyright) === true || audioFlag(track.isDeleted) === true || audioAccess(track) === "denied") return false;
+  const paid = audioFlag(track.isPaid ?? track.is_paid);
+  return paid === false || paid === true && audioFlag(track.isFree ?? track.is_free) === true && audioFlag(track.isAuthorized ?? track.is_authorized) === true;
 }
 
 // src/api.mts
@@ -1031,16 +1291,49 @@ async function profile(c) {
     return null;
   }
 }
+var profiles = /* @__PURE__ */ new WeakMap();
+async function accountManagement() {
+  const c = await member.current();
+  if (!c) return member.management();
+  const last = profiles.get(c);
+  const identity = last && Date.now() - last.time < 5e3 ? last.identity : await profile(c);
+  let balance = "暂时无法查询";
+  try {
+    if (member.matches(c)) balance = quotaLabel((await member.usage.balance(c)).remaining);
+  } catch (error) {
+    if (error instanceof SessionExpired) await member.expire(c);
+  }
+  if (!member.matches(c)) return member.ctx.errors.raise("interaction_required");
+  const [card, logout2] = await member.components();
+  const actions = await member.rewards.actions(c);
+  const accounts = await member.management();
+  if (!member.matches(c)) return member.ctx.errors.raise("interaction_required");
+  return [
+    { ...card, ...identity, badge: "当前登录", details: [{ label: "听时余额", value: balance }] },
+    ...actions,
+    { type: "text", id: "rights", text: "会员和已购单集按账号授权播放。需要使用听时的专辑会在播放前询问，确认后按实际收听时间和倍速结算。暂停和缓冲不计时。不会自动购买。" },
+    { type: "text", id: "account-list", text: "切换与添加账号" },
+    ...accounts,
+    { ...logout2, label: "退出当前账号" }
+  ];
+}
 var account = {
+  async onForeground({ signal }) {
+    await member.foreground(signal);
+  },
   async getState() {
     const c = await member.current();
     if (member.retryForm) return { status: "unknown", components: [member.retryForm] };
     if (c) {
       const identity = await profile(c);
       if (member.matches(c)) {
+        profiles.set(c, { time: Date.now(), identity });
         const components = await member.components();
+        const automatic = member.ctx.dialog?.accountForeground && await member.rewards.automatic();
+        if (!member.matches(c)) return member.ctx.errors.raise("interaction_required");
         return {
           status: "signedIn",
+          ...automatic ? { foregroundIntervalSeconds: 300 } : {},
           components: components.map((component) => component.type === "profileCard" && identity ? { ...component, ...identity } : component),
           entries: [{ id: "membership", label: "会员中心", icon: "star", target: "member-center" }]
         };
@@ -1053,21 +1346,7 @@ var account = {
     if (!c || target !== "member-center" || cursor !== null || collectionId !== null) {
       return member.ctx.errors.raise("interaction_required");
     }
-    let balance = "暂时无法查询";
-    try {
-      const quota = await new Account(member.ctx, new SmsCooldown()).quota(c);
-      balance = quota.newDevice ? "新设备" : Math.floor(quota.remaining / 60) + " 分 " + quota.remaining % 60 + " 秒";
-    } catch (error) {
-      if (error instanceof SessionExpired) await member.expire(c);
-    }
-    if (!member.matches(c)) return member.ctx.errors.raise("interaction_required");
-    const components = (await member.components()).map((component) => component.type === "profileCard" ? { ...component, details: [{ label: "可用听时", value: balance }] } : component);
-    components.splice(1, 0, {
-      type: "text",
-      id: "rights",
-      text: "会员和已购单集按账号授权播放。需要使用听时的专辑会在播放前询问，确认后按实际收听时间和倍速结算。暂停和缓冲不计时。不会自动购买。"
-    });
-    components.push(...await member.management());
+    const components = await accountManagement();
     return { kind: "document", document: { components } };
   }
 };
@@ -1292,7 +1571,7 @@ async function discover({ target, cursor, collectionId, pageSize: pageSize2, dia
   if (dialog) return { ...document([]), dialogReply: await member.act(dialog) };
   if (cursor === null !== (collectionId === null)) throw new Error("发现分页参数不完整");
   if (target === null && cursor === null) return home(pageSize2);
-  if (target === "member-accounts" && cursor === null) return document(await member.management());
+  if (target === "member-accounts" && cursor === null) return document(await accountManagement());
   if (!target) throw new Error("发现目标无效");
   const id = "albums:" + target;
   if (collectionId !== null && collectionId !== id) throw new Error("发现列表不匹配");
@@ -1330,50 +1609,6 @@ async function discover({ target, cursor, collectionId, pageSize: pageSize2, dia
   components.push({ type: "contentCollection", id, layout: rank ? "ranking" : "coverGrid", items, continuation });
   return document(components);
 }
-
-// src/audio-crypto.mts
-import { createHash as createHash3, createCipheriv, createDecipheriv as createDecipheriv2, randomUUID as randomUUID4 } from "node:crypto";
-var bytes = (value) => Buffer.from(value);
-var hexBytes = (value) => Buffer.from(value, "hex");
-var hash = (name, data) => createHash3(name).update(data).digest();
-var join3 = (parts) => Buffer.concat(parts);
-var AudioCrypto = class {
-  async cipher(data, encrypt, keyBytes) {
-    const key = keyBytes ?? hexBytes("bf56792c145e706d1dd26c04feba6a8c");
-    const c = encrypt ? createCipheriv("aes-128-ecb", key, null) : createDecipheriv2("aes-128-ecb", key, null);
-    return Buffer.concat([c.update(data), c.final()]);
-  }
-  async encrypt(text2) {
-    const raw = Buffer.from(await this.cipher(bytes(text2), true)).toString("base64").replaceAll("+", "-").replaceAll("/", "_");
-    let result = "";
-    for (let i = 0; i < raw.length; i += 76) result += raw.substring(i, i + 76) + "\n";
-    return result;
-  }
-  async decrypt(text2) {
-    if (text2.length > 4194304) throw new Error("响应过大");
-    const raw = Buffer.from(normalizedBase64(text2), "base64");
-    return new TextDecoder().decode(await this.cipher(raw, false));
-  }
-  async paidFilename(text2) {
-    if (text2.length > 16384 || !/^[A-Za-z0-9+/_-]+={0,2}$/.test(text2)) throw new Error("音源信息无效");
-    const raw = Buffer.from(normalizedBase64(text2), "base64");
-    return new TextDecoder().decode(await this.cipher(raw, false, hexBytes("6130516e6a54614139596963526a3748"))).trim();
-  }
-  async ticket(c, attributes) {
-    const uid2 = c.token.split("&")[0];
-    const identity = hash("MD5", bytes(uid2 + "|" + c.device));
-    const random = hexBytes(randomUUID4().replaceAll("-", ""));
-    const t = Math.floor(Date.now() / 1e3);
-    const stamp = new Uint8Array([t >>> 24 & 255, t >>> 16 & 255, t >>> 8 & 255, t & 255]);
-    const xor = new Uint8Array(16);
-    for (let i = 0; i < 16; i++) xor[i] = random[i] ^ identity[i];
-    const payload = join3([stamp, identity, xor]);
-    const suffix = bytes("com.ximalaya.ting.lite!1.3.24!3.4.10.3!" + (attributes ?? "b=lite&s=lite_track_play_url&&u=" + uid2));
-    const material = hexBytes("b0b1a8ac34e66efa95c7f4157cf8b6ba33dfc2075e41fb964f2e12dcaa");
-    const digest2 = hash("SHA256", join3([payload, bytes("TAC"), material, suffix]));
-    return "TAC" + join3([payload, digest2, suffix]).toString("base64url");
-  }
-};
 
 // src/media-url.mts
 function mediaUrl(value) {
@@ -1447,6 +1682,7 @@ async function paidMediaUrl(r, track, album, uid2) {
 function memberLocked(track, supportsUsage = false) {
   const access = audioAccess(track);
   if (access === "denied" || audioFlag(track.isPublic) === false || audioFlag(track.isNoCopyright) === true || audioFlag(track.isDeleted) === true) return true;
+  if (isPublicTrack(track)) return false;
   const authorized = audioFlag(track.isAuthorized ?? track.is_authorized);
   if (access === "full" && (authorized === true || audioFlag(track.isPaid ?? track.is_paid) !== true)) return false;
   if (supportsUsage && access === "quota" && audioFlag(track.isPaid ?? track.is_paid) === true) return null;
@@ -1498,7 +1734,7 @@ async function media(track, member2, c, key, album) {
   if (Array.isArray(variants)) {
     for (const quality of ["mp3_64", "m4a_64", "mp3_32"]) {
       for (const variant of variants) {
-        if (variant?.type !== quality || typeof variant.url !== "string") continue;
+        if (typeof variant?.type !== "string" || variant.type.toLowerCase() !== quality || typeof variant.url !== "string") continue;
         try {
           const value = variant.url.startsWith("http") ? variant.url : await new AudioCrypto().decrypt(variant.url);
           const url2 = audioUrl(value, key, true);
@@ -1592,11 +1828,6 @@ var contentLimits = Object.freeze({
 var pageSize = 200;
 var groupSize = 1e3;
 var deferredGroups = true;
-function isPublicTrack(track) {
-  if (audioFlag(track.isPublic) !== true || audioFlag(track.isNoCopyright) === true || audioFlag(track.isDeleted) === true || audioAccess(track) === "denied") return false;
-  const paid = audioFlag(track.isPaid ?? track.is_paid);
-  return paid === false || paid === true && audioFlag(track.isFree ?? track.is_free) === true && audioFlag(track.isAuthorized ?? track.is_authorized) === true;
-}
 function confirmedFree(track) {
   if (track.isPublic != null && audioFlag(track.isPublic) !== true || audioFlag(track.isNoCopyright) === true || audioFlag(track.isDeleted) === true || audioAccess(track) !== "full") return false;
   const paid = audioFlag(track.isPaid ?? track.is_paid);

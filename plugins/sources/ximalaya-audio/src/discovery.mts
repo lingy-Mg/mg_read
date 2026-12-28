@@ -1,6 +1,7 @@
 /** 全站榜单一次返回，分类按站点页码读取。两者仅为本次展示的专辑登记封面。 */
 import { albums, offset, pageLength, type Page } from './albums.mjs';
 import type { PluginDialogSubmission } from '@mgread/source-api';
+import { accountManagement } from './member-center.mjs';
 import { count, member, nativeId, request, rows, text, web, type Row } from './api.mjs';
 
 const ranking = 'https://pc.ximalaya.com/simple-revision-for-pc/rank/v4/';
@@ -98,7 +99,7 @@ export async function discover({ target, cursor, collectionId, pageSize, dialog 
   if (dialog) return { ...document([]), dialogReply: await member.act(dialog) };
   if ((cursor === null) !== (collectionId === null)) throw new Error('发现分页参数不完整');
   if (target === null && cursor === null) return home(pageSize);
-  if (target === 'member-accounts' && cursor === null) return document(await member.management());
+  if (target === 'member-accounts' && cursor === null) return document(await accountManagement());
   if (!target) throw new Error('发现目标无效');
   const id = 'albums:' + target;
   if (collectionId !== null && collectionId !== id) throw new Error('发现列表不匹配');
