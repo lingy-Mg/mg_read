@@ -3,6 +3,7 @@
 // thread and the storage instance, and is destroyed before the cache.
 #include "storage.hpp"
 #include "discovery.hpp"
+#include "trackers.hpp"
 #include <libtorrent/alert_types.hpp>
 #include <libtorrent/peer_info.hpp>
 #include <libtorrent/session_stats.hpp>
@@ -66,6 +67,7 @@ struct Session {
   int initial = 0;
   bool pressured = false;
   bool local = false;
+  bool public_trackers = false;
   int lookups = 0;
   std::chrono::steady_clock::time_point last_lookup;
   lt::add_torrent_params params;
@@ -149,9 +151,10 @@ struct Session {
     // Reassign stalled requests before the player's range request times out.
     settings.set_int(Opt::request_timeout, 5);
     settings.set_int(Opt::piece_timeout, 8);
-    settings.set_int(Opt::request_queue_time, 2);
+    settings.set_int(Opt::request_queue_time, 1);
+    settings.set_bool(Opt::strict_end_game_mode, false);
     settings.set_int(Opt::whole_pieces_threshold, 0);
-    settings.set_int(Opt::max_metadata_size, 8 * MiB);
+    settings.set_int(Opt::max_metadata_size, mg::discovery::max_metadata);
     settings.set_int(Opt::max_piece_count, 524288);
     settings.set_int(Opt::max_queued_disk_bytes, MiB);
     settings.set_int(Opt::alert_mask, 0);
@@ -191,6 +194,7 @@ struct Session {
       mg::recall(params, options, local);
       resume();
     }
+    if (public_trackers) public_trackers = mg::add_public_trackers(params, settings);
     options.disk_io_constructor = [store = cache](lt::io_context& io, lt::settings_interface const&, lt::counters&) {
       return mg::make_storage(io, store);
     };
@@ -340,14 +344,19 @@ struct Session {
 } // namespace
 
 API Session* mg_bt_create(char const* data, int length, char const* directory, int memory,
-                          int ahead, std::int64_t disk, int local) noexcept try {
+                          int ahead, std::int64_t disk, int mode) noexcept try {
   auto s = std::make_unique<Session>();
   s->cache = std::make_shared<mg::Cache>(directory, std::clamp(memory, 8 * MiB, 256 * MiB), disk);
   s->ahead = s->initial = std::clamp(ahead, MiB, 192 * MiB);
-  s->local = local != 0;
+  s->local = mode == 1;
+  s->public_trackers = mode == 2;
   auto& p = s->params;
   if (length == 0) {
     p = lt::parse_magnet_uri(data);
+    std::ostringstream key;
+    if (p.info_hashes.has_v2()) key << p.info_hashes.v2;
+    else key << p.info_hashes.v1;
+    s->identity = key.str();
   } else {
     lt::load_torrent_limits limits;
     limits.max_buffer_size = 8 * MiB;
@@ -364,19 +373,48 @@ API Session* mg_bt_create(char const* data, int length, char const* directory, i
   p.save_path = directory;
   p.file_priorities.clear();
   p.flags = flags::default_dont_download | flags::apply_ip_filter | flags::disable_lsd;
-  if (!p.ti) s->connect(); // .torrent selection can be performed entirely offline.
   return s.release();
 } catch (...) { return nullptr; }
+
+// The worker can restore metadata before the first poll. Even offline the
+// file picker is then usable, and opening it never downloads video pieces.
+API int mg_bt_restore(Session* s, char const* bytes, int size) noexcept try {
+  if (s->network || s->params.ti || s->local || !bytes || size <= 0) return 0;
+  auto ti = mg::discovery::parse({bytes, size}, s->params.info_hashes);
+  if (!ti) return 0;
+  s->catalog(*ti);
+  s->params.ti = std::move(ti);
+  return 1;
+} catch (...) { s->files.clear(); return 0; }
+
+API int mg_bt_info(Session* s, char* bytes, int capacity) noexcept try {
+  if (!s->network || s->local || s->pressured || s->files.empty()) return 0;
+  auto const ti = s->handle.torrent_file();
+  if (!ti || ti->priv()) return 0;
+  auto const info = ti->info_section();
+  if (info.empty() || info.size() > mg::discovery::max_metadata) return 0;
+  if (!bytes) return int(info.size());
+  if (capacity < info.size()) return 0;
+  std::copy(info.begin(), info.end(), bytes);
+  return int(info.size());
+} catch (...) { return 0; }
 
 API int mg_bt_poll(Session* s, std::int64_t* stats) noexcept try {
   if (s->cache->failed) return -2;
   if (s->pressured) s->cache->pressure();
+  if (!s->network && !s->params.ti) s->connect();
   if (s->network) {
     auto const state = s->handle.status(lt::torrent_handle::query_pieces);
     if (state.errc) return -1;
     if (s->files.empty() && state.has_metadata) {
       auto info = s->handle.torrent_file();
-      if (info) s->catalog(*info);
+      if (info) {
+        if (info->priv()) {
+          if (s->public_trackers) s->handle.replace_trackers({});
+          s->handle.set_flags(flags::disable_dht | flags::disable_lsd | flags::disable_pex);
+        }
+        s->catalog(*info);
+      }
     }
     stats[0] = state.download_payload_rate;
     stats[1] = state.num_peers;

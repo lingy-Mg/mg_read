@@ -1,5 +1,6 @@
 // Offline regression test. Synthetic metadata and resident pages need no media files.
 #include "../discovery.hpp"
+#include "../trackers.hpp"
 #include "../storage.hpp"
 #include <libtorrent/create_torrent.hpp>
 #include <libtorrent/load_torrent.hpp>
@@ -33,6 +34,23 @@ void metadata(std::string const& dir, lt::create_flags_t flags, bool priv = fals
   auto p = lt::load_torrent_buffer(bytes);
   auto const uri = lt::make_magnet_uri(p);
   auto const id = p.ti->info_hashes();
+  auto const data = p.ti->info_section();
+  auto decoded = mg::discovery::parse(data, id);
+  check(bool(decoded) == !priv, "disk metadata privacy");
+  auto mismatch = id;
+  if (mismatch.has_v1()) mismatch.v1[0] ^= 1;
+  else mismatch.v2[0] ^= 1;
+  check(!mg::discovery::parse(data, mismatch), "wrong cached info hash");
+  check(!mg::discovery::parse(data.first(data.size() - 1), id), "truncated metadata");
+  lt::settings_pack settings;
+  check(!mg::add_public_trackers(p, settings), "original tracker overridden");
+  auto bare = lt::parse_magnet_uri(uri);
+  bare.trackers.clear();
+  bare.tracker_tiers.clear();
+  if (priv) bare.ti = p.ti;
+  check(mg::add_public_trackers(bare, settings) == !priv, "tracker eligibility");
+  check(priv ? bare.trackers.empty() : bare.trackers.size() == std::size(mg::trackers), "tracker count");
+  check(!mg::add_public_trackers(bare, settings), "duplicate public trackers");
   p.save_path = dir;
   p.flags = lt::torrent_flags::paused | lt::torrent_flags::default_dont_download;
 

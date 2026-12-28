@@ -190,6 +190,9 @@ plugins/sources/                    真实数据源及其他能力参考实现
 - 统一称“数据源”；只有项目、artifact、安装、启停和 Runtime 生命周期使用“数据源插件”。
 - 调用链为 `discover/search -> contentId -> getDetail/getChapters -> chapterId -> getContent`。ID、cursor 和
   target 是插件内稳定不透明值，URL、标题、数组位置和页码不得作主键。
+- BT 视频目录可用单一分组 `mgread.btih.v1`，每项代表一条候选磁链，ID 为 `btih:` 加 40 位小写十六进制哈希。
+  详情页按资源名列出，不自动打开第一条。用户确认后宿主才从哈希构建磁链、解析目录、选择文件并启动本地播放器。
+  该分组不调用普通视频 `getContent`，旧宿主应得到明确的媒体解析错误。来源不接触节点、视频分片或播放地址。
 - 固定键必须存在；未知可空标量显式为 `null`，`0` 不等于未知，集合始终是数组。Runtime 不修补无效响应。
 - 数据源只可通过 `ctx.errors.raise` 抛出白名单稳定错误码；Runtime 负责统一处理其他异常。外部媒体解析失败
   使用 `source_media_resolution_failed`；来源明确返回访问异常页时使用 `source_access_blocked`，并可传入有界的

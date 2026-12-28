@@ -20,6 +20,7 @@ Future<bool> _usesMeteredNetwork() async {
 Future<void> showTorrentVideoImport(
   BuildContext context, {
   required SourceTorrentVideoPlay onPlay,
+  ({String magnet, String title})? source,
   TorrentVideoSession Function()? createSession,
   Future<LocalImportInput?> Function()? pickTorrent,
 }) async {
@@ -37,7 +38,9 @@ Future<void> showTorrentVideoImport(
       builder: _downloadDialogBuilder(
         context,
         (_) => _TorrentVideoImport(
-          createSession: () => session = (createSession ?? TorrentVideoSession.new)(),
+          source: source,
+          createSession: (trackers) =>
+              session = createSession?.call() ?? (trackers ? TorrentVideoSession.withPublicTrackers() : TorrentVideoSession()),
           pickTorrent: pickTorrent ?? LocalImportIngress.instance.pickTorrent,
           hasVideoProxy: hasVideoProxy,
         ),
@@ -55,9 +58,10 @@ Future<void> showTorrentVideoImport(
 }
 
 final class _TorrentVideoImport extends StatefulWidget {
-  const _TorrentVideoImport({required this.createSession, required this.pickTorrent, required this.hasVideoProxy});
+  const _TorrentVideoImport({required this.createSession, required this.pickTorrent, required this.hasVideoProxy, required this.source});
 
-  final TorrentVideoSession Function() createSession;
+  final TorrentVideoSession Function(bool trackers) createSession;
+  final ({String magnet, String title})? source;
   final Future<LocalImportInput?> Function() pickTorrent;
   final bool Function() hasVideoProxy;
 
@@ -73,6 +77,7 @@ final class _TorrentVideoImportState extends State<_TorrentVideoImport> {
   String? _busy;
   String? _error;
   bool _confirmMetered = false;
+  bool _trackers = true;
 
   // A dismissed route can still be mounted while its exit animation runs.
   bool get _active => mounted && ModalRoute.of(context)?.isCurrent == true;
@@ -143,7 +148,7 @@ final class _TorrentVideoImportState extends State<_TorrentVideoImport> {
 
   Future<void> _open() async {
     if (_busy != null) return;
-    final magnet = _magnet.text.trim();
+    final magnet = widget.source?.magnet ?? _magnet.text.trim();
     final torrent = _torrent;
     if (torrent == null && !magnet.toLowerCase().startsWith('magnet:?')) {
       setState(() => _error = '请粘贴 magnet: 链接，或选择 .torrent 文件。');
@@ -175,7 +180,7 @@ final class _TorrentVideoImportState extends State<_TorrentVideoImport> {
     });
     TorrentVideoSession? session;
     try {
-      session = widget.createSession();
+      session = widget.createSession(_trackers);
       if (torrent == null) {
         _lookingUp = session;
         await session.openMagnet(magnet);
@@ -183,7 +188,7 @@ final class _TorrentVideoImportState extends State<_TorrentVideoImport> {
         await session.openTorrent(torrent.bytes);
       }
       if (!_active) return;
-      if (session.files.length == 1) {
+      if (session.files.length == 1 && widget.source == null) {
         navigator.pop(session.files.single);
         return;
       }
@@ -270,7 +275,9 @@ final class _TorrentVideoImportState extends State<_TorrentVideoImport> {
               else
                 Text(busy),
             ] else ...[
-              if (_torrent case final torrent?)
+              if (widget.source case final source?)
+                Text(source.title, maxLines: 4, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall)
+              else if (_torrent case final torrent?)
                 MotionListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.description_outlined),
@@ -302,12 +309,21 @@ final class _TorrentVideoImportState extends State<_TorrentVideoImport> {
                   ),
                 ),
               const SizedBox(height: AppSpacing.regular),
-              OutlinedButton.icon(
-                onPressed: _pick,
-                icon: const Icon(Icons.folder_open_rounded),
-                label: Text(_torrent == null ? '选择 .torrent 文件' : '重新选择文件'),
-              ),
+              if (widget.source == null)
+                OutlinedButton.icon(
+                  onPressed: _pick,
+                  icon: const Icon(Icons.folder_open_rounded),
+                  label: Text(_torrent == null ? '选择 .torrent 文件' : '重新选择文件'),
+                ),
               const SizedBox(height: AppSpacing.regular),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: _trackers,
+                onChanged: (value) => setState(() => _trackers = value ?? false),
+                title: const Text('使用公共 Tracker 加速'),
+                subtitle: const Text('无自带 Tracker 时会向公共服务器发送 IP 和种子哈希。私有磁链请关闭。'),
+              ),
               Text('BT 会直连其他节点，对方可看到你的 IP 地址。播放时可能上传已下载的分片，并消耗流量和存储空间。', style: theme.textTheme.bodySmall),
               if (_error case final error?) ...[
                 const SizedBox(height: AppSpacing.compact),

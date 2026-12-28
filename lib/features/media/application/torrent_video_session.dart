@@ -50,6 +50,7 @@ class TorrentVideoStats {
 
 abstract interface class TorrentVideoSession {
   factory TorrentVideoSession() = _Session;
+  factory TorrentVideoSession.withPublicTrackers() = _Session.withPublicTrackers;
   @visibleForTesting
   factory TorrentVideoSession.loopback() = _Session.loopback;
   String get id;
@@ -91,6 +92,7 @@ final class _IdlePages with WidgetsBindingObserver {
 
 final class _Session with WidgetsBindingObserver implements TorrentVideoSession {
   _Session() : _worker = runTorrentWorker;
+  _Session.withPublicTrackers() : _worker = runTrackerWorker;
   _Session.loopback() : _worker = _loopbackWorker;
   final Future<void> Function(TorrentStart) _worker;
   @override
@@ -202,7 +204,7 @@ final class _Session with WidgetsBindingObserver implements TorrentVideoSession 
       _commands?.send('close');
     } finally {
       events.close();
-      if (_active != null && !_pressured && _budget.memoryBytes >= 64 * 1024 * 1024 && _worker == runTorrentWorker) {
+      if (_active != null && !_pressured && _budget.memoryBytes >= 64 * 1024 * 1024 && _worker != _loopbackWorker) {
         _IdlePages.instance.schedule();
       }
       _commands = null;

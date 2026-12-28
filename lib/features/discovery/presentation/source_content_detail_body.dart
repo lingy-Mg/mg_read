@@ -172,40 +172,42 @@ class _SourceDetailBody extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: AppSpacing.regular),
-              Expanded(
-                child: FilledButton(
-                  key: const Key('source-detail-start-reading'),
-                  onPressed: !canStartReading
-                      ? null
-                      : () => unawaited(
-                          _openTextChapter(
-                            context,
-                            gateway: gateway,
-                            detail: detail,
-                            firstCatalogPage: bundle.chapters,
-                            chapter: firstChapter,
-                            onTextChapterRequested: onTextChapterRequested,
-                            onComicChapterRequested: onComicChapterRequested,
-                            onAudioChapterRequested: onAudioChapterRequested,
-                            onVideoEpisodeRequested: onVideoEpisodeRequested,
+              if (!bundle.chapters.isTorrentCatalog) ...[
+                const SizedBox(width: AppSpacing.regular),
+                Expanded(
+                  child: FilledButton(
+                    key: const Key('source-detail-start-reading'),
+                    onPressed: !canStartReading
+                        ? null
+                        : () => unawaited(
+                            _openTextChapter(
+                              context,
+                              gateway: gateway,
+                              detail: detail,
+                              firstCatalogPage: bundle.chapters,
+                              chapter: firstChapter,
+                              onTextChapterRequested: onTextChapterRequested,
+                              onComicChapterRequested: onComicChapterRequested,
+                              onAudioChapterRequested: onAudioChapterRequested,
+                              onVideoEpisodeRequested: onVideoEpisodeRequested,
+                            ),
                           ),
-                        ),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(54),
-                    backgroundColor: canStartReading ? tokens.accent : tokens.mutedSurface,
-                    disabledBackgroundColor: tokens.mutedSurface,
-                    disabledForegroundColor: tokens.mutedText,
-                    shape: const RoundedRectangleBorder(borderRadius: AppRadii.control),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size.fromHeight(54),
+                      backgroundColor: canStartReading ? tokens.accent : tokens.mutedSurface,
+                      disabledBackgroundColor: tokens.mutedSurface,
+                      disabledForegroundColor: tokens.mutedText,
+                      shape: const RoundedRectangleBorder(borderRadius: AppRadii.control),
+                    ),
+                    child: isRefreshing
+                        ? const _DetailLoadingButtonLabel()
+                        : Text(switch (content.contentKind) {
+                            PluginContentKind.audio || PluginContentKind.video => '开始播放',
+                            _ => '开始阅读',
+                          }),
                   ),
-                  child: isRefreshing
-                      ? const _DetailLoadingButtonLabel()
-                      : Text(switch (content.contentKind) {
-                          PluginContentKind.audio || PluginContentKind.video => '开始播放',
-                          _ => '开始阅读',
-                        }),
                 ),
-              ),
+              ],
             ],
           ),
         const SizedBox(height: AppSpacing.section),

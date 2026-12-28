@@ -17,6 +17,32 @@ import 'package:mg_read/features/discovery/application/source_content_gateway.da
 import 'package:mg_read/features/discovery/presentation/source_content_detail_sheet.dart';
 
 void main() {
+  testWidgets('BT catalog shows named releases without autoplay or episode numbers', (tester) async {
+    PluginChapterSummary? selected;
+    final gateway = _TorrentGateway();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: _GroupedVideoDetailHost(
+          gateway: gateway,
+          onVideoEpisodeRequested: ({required detail, required firstCatalogPage, required chapter}) async {
+            selected = chapter;
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('开始播放'), findsNothing);
+    expect(find.text('选集播放'), findsNothing);
+    final release = find.text('7 GB · 做种 8 · 合集');
+    final scroll = find.descendant(of: find.byKey(const Key('source-content-detail-sheet')), matching: find.byType(Scrollable));
+    await tester.scrollUntilVisible(release, 200, scrollable: scroll.first);
+    expect(selected, isNull);
+    await tester.tap(release);
+    await tester.pumpAndSettle();
+    expect(selected?.id, gateway.release.id);
+  });
+
   testWidgets('TV detail allows remote episode activation with enlarged text', (tester) async {
     await tester.binding.setSurfaceSize(const Size(960, 540));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -148,6 +174,20 @@ void main() {
     expect(forwardedCatalog?.groups.map((group) => group.title), <String>['Laoz', 'Diff']);
     expect(forwardedEpisode?.id, 'diff-1');
   });
+}
+
+class _TorrentGateway extends _GroupedVideoGateway {
+  final release = _episode(id: 'btih:0123456789abcdef0123456789abcdef01234567', title: '7 GB · 做种 8 · 合集', order: 0, group: '磁力资源');
+
+  @override
+  Future<PluginChaptersResult> getChapters({required String pluginId, required String id}) async => PluginChaptersResult(
+    pluginId: pluginId,
+    sourceName: '测试',
+    items: [release],
+    groups: [
+      PluginMediaGroup(id: 'mgread.btih.v1', title: '磁力资源', order: 0, episodes: [release]),
+    ],
+  );
 }
 
 class _GroupedVideoDetailHost extends StatefulWidget {

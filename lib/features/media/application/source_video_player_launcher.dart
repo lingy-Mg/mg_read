@@ -38,6 +38,7 @@ import 'package:mg_read/features/media/application/source_video_fullscreen_contr
 import 'package:mg_read/features/media/application/source_video_playback_platform_controller.dart';
 import 'package:mg_read/features/media/application/source_video_preferences.dart';
 import 'package:mg_read/features/media/application/torrent_video_playback.dart';
+import 'package:mg_read/features/media/application/torrent_video_catalog.dart';
 import 'package:mg_read/features/media/application/torrent_video_session.dart';
 import 'package:mg_read/features/media/application/transient_source_video_playback_state_store.dart';
 import 'package:mg_read/features/media/presentation/media_entry_cover.dart';
@@ -64,6 +65,14 @@ Future<void> openTransientSourceVideoPlayer(
   String? controllerDeviceId,
 }) async {
   if (!context.mounted || !navigator.mounted) return;
+  if (firstCatalogPage.isTorrentCatalog) {
+    final release = firstCatalogPage.torrentRelease(chapter.id);
+    if (release == null || firstCatalogPage.pluginId != detail.pluginId) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(const SnackBar(content: Text('磁力资源不可用，请刷新后重试。')));
+      return;
+    }
+    return showTorrentVideoImport(context, source: release, onPlay: openTorrentVideoPlayer);
+  }
   final groups = firstCatalogPage.groups;
   final explicitlySelected = initialGroupId == null
       ? null

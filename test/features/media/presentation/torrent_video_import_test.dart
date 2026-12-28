@@ -12,12 +12,64 @@ import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read/features/media/application/torrent_video_session.dart';
 import 'package:mg_read/features/media/presentation/source_video_downloads_page.dart';
 import 'package:mg_read/features/network_proxy/application/network_proxy_settings.dart';
+import 'package:mg_read/features/media/application/torrent_video_catalog.dart';
+import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
 const _magnet = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567';
 const _episode = TorrentVideoFile(index: 8, path: 'season/episode2.mkv', size: 1024);
 const _next = TorrentVideoFile(index: 3, path: 'season/episode10.mkv', size: 2048);
 
 void main() {
+  testWidgets('source release resolves only after consent and always asks for a file', (tester) async {
+    const id = 'btih:0123456789abcdef0123456789abcdef01234567';
+    final entry = PluginChapterSummary(
+      id: id,
+      title: '全季 1080p',
+      order: 0,
+      url: null,
+      volumeTitle: null,
+      wordCount: null,
+      updatedAt: null,
+      isLocked: false,
+      attributes: const [],
+    );
+    final catalog = PluginChaptersResult(
+      pluginId: 'test',
+      sourceName: 'test',
+      items: [entry],
+      groups: [
+        PluginMediaGroup(id: 'mgread.btih.v1', title: '磁力资源', order: 0, episodes: [entry]),
+      ],
+    );
+    expect(catalog.torrentRelease('$id&tr=untrusted'), isNull);
+    expect(catalog.torrentRelease('btih:ffffffffffffffffffffffffffffffffffffffff'), isNull);
+    final pending = Completer<void>();
+    final session = _Session([_next], pending: pending);
+    TorrentVideoFile? selected;
+    await _show(
+      tester,
+      () => session,
+      source: catalog.torrentRelease(id),
+      onPlay: (_, _, file) async {
+        selected = file;
+      },
+    );
+    expect(find.byType(EditableText), findsNothing);
+    expect(find.text('全季 1080p'), findsOneWidget);
+    expect(session.magnet, isNull);
+    await _tap(tester, '使用公共 Tracker 加速');
+    expect(tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value, false);
+    await _tap(tester, '同意并打开');
+    expect(session.magnet, _magnet);
+    expect(find.textContaining('正在查找节点'), findsOneWidget);
+    pending.complete();
+    await tester.pumpAndSettle();
+    expect(selected, isNull);
+    await _tap(tester, 'episode10.mkv');
+    expect(selected, same(_next));
+    expect(session.closed, isTrue);
+  });
+
   testWidgets('magnet waits for consent and owns its session through playback', (tester) async {
     final session = _Session([_episode]);
     final exit = Completer<void>();
@@ -165,6 +217,7 @@ Future<void> _show(
   WidgetTester tester,
   TorrentVideoSession Function() create, {
   SourceTorrentVideoPlay? onPlay,
+  ({String magnet, String title})? source,
   Future<LocalImportInput?> Function()? pick,
   NetworkProxySettings? proxy,
 }) async {
@@ -177,8 +230,13 @@ Future<void> _show(
         home: Scaffold(
           body: Builder(
             builder: (context) => TextButton(
-              onPressed: () =>
-                  showTorrentVideoImport(context, createSession: create, pickTorrent: pick, onPlay: onPlay ?? (_, _, _) async {}),
+              onPressed: () => showTorrentVideoImport(
+                context,
+                source: source,
+                createSession: create,
+                pickTorrent: pick,
+                onPlay: onPlay ?? (_, _, _) async {},
+              ),
               child: const Text('打开'),
             ),
           ),

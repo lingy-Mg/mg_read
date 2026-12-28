@@ -87,23 +87,24 @@ class _TvVideoDetail extends StatelessWidget {
       runSpacing: 6,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        TvFocusable(
-          key: const Key('source-detail-start-reading'),
-          autofocus: canPlay,
-          backgroundColor: canPlay ? theme.colorScheme.onSurface : tokens.mutedSurface,
-          onPressed: canPlay ? () => play(catalog.items.first, catalog) : null,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.play_arrow_rounded, color: playInk),
-              const SizedBox(width: 6),
-              Text(
-                body.isRefreshing ? '正在加载…' : '开始播放',
-                style: text.titleMedium?.copyWith(color: playInk, fontWeight: FontWeight.w700),
-              ),
-            ],
+        if (!catalog.isTorrentCatalog)
+          TvFocusable(
+            key: const Key('source-detail-start-reading'),
+            autofocus: canPlay,
+            backgroundColor: canPlay ? theme.colorScheme.onSurface : tokens.mutedSurface,
+            onPressed: canPlay ? () => play(catalog.items.first, catalog) : null,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.play_arrow_rounded, color: playInk),
+                const SizedBox(width: 6),
+                Text(
+                  body.isRefreshing ? '正在加载…' : '开始播放',
+                  style: text.titleMedium?.copyWith(color: playInk, fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
           ),
-        ),
         TvFocusable(
           key: const Key('source-detail-add-shelf'),
           onPressed: canChangeShelf

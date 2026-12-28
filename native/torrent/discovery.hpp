@@ -70,17 +70,20 @@ inline std::vector<lt::udp::endpoint> routes(std::vector<lt::udp::endpoint> cons
   return result;
 }
 
-inline std::shared_ptr<lt::torrent_info> parse(Entry const& entry) {
-  if (entry.info.empty()) return {};
+// Persist only the verified info dictionary. Recompute both hashes on every
+// read, including when a hybrid torrent was opened with just one of them.
+constexpr int max_metadata = 8 * 1024 * 1024;
+inline std::shared_ptr<lt::torrent_info> parse(lt::span<char const> info, lt::info_hash_t const& expected) {
+  if (info.empty() || info.size() > max_metadata) return {};
   lt::error_code ec;
   lt::load_torrent_limits limits;
-  limits.max_buffer_size = max_info;
+  limits.max_buffer_size = max_metadata;
   limits.max_pieces = 524288;
   limits.max_directory_depth = 40;
-  auto const node = lt::bdecode(entry.info, ec, nullptr, 50, 500000);
-  if (ec) return {};
+  auto const node = lt::bdecode(info, ec, nullptr, 50, 500000);
+  if (ec || node.data_section().size() != info.size()) return {};
   auto ti = std::make_shared<lt::torrent_info>(node, ec, limits, lt::from_info_section);
-  if (ec || ti->priv() || ti->info_hashes() != entry.hashes) return {};
+  if (ec || ti->priv() || !matches(expected, ti->info_hashes())) return {};
   return ti;
 }
 } // namespace discovery
@@ -109,7 +112,7 @@ inline void recall(lt::add_torrent_params& p, lt::session_params& options, bool 
   }
   // Preserve the user's fresh .torrent, including any v2 piece layers.
   // Only reconstruct the info dictionary for a matching magnet.
-  if (!p.ti) p.ti = parse(saved);
+  if (!p.ti) p.ti = parse(saved.info, saved.hashes);
   for (auto const& ep : saved.peers) {
     if (p.peers.size() >= 128) break;
     if (!options.ip_filter.access(ep.address()) &&

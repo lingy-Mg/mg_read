@@ -55,6 +55,39 @@ class _DetailCatalogSection extends StatelessWidget {
     final theme = Theme.of(context);
     final hasGroups = catalog.groups.isNotEmpty;
     final isVideo = contentKind == PluginContentKind.video;
+    if (isVideo && catalog.isTorrentCatalog) {
+      final releases = catalog.groups.single.episodes;
+      final tv = TvModeScope.isEnabled(context);
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const SizedBox(height: AppSpacing.section),
+          Text('选择磁力资源（${releases.length}）', style: theme.textTheme.titleLarge),
+          Text('选定资源后解析种子，再选择要播放的文件。', style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
+          for (final entry in releases.take(visibleChapterCount))
+            if (tv)
+              TvFocusable(
+                key: ValueKey('source-chapter-${entry.id}'),
+                autofocus: entry == releases.first,
+                onPressed: entry.isLocked == true ? null : () => onChapterSelected(entry, catalog),
+                child: Text(entry.title, maxLines: 3, overflow: TextOverflow.ellipsis),
+              )
+            else
+              MotionListTile(
+                key: ValueKey('source-chapter-${entry.id}'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(entry.title, maxLines: 3, overflow: TextOverflow.ellipsis),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: entry.isLocked == true ? null : () => onChapterSelected(entry, catalog),
+              ),
+          if (onLoadMore != null)
+            if (tv)
+              TvFocusable(onPressed: onLoadMore, child: const Text('加载更多磁力资源'))
+            else
+              OutlinedButton(onPressed: onLoadMore, child: const Text('加载更多磁力资源')),
+        ],
+      );
+    }
     if (tvVideoTitle != null && hasGroups && !(isRefreshing && catalog.items.isEmpty)) {
       return _GroupedDetailCatalog(
         key: ValueKey(contentId),

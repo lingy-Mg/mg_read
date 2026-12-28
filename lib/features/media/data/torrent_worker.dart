@@ -10,6 +10,7 @@ import 'dart:isolate';
 
 import 'package:ffi/ffi.dart';
 
+import 'torrent_metadata_cache.dart';
 import 'torrent_range_server.dart';
 
 typedef TorrentEntry = (int, String, int);
@@ -30,6 +31,12 @@ class _Native {
     'mg_bt_name',
   );
   late final size = lib.lookupFunction<Int64 Function(Pointer<Void>, Int32), int Function(Pointer<Void>, int)>('mg_bt_size');
+  late final restore = lib
+      .lookupFunction<Int32 Function(Pointer<Void>, Pointer<Uint8>, Int32), int Function(Pointer<Void>, Pointer<Uint8>, int)>(
+        'mg_bt_restore',
+      );
+  late final info = lib
+      .lookupFunction<Int32 Function(Pointer<Void>, Pointer<Uint8>, Int32), int Function(Pointer<Void>, Pointer<Uint8>, int)>('mg_bt_info');
   late final select = lib.lookupFunction<Int32 Function(Pointer<Void>, Int32), int Function(Pointer<Void>, int)>('mg_bt_select');
   late final read = lib
       .lookupFunction<
@@ -43,6 +50,7 @@ class _Native {
 }
 
 Future<void> runTorrentWorker(TorrentStart input) => serveTorrent(input);
+Future<void> runTrackerWorker(TorrentStart input) => serveTorrent(input, publicTrackers: true);
 
 String get _libraryPath => Platform.isWindows ? '${File(Platform.resolvedExecutable).parent.path}/mg_torrent.dll' : 'libmg_torrent.so';
 
@@ -52,7 +60,7 @@ void clearIdleTorrentPages() {
   DynamicLibrary.open(_libraryPath).lookupFunction<Void Function(), void Function()>('mg_bt_clear_idle')();
 }
 
-Future<void> serveTorrent(TorrentStart input, {String? libraryPath, bool loopbackOnly = false}) async {
+Future<void> serveTorrent(TorrentStart input, {String? libraryPath, bool loopbackOnly = false, bool publicTrackers = false}) async {
   final (events, source, directory, memory, window, free) = input;
   final commands = ReceivePort();
   events.send(commands.sendPort);
@@ -66,19 +74,37 @@ Future<void> serveTorrent(TorrentStart input, {String? libraryPath, bool loopbac
   try {
     api = _Native(DynamicLibrary.open(libraryPath ?? _libraryPath));
     final disk = free == null ? -1 : (free - 128 * 1024 * 1024).clamp(0, free);
+    final mode = loopbackOnly
+        ? 1
+        : publicTrackers
+        ? 2
+        : 0;
     handle = using((temp) {
       final path = directory.toNativeUtf8(allocator: temp);
       if (source is String) {
-        return api.create(source.toNativeUtf8(allocator: temp).cast(), 0, path, memory, window, disk, loopbackOnly ? 1 : 0);
+        return api.create(source.toNativeUtf8(allocator: temp).cast(), 0, path, memory, window, disk, mode);
       }
       final bytes = (source as TransferableTypedData).materialize().asUint8List();
       final buffer = temp<Uint8>(bytes.length);
       buffer.asTypedList(bytes.length).setAll(0, bytes);
-      return api.create(buffer, bytes.length, path, memory, window, disk, loopbackOnly ? 1 : 0);
+      return api.create(buffer, bytes.length, path, memory, window, disk, mode);
     });
     if (handle == nullptr) {
       events.send(source is String ? '磁力链接无效，请检查链接是否完整。' : '种子损坏或超出安全限制。');
       return;
+    }
+    TorrentMetadataCache? metadata;
+    if (source is String && !loopbackOnly) {
+      final cache = TorrentMetadataCache(Directory(directory).parent, api.name(handle, -2).toDartString());
+      final data = cache.read();
+      final restored =
+          data != null &&
+          using((temp) {
+            final buffer = temp<Uint8>(data.length);
+            buffer.asTypedList(data.length).setAll(0, data);
+            return api.restore(handle, buffer, data.length) == 1;
+          });
+      if (!restored && disk != 0) metadata = cache;
     }
     final stats = arena<Int64>(11);
     const chunk = 128 * 1024;
@@ -120,6 +146,15 @@ Future<void> serveTorrent(TorrentStart input, {String? libraryPath, bool loopbac
         }
         events.send((utf8.encode(api.name(handle, -2).toDartString()), api.name(handle, -1).toDartString(), files));
         ready = true;
+        if (metadata case final cache?) {
+          final size = api.info(handle, nullptr, 0);
+          if (size > 0 && size <= TorrentMetadataCache.maxBytes) {
+            using((temp) {
+              final buffer = temp<Uint8>(size);
+              if (api.info(handle, buffer, size) == size) cache.save(buffer.asTypedList(size));
+            });
+          }
+        }
       }
       events.send((stats[0], stats[1], stats[2], stats[3], stats[4], stats[5], stats[6], stats[7]));
       // A restored magnet usually becomes ready on the next network tick.
