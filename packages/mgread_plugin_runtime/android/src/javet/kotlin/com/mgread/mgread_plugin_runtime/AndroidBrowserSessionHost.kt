@@ -36,7 +36,10 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.TextView
 import androidx.webkit.NavigationParameters
+import androidx.webkit.CookieManagerCompat
 import androidx.webkit.ProfileStore
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONObject
@@ -89,6 +92,7 @@ internal class AndroidBrowserSessionHost(private val context: Context, private v
     private val jobs = ConcurrentHashMap<String, Job>()
     private val sessions = mutableMapOf<String, Session>()
     private val debugPinnedPlugins = mutableSetOf<String>()
+    private val cookieEditors = mutableSetOf<String>()
     private val disposed = AtomicBoolean(false)
     private var activity: Activity? = null
     private var foregroundDialog: Dialog? = null
@@ -269,6 +273,10 @@ internal class AndroidBrowserSessionHost(private val context: Context, private v
         Log.i(TAG, "browser_session_begin transport=${job.request.transport}")
         val request = job.request
         val id = request.pluginId
+        if (id in cookieEditors) {
+            completeError(job, "interaction_required")
+            return
+        }
         if (request.verification) {
             val owner = activity
             if (readerProcess || request.background || owner == null || owner.isFinishing || owner.isDestroyed) {
@@ -1219,6 +1227,57 @@ internal class AndroidBrowserSessionHost(private val context: Context, private v
         runCatching { JSONTokener(raw ?: return null).nextValue() as? String }.getOrNull()
 
     private fun logId(id: String) = if (id.startsWith("mgaccount_")) "account" else id
+
+    // Flutter-only foreground operation. Never register these methods as
+    // browser jobs and never substitute the app-wide default cookie store.
+    fun siteCookies(call: MethodCall, result: MethodChannel.Result) {
+        val id = call.argument<String>("pluginId")
+        val url = call.argument<String>("url")
+        if (id.isNullOrEmpty() || id.startsWith("mgaccount_") || url == null ||
+            !url.matches(Regex("https://[a-z0-9.-]+/")) || readerProcess || disposed.get() || activity == null ||
+            !WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE) ||
+            !WebViewFeature.isFeatureSupported(WebViewFeature.GET_COOKIE_INFO)) {
+            result.error("unsupported", "Isolated website profile unavailable.", null)
+            return
+        }
+        if (id == foregroundPluginId || id in debugPinnedPlugins || id in cookieEditors ||
+            jobs.values.any { it.request.pluginId == id } ||
+            sessions[id]?.work?.mayEvict(System.currentTimeMillis()) == false) {
+            result.error("busy", "Close the source page and retry.", null)
+            return
+        }
+        cookieEditors.add(id)
+        fun fail() {
+            cookieEditors.remove(id)
+            result.error("unavailable", "Could not update website session.", null)
+        }
+        try {
+            val manager = ProfileStore.getInstance().getOrCreateProfile(profileName(id)).cookieManager
+            if (call.method == "siteCookieInfo") {
+                val entries = CookieManagerCompat.getCookieInfo(manager, url)
+                if (entries.size > 512) return fail()
+                cookieEditors.remove(id)
+                result.success(entries)
+                return
+            }
+            val entries = call.argument<List<String>>("updates") ?: return fail()
+            if (entries.size > 1024 || entries.any { it.length > 8192 || '\r' in it || '\n' in it }) return fail()
+            fun put(index: Int) {
+                if (disposed.get()) return fail()
+                if (index == entries.size) {
+                    cookieEditors.remove(id)
+                    result.success(true)
+                    return
+                }
+                try {
+                    manager.setCookie(url, entries[index]) { ok ->
+                        if (ok) put(index + 1) else fail()
+                    }
+                } catch (_: Exception) { fail() }
+            }
+            put(0)
+        } catch (_: Exception) { fail() }
+    }
 
     private fun profileName(pluginId: String): String {
         val digest = MessageDigest.getInstance("SHA-256")

@@ -117,6 +117,7 @@ class JavetRuntimeBackendPlugin : FlutterPlugin, MethodChannel.MethodCallHandler
             return
         }
         when (call.method) {
+            "siteCookieInfo", "setSiteCookies" -> host.browserHost.siteCookies(call, result)
             "configureReaderProxy" -> {
                 host.configureReaderProxy(call.argument<String>("proxyUrl"))
                 result.success(null)

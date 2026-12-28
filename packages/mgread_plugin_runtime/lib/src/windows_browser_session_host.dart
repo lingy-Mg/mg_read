@@ -10,6 +10,7 @@
 library;
 
 import 'content_limits.dart';
+import 'webview_cookie_transfer.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
@@ -315,9 +316,44 @@ final class WindowsBrowserSessionHost implements RuntimeBrowserSessionHost {
       <String, _WindowsBrowserSession>{};
   final Map<String, _WindowsCreation> _creating = {};
   final Set<String> _debugPinnedPlugins = {};
+  final Set<String> _cookieEditors = {};
   int _reserved = 0;
   Completer<void>? _poolChanged;
   bool _disposed = false;
+
+  // The Flutter facade alone can initiate a transfer. Reserve the normal
+  // source profile for each native batch, releasing it for site verification.
+  WebViewCookieTransfer siteCookies(String id, String name, Uri site) {
+    Future<T> batch<T>(Future<T> Function(String) run) async {
+      if (_disposed || _hasWork(id) || _debugPinnedPlugins.contains(id))
+        throw CookieTransferFailure.busy;
+      _cookieEditors.add(id);
+      try {
+        final session = await _sessionFor(id, name);
+        if ((session.reservation != null &&
+                session.reservedUntil > _clock().millisecondsSinceEpoch) ||
+            await _platform.isVisible(session.sessionId)) {
+          throw CookieTransferFailure.busy;
+        }
+        if (_disposed || !identical(_sessions[id], session))
+          throw CookieTransferFailure.unavailable;
+        return await run(session.sessionId);
+      } finally {
+        _cookieEditors.remove(id);
+        _wakePool();
+      }
+    }
+
+    return WebViewCookieTransfer(
+      site,
+      () => batch((key) => _platform.getCookies(key, site.toString())),
+      (items) => batch((key) async {
+        for (final item in items) {
+          await _platform.setCookie(key, item);
+        }
+      }),
+    );
+  }
 
   @override
   Future<Map<String, Object?>> request({
@@ -335,6 +371,9 @@ final class WindowsBrowserSessionHost implements RuntimeBrowserSessionHost {
     final request = page == null
         ? _WindowsBrowserRequest.parse(raw)
         : _WindowsBrowserRequest.pagePlaceholder(page);
+    if (_cookieEditors.contains(request.pluginId)) {
+      throw const WindowsBrowserSessionException('interaction_required');
+    }
     final control = const {
       'page.close',
       'page.release',
@@ -556,9 +595,11 @@ final class WindowsBrowserSessionHost implements RuntimeBrowserSessionHost {
     ]);
   }
 
-  bool _hasWork(String pluginId) => _jobs.values.any(
-    (job) => job.request.pluginId == pluginId && job.error == null,
-  );
+  bool _hasWork(String pluginId) =>
+      _cookieEditors.contains(pluginId) ||
+      _jobs.values.any(
+        (job) => job.request.pluginId == pluginId && job.error == null,
+      );
 
   bool _canEvict(_WindowsBrowserSession session) =>
       !_hasWork(session.pluginId) &&

@@ -9,6 +9,10 @@
   桌面回归见 `test/website_account_test.dart`，Android 覆盖 Hybrid、Javet 两种宿主。
 
 - Facade 与 Supervisor：先读 `lib/mgread_plugin_runtime.dart`、目标 part 和相邻测试。
+- 普通来源的登录 Cookie 手动迁移由 `SourceCookieTransfer` 在 Flutter 宿主本地处理。仅允许已启用、
+  安装网址匹配的独立网页资料，拒绝可见窗口、调试固定和占用中的网页。两个 Android 后端都使用主进程
+  对应 Profile，不回退到默认 CookieManager。导出只在用户确认后写剪贴板，导入失败要核对回滚。
+  回归见 `test/webview_cookie_transfer_test.dart`，只用合成数据，不读用户会话。
 - Android Javet 或私有 Node 进程/WebView：读所选后端的 Kotlin、Dart Supervisor、公开 provider 类型和直接 contract。
 - Windows WebView2/Job：读目标 C++ 或 Dart host、reverse-wire fixture 和直接测试。
 - Node.js Core、安装、artifact 或内部协议变化：转到同级 `../mg_read_node_runtime/`，读取其最近

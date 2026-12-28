@@ -32,7 +32,7 @@ internal class AndroidRuntimeHost(
     private val onProgress: (AndroidRuntimeProgress) -> Unit,
 ) {
     private val artifactTransfer = AndroidPluginArtifactTransfer(context)
-    private val browserHost = AndroidBrowserSessionHost(context)
+    val browserHost = AndroidBrowserSessionHost(context)
     private val engine = AndroidJavetEngine(context, assetRoot, browserHost, onProgress) { artifactTransfer.dispose() }
 
     fun attachActivity(activity: Activity?) = browserHost.attachActivity(activity)

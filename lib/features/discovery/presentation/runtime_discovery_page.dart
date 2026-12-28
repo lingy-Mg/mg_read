@@ -73,6 +73,7 @@ class RuntimeDiscoveryPage extends StatelessWidget {
     this.navigationDepth = 0,
     this.sourceName,
     this.accountTitle,
+    this.siteSessionAction,
     this.isContentLoading = false,
     this.contentIsEmpty = false,
     this.contentFailureMessage,
@@ -103,6 +104,7 @@ class RuntimeDiscoveryPage extends StatelessWidget {
   final int navigationDepth;
   final String? sourceName;
   final String? accountTitle;
+  final Widget? siteSessionAction;
   final bool isContentLoading;
   final bool contentIsEmpty;
   final String? contentFailureMessage;
@@ -240,6 +242,8 @@ class RuntimeDiscoveryPage extends StatelessWidget {
                                               showSearchAction: !tvContent,
                                               showThemeToggle: false,
                                             ),
+                                          if (!isNestedPage && siteSessionAction != null)
+                                            Align(alignment: Alignment.centerRight, child: siteSessionAction),
                                           if (result != null && components.isNotEmpty && contentFailureMessage != null)
                                             DiscoveryContentState(
                                               isLoading: false,

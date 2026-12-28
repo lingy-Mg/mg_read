@@ -1070,6 +1070,20 @@ void WindowsBrowserHost::GetCookies(
               item[flutter::EncodableValue("path")] = flutter::EncodableValue(WideToUtf8(path));
               item[flutter::EncodableValue("httpOnly")] = flutter::EncodableValue(http_only != FALSE);
               item[flutter::EncodableValue("secure")] = flutter::EncodableValue(secure != FALSE);
+              // The local account editor may need to put back an earlier
+              // session after a rejected import. Preserve its original limits.
+              BOOL session_only = TRUE;
+              double expires = 0;
+              if (SUCCEEDED(cookie->get_IsSession(&session_only)) && !session_only &&
+                  SUCCEEDED(cookie->get_Expires(&expires)) && expires > 0) {
+                item[flutter::EncodableValue("expires")] =
+                    flutter::EncodableValue(static_cast<int64_t>(expires * 1000));
+              }
+              COREWEBVIEW2_COOKIE_SAME_SITE_KIND same_site;
+              if (SUCCEEDED(cookie->get_SameSite(&same_site))) {
+                item[flutter::EncodableValue("sameSite")] =
+                    flutter::EncodableValue(static_cast<int32_t>(same_site));
+              }
               values.emplace_back(item);
               CoTaskMemFree(name);
               CoTaskMemFree(value);
@@ -1098,6 +1112,15 @@ void WindowsBrowserHost::SetCookie(
     SafeError(result, "plugin_execution_failed");
     return;
   }
+  if (FindBool(*value, "remove")) {
+    if (FAILED(manager->DeleteCookiesWithDomainAndPath(Utf8ToWide(*name).c_str(),
+            Utf8ToWide(*domain).c_str(), Utf8ToWide(*path).c_str()))) {
+      SafeError(result, "plugin_execution_failed");
+    } else {
+      result->Success();
+    }
+    return;
+  }
   Microsoft::WRL::ComPtr<ICoreWebView2Cookie> cookie;
   if (FAILED(manager->CreateCookie(Utf8ToWide(*name).c_str(),
                                    Utf8ToWide(*content).c_str(),
@@ -1109,6 +1132,10 @@ void WindowsBrowserHost::SetCookie(
   }
   cookie->put_IsHttpOnly(FindBool(*value, "httpOnly") ? TRUE : FALSE);
   cookie->put_IsSecure(FindBool(*value, "secure") ? TRUE : FALSE);
+  const auto same_site = FindInt64(*value, "sameSite");
+  if (same_site >= 0 && same_site <= 2) {
+    cookie->put_SameSite(static_cast<COREWEBVIEW2_COOKIE_SAME_SITE_KIND>(same_site));
+  }
   const int64_t expires = FindInt64(*value, "expires");
   if (expires > 0) cookie->put_Expires(static_cast<double>(expires) / 1000.0);
   if (FAILED(manager->AddOrUpdateCookie(cookie.Get()))) {

@@ -82,6 +82,7 @@ internal class AndroidNodeFlutterBridge(
             return
         }
         when (call.method) {
+            "siteCookieInfo", "setSiteCookies" -> browser.siteCookies(call, result)
             "start" -> {
                 if (!File(context.applicationInfo.nativeLibraryDir, "libnode.so").isFile) {
                     result.error("unsupported", "No Node library is packaged for the current process.", null)

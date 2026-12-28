@@ -24,7 +24,10 @@ import 'package:file_selector/file_selector.dart';
 
 import 'src/windows_job_object.dart';
 import 'src/windows_browser_session_host.dart';
+import 'src/webview_cookie_transfer.dart';
 import 'src/android_node_browser_session_host.dart';
+
+export 'src/webview_cookie_transfer.dart' show CookieTransferFailure;
 
 part 'src/android_node_runtime_settings.dart';
 part 'src/desktop_runtime_settings.dart';
@@ -54,6 +57,7 @@ part 'src/plugin_invocation_cancellation.dart';
 part 'src/plugin_transfer_invocation.dart';
 part 'src/plugin_artifact_importer.dart';
 part 'src/plugin_runtime.dart';
+part 'src/source_cookie_transfer.dart';
 part 'src/source_resource_url.dart';
 part 'src/source_resource_resolve_invocation.dart';
 part 'src/plugin_audio_usage.dart';

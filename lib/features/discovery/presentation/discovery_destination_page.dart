@@ -13,11 +13,14 @@ library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'dart:async';
+import 'dart:io';
 import 'tv_discovery_sources_page.dart';
 import 'package:mg_read/shared/presentation/tv_source_navigation_scope.dart';
 
 import 'source_preview_page.dart';
 import 'source_debug_page.dart';
+import '../application/source_login_cookies.dart';
+import 'widgets/source_login_cookie_dialog.dart';
 
 import 'package:flutter/material.dart';
 import 'package:mg_read/shared/presentation/motion/app_content_transition.dart';
@@ -318,8 +321,37 @@ class _DiscoveryRuntimeLayer extends ConsumerWidget {
       );
     }
 
+    Future<void> manageCookies() async {
+      final cookies = HgemeLoginCookies(PluginRuntime());
+      final imported = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => SourceLoginCookieDialog(onCopy: cookies.copy, onImport: cookies.restore),
+      );
+      if (!context.mounted || imported == null) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showMotionSnackBar(context, SnackBar(content: Text(imported ? 'Cookie 已导入，登录验证成功。' : '已复制登录 Cookie，使用后请清空剪贴板。')));
+      if (imported && ref.read(discoveryPageControllerProvider).selectedSourceId == HgemeLoginCookies.sourceId) {
+        await controller.refresh();
+      }
+    }
+
     return RuntimeDiscoveryPage(
       result: displayedResult,
+      siteSessionAction:
+          selectedSource.id == HgemeLoginCookies.sourceId &&
+              isActiveLayer &&
+              !canNavigateBack &&
+              !SourcePreviewScope.active(context) &&
+              (Platform.isWindows || Platform.isAndroid)
+          ? TextButton.icon(
+              key: const Key('discovery-site-cookies'),
+              label: const Text('导入或导出登录 Cookie'),
+              icon: const Icon(Icons.cookie_outlined, size: 18),
+              onPressed: manageCookies,
+            )
+          : null,
       tvNavigation: TvModeScope.isEnabled(context) && visualDepth == 0 ? controller.tvNavigation : null,
       tvPrimaryTarget: controller.tvPrimaryTarget,
       paginationIdentity: (state.selectedSourceId, state.target, visualDepth),
