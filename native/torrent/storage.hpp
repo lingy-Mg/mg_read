@@ -24,6 +24,14 @@ class Cache {
   void read(std::int64_t offset, char* output, int count);
   void pressure();
 
+  // Exclusive, after the old network stops or before the new one starts.
+  // Transfer whole resident pages without a copy or a trip to disk.
+  using Pages = std::map<std::int64_t, std::vector<char>>;
+  bool take_piece(Pages& pages, std::int64_t offset, int length);
+  void restore(Pages pages);
+  bool constrained() const { return memory_ < 64 * 1024 * 1024; }
+  int replay_limit() const;
+
   std::atomic<std::int64_t> written{0};
   std::atomic<int> resident{0};
   std::atomic<bool> failed{false};

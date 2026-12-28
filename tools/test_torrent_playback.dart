@@ -3,6 +3,8 @@
 /// run: dart run tools/test_torrent_playback.dart
 /// To isolate one scenario append a version and optional source, e.g. v2 torrent.
 /// Append `parallel` to test three independent seeds and paced playback.
+/// Append `large [magnet|torrent]` to time verified 64 KiB reads with 16 MiB
+/// pieces and three rate-limited peers. These timings exclude video decoding.
 /// For device playback append `serve <absolute_path.mp4>` to seed a copy of
 /// that video and publish both fixture inputs on the loopback tracker.
 ///
@@ -20,6 +22,8 @@ import 'package:mg_read/features/media/data/torrent_worker.dart';
 
 const _mib = 1024 * 1024;
 const _videoSize = 48 * _mib;
+const _largeSize = 127 * _mib;
+const _largePiece = 16 * _mib;
 const _piece = 256 * 1024;
 const _timeout = Duration(seconds: 30);
 
@@ -30,6 +34,7 @@ void _check(bool valid, String reason) {
 Future<void> main(List<String> arguments) async {
   const versions = ['v1', 'v2', 'hybrid'];
   final parallel = arguments.length == 1 && arguments.first == 'parallel';
+  final large = arguments.firstOrNull == 'large';
   File? movie;
   String? source;
   if (arguments.firstOrNull == 'serve') {
@@ -38,7 +43,7 @@ Future<void> main(List<String> arguments) async {
     _check(movie.isAbsolute && movie.path.toLowerCase().endsWith('.mp4') && movie.existsSync(), 'Expected an existing absolute MP4 path');
   } else if (!parallel) {
     source = arguments.length == 2 ? arguments[1] : null;
-    _check(arguments.length <= 2 && (arguments.isEmpty || versions.contains(arguments.first)), 'Expected v1, v2 or hybrid');
+    _check(arguments.length <= 2 && (large || arguments.isEmpty || versions.contains(arguments.first)), 'Expected v1, v2, hybrid or large');
     _check(source == null || source == 'magnet' || source == 'torrent', 'Expected magnet or torrent');
   }
   final bin = Directory('build/torrent-win/Release').absolute;
@@ -56,13 +61,13 @@ Future<void> main(List<String> arguments) async {
       await _withSeed('hybrid', seed.path, dll.path, work, 'serve', movie: movie);
       return;
     }
-    for (final version in arguments.isEmpty ? versions : [arguments.first]) {
+    for (final version in arguments.isEmpty ? versions : [large ? 'v1' : arguments.first]) {
       String? identity;
       // Use a fresh peer for each session to avoid short reconnect delays
       // affecting the next request from the same loopback address.
       for (final kind in source == null ? ['magnet', 'torrent'] : [source]) {
         final dir = await Directory('${work.path}/$version-$kind').create();
-        final id = await _withSeed(version, seed.path, dll.path, dir, kind);
+        final id = await _withSeed(version, seed.path, dll.path, dir, kind, large: large);
         _check(identity == null || identity == id, 'Different identities for the two $version inputs');
         identity = id;
       }
@@ -75,10 +80,22 @@ Future<void> main(List<String> arguments) async {
   }
 }
 
-Future<String> _withSeed(String version, String executable, String dll, Directory dir, String source, {File? movie}) async {
+Future<String> _withSeed(
+  String version,
+  String executable,
+  String dll,
+  Directory dir,
+  String source, {
+  File? movie,
+  bool large = false,
+}) async {
   final seeds = <Process>[];
   Future<(int, String)> start(Directory cwd) async {
-    final seed = await Process.start(executable, [version, if (movie != null) movie.path], workingDirectory: cwd.path);
+    final seed = await Process.start(executable, [
+      version,
+      if (movie != null) movie.path,
+      if (large) '--large',
+    ], workingDirectory: cwd.path);
     seeds.add(seed);
     seed.stderr.listen(stderr.add);
     final line = await seed.stdout.transform(utf8.decoder).transform(const LineSplitter()).first.timeout(const Duration(seconds: 75));
@@ -93,7 +110,7 @@ Future<String> _withSeed(String version, String executable, String dll, Director
     final (port, magnet) = await start(dir);
     final ports = {port};
     final parallel = source == 'parallel';
-    if (parallel) {
+    if (parallel || large) {
       for (var i = 2; i <= 3; i++) {
         final (otherPort, otherMagnet) = await start(await Directory('${dir.path}/seed-$i').create());
         _check(otherMagnet.split('&x.pe=').first == magnet.split('&x.pe=').first, 'Seed $i generated different content');
@@ -158,14 +175,18 @@ Future<String> _withSeed(String version, String executable, String dll, Director
       }
       return '';
     }
-    if (source == 'magnet') return await _exercise('$version magnet', dll, dir, magnet, 128);
+    if (source == 'magnet') {
+      final peers = ports.skip(1).map((p) => '&x.pe=127.0.0.1:$p').join();
+      return await _exercise('$version magnet', dll, dir, '$magnet$peers', 128, large: large);
+    }
     final fileId = await _exercise(
       parallel ? 'three local seeds' : '$version .torrent',
       dll,
       dir,
       TransferableTypedData.fromList([metadata]),
-      parallel ? 128 : 8,
+      parallel || large ? 128 : 8,
       parallel: parallel,
+      large: large,
     );
     _check(announces > 0, '$version did not reach the fixture tracker');
     return fileId;
@@ -196,13 +217,24 @@ Future<void> _worker((TorrentStart, String) args) => serveTorrent(args.$1, libra
 
 typedef _Stats = ({int downloaded, int written, int memory});
 
-Future<String> _exercise(String label, String dll, Directory dir, Object input, int ramMiB, {bool parallel = false}) async {
+Future<String> _exercise(
+  String label,
+  String dll,
+  Directory dir,
+  Object input,
+  int ramMiB, {
+  bool parallel = false,
+  bool large = false,
+}) async {
+  final size = large ? _largeSize : _videoSize;
   stdout.writeln('START $label RAM=$ramMiB MiB');
   final cache = await dir.createTemp('cache-');
   final events = ReceivePort();
   final ready = Completer<Uri>();
   final stopped = Completer<void>();
   final client = HttpClient()..findProxy = (_) => 'DIRECT';
+  final clock = Stopwatch();
+  late int catalogMs;
   SendPort? commands;
   String? failure;
   String? identity;
@@ -224,11 +256,12 @@ Future<String> _exercise(String label, String dll, Directory dir, Object input, 
         commands = port;
       case (Uint8List id, String _, List<TorrentEntry> entries):
         identity = utf8.decode(id);
-        final videos = entries.where((f) => f.$2.endsWith('video.mp4') && f.$3 == _videoSize);
+        final videos = entries.where((f) => f.$2.endsWith('video.mp4') && f.$3 == size);
         if (videos.length != 1) {
           failure = 'Expected one video, got ${videos.length}';
         } else {
           selected = videos.single.$1;
+          catalogMs = clock.elapsedMilliseconds;
           commands!.send((1, selected));
         }
       case (1, String url):
@@ -279,12 +312,42 @@ Future<String> _exercise(String label, String dll, Directory dir, Object input, 
   final TorrentStart start = (events.sendPort, input, cache.path, ramMiB * _mib, (ramMiB == 8 ? 24 : 64) * _mib, 512 * _mib);
   Isolate? worker;
   try {
+    clock.start();
     worker = await Isolate.spawn(_worker, (start, dll), onError: events.sendPort, onExit: events.sendPort);
     final uri = await ready.future.timeout(_timeout);
     _check(identity?.isNotEmpty == true && uri.host == '127.0.0.1', '$label missing identity or local playback URL');
     final head = await (await client.headUrl(uri)).close().timeout(_timeout);
-    _check(head.statusCode == 200 && head.contentLength == _videoSize && head.headers.value('accept-ranges') == 'bytes', 'Bad HEAD');
+    _check(head.statusCode == 200 && head.contentLength == size && head.headers.value('accept-ranges') == 'bytes', 'Bad HEAD');
     await head.drain<void>();
+    if (large) {
+      const length = 64 * 1024;
+      Future<int> timedRead(int offset) async {
+        final start = clock.elapsedMilliseconds;
+        await _verifyBytes(client, uri, offset, length, size: size).timeout(_timeout);
+        return clock.elapsedMilliseconds - start;
+      }
+
+      await timedRead(0);
+      final firstMs = clock.elapsedMilliseconds;
+      final tailMs = await timedRead(size - length);
+      // Account for both verified pieces before timing an uncached seek.
+      // The leading text file shifts the video's first byte within piece 0.
+      final initial = await sample(settle: true);
+      _check(initial.downloaded >= _largePiece && initial.downloaded <= 2 * _largePiece, 'Expected only the header and index: $initial');
+      final jump = size * 7 ~/ 10;
+      final seekMs = await timedRead(jump);
+      final sought = await sample(settle: true);
+      _check(sought.downloaded >= initial.downloaded + _largePiece && sought.downloaded < size, 'Expected a new piece at 70%: $sought');
+      final replayMs = await timedRead(jump);
+      final replayed = await sample();
+      _check(replayed.downloaded == sought.downloaded && replayed.written == 0, 'Cache miss or unexpected disk writes: $replayed');
+      _check(peakMemory <= ramMiB * _mib && peakActive >= 2 && parallelSpeed > 0, 'Expected concurrent transfer within RAM budget');
+      stdout.writeln(
+        'PASS $label 16MiB pieces catalogMs=$catalogMs firstMs=$firstMs tailMs=$tailMs seek70Ms=$seekMs replayMs=$replayMs '
+        'active=$peakActive peakBytesPerSecond=$peakSpeed verified=${replayed.downloaded}/$size written=${replayed.written}',
+      );
+      return identity!;
+    }
     if (parallel) {
       // Simulate a decoder consuming the stream more slowly than its peers.
       // The player can advance its verified forward buffer under backpressure.
@@ -363,14 +426,22 @@ Future<String> _exercise(String label, String dll, Directory dir, Object input, 
   }
 }
 
-Future<void> _verifyBytes(HttpClient client, Uri uri, int start, int length, {String? range, int? bytesPerSecond}) async {
+Future<void> _verifyBytes(
+  HttpClient client,
+  Uri uri,
+  int start,
+  int length, {
+  String? range,
+  int? bytesPerSecond,
+  int size = _videoSize,
+}) async {
   final end = start + length - 1;
   final request = await client.getUrl(uri);
   request.headers.set('range', range ?? 'bytes=$start-$end');
   final response = await request.close();
   _check(response.statusCode == 206, 'At byte $start expected HTTP 206, got ${response.statusCode}');
   _check(response.contentLength == length, 'Wrong length at $start');
-  _check(response.headers.value('content-range') == 'bytes $start-$end/$_videoSize', 'Wrong range at $start');
+  _check(response.headers.value('content-range') == 'bytes $start-$end/$size', 'Wrong range at $start');
   var position = start;
   final clock = Stopwatch()..start();
   var nextCheck = _piece;

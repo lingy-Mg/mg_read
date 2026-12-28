@@ -44,6 +44,14 @@ class _Native {
 
 Future<void> runTorrentWorker(TorrentStart input) => serveTorrent(input);
 
+String get _libraryPath => Platform.isWindows ? '${File(Platform.resolvedExecutable).parent.path}/mg_torrent.dll' : 'libmg_torrent.so';
+
+/// The playback isolate has already exited. This entry point only drops the
+/// dormant RAM pages, never touches a live torrent or waits on network IO.
+void clearIdleTorrentPages() {
+  DynamicLibrary.open(_libraryPath).lookupFunction<Void Function(), void Function()>('mg_bt_clear_idle')();
+}
+
 Future<void> serveTorrent(TorrentStart input, {String? libraryPath, bool loopbackOnly = false}) async {
   final (events, source, directory, memory, window, free) = input;
   final commands = ReceivePort();
@@ -56,8 +64,7 @@ Future<void> serveTorrent(TorrentStart input, {String? libraryPath, bool loopbac
   late final _Native api;
   Pointer<Void> handle = nullptr;
   try {
-    final path = Platform.isWindows ? '${File(Platform.resolvedExecutable).parent.path}/mg_torrent.dll' : 'libmg_torrent.so';
-    api = _Native(DynamicLibrary.open(libraryPath ?? path));
+    api = _Native(DynamicLibrary.open(libraryPath ?? _libraryPath));
     final disk = free == null ? -1 : (free - 128 * 1024 * 1024).clamp(0, free);
     handle = using((temp) {
       final path = directory.toNativeUtf8(allocator: temp);
@@ -115,10 +122,15 @@ Future<void> serveTorrent(TorrentStart input, {String? libraryPath, bool loopbac
         ready = true;
       }
       events.send((stats[0], stats[1], stats[2], stats[3], stats[4], stats[5], stats[6], stats[7]));
+      // A restored magnet usually becomes ready on the next network tick.
+      // Keep ordinary playback statistics at two samples per second.
+      timer = Timer(
+        !ready && elapsed.elapsedMilliseconds < 2000 ? const Duration(milliseconds: 75) : const Duration(milliseconds: 500),
+        poll,
+      );
     }
 
     poll();
-    timer = Timer.periodic(const Duration(milliseconds: 500), (_) => poll());
     await for (final command in commands) {
       if (command == 'close') break;
       if (command == 'pressure') api.pressure(handle);
@@ -163,7 +175,7 @@ Future<void> serveTorrent(TorrentStart input, {String? libraryPath, bool loopbac
           events.send((request, first > 0 ? url.toString() : ''));
         }
 
-        startup = Timer.periodic(const Duration(milliseconds: 100), (_) => prime());
+        startup = Timer.periodic(const Duration(milliseconds: 40), (_) => prime());
         prime();
       }
     }

@@ -2,6 +2,7 @@
 // API calls are serialized by the worker. libtorrent owns the network
 // thread and the storage instance, and is destroyed before the cache.
 #include "storage.hpp"
+#include "discovery.hpp"
 #include <libtorrent/alert_types.hpp>
 #include <libtorrent/peer_info.hpp>
 #include <libtorrent/session_stats.hpp>
@@ -43,14 +44,30 @@ struct Window {
   int first, end;
 };
 
+// One short-lived, RAM-only handoff between independent playback sessions.
+// No torrent handle, file or network thread survives the old session.
+struct Replay {
+  std::chrono::steady_clock::time_point expires{};
+  lt::info_hash_t hashes;
+  lt::typed_bitfield<Piece> verified;
+  mg::Cache::Pages pages;
+};
+std::mutex replay_mutex;
+Replay replay;
+
+void clear_replay() {
+  std::lock_guard<std::mutex> lock(replay_mutex);
+  replay = {};
+}
+
 struct Session {
   std::shared_ptr<mg::Cache> cache;
   int ahead = 0;
   int initial = 0;
   bool pressured = false;
   bool local = false;
-  bool retried_lookup = false;
-  std::chrono::steady_clock::time_point joined;
+  int lookups = 0;
+  std::chrono::steady_clock::time_point last_lookup;
   lt::add_torrent_params params;
   std::unique_ptr<lt::session> network;
   lt::torrent_handle handle;
@@ -61,6 +78,51 @@ struct Session {
   std::map<int, Reader> readers;
   std::map<int, int> deadlines;
   std::vector<Window> windows;
+  std::deque<int> recently_read;
+
+  void resume() {
+    std::lock_guard<std::mutex> lock(replay_mutex);
+    if (replay.pages.empty()) return;
+    Replay saved = std::move(replay);
+    replay = {};
+    if (!params.ti || params.ti->priv() || saved.hashes != params.ti->info_hashes() ||
+        saved.expires <= std::chrono::steady_clock::now() ||
+        saved.verified.size() != params.ti->num_pieces() ||
+        saved.pages.size() * saved.pages.begin()->second.size() > std::size_t(cache->replay_limit())) return;
+    cache->restore(std::move(saved.pages));
+    params.have_pieces = std::move(saved.verified);
+  }
+
+  ~Session() noexcept {
+    if (!network || local || pressured || files.empty() || cache->failed) return;
+    mg::remember(handle, *network, false);
+    try {
+      auto const info = handle.torrent_file();
+      if (!selected || !info || info->priv() || !cache->replay_limit() ||
+          piece_size < 256 * 1024 || piece_size % (256 * 1024)) return;
+      auto const status = handle.status(lt::torrent_handle::query_pieces);
+      if (status.errc || status.pieces.size() != info->num_pieces()) return;
+      network.reset(); // drain the disk worker before detaching its pages
+      if (cache->failed) return;
+      Replay next;
+      next.hashes = info->info_hashes();
+      next.verified.resize(info->num_pieces(), false);
+      auto const first = int(selected->offset / piece_size);
+      auto const last = int((selected->offset + selected->size - 1) / piece_size);
+      auto save = [&](int p) {
+        if (p < first || p > last || !status.pieces[Piece(p)] || next.verified[Piece(p)]) return;
+        if (cache->take_piece(next.pages, std::int64_t(p) * piece_size, info->piece_size(Piece(p))))
+          next.verified.set_bit(Piece(p));
+      };
+      save(first);
+      save(last);
+      for (int p : recently_read) save(p);
+      if (next.pages.empty()) return;
+      next.expires = std::chrono::steady_clock::now() + std::chrono::minutes(2);
+      std::lock_guard<std::mutex> lock(replay_mutex);
+      replay = std::move(next);
+    } catch (...) {} // teardown must also succeed under memory pressure
+  }
 
   void connect() {
     if (network) return;
@@ -76,14 +138,19 @@ struct Session {
     settings.set_int(Opt::min_reconnect_time, 3);
     settings.set_bool(Opt::enable_dht, !local && !priv);
     settings.set_bool(Opt::ssrf_mitigation, true);
-    settings.set_int(Opt::connections_limit, ahead <= 24 * MiB ? 48 : 160);
-    settings.set_int(Opt::connection_speed, 30);
+    // Connection capacity is a device constraint. A short prefetch window
+    // (e.g. a low bitrate video) must not artificially shrink the peer pool.
+    bool const constrained = cache->constrained();
+    settings.set_int(Opt::connections_limit, constrained ? 48 : 160);
+    settings.set_int(Opt::connection_speed, constrained ? 30 : 60);
+    settings.set_int(Opt::torrent_connect_boost, constrained ? 30 : 60);
+    settings.set_int(Opt::peer_connect_timeout, 7);
     // A single slow 16 KiB block holds the entire (often multi-MiB) piece.
     // Reassign stalled requests before the player's range request times out.
-    settings.set_int(Opt::request_timeout, 8);
-    settings.set_int(Opt::piece_timeout, 12);
+    settings.set_int(Opt::request_timeout, 5);
+    settings.set_int(Opt::piece_timeout, 8);
     settings.set_int(Opt::request_queue_time, 2);
-    settings.set_int(Opt::whole_pieces_threshold, 2);
+    settings.set_int(Opt::whole_pieces_threshold, 0);
     settings.set_int(Opt::max_metadata_size, 8 * MiB);
     settings.set_int(Opt::max_piece_count, 524288);
     settings.set_int(Opt::max_queued_disk_bytes, MiB);
@@ -102,6 +169,11 @@ struct Session {
       block("128.0.0.0", "255.255.255.255");
       block("::", "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff");
     } else {
+      // Keep uTP-only seeds reachable and fall back to TCP sooner.
+      settings.set_int(Opt::utp_connect_timeout, 1000);
+      settings.set_int(Opt::utp_syn_resends, 1);
+      settings.set_int(Opt::dht_search_branching, 12);
+      settings.set_int(Opt::dht_upload_rate_limit, 32000);
       if (!priv) settings.set_str(Opt::dht_bootstrap_nodes,
         "dht.libtorrent.org:25401,dht.transmissionbt.com:6881,router.bittorrent.com:6881");
       block("0.0.0.0", "0.255.255.255");
@@ -115,12 +187,16 @@ struct Session {
       block("fe80::", "febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff");
     }
     if (priv) params.flags |= flags::disable_dht | flags::disable_lsd | flags::disable_pex;
+    if (!local && !pressured) {
+      mg::recall(params, options, local);
+      resume();
+    }
     options.disk_io_constructor = [store = cache](lt::io_context& io, lt::settings_interface const&, lt::counters&) {
       return mg::make_storage(io, store);
     };
     network = std::make_unique<lt::session>(std::move(options));
     handle = network->add_torrent(params);
-    joined = std::chrono::steady_clock::now();
+    last_lookup = std::chrono::steady_clock::now();
     params = {};
   }
 
@@ -157,19 +233,23 @@ struct Session {
     }
     if (selected) {
       auto const last = int((selected->offset + selected->size - 1) / piece_size);
-      auto const streams = std::count_if(readers.begin(), readers.end(), [](auto const& r) { return r.second.streaming; });
       for (auto const& [id, r] : readers) {
-        // Keep short header/index probes cheap. Once the reader is consuming
-        // sequential bytes, let ordinary peers fill a much wider window.
-        int const bytes = r.streaming ? ahead / std::max(1, int(streams)) : std::min(ahead, 2 * MiB);
+        // mpv can leave the old connection backpressured during a seek.
+        // Keep its requested piece available, but move all speculative
+        // downloads and deadlines to the newest Range until it closes.
+        bool const latest = id == readers.rbegin()->first;
+        int const bytes = r.streaming ? ahead : std::min(ahead, 2 * MiB);
         int const first = int(r.cursor / piece_size);
-        int const end = std::min(last + 1, first + (bytes + piece_size - 1) / piece_size);
+        int const end = latest ? std::min(last + 1, first + (bytes + piece_size - 1) / piece_size) : first + 1;
         wanted.push_back({first, end});
         boundaries.push_back(first);
         boundaries.push_back(end);
+        if (!latest) continue;
         // Only the immediate runway uses deadlines. Applying thousands of
         // deadlines suppresses ordinary parallel piece selection.
-        int const urgent = std::clamp(4 * MiB / piece_size, 2, 48);
+        // With a large piece, give only the one blocking playback a
+        // deadline. Leave subsequent pieces to ordinary parallel requests.
+        int const urgent = std::clamp(4 * MiB / piece_size, r.streaming ? 2 : 1, 48);
         for (int n = 0; n < urgent && first + n < end; ++n) {
           auto [i, added] = next.emplace(first + n, 60 * n);
           if (!added) i->second = std::min(i->second, 60 * n);
@@ -193,6 +273,14 @@ struct Session {
       return std::any_of(ranges.begin(), ranges.end(), [=](Window w) { return w.first <= p && p < w.end; });
     };
     std::vector<std::pair<Piece,lt::download_priority_t>> priorities;
+    // libtorrent 2.1 resets a deadline to low_priority. Reset first so
+    // dropping the old interval below really leaves it at dont_download.
+    // Install new deadlines last to cancel stale in-flight requests on seek.
+    for (auto const& [p, ms] : deadlines) {
+      if (next.count(p)) continue;
+      handle.reset_piece_deadline(Piece(p));
+      if (covers(wanted, p)) priorities.emplace_back(Piece(p), lt::default_priority);
+    }
     for (std::size_t i = 1; i < boundaries.size(); ++i) {
       int const start = boundaries[i - 1];
       bool const active = covers(wanted, start);
@@ -207,22 +295,13 @@ struct Session {
       if (old == deadlines.end() || (ms == 0 && old->second != 0))
         handle.set_piece_deadline(Piece(p), ms);
     }
-    for (auto const& [p, ms] : deadlines) {
-      if (next.count(p)) continue;
-      handle.reset_piece_deadline(Piece(p));
-      if (covers(windows, p)) handle.piece_priority(Piece(p), lt::default_priority);
-    }
     deadlines.swap(next);
   }
 
   void buffer(lt::torrent_status const& state, std::int64_t* stats) const {
     stats[5] = stats[6] = 0;
     if (!selected || readers.empty()) return;
-    auto current = readers.rbegin();
-    for (auto i = current; i != readers.rend(); ++i) {
-      if (i->second.streaming) { current = i; break; }
-    }
-    auto const cursor = current->second.cursor;
+    auto const cursor = readers.rbegin()->second.cursor;
     auto const end = selected->offset + selected->size;
     stats[6] = std::min<std::int64_t>(end - cursor, ahead);
     int piece = int(cursor / piece_size);
@@ -306,11 +385,16 @@ API int mg_bt_poll(Session* s, std::int64_t* stats) noexcept try {
     stats[4] = s->cache->resident;
     s->buffer(state, stats);
     s->counters(stats);
-    // A cold DHT can receive the initial lookup before any routing buckets
-    // have filled. Retry once when there are routes and still no peers.
-    if (!s->local && !s->retried_lookup && stats[8] >= 8 && !state.num_peers &&
-        std::chrono::steady_clock::now() - s->joined > std::chrono::seconds(12)) {
-      s->retried_lookup = true;
+    auto const now = std::chrono::steady_clock::now();
+    // Early lookups can race DHT bootstrap. A few connected but stalled
+    // peers should not suppress discovery before the first piece arrives.
+    constexpr int retry_after[] = {2, 8, 14};
+    if (!s->local && s->lookups < 3 && stats[8] > 0 && state.total_done == 0 &&
+        (state.num_peers < 4 || state.download_payload_rate < 256 * 1024) &&
+        !(state.flags & flags::disable_dht) &&
+        now - s->last_lookup > std::chrono::seconds(retry_after[s->lookups])) {
+      s->last_lookup = now;
+      ++s->lookups;
       s->handle.force_dht_announce();
     }
   }
@@ -336,6 +420,7 @@ API int mg_bt_select(Session* s, int index) noexcept try {
   }
   s->connect();
   s->readers.clear();
+  s->recently_read.clear();
   s->schedule();
   s->selected = &s->files[index];
   s->ahead = s->initial;
@@ -360,6 +445,10 @@ API int mg_bt_read(Session* s, int reader, std::int64_t pos, char* output, int c
   if (!s->handle.have_piece(Piece(piece))) return 0;
   int n = int(std::min<std::int64_t>({capacity, file->size - pos, s->piece_size - offset % s->piece_size}));
   s->cache->read(offset, output, n);
+  if (s->recently_read.empty() || s->recently_read.front() != piece) {
+    s->recently_read.push_front(piece);
+    if (s->recently_read.size() > 256) s->recently_read.pop_back();
+  }
   return n;
 } catch (...) { return -1; }
 
@@ -375,8 +464,11 @@ API void mg_bt_window(Session* s, int bytes) noexcept try {
 } catch (...) {}
 API void mg_bt_pressure(Session* s) noexcept try {
   s->pressured = true;
+  clear_replay();
+  mg::clear_discovery();
   s->initial = s->ahead = std::min(s->ahead, 4 * MiB);
   s->schedule();
   s->cache->pressure();
 } catch (...) {}
+API void mg_bt_clear_idle() noexcept { clear_replay(); }
 API void mg_bt_close(Session* s) noexcept { delete s; }

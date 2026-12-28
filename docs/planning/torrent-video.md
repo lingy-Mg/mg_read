@@ -2,13 +2,15 @@
 
 ## 已接入的前台播放
 
-Windows 与 Android 从「我的 → 视频下载 → ＋」粘贴磁力链接或选择本机 `.torrent`，选中视频即可边下边播、拖动和切集。磁链需要联网获取目录，种子文件可先离线解析。退出后保存观看进度，关闭连接并清除分片。保留完整下载、重启续传和离线导出仍在规划中。
+Windows 与 Android 从「我的 → 视频下载 → ＋」粘贴磁力链接或选择本机 `.torrent`，选中视频即可边下边播、拖动和切集。首次解析磁链需要联网，种子文件可先离线解析。退出后保存观看进度，关闭连接并删除分片临时文件。保留完整下载、重启续传和离线导出仍在规划中。
 
 - [原生模块](../../native/torrent/CMakeLists.txt)固定 [libtorrent 2.1.3](https://github.com/arvidn/libtorrent/releases/tag/v2.1.3) 和 [Boost 1.88.0](https://www.boost.org/releases/1.88.0/)，首次构建下载并校验 SHA-256。Windows 打包 DLL，Android 通过 CMake 3.22.1 打包 SO。当前可用 DHT、PEX 和 HTTP / UDP Tracker，尚未启用 HTTPS Tracker 和 Web Seed。启用视频代理时拒绝发起 BT 连接。
 - [后台 isolate](../../lib/features/media/data/torrent_worker.dart) 通过 C ABI 管理会话，提供仅回环可访问的 [HTTP Range 服务](../../lib/features/media/data/torrent_range_server.dart)，每次最多读取 128 KiB。多个节点并行请求分片，优先获取播放器当前读取位置附近的片段，其他节点可并发填充前方窗口。每个会话最多连接 48 或 160 个节点，实际速度取决于可用节点和网络。
 - 磁链查找节点最多等待 90 秒，连上节点后获取文件列表的总时限放宽到 150 秒。选集后优先下载首片，在预算允许时并行取尾片索引。首片校验后立即向播放器交付临时地址，最多等待 90 秒，期间可取消或切集。单次 HTTP 读取等待分片的上限为 75 秒，BT 播放器首帧超时为两分钟。
 - [缓存预算](../../lib/features/media/application/torrent_cache_budget.dart)根据可用内存、位数和剩余磁盘空间决定。热数据占用 8–256 MiB，预取按码率和倍速估算约两分钟，低内存设备上限 48 MiB，设备资源充足时上限 192 MiB。系统报告内存压力时缩小窗口。预取窗口限制前方下载量，之前看过的分片仍可占用临时空间。已知磁盘余量时预留 128 MiB。
-- [缓存实现](../../native/torrent/storage.cpp)在独立线程顺序处理写入与校验，按 256 KiB 分页淘汰，合并页内连续修改的 16 KiB 块写入临时文件。命中旧数据时不重写，关闭时直接释放仍驻留内存的页面。
+- [缓存实现](../../native/torrent/storage.cpp)在独立线程顺序处理写入与校验，按 256 KiB 分页淘汰，合并页内连续修改的 16 KiB 块写入临时文件。命中旧数据时不重写。拖动时先撤销旧分片的时限，再取消不需要的下载，最新 Range 获得预取带宽。
+- [重复打开](../../native/torrent/bridge.cpp)时按资源哈希匹配。内存预算至少 64 MiB 的设备能在退出后两分钟内复用上一部视频已校验且完整驻留的首尾及最近读取分片，总量最多为内存预算的一半且不超过 64 MiB。收到内存压力时释放。已校验数据量包含复用的分片。
+- [节点发现](../../native/torrent/discovery.hpp)在进程内最多复用三份公开资源的目录和出站连接地址，十分钟后失效，同时保留少量 DHT 引导地址。不保存旧 Tracker 地址和凭据，私有种子不参与复用。应用重启后这些信息和视频分片均失效。
 
 ### 可重复验证
 
@@ -16,10 +18,14 @@ Windows 与 Android 从「我的 → 视频下载 → ＋」粘贴磁力链接�
 
 ```powershell
 cmake -S native/torrent -B build/torrent-win -A x64
-cmake --build build/torrent-win --config Release --target mg_torrent mg_torrent_seed
+cmake --build build/torrent-win --config Release --target mg_torrent mg_torrent_seed mg_torrent_replay_test
+./build/torrent-win/Release/mg_torrent_replay_test.exe
 dart run tools/test_torrent_playback.dart
 dart run tools/test_torrent_playback.dart parallel
+dart run tools/test_torrent_playback.dart large
 ```
+
+`large` 用三个本机节点传输 16 MiB 分片，记录目录、首次读取、尾部索引、跳到未缓存的 70% 处和原地回读的耗时，计时截止到字节读取验证完成。首帧和拖动恢复需要另测实际解码。
 
 用 `dart run tools/test_torrent_playback.dart serve <自制视频的绝对路径.mp4>` 启动播放器测试。Android 将脚本打印的 Tracker 与做种端口分别通过 `adb reverse` 映射到模拟器的同号端口，再用独立测试包执行[真实解码与拖动测试](../../integration_test/torrent_video_playback_test.dart)。结束后移除本次端口映射与测试包。
 

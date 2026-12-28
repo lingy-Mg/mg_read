@@ -68,6 +68,27 @@ const _failed = TorrentVideoException('BT 引擎无法启动，请检查设备�
 
 Future<void> _loopbackWorker(TorrentStart input) => serveTorrent(input, loopbackOnly: true);
 
+// The worker and sockets are always closed. Only the last session's verified
+// resident pieces may outlive it, for a short replay on capable devices.
+final class _IdlePages with WidgetsBindingObserver {
+  static final instance = _IdlePages();
+  Timer? _expiry;
+
+  void schedule() {
+    if (_expiry == null) WidgetsBinding.instance.addObserver(this);
+    _expiry?.cancel();
+    _expiry = Timer(const Duration(minutes: 2), didHaveMemoryPressure);
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    _expiry?.cancel();
+    _expiry = null;
+    WidgetsBinding.instance.removeObserver(this);
+    clearIdleTorrentPages();
+  }
+}
+
 final class _Session with WidgetsBindingObserver implements TorrentVideoSession {
   _Session() : _worker = runTorrentWorker;
   _Session.loopback() : _worker = _loopbackWorker;
@@ -181,6 +202,9 @@ final class _Session with WidgetsBindingObserver implements TorrentVideoSession 
       _commands?.send('close');
     } finally {
       events.close();
+      if (_active != null && !_pressured && _budget.memoryBytes >= 64 * 1024 * 1024 && _worker == runTorrentWorker) {
+        _IdlePages.instance.schedule();
+      }
       _commands = null;
       _finish(_closed ? _cancelled : _failed);
       if (directory != null) {

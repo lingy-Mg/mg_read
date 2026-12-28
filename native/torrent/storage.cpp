@@ -25,6 +25,41 @@ Cache::~Cache() {
   if (file_) std::fclose(file_);
 }
 
+int Cache::replay_limit() const {
+  constexpr int MiB = 1024 * 1024;
+  return constrained() ? 0 : std::min(64 * MiB, memory_ / 2);
+}
+
+bool Cache::take_piece(Pages& pages, std::int64_t offset, int length) {
+  if (offset % page != 0 || length <= 0) return false;
+  auto const start = offset / page;
+  auto const end = (offset + length + page - 1) / page;
+  if ((pages.size() + end - start) * page > std::size_t(replay_limit())) return false;
+  for (auto i = start; i < end; ++i) {
+    auto const it = pages_.find(i);
+    if (it == pages_.end() || it->second.data.empty()) return false;
+  }
+  for (auto i = start; i < end; ++i) {
+    auto& p = pages_.at(i);
+    pages.emplace(i, std::move(p.data));
+    order_.erase(p.position);
+    resident -= page;
+  }
+  return true;
+}
+
+void Cache::restore(Pages pages) {
+  for (auto& [index, bytes] : pages) {
+    auto& p = pages_[index];
+    p.data = std::move(bytes);
+    order_.push_front(index);
+    p.position = order_.begin();
+    // The previous session's temporary file has already been deleted.
+    p.dirty = 0xffff;
+    resident += page;
+  }
+}
+
 void Cache::check(bool ok) {
   if (!ok) {
     failed = true;

@@ -1,5 +1,5 @@
 // A loopback-only peer for the BT playback integration test. Run in a fresh
-// directory: mg_torrent_seed v1|v2|hybrid [real-video.mp4]. Without a video,
+// directory: mg_torrent_seed v1|v2|hybrid [real-video.mp4|--large]. Without a video,
 // the fixture has deterministic bytes for exact random-read assertions.
 #include <libtorrent/create_torrent.hpp>
 #include <libtorrent/load_torrent.hpp>
@@ -39,10 +39,10 @@ std::ofstream output(const fs::path& path) {
     return stream;
 }
 
-void generate_video(const fs::path& path) {
+void generate_video(const fs::path& path, std::size_t size) {
     auto stream = output(path);
     std::array<char, 65536> data{};
-    for (std::size_t offset = 0; offset < 48 * 1024 * 1024; offset += data.size()) {
+    for (std::size_t offset = 0; offset < size; offset += data.size()) {
         for (std::size_t i = 0; i < data.size(); ++i) {
             const auto pos = offset + i;
             data[i] = static_cast<char>((pos * 31 + pos / 65536) % 251);
@@ -68,8 +68,9 @@ bool requested_stop() {
 }  // namespace
 
 int main(int argc, char** argv) try {
-    if (argc != 2 && argc != 3) throw std::invalid_argument("usage: mg_torrent_seed v1|v2|hybrid [real-video.mp4]");
+    if (argc != 2 && argc != 3) throw std::invalid_argument("usage: mg_torrent_seed v1|v2|hybrid [real-video.mp4|--large]");
     const std::string mode = argv[1];
+    const bool large = argc == 3 && std::string(argv[2]) == "--large";
     lt::create_flags_t flags{};
     if (mode == "v1") flags = lt::create_torrent::v1_only;
     else if (mode == "v2") flags = lt::create_torrent::v2_only;
@@ -79,8 +80,9 @@ int main(int argc, char** argv) try {
     const std::string small = "fixture/a.txt";
     const std::string video = "fixture/video.mp4";
     output(small) << "An unaligned first file for v1 byte range tests.\n";
-    if (argc == 3) fs::copy_file(argv[2], video);
-    else generate_video(video);
+    // Keep a substantial last piece even when a short text file precedes the video.
+    if (argc == 3 && !large) fs::copy_file(argv[2], video);
+    else generate_video(video, (large ? 127 : 48) * 1024 * 1024);
 
     // v1 starts the video inside a piece shared with a non-video file.
     // The v2 and hybrid builders add their own alignment padding.
@@ -88,7 +90,7 @@ int main(int argc, char** argv) try {
     for (const auto& path : {small, video}) {
         files.emplace_back(path, static_cast<std::int64_t>(fs::file_size(path)));
     }
-    lt::create_torrent torrent(std::move(files), 256 * 1024, flags);
+    lt::create_torrent torrent(std::move(files), large ? 16 * 1024 * 1024 : 256 * 1024, flags);
     torrent.add_tracker("http://127.0.0.1:38789/announce");
     lt::set_piece_hashes(torrent, ".");
     const auto metadata = torrent.generate_buf();
@@ -100,6 +102,9 @@ int main(int argc, char** argv) try {
     seed.save_path = ".";
     seed.flags &= ~(lt::torrent_flags::paused | lt::torrent_flags::auto_managed);
     seed.flags |= lt::torrent_flags::disable_pex;
+    // set_piece_hashes just read the generated file. Avoid a second full
+    // startup scan per seed; the receiver still verifies every downloaded piece.
+    if (large) seed.flags |= lt::torrent_flags::seed_mode;
     seed.upload_limit = 4 * 1024 * 1024;
 
     using settings = lt::settings_pack;

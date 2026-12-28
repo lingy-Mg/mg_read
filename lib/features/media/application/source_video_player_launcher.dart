@@ -697,7 +697,7 @@ Future<void> _showTorrentStats(BuildContext context, ValueListenable<TorrentVide
         '下载速度  ${formatVideoBytes(value.bytesPerSecond)}/s\n'
         '已连接节点  ${value.peers}\n'
         '并发请求节点  ${value.requestingPeers}\n'
-        '累计下载  ${formatVideoBytes(value.downloadedBytes)}\n'
+        '已校验数据  ${formatVideoBytes(value.downloadedBytes)}\n'
         '内存缓存  ${formatVideoBytes(value.memoryBytes)}\n'
         '累计写入磁盘  ${formatVideoBytes(value.writtenBytes)}',
       ),
