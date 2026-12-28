@@ -17,7 +17,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
- * Android SAF ingress for TXT/EPUB and incoming ACTION_VIEW/SEND files.
+ * Android SAF ingress for documents, single-file imports and incoming ACTION_VIEW/SEND files.
  * The Dart side receives opaque tokens and reads <=256 KiB at a time; URI
  * grants and streams stay native and no path or whole-file byte array crosses.
  * MainActivity should install this bridge, forward onActivityResult/onNewIntent,
@@ -68,14 +68,17 @@ class LocalImportBridge private constructor(
 
     private fun pick(kind: String, result: MethodChannel.Result) {
         if (pendingPick != null) { result.error("picker_busy", "A file picker is already open", null); return }
+        val single = kind == "backup" || kind == "torrent"
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = if (kind == "image") "image/*" else "*/*"
-            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, kind != "backup")
-            if (kind != "image" && kind != "backup") putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("text/plain", "application/epub+zip", "application/octet-stream"))
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, !single)
+            // Providers often report torrents as generic binary files. Dart
+            // validates the bounded selection before the BT engine opens it.
+            if (kind != "image" && !single) putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("text/plain", "application/epub+zip", "application/octet-stream"))
         }
         pendingPick = result
-        pendingPickSingle = kind == "backup"
+        pendingPickSingle = single
         try {
             activity.startActivityForResult(intent, PICK_REQUEST)
         } catch (error: Exception) {

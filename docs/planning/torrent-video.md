@@ -1,17 +1,38 @@
 # 视频播放规划 · 磁力链接与 BT 种子
 
-本文是技术选型提案，尚未接入应用。目标是让用户粘贴 `magnet:` 链接或打开本机 `.torrent` 文件，选中视频后边下边播，能拖到尚未下载的位置，也能保留选中的文件离线观看。
+## 已接入的前台播放
 
-## 建议选型
+Windows 与 Android 从「我的 → 视频下载 → ＋」粘贴磁力链接或选择本机 `.torrent`，选中视频即可边下边播、拖动和切集。磁链需要联网获取目录，种子文件可先离线解析。退出后保存观看进度，关闭连接并清除分片。保留完整下载、重启续传和离线导出仍在规划中。
 
-沿用 Flutter、Riverpod 和现有 `mg_read_video_player`（media_kit / mpv）。新增独立 BT 模块，首选 **libtorrent-rasterbar 2.1.x + C++ + 本机 HTTP Range**。先验证 Windows x64 和 Android arm64 真机，Android TV 复用同一播放链路。
+- [原生模块](../../native/torrent/CMakeLists.txt)固定 [libtorrent 2.1.3](https://github.com/arvidn/libtorrent/releases/tag/v2.1.3) 和 [Boost 1.88.0](https://www.boost.org/releases/1.88.0/)，首次构建下载并校验 SHA-256。Windows 打包 DLL，Android 通过 CMake 3.22.1 打包 SO。当前可用 DHT、PEX 和 HTTP / UDP Tracker，尚未启用 HTTPS Tracker 和 Web Seed。启用视频代理时拒绝发起 BT 连接。
+- [后台 isolate](../../lib/features/media/data/torrent_worker.dart) 通过 C ABI 管理会话，提供仅回环可访问的 [HTTP Range 服务](../../lib/features/media/data/torrent_range_server.dart)，每次最多读取 128 KiB。多个节点并行请求分片，优先获取播放器当前读取位置附近的片段，其他节点可并发填充前方窗口。每个会话最多连接 48 或 160 个节点，实际速度取决于可用节点和网络。
+- 磁链查找节点最多等待 90 秒，连上节点后获取文件列表的总时限放宽到 150 秒。选集后优先下载首片，在预算允许时并行取尾片索引。首片校验后立即向播放器交付临时地址，最多等待 90 秒，期间可取消或切集。单次 HTTP 读取等待分片的上限为 75 秒，BT 播放器首帧超时为两分钟。
+- [缓存预算](../../lib/features/media/application/torrent_cache_budget.dart)根据可用内存、位数和剩余磁盘空间决定。热数据占用 8–256 MiB，预取按码率和倍速估算约两分钟，低内存设备上限 48 MiB，设备资源充足时上限 192 MiB。系统报告内存压力时缩小窗口。预取窗口限制前方下载量，之前看过的分片仍可占用临时空间。已知磁盘余量时预留 128 MiB。
+- [缓存实现](../../native/torrent/storage.cpp)在独立线程顺序处理写入与校验，按 256 KiB 分页淘汰，合并页内连续修改的 16 KiB 块写入临时文件。命中旧数据时不重写，关闭时直接释放仍驻留内存的页面。
+
+### 可重复验证
+
+在仓库根目录用 Windows Release 构建本机测试端。测试脚本在回环网络中创建独立做种端，覆盖 v1、v2、混合格式的磁链和种子，以及三节点并发预取、跨文件分片、跳转和回读。
+
+```powershell
+cmake -S native/torrent -B build/torrent-win -A x64
+cmake --build build/torrent-win --config Release --target mg_torrent mg_torrent_seed
+dart run tools/test_torrent_playback.dart
+dart run tools/test_torrent_playback.dart parallel
+```
+
+用 `dart run tools/test_torrent_playback.dart serve <自制视频的绝对路径.mp4>` 启动播放器测试。Android 将脚本打印的 Tracker 与做种端口分别通过 `adb reverse` 映射到模拟器的同号端口，再用独立测试包执行[真实解码与拖动测试](../../integration_test/torrent_video_playback_test.dart)。结束后移除本次端口映射与测试包。
+
+## 设计与后续规划
+
+沿用 Flutter、Riverpod 和现有 `mg_read_video_player`（media_kit / mpv）。独立 BT 模块采用 **libtorrent-rasterbar 2.1.x + C++ + 本机 HTTP Range**。当前已验证 Windows x64 和 Android x86_64 模拟器，Android ARM 真机和电视还需要实测。
 
 | 候选方案 | 对 MgRead 的价值 | 验证重点 |
 | --- | --- | --- |
 | [libtorrent-rasterbar](https://github.com/arvidn/libtorrent) | 支持 [v1、v2 和混合种子](https://libtorrent.org/upgrade_to_2.0-ref.html)，可以直接控制文件优先级和每个分片的下载时限 | 自行处理 HTTP 读取、跨文件分片、取消，需维护 C++、Boost 和各平台构建 |
 | [Rust librqbit](https://github.com/ikatson/rqbit#streaming-support) | 已提供可跳转的文件流和 HTTP Range，仓库已有 Windows / Android 的 [Rust 构建经验](../../tools/build_native_runtime.ps1) | 如果前者的打包或维护成本过高，用同一组 v2、混合种子、弱网拖动与断点恢复用例比较，再决定是否切换 |
 
-原型从 [libtorrent v2.1.3](https://github.com/arvidn/libtorrent/releases/tag/v2.1.3) 开始。正式接入时核对并精确锁定原生依赖、构建参数和产物。用 CMake 构建 DLL / SO，封装小型 C ABI，经 [Dart FFI](https://docs.flutter.dev/platform-integration/bind-native-code) 创建任务、选文件、订阅状态和释放会话。原生层用 [Boost.Beast](https://www.boost.org/doc/libs/latest/libs/beast/doc/html/index.html) 提供回环 HTTP，媒体字节直接送到 mpv。Flutter 只接收进度、错误和临时播放凭据。
+当前通过 [Dart FFI](https://docs.flutter.dev/platform-integration/bind-native-code) 创建任务、选文件、订阅状态和释放会话。若实测字节拷贝成为瓶颈，可评估将回环 HTTP 移到原生层。
 
 ## 从导入到播放
 
@@ -33,7 +54,7 @@
 
 | 时机 | 调度与读取规则 |
 | --- | --- |
-| 打开文件 | 优先取文件头和少量尾部分片，兼顾 [MP4 尾部索引](https://ffmpeg.org/ffmpeg-formats.html)。首帧以必要字节可读为准，无需等到固定下载百分比。磁链元数据等待独立计时，保留播放器原有首帧超时。 |
+| 打开文件 | 优先取文件头和少量尾部分片，兼顾 [MP4 尾部索引](https://ffmpeg.org/ffmpeg-formats.html)。首帧以必要字节可读为准，无需等到固定下载百分比。磁链元数据等待独立计时。 |
 | 连续播放 | 用 [map_file](https://libtorrent.org/reference-Storage.html) 处理文件起始偏移、跨文件及末片边界。为当前读取点和前方有限窗口设置 [set_piece_deadline](https://libtorrent.org/reference-Torrent_Handle.html)，按实测速率、倍速和内存上限调整预取。[时限调度](https://libtorrent.org/streaming.html)可优先把紧急分片分配给较快的节点。用引擎异步读片，只返回校验通过且可读的目标字节。 |
 | 拖动或切集 | 以实际 Range 请求为准，区分短暂的头尾探测和持续读取。合并相同分片的并发需求，连接断开撤销该请求独占的时限。切集先调整文件优先级，再重建分片优先级和时限，丢弃过期结果。 |
 | 下载与播放并行 | 当前播放请求优先，剩余带宽补齐用户选择下载的文件。首版按所选文件最终可能占用的完整空间做预算，保留磁盘余量。滚动预取只控制先后顺序，不承诺恒定磁盘用量。 |

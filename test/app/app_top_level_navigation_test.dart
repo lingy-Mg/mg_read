@@ -206,6 +206,12 @@ void main() {
 
     expect(find.byType(SourceVideoDownloadsPage), findsOneWidget);
     expect(find.text('暂无下载的视频'), findsOneWidget);
+    await tester.tap(find.byTooltip('磁力链接与 BT 种子'));
+    await tester.pumpAndSettle();
+    expect(find.text('磁力链接'), findsOneWidget);
+    expect(find.text('选择 .torrent 文件'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('返回'));
     await tester.pumpAndSettle();
     expect(shortcut, findsOneWidget);

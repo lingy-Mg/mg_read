@@ -1,0 +1,183 @@
+/// Worker-only FFI. Commands, range reads and teardown are serialized by
+/// this isolate. No torrent path is ever used as a local filename.
+library;
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:ffi';
+import 'dart:io';
+import 'dart:isolate';
+
+import 'package:ffi/ffi.dart';
+
+import 'torrent_range_server.dart';
+
+typedef TorrentEntry = (int, String, int);
+typedef TorrentStart = (SendPort, Object, String, int, int, int?);
+
+class _Native {
+  _Native(this.lib);
+  final DynamicLibrary lib;
+  late final create = lib
+      .lookupFunction<
+        Pointer<Void> Function(Pointer<Uint8>, Int32, Pointer<Utf8>, Int32, Int32, Int64, Int32),
+        Pointer<Void> Function(Pointer<Uint8>, int, Pointer<Utf8>, int, int, int, int)
+      >('mg_bt_create');
+  late final poll = lib.lookupFunction<Int32 Function(Pointer<Void>, Pointer<Int64>), int Function(Pointer<Void>, Pointer<Int64>)>(
+    'mg_bt_poll',
+  );
+  late final name = lib.lookupFunction<Pointer<Utf8> Function(Pointer<Void>, Int32), Pointer<Utf8> Function(Pointer<Void>, int)>(
+    'mg_bt_name',
+  );
+  late final size = lib.lookupFunction<Int64 Function(Pointer<Void>, Int32), int Function(Pointer<Void>, int)>('mg_bt_size');
+  late final select = lib.lookupFunction<Int32 Function(Pointer<Void>, Int32), int Function(Pointer<Void>, int)>('mg_bt_select');
+  late final read = lib
+      .lookupFunction<
+        Int32 Function(Pointer<Void>, Int32, Int64, Pointer<Uint8>, Int32),
+        int Function(Pointer<Void>, int, int, Pointer<Uint8>, int)
+      >('mg_bt_read');
+  late final cancel = lib.lookupFunction<Void Function(Pointer<Void>, Int32), void Function(Pointer<Void>, int)>('mg_bt_cancel');
+  late final pressure = lib.lookupFunction<Void Function(Pointer<Void>), void Function(Pointer<Void>)>('mg_bt_pressure');
+  late final window = lib.lookupFunction<Void Function(Pointer<Void>, Int32), void Function(Pointer<Void>, int)>('mg_bt_window');
+  late final close = lib.lookupFunction<Void Function(Pointer<Void>), void Function(Pointer<Void>)>('mg_bt_close');
+}
+
+Future<void> runTorrentWorker(TorrentStart input) => serveTorrent(input);
+
+Future<void> serveTorrent(TorrentStart input, {String? libraryPath, bool loopbackOnly = false}) async {
+  final (events, source, directory, memory, window, free) = input;
+  final commands = ReceivePort();
+  events.send(commands.sendPort);
+  TorrentRangeServer? server;
+  Timer? timer;
+  Timer? startup;
+  int? pending;
+  final arena = Arena();
+  late final _Native api;
+  Pointer<Void> handle = nullptr;
+  try {
+    final path = Platform.isWindows ? '${File(Platform.resolvedExecutable).parent.path}/mg_torrent.dll' : 'libmg_torrent.so';
+    api = _Native(DynamicLibrary.open(libraryPath ?? path));
+    final disk = free == null ? -1 : (free - 128 * 1024 * 1024).clamp(0, free);
+    handle = using((temp) {
+      final path = directory.toNativeUtf8(allocator: temp);
+      if (source is String) {
+        return api.create(source.toNativeUtf8(allocator: temp).cast(), 0, path, memory, window, disk, loopbackOnly ? 1 : 0);
+      }
+      final bytes = (source as TransferableTypedData).materialize().asUint8List();
+      final buffer = temp<Uint8>(bytes.length);
+      buffer.asTypedList(bytes.length).setAll(0, bytes);
+      return api.create(buffer, bytes.length, path, memory, window, disk, loopbackOnly ? 1 : 0);
+    });
+    if (handle == nullptr) {
+      events.send(source is String ? '磁力链接无效，请检查链接是否完整。' : '种子损坏或超出安全限制。');
+      return;
+    }
+    final stats = arena<Int64>(11);
+    const chunk = 128 * 1024;
+    final scratch = arena<Uint8>(chunk);
+    final names = <int, String>{};
+    final elapsed = Stopwatch()..start();
+    bool ready = false;
+    bool foundPeers = false;
+    int? selected;
+    void poll() {
+      final n = api.poll(handle, stats);
+      // Cold DHT lookups can use most of the initial timeout. Give a
+      // connected peer time to send metadata without restarting discovery.
+      foundPeers |= stats[1] > 0;
+      final timeout = foundPeers ? const Duration(seconds: 150) : const Duration(seconds: 90);
+      if (n < 0 || (n == 0 && elapsed.elapsed > timeout)) {
+        events.send(
+          n == -2
+              ? '磁盘空间不足，无法继续缓存。'
+              : n < 0
+              ? '无法读取 BT 数据，请检查种子和网络。'
+              : stats[8] == 0 && stats[9] == 0 && stats[1] == 0
+              ? '未收到 DHT 响应，请检查网络是否允许 UDP，或尝试打开种子文件。'
+              : stats[1] == 0
+              ? '未找到可用节点，请稍后重试。'
+              : '获取种子信息超时，请重试。',
+        );
+        commands.close();
+        return;
+      }
+      if (!ready && n > 0) {
+        final files = <TorrentEntry>[];
+        for (var i = 0; i < n; i++) {
+          final size = api.size(handle, i);
+          if (size <= 0) continue;
+          final path = api.name(handle, i).toDartString();
+          names[i] = path;
+          files.add((i, path, size));
+        }
+        events.send((utf8.encode(api.name(handle, -2).toDartString()), api.name(handle, -1).toDartString(), files));
+        ready = true;
+      }
+      events.send((stats[0], stats[1], stats[2], stats[3], stats[4], stats[5], stats[6], stats[7]));
+    }
+
+    poll();
+    timer = Timer.periodic(const Duration(milliseconds: 500), (_) => poll());
+    await for (final command in commands) {
+      if (command == 'close') break;
+      if (command == 'pressure') api.pressure(handle);
+      if (command case ('window', int index, int bytes) when index == selected) api.window(handle, bytes);
+      if (command case (int request, int index)) {
+        final name = names[index];
+        if (name == null || api.select(handle, index) != 1) {
+          events.send((request, ''));
+          continue;
+        }
+        startup?.cancel();
+        if (pending != null) events.send((pending, ''));
+        pending = request;
+        selected = index;
+        server ??= await TorrentRangeServer.bind();
+        var priming = true;
+        final url = server.select(
+          name: name,
+          size: api.size(handle, index),
+          read: (id, offset, target) {
+            final count = api.read(handle, id, offset, scratch, target.length.clamp(0, chunk));
+            if (priming) {
+              // Range IDs start at 1. Hand off reader 0 only after the real
+              // reader has registered so the index prefetch keeps running.
+              priming = false;
+              api.cancel(handle, 0);
+            }
+            if (count > 0) target.setRange(0, count, scratch.asTypedList(count));
+            return count;
+          },
+          cancel: (id) => api.cancel(handle, id),
+        );
+        // mpv can time out its initial HTTP connection before a large first
+        // piece is verified. Wait here without blocking cancel or selection.
+        final waiting = Stopwatch()..start();
+        void prime() {
+          final first = api.read(handle, 0, 0, scratch, 1);
+          if (first == 0 && waiting.elapsed < const Duration(seconds: 90)) return;
+          startup?.cancel();
+          pending = null;
+          if (first <= 0) api.cancel(handle, 0);
+          events.send((request, first > 0 ? url.toString() : ''));
+        }
+
+        startup = Timer.periodic(const Duration(milliseconds: 100), (_) => prime());
+        prime();
+      }
+    }
+  } on Object {
+    events.send('BT 播放服务不可用，请检查设备空间和应用版本。');
+  } finally {
+    startup?.cancel();
+    timer?.cancel();
+    commands.close();
+    try {
+      await server?.close();
+    } finally {
+      if (handle != nullptr) api.close(handle);
+      arena.releaseAll();
+    }
+  }
+}

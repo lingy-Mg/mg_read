@@ -3,25 +3,35 @@
 library;
 
 import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:mg_read_video_player/mg_read_video_player.dart';
 
 import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/local_import/data/local_import_ingress.dart';
 import 'package:mg_read/features/media/application/source_video_cache.dart';
 import 'package:mg_read/features/media/application/source_video_data_source.dart';
 import 'package:mg_read/features/media/application/source_video_download_cover.dart';
 import 'package:mg_read/features/media/application/source_video_export.dart';
+import 'package:mg_read/features/media/application/torrent_video_session.dart';
+import 'package:mg_read/features/network_proxy/application/network_proxy_settings.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/app_cover_image.dart';
 import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
 import 'package:mg_read/shared/presentation/widgets/async_book_cover_loader.dart';
 
+part 'torrent_video_import.dart';
+
 typedef SourceVideoDownloadPlay = Future<void> Function(BuildContext context, SourceVideoCacheEntry entry);
+typedef SourceTorrentVideoPlay = Future<void> Function(BuildContext context, TorrentVideoSession session, TorrentVideoFile selectedFile);
 
 enum _CurrentVideoAction { download, downloads, export }
 
@@ -34,6 +44,7 @@ Future<void> showSourceVideoDownloadActions(
   required Future<VideoEpisode> Function() resolve,
   List<int>? coverBytes,
   SourceVideoDownloadPlay? onPlay,
+  SourceTorrentVideoPlay? onPlayTorrent,
 }) async {
   try {
     await cache.ready;
@@ -87,19 +98,24 @@ Future<void> showSourceVideoDownloadActions(
       );
       _showMessage(context, '已加入视频下载。');
     case _CurrentVideoAction.downloads:
-      await _openDownloads(context, onPlay);
+      await _openDownloads(context, onPlay, onPlayTorrent);
     case _CurrentVideoAction.export:
       await _exportVideo(context, cache, key);
   }
 }
 
-Future<void> _openDownloads(BuildContext context, SourceVideoDownloadPlay? onPlay) =>
-    Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => SourceVideoDownloadsPage(onPlay: onPlay)));
+Future<void> _openDownloads(BuildContext context, SourceVideoDownloadPlay? onPlay, SourceTorrentVideoPlay? onPlayTorrent) =>
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => SourceVideoDownloadsPage(onPlay: onPlay, onPlayTorrent: onPlayTorrent),
+      ),
+    );
 
 final class SourceVideoDownloadsPage extends ConsumerStatefulWidget {
-  const SourceVideoDownloadsPage({super.key, this.onPlay});
+  const SourceVideoDownloadsPage({super.key, this.onPlay, this.onPlayTorrent});
 
   final SourceVideoDownloadPlay? onPlay;
+  final SourceTorrentVideoPlay? onPlayTorrent;
 
   @override
   ConsumerState<SourceVideoDownloadsPage> createState() => _SourceVideoDownloadsPageState();
@@ -117,7 +133,18 @@ final class _SourceVideoDownloadsPageState extends ConsumerState<SourceVideoDown
         child: AppSecondaryPageContent(
           child: Column(
             children: [
-              AppSecondaryPageTopBar(title: '视频下载', onBack: () => Navigator.of(context).maybePop()),
+              AppSecondaryPageTopBar(
+                title: '视频下载',
+                onBack: () => Navigator.of(context).maybePop(),
+                actions: [
+                  if (widget.onPlayTorrent case final play?)
+                    AppSecondaryPageIconButton(
+                      label: '磁力链接与 BT 种子',
+                      icon: Icons.add_rounded,
+                      onPressed: () => showTorrentVideoImport(context, onPlay: play),
+                    ),
+                ],
+              ),
               Expanded(
                 child: FutureBuilder<void>(
                   future: cache.ready,
@@ -140,7 +167,7 @@ final class _SourceVideoDownloadsPageState extends ConsumerState<SourceVideoDown
   Widget _buildList(SourceVideoCache cache) {
     final entries = cache.entries;
     if (entries.isEmpty) {
-      return const _EmptyDownloads();
+      return _EmptyDownloads(canStreamTorrent: widget.onPlayTorrent != null);
     }
     final completedEntries = entries.where((entry) => entry.status == SourceVideoCacheStatus.completed).toList();
     final totalBytes = completedEntries.fold(0, (total, entry) => total + entry.receivedBytes);
@@ -247,7 +274,9 @@ final class _SourceVideoDownloadsPageState extends ConsumerState<SourceVideoDown
 }
 
 final class _EmptyDownloads extends StatelessWidget {
-  const _EmptyDownloads();
+  const _EmptyDownloads({required this.canStreamTorrent});
+
+  final bool canStreamTorrent;
 
   @override
   Widget build(BuildContext context) {
@@ -270,7 +299,7 @@ final class _EmptyDownloads extends StatelessWidget {
             Text('暂无下载的视频', style: theme.textTheme.titleMedium, textAlign: TextAlign.center),
             const SizedBox(height: AppSpacing.compact),
             Text(
-              '在播放器内选择「下载缓存」即可下载当前选集。',
+              canStreamTorrent ? '点右上角「＋」打开磁力链接或 BT 种子。\n也可以在播放器内选择「下载缓存」。' : '在播放器内选择「下载缓存」即可下载当前选集。',
               style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
               textAlign: TextAlign.center,
             ),
@@ -299,7 +328,10 @@ final class _DownloadSummary extends StatelessWidget {
         children: [
           Text('$completed 集已下载', style: theme.textTheme.labelLarge),
           if (completed > 0)
-            Text('占用 ${_formatBytes(totalBytes)}', style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+            Text(
+              '占用 ${formatVideoBytes(totalBytes)}',
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
         ],
       ),
     );
@@ -462,7 +494,7 @@ final class _DownloadStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final progress = entry.progress;
-    final received = _formatBytes(entry.receivedBytes);
+    final received = formatVideoBytes(entry.receivedBytes);
     final status = switch (entry.status) {
       SourceVideoCacheStatus.queued => '等待下载',
       SourceVideoCacheStatus.downloading => progress == null ? '下载中 · $received' : '下载中 · ${(progress * 100).floor()}% · $received',
@@ -531,7 +563,7 @@ WidgetBuilder _downloadDialogBuilder(BuildContext origin, WidgetBuilder builder)
   );
 }
 
-String _formatBytes(int bytes) {
+String formatVideoBytes(int bytes) {
   const kib = 1024;
   const mib = kib * 1024;
   const gib = mib * 1024;

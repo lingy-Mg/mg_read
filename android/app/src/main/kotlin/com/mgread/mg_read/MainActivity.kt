@@ -1,5 +1,6 @@
 package com.mgread.mg_read
 
+import android.app.ActivityManager
 import android.app.UiModeManager
 import android.content.res.Configuration
 import android.content.ActivityNotFoundException
@@ -12,6 +13,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
+import android.os.StatFs
 import android.provider.Settings
 import android.view.KeyEvent
 import androidx.core.content.ContextCompat
@@ -32,6 +34,7 @@ import java.net.Inet4Address
  * download directory without deleting the APK while the installer is reading it.
  * Device-profile queries also identify the verified MT5893 TV direct-video-surface
  * quirk; presentation mode alone must not change the decoder on other hardware.
+ * Cache budgets sample current memory pressure and usable storage on demand.
  * The rendering-settings channel delegates to native pre-engine launch storage;
  * saving a mode never reconfigures the engine already attached to this Activity.
  */
@@ -120,6 +123,22 @@ class MainActivity : AudioServiceActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "isTelevision" -> result.success(isTelevisionDevice())
+                    "isActiveNetworkMetered" -> result.success(
+                        (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).isActiveNetworkMetered
+                    )
+                    "torrentCacheResources" -> {
+                        val manager = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                        val memory = ActivityManager.MemoryInfo().also { manager.getMemoryInfo(it) }
+                        val directory = call.argument<String>("cacheDirectory")
+                        // Failure to stat storage must not hide a low-memory signal.
+                        val available = directory?.let { runCatching { StatFs(it).availableBytes }.getOrNull() }
+                        result.success(mapOf(
+                            "totalBytes" to memory.totalMem,
+                            "availableBytes" to (memory.availMem - memory.threshold).coerceAtLeast(0L),
+                            "lowMemory" to (manager.isLowRamDevice || memory.lowMemory),
+                            "freeDiskBytes" to available,
+                        ))
+                    }
                     // MT5893's raw codec-buffer output fails negotiation or
                     // corrupts frames. Its native MediaCodec Surface is usable.
                     "prefersDirectVideoSurface" -> result.success(

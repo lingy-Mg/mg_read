@@ -613,9 +613,11 @@ class PluginCacheRoute extends GoRouteData with $PluginCacheRoute {
   }
 }
 
-Future<void> _openVideoDownloads(BuildContext context) => Navigator.of(
-  context,
-).push<void>(MaterialPageRoute<void>(builder: (_) => const SourceVideoDownloadsPage(onPlay: openCachedSourceVideoPlayer)));
+Future<void> _openVideoDownloads(BuildContext context) => Navigator.of(context).push<void>(
+  MaterialPageRoute<void>(
+    builder: (_) => const SourceVideoDownloadsPage(onPlay: openCachedSourceVideoPlayer, onPlayTorrent: openTorrentVideoPlayer),
+  ),
+);
 
 /// Selective local import/export reached from profile settings.
 class ImportExportRoute extends GoRouteData with $ImportExportRoute {

@@ -68,6 +68,23 @@ class LocalImportIngress {
     ];
   }
 
+  /// Caller must release the input even if metadata alone rejects the file.
+  /// Android streams the SAF URI without making an unbounded temporary copy.
+  Future<LocalImportInput?> pickTorrent() async {
+    if (Platform.isAndroid) {
+      final values = await _channel.invokeListMethod<Object?>('pickFiles', <String, Object?>{'kind': 'torrent'});
+      return _nativeInputs(values ?? const <Object?>[]).firstOrNull;
+    }
+    final file = await openFile(
+      acceptedTypeGroups: const [
+        XTypeGroup(label: 'BT 种子', extensions: ['torrent']),
+      ],
+      confirmButtonText: '打开',
+    );
+    if (file == null) return null;
+    return LocalImportInput(fileName: file.name, bytes: await file.length(), openRead: () => file.openRead());
+  }
+
   Future<void> releaseInput(LocalImportInput input) async {
     final token = _inputTokens.remove(input);
     if (token == null) return;

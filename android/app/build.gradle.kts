@@ -55,6 +55,12 @@ android {
     namespace = "com.mgread.mg_read"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
+    externalNativeBuild {
+        cmake {
+            path = file("../../native/torrent/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -70,6 +76,12 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        externalNativeBuild {
+            cmake {
+                targets += "mg_torrent"
+                arguments += "-DANDROID_STL=c++_static"
+            }
+        }
 
         // The Runtime Android library exposes dedicated and combined variants.
         // Normal builds include both engines.

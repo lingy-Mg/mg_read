@@ -46,12 +46,14 @@ part 'content_library_local_sessions.dart';
 part 'content_library_local_management.dart';
 part 'content_library_local_anchor_migration.dart';
 part 'content_library_video_history.dart';
+part 'torrent_video_progress.dart';
 
 const _scope = ScopeKey(kind: 'content_library', id: 'default');
 const _coverCacheMaxBytes = 100 * 1024 * 1024;
 
 Iterable<RecordDocumentCodec> get contentLibraryRecordDocumentCodecs sync* {
   yield* videoHistoryRecordDocumentCodecs;
+  yield _torrentProgressCodec;
   yield RecordDocumentCodec(recordKind: 'local_import_job', scopeKind: _scope.kind, currentVersion: 1, validators: {1: _validateLocalJob});
 }
 
