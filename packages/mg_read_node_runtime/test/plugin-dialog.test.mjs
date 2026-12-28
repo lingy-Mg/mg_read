@@ -72,6 +72,40 @@ test('visible dialog receives one bounded result only from its own origin, close
   }
 });
 
+test('Android verification uses one cancellable window and never opens an account profile', async () => {
+  for (const mode of ['done','dismiss','fail','timeout','cancel']) {
+    const caller = new AbortController();
+    const calls = [];
+    const provider = {async request(req) {
+      calls.push(req);
+      if (mode === 'dismiss') return {dismissed:true};
+      if (mode === 'fail') return {__mgreadBrowserSessionError:'unsupported'};
+      if (mode === 'timeout') return {__mgreadBrowserSessionError:'timeout'};
+      if (mode === 'cancel') caller.abort();
+      else {
+        const {origin} = new URL(req.dialogUrl);
+        const page = await fetch(req.dialogUrl);
+        assert.match(await page.text(),/mgreadDialog/);
+        await fetch(req.dialogUrl,{method:'POST',headers:{origin,'content-type':'application/json'},
+          body:JSON.stringify({state:'done',value:{answer:42}})});
+      }
+      if (!req.signal.aborted) await new Promise(resolve => req.signal.addEventListener('abort',resolve,{once:true}));
+      return {dismissed:true};
+    }};
+    const task = openWebDialog({title:'验证',html:'<!doctype html><p>验证</p>',timeoutMs:4000},source,provider,
+      {signal:caller.signal,deadlineUnixMs:String(Date.now()+10000)},'android');
+    if (mode === 'done') assert.deepEqual(await task,{answer:42});
+    else if (mode === 'dismiss') assert.equal(await task,null);
+    else await assert.rejects(task,{code:mode === 'fail' ? 'plugin_execution_failed' : 'timeout'});
+    assert.equal(calls.length,1);
+    assert.match(calls[0].pluginId,/^mgdialog_[a-f0-9]{32}$/);
+    assert.match(calls[0].dialogUrl,/^http:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{48}$/);
+    assert.equal(calls[0].operation,'page.open');
+    assert.equal(calls[0].visible,true);
+    assert.equal(calls[0].signal.aborted,true);
+  }
+});
+
 test('dialog action suppresses debug previews and raw exceptions, web dialogs cannot run during background discovery',async t=>{
   const root = await mkdtemp(join(tmpdir(),'source-dialog-'));
   t.after(()=>rm(root,{force:true,recursive:true}));

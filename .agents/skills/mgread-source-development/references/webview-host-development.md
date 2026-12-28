@@ -59,6 +59,11 @@
 
 ## 排查导航和交接
 
+- 区分表单的 `ctx.dialog.openWebView` 和网站登录。前者在 Android 走非导出的
+  `AndroidVerificationActivity` 和单独的 WebView 数据目录，只加载本次验证页面。若旧版在
+  `multi_profile_unsupported` 后立即报 `page.open unsupported`，先核对宿主版本和 Android Runtime 资产。
+  不要放开网站账号对独立浏览器资料的要求。用 `integration_test/android_source_dialog_test.dart`
+  在独立包中测试回传、取消、失败、超时和再次打开。验证页加载成功与真实短信发送成功需分别取证。
 - Android 依次确认 `browser_session_load_start`、`browser_session_navigation_api` 和
   `browser_session_complete_error` 中的操作及错误码。先标记旧文档，再发起导航。兼容分支
   `load_url_fallback` 表示使用 `loadUrl`，本身不代表失败。主文档就绪后，站点仍可能异步填充正文。

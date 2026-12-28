@@ -13,6 +13,10 @@
 
 ## Package 所有权
 
+- `plugin-web-dialog.ts` 只在用户表单操作期间启动一次性验证窗口。Android 使用独立的
+  `mgdialog_` 标识和前台请求，收到回传或取消时中止该请求以关闭窗口。一次性地址和结果不进入日志，
+  测试见 `test/plugin-dialog.test.mjs`。网站账号仍使用独立的 `mgaccount_` 资料。
+
 - `plugin-audio-usage.ts` 校验音频计量事件、确认信息与响应。只向导出 `audioUsage` 的来源传入播放器会话。
   专用控制参数由 Runtime 分派，不调用来源发现函数，不和表单或账号操作混用，不打印会话或累计量。
   回归见 `test/plugin-audio-usage.test.mjs` 和 `test/plugin-dialog.test.mjs`。

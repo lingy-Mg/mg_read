@@ -16,6 +16,11 @@
 
 ## Package 所有权
 
+- Android 表单验证由非导出的 `AndroidVerificationActivity` 在 `:mgread_verification` 进程中显示。
+  先确认进程与独立 WebView 目录，再初始化控件。只接受 Runtime 生成的一次性回环地址。进程间消息只控制窗口生命周期。
+  不把网站账号降级到单用户资料。回归见 `AndroidBrowserSessionContractTest` 和
+  `integration_test/android_source_dialog_test.dart`，后者使用隔离后缀 `xmverify` 与 `MGREAD_TEST_DIRECT_IMPORTS=true`。
+
 - `SourceContentInvocation.playbackSession` 仅用于前台播放器发起的音频会话。带计量确认信息的资源仅限
   会话级音频。宿主使用 `SourceAudioUsageInvocation` 发送累计毫秒，禁止将临时会话标识持久化。
   表单成功切换身份可返回 `PluginDialogReply.accountChanged`。直接回归见 `test/discovery_search_input_test.dart`。

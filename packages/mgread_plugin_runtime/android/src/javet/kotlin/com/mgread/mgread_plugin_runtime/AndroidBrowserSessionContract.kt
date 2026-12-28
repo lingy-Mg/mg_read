@@ -42,6 +42,7 @@ internal data class AndroidBrowserSessionRequest(
         operation == "page.show" || operation == "page.release" || operation == "debug"
 
     val headless: Boolean get() = input == "headless"
+    val verification: Boolean get() = pluginId.startsWith("mgdialog_")
 
     fun acceptsDocument(previous: String?, current: String, marked: Boolean): Boolean {
         if (!current.startsWith("https://") && !current.startsWith("http://")) return false
@@ -81,6 +82,12 @@ internal data class AndroidBrowserSessionRequest(
             val pluginId = value.requiredString("pluginId", 160)
             require(PLUGIN_ID.matches(pluginId))
             val operation = value.optString("operation", "request")
+            if (pluginId.startsWith("mgdialog_") || value.has("dialogUrl")) {
+                require(VERIFICATION_ID.matches(pluginId) && operation == "page.open")
+                require(value.opt("visible") == true && !value.optBoolean("background"))
+                require(!value.has("reservation") && !value.has("network") && !value.has("input"))
+                require(isVerificationUrl(value.requiredString("dialogUrl", 100)))
+            }
             require(!value.has("background") || value.opt("background") is Boolean)
             val background = value.optBoolean("background", false)
             if (operation.startsWith("page.") || operation == "debug") {
@@ -167,7 +174,8 @@ internal data class AndroidBrowserSessionRequest(
         ): AndroidBrowserSessionRequest {
             require(operation in PAGE_OPERATIONS)
             val timeoutMs = value.optLong("timeoutMs", -1L)
-            require(timeoutMs in 1L..MAX_TIMEOUT_MILLIS)
+            val limit = if (value.has("dialogUrl")) 180_000L else MAX_TIMEOUT_MILLIS
+            require(timeoutMs in 1L..limit)
             val pluginName = value.requiredString("pluginName", 128)
             val input = if (value.has("input")) {
                 require(operation != "debug" && operation !in setOf("page.show", "page.hide", "page.close", "page.release"))
@@ -185,6 +193,7 @@ internal data class AndroidBrowserSessionRequest(
             } else null
             val url = when (operation) {
                 "page.navigate", "page.fetch" -> value.requiredHttpUrl("url")
+                "page.open" -> value.optString("dialogUrl", "")
                 else -> ""
             }
             when (operation) {
@@ -365,6 +374,14 @@ private fun JSONObject.requiredString(name: String, maximumLength: Int): String 
 }
 
 private val PLUGIN_ID = Regex("^[a-z0-9]+(?:[._-][a-z0-9]+)+$")
+private val VERIFICATION_ID = Regex("mgdialog_[a-f0-9]{32}")
+private val VERIFICATION_URL = Regex("http://127\\.0\\.0\\.1:([1-9][0-9]{0,4})/[a-f0-9]{48}")
+
+internal fun isVerificationUrl(value: String): Boolean {
+    val match = VERIFICATION_URL.matchEntire(value) ?: return false
+    return match.groupValues[1].toInt() in 1..65535
+}
+
 private val SESSION_KEY = Regex("^[A-Za-z0-9._-]{1,64}$")
 private val RESERVATION_ID = Regex("[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}")
 private val METHOD = Regex("^[A-Z]+$")

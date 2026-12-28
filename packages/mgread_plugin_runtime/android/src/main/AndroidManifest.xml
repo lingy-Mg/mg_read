@@ -1,5 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application android:networkSecurityConfig="@xml/mgread_runtime_network_security">
+        <activity
+            android:name="com.mgread.mgread_plugin_runtime.AndroidVerificationActivity"
+            android:process=":mgread_verification"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|uiMode|density|fontScale"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
         <service
             android:name="com.mgread.mgread_plugin_runtime.AndroidNodeProcessService"
             android:exported="false"

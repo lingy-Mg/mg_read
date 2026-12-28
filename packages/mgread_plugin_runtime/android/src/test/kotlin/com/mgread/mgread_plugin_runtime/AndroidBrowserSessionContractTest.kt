@@ -9,6 +9,20 @@ import org.junit.Test
 
 class AndroidBrowserSessionContractTest {
     @Test
+    fun verificationOnlyAcceptsTheOneShotLoopbackRoute() {
+        val path = "b".repeat(48)
+        val url = "http://127.0.0.1:42001/$path"
+        assertTrue(isVerificationUrl(url))
+        for (invalid in listOf(
+            "http://localhost:42001/$path", "https://example.com:42001/$path",
+            "http://127.0.0.1:65536/$path", "http://127.0.0.1:0/$path",
+            "http://127.0.0.1:42001/", "$url?redirect=true", "$url#secret", "${url}a",
+        )) assertFalse(isVerificationUrl(invalid))
+        assertFalse(htmlRequest().copy(pluginId = "mgaccount_" + "b".repeat(32)).verification)
+        assertFalse(htmlRequest().verification)
+    }
+
+    @Test
     fun queuedInputChecksBothDeadlinesAndCancellationBeforeCommittingOnce() {
         var commits = 0
         fun run(cancelled: Boolean = false, job: Long = 110, lease: Long = 120, uptime: Long = 19) =

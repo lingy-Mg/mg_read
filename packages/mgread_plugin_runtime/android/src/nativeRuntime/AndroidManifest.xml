@@ -1,6 +1,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <application>
+        <activity
+            android:name="com.mgread.mgread_plugin_runtime.AndroidVerificationActivity"
+            tools:node="remove" />
         <service
             android:name="com.mgread.mgread_plugin_runtime.AndroidNodeProcessService"
             tools:node="remove" />

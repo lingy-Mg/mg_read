@@ -92,6 +92,7 @@ internal class AndroidBrowserSessionHost(private val context: Context, private v
     private val disposed = AtomicBoolean(false)
     private var activity: Activity? = null
     private var foregroundDialog: Dialog? = null
+    private var verification: Pair<String, AndroidVerificationWindow>? = null
     private var foregroundPluginId: String? = null
     // Only the main thread owns the connection and page grants. Never install a
     // process-wide WebView proxy in the app hosting ordinary source pages.
@@ -268,6 +269,24 @@ internal class AndroidBrowserSessionHost(private val context: Context, private v
         Log.i(TAG, "browser_session_begin transport=${job.request.transport}")
         val request = job.request
         val id = request.pluginId
+        if (request.verification) {
+            val owner = activity
+            if (readerProcess || request.background || owner == null || owner.isFinishing || owner.isDestroyed) {
+                completeError(job, "interaction_required")
+                return
+            }
+            if (verification != null) {
+                completeError(job, "overloaded")
+                return
+            }
+            val window = AndroidVerificationWindow { failed ->
+                if (failed) completeError(job, "plugin_execution_failed")
+                else completePageSuccess(job, JSONObject().put("dismissed", true))
+            }
+            verification = job.id to window
+            window.show(owner, request, job.deadlineUnixMs)
+            return
+        }
         val existing = sessions[id]
         // A resident WebView may exist solely for legacy profile HTTP. It
         // cannot silently turn an expired page handle into an open page.
@@ -990,6 +1009,10 @@ internal class AndroidBrowserSessionHost(private val context: Context, private v
 
     private fun release(job: Job, failed: Boolean) {
         job.expiry?.let { mainHandler.removeCallbacks(it) }
+        verification?.takeIf { it.first == job.id }?.let {
+            verification = null
+            it.second.close()
+        }
         job.remote?.let { client ->
             job.remote = null
             client.cancel(job.id)

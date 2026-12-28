@@ -5,7 +5,8 @@ import { randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import type { PluginDialogApi, PluginJsonObject } from "@mgread/source-api";
-import type { PluginBrowserSessionProvider } from "./plugin-browser-session.js";
+import { browserSessionErrorCode, type PluginBrowserSessionProvider } from "./plugin-browser-session.js";
+import { background } from "./browser-work.js";
 import type { PluginPackageDescriptor } from "./plugin-package.js";
 import { PluginManagerError, type PluginInvocationScope } from "./plugin-manager-contract.js";
 import { createPluginWebViewApi } from "./plugin-webview-page.js";
@@ -32,6 +33,7 @@ export async function openWebDialog(
   source: Pick<PluginPackageDescriptor, "id" | "displayName">,
   provider: PluginBrowserSessionProvider,
   scope: PluginInvocationScope,
+  platform = process.platform,
 ): Promise<PluginJsonObject | null> {
   const { html, title, timeoutMs = 120_000 } = options;
   if (typeof html !== "string" || !html.trim() || Buffer.byteLength(html) > 256 * 1024 ||
@@ -39,14 +41,18 @@ export async function openWebDialog(
       !Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 180_000 || active.has(source.id)) {
     throw new PluginManagerError("invalid_request");
   }
-  // Use the host's disposable profile mechanism. No session survives a dialog.
-  const pluginId = "mgaccount_" + randomBytes(16).toString("hex");
+  if (background(scope)) throw new PluginManagerError("interaction_required");
+  // Android's ephemeral window has its own process. It is never a website
+  // account, including on WebViews without multi-profile support.
+  const android = platform === "android";
+  const pluginId = (android ? "mgdialog_" : "mgaccount_") + randomBytes(16).toString("hex");
   const pluginName = (source.displayName + " · " + title).slice(0, 128);
   const path = "/" + randomBytes(24).toString("hex");
-  const document = html.replace(/^(s*<!doctype html>)?/iu, "$1" + bridge);
+  const document = html.replace(/^(\s*<!doctype html>)?/iu, "$1" + bridge);
   const budget = Math.min(timeoutMs, Number(scope.deadlineUnixMs) - Date.now());
   if (budget <= 0) throw new PluginManagerError("timeout");
   const signal = AbortSignal.any([scope.signal, AbortSignal.timeout(budget)]);
+  const windowLifetime = new AbortController();
   signal.throwIfAborted();
   const { promise, resolve } = Promise.withResolvers<PluginJsonObject | null | "failed" | "timeout">();
   const abort = () => resolve("timeout");
@@ -89,26 +95,41 @@ export async function openWebDialog(
     const address = server.address();
     if (!address || typeof address === "string") throw new PluginManagerError("unsupported");
     host = "127.0.0.1:" + address.port;
-    const web = createPluginWebViewApi({
-      pluginId, pluginName,
-      // The page queue is weakly bound to this request, never a growing per-profile map.
-      provider: { request: request => provider.request(request) },
-      withScope: operation => operation({ ...scope, signal }),
-    });
-    await web.withPage({ visible: true, timeoutMs: Math.min(budget, 45000) }, async page => {
-      await page.navigate("http://" + host + path);
-      await page.show();
-    });
+    const url = "http://" + host + path;
+    if (android) {
+      // The native request lives until dismissal. Only the one-shot HTTP
+      // callback carries the result. Cancellation closes the exact window.
+      void provider.request({operation: "page.open", pluginId, pluginName, visible: true, dialogUrl: url,
+        signal: AbortSignal.any([signal, windowLifetime.signal]), timeoutMs: budget, version: 1,
+      }).then(value => {
+        const code = browserSessionErrorCode(value);
+        if (code === "timeout") resolve("timeout");
+        else if (!code && (value as {dismissed?: boolean})?.dismissed === true) resolve(null);
+        else resolve("failed");
+      }, () => resolve("failed"));
+    } else {
+      const web = createPluginWebViewApi({
+        pluginId, pluginName,
+        // The page queue is weakly bound to this request, never a growing per-profile map.
+        provider: { request: request => provider.request(request) },
+        withScope: operation => operation({ ...scope, signal }),
+      });
+      await web.withPage({ visible: true, timeoutMs: Math.min(budget, 45000) }, async page => {
+        await page.navigate(url);
+        await page.show();
+      });
+    }
     const result = await promise;
     if (result === "timeout") throw new PluginManagerError("timeout");
     if (result === "failed") throw new PluginManagerError("plugin_execution_failed");
     return result;
   } finally {
     signal.removeEventListener("abort", abort);
+    windowLifetime.abort();
     server.close();
     server.closeAllConnections();
     try {
-      await provider.request({ operation: "page.close", pluginId, pluginName, clearAccount: true,
+      if (!android) await provider.request({ operation: "page.close", pluginId, pluginName, clearAccount: true,
         signal: AbortSignal.timeout(5000), timeoutMs: 5000, version: 1 });
     } catch { /* The window may already have been closed by the user. */ }
     finally { active.delete(source.id); }
