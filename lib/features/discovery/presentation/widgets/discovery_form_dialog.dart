@@ -49,11 +49,31 @@ class _DiscoveryFormDialogState extends ConsumerState<DiscoveryFormDialog> {
   }
 
   Future<void> _open() async {
-    if (_route != null) return;
+    if (_cancellation != null) return;
     final invoke = ref.read(sourceDialogInvokeProvider);
     final pluginId = widget.pluginId;
     final component = widget.component;
     final cancel = _cancellation = PluginInvocationCancellation();
+    if (component.direct && component.fields.isEmpty) {
+      setState(() {});
+      try {
+        final done = await invoke(SourceDialogInvocation(pluginId: pluginId, id: component.id, action: PluginDialogAction.submit), cancel);
+        if (!mounted || cancel.isCancelled) return;
+        if (done.state == PluginDialogState.done) {
+          await _completed(done);
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(done.message)));
+        }
+      } on Object {
+        if (mounted && !cancel.isCancelled) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('操作未完成，请重试。')));
+        }
+      } finally {
+        cancel.cancel();
+        if (mounted) setState(() => _cancellation = null);
+      }
+      return;
+    }
     final route = _route = DialogRoute<PluginDialogReply>(
       context: context,
       barrierDismissible: false,
@@ -71,6 +91,11 @@ class _DiscoveryFormDialogState extends ConsumerState<DiscoveryFormDialog> {
       return;
     }
     if (!mounted) return;
+    await _completed(done);
+  }
+
+  Future<void> _completed(PluginDialogReply done) async {
+    final pluginId = widget.pluginId;
     if (done.accountChanged && ref.exists(sourceAudioPlaybackServiceProvider)) {
       final playback = ref.read(sourceAudioPlaybackServiceProvider);
       if (playback.request?.detail.pluginId == pluginId) {
@@ -93,12 +118,24 @@ class _DiscoveryFormDialogState extends ConsumerState<DiscoveryFormDialog> {
   }
 
   @override
-  Widget build(BuildContext context) =>
-      widget.triggerBuilder?.call(_open) ??
-      Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: FilledButton.tonal(onPressed: _open, child: Text(widget.component.label)),
+  Widget build(BuildContext context) {
+    if (widget.triggerBuilder case final builder?) return builder(_open);
+    final component = widget.component;
+    final busy = _cancellation != null && component.direct;
+    if (component.toggleValue case final enabled?) {
+      return SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        value: enabled,
+        title: Text(component.label),
+        subtitle: component.description == null ? null : Text(component.description!),
+        onChanged: busy ? null : (_) => _open(),
       );
+    }
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: FilledButton.tonal(onPressed: busy ? null : _open, child: Text(busy ? '处理中…' : component.label)),
+    );
+  }
 }
 
 class _FormSheet extends StatefulWidget {

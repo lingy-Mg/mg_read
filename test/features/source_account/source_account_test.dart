@@ -47,6 +47,89 @@ PluginAccountResult _signedIn(String name) => PluginAccountResult(
 );
 
 void main() {
+  testWidgets('前台任务按账号声明的间隔执行，退到后台与销毁时取消', (tester) async {
+    final tokens = <PluginInvocationCancellation>[];
+    final pending = Completer<PluginAccountResult>();
+    final form = PluginSourceDescriptor(
+      id: 'org.test.perks',
+      displayName: '听书',
+      contentKinds: [PluginContentKind.audio],
+      account: const PluginWebsiteAccount(loginUrl: null),
+    );
+    final container = ProviderContainer(
+      overrides: [
+        activeSourceProvider.overrideWithValue(form),
+        accountInvokeProvider.overrideWithValue((request, cancel) async {
+          if (request.action == PluginAccountAction.foreground) {
+            tokens.add(cancel);
+            return pending.future;
+          }
+          return const PluginAccountResult(PluginAccountStatus.signedIn, null, Duration(minutes: 5));
+        }),
+      ],
+    );
+    final binding = tester.binding;
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    container.read(sourceAccountProvider);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(tokens, hasLength(1));
+    await tester.pump(const Duration(minutes: 5));
+    expect(tokens, hasLength(1));
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    expect(tokens.single.isCancelled, isTrue);
+    await tester.pump(const Duration(minutes: 10));
+    expect(tokens, hasLength(1));
+    binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(minutes: 5));
+    expect(tokens, hasLength(2));
+    container.dispose();
+    expect(tokens.last.isCancelled, isTrue);
+    pending.complete(const PluginAccountResult(PluginAccountStatus.unknown));
+    await tester.pump();
+  });
+
+  testWidgets('余额查询单击提交，开关等用户确认之后才提交', (tester) async {
+    final sent = <String>[];
+    DiscoveryFormDialog button(String id, bool direct) => DiscoveryFormDialog(
+      pluginId: 'org.test.perks',
+      onDone: () {},
+      component: PluginDiscoveryFormDialogComponent(
+        id: id,
+        label: id,
+        title: '确认开启',
+        description: null,
+        fields: const [],
+        requestLabel: null,
+        submitLabel: '开启',
+        toggleValue: direct ? null : false,
+        direct: direct,
+      ),
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sourceDialogInvokeProvider.overrideWithValue((request, _) async {
+            if (request.action == PluginDialogAction.submit) sent.add(request.id);
+            return const PluginDialogReply(PluginDialogState.done, '已处理', 0);
+          }),
+        ],
+        child: MaterialApp(
+          home: Scaffold(body: Column(children: [button('查询', true), button('自动领取听时', false)])),
+        ),
+      ),
+    );
+    await tester.tap(find.text('查询'));
+    await tester.pumpAndSettle();
+    expect(sent, ['查询']);
+    await tester.tap(find.text('自动领取听时'));
+    await tester.pumpAndSettle();
+    expect(sent, ['查询']);
+    await tester.tap(find.text('开启'));
+    await tester.pumpAndSettle();
+    expect(sent, ['查询', '自动领取听时']);
+  });
+
   test('显式空栏目保留独立底栏，旧来源未声明时沿用原有入口', () {
     final legacy = SourceAccountState(_fanqie, status: PluginAccountStatus.signedIn);
     expect(legacy.shortcuts.single.label, '番茄书架');
@@ -179,6 +262,8 @@ void main() {
             requested.add(request);
             calls.add(request.action);
             switch (request.action) {
+              case PluginAccountAction.foreground:
+                throw StateError('网页账号没有声明前台任务');
               case PluginAccountAction.state:
                 return signedIn ? _signedIn('小禾') : const PluginAccountResult(PluginAccountStatus.signedOut);
               case PluginAccountAction.login:

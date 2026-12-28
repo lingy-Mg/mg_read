@@ -16,6 +16,10 @@
 
 ## Package 所有权
 
+- 表单账号的前台间隔由 `PluginAccountResult.foregroundInterval` 传给应用，生命周期由当前来源的
+  `SourceAccountController` 管理。零字段按钮和开关沿用 `SourceDialogInvocation`，表单必须由用户操作。
+  对应行为测试见主应用 `test/features/source_account/source_account_test.dart`。
+
 - Android 表单验证由非导出的 `AndroidVerificationActivity` 在 `:mgread_verification` 进程中显示。
   先确认进程与独立 WebView 目录，再初始化控件。只接受 Runtime 生成的一次性回环地址。进程间消息只控制窗口生命周期。
   不把网站账号降级到单用户资料。回归见 `AndroidBrowserSessionContractTest` 和

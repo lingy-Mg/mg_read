@@ -58,7 +58,7 @@ export function parseDiscoverParams(
   const dialog = params.dialog;
   if (dialog !== undefined && (params.accountAction !== undefined || params.target != null || params.collectionId != null || params.cursor != null)) fail();
   const action = params.accountAction;
-  if (action !== undefined && (typeof action !== "string" || !["state", "page", "login", "close", "logout"].includes(action) ||
+  if (action !== undefined && (typeof action !== "string" || !["state", "page", "login", "close", "logout", "foreground"].includes(action) ||
       (action !== "page" && (params.target != null || params.cursor != null || params.collectionId != null)))) fail();
   const cursor = readNullableCursor(params, "cursor");
   const collectionId = readNullableString(

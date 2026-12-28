@@ -94,7 +94,7 @@ final class PluginAccountDestination {
   final bool requiresSignIn;
 }
 
-enum PluginAccountAction { state, login, close, logout, page }
+enum PluginAccountAction { state, login, close, logout, page, foreground }
 
 enum PluginAccountStatus { signedIn, signedOut, unknown }
 
@@ -155,6 +155,15 @@ final class SourceAccountInvocation
       'unknown' => PluginAccountStatus.unknown,
       _ => _contentInvalid('Invalid account status.'),
     };
+    final interval = result['foregroundIntervalSeconds'];
+    if (interval != null &&
+        (interval is! int ||
+            interval < 300 ||
+            interval > 86400 ||
+            status != PluginAccountStatus.signedIn ||
+            action != PluginAccountAction.state)) {
+      _contentInvalid('Invalid foreground interval.');
+    }
     return PluginAccountResult(
       status,
       status == PluginAccountStatus.signedIn ||
@@ -163,12 +172,18 @@ final class SourceAccountInvocation
                   .isNotEmpty
           ? document
           : null,
+      interval is int ? Duration(seconds: interval) : null,
     );
   }
 }
 
 final class PluginAccountResult {
-  const PluginAccountResult(this.status, [this.content]);
+  const PluginAccountResult(
+    this.status, [
+    this.content,
+    this.foregroundInterval,
+  ]);
   final PluginAccountStatus status;
   final PluginDiscoverResult? content;
+  final Duration? foregroundInterval;
 }

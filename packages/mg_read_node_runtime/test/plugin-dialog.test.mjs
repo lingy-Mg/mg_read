@@ -21,6 +21,13 @@ const check = value=>validateDiscoverResult(source.id,source.displayName,value);
 test('dialog payloads validate independently from discovery navigation and ordinary input',()=>{
   const validate = form=>check({kind:'document',document:{components:[form]}});
   assert.deepEqual(validate(form).document.components[0],form);
+  const toggle={...form,requestLabel:null,fields:[],toggleValue:false};
+  assert.deepEqual(validate(toggle).document.components[0],toggle);
+  const direct={...toggle,toggleValue:true,direct:true};
+  assert.deepEqual(validate(direct).document.components[0],direct);
+  for(const bad of [{...toggle,toggleValue:1},{...toggle,direct:'yes'},{...form,direct:true},{...form,toggleValue:true}]) {
+    assert.throws(()=>validate(bad));
+  }
   assert.deepEqual(check(reply).dialogReply,reply.dialogReply);
   const password={...form,requestLabel:null,fields:[{id:'secret',label:'凭据',kind:'password',maxLength:16384}]};
   assert.deepEqual(validate(password).document.components[0],password);

@@ -127,7 +127,10 @@ export async function invokeLoadedPluginContent<TResult extends JsonObject>(opti
     if (!interactive && operation !== "getContent" && debugLogEnabled()) events({ code: "plugin_log_emitted", logCategory: "runtime.plugin.invocation", logLevel: "info", logMessage: `能力响应：操作=${operation}，耗时毫秒=${Math.round(performance.now() - startedAt)}，结果=${JSON.stringify(result).slice(0, 2000)}`, outcome: "success", pluginId });
     if (usageReply) return Object.freeze({...result, audioUsageReply:usageReply}) as TResult;
     if (accountCall && request.accountAction !== "page") {
-      return Object.freeze({ ...result, accountStatus: (value as JsonObject).accountStatus }) as TResult;
+      const { accountStatus, foregroundIntervalSeconds } = value as JsonObject;
+      return Object.freeze({ ...result, accountStatus,
+        ...(foregroundIntervalSeconds === undefined ? {} : { foregroundIntervalSeconds }),
+      }) as TResult;
     }
     return result;
   } catch (error) {

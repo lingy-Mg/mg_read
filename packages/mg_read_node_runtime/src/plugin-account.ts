@@ -60,6 +60,14 @@ export class PluginAccountHost {
     };
     check();
     const action = request.accountAction;
+    if (action === "foreground") {
+      if (!("mode" in account) || typeof api.onForeground !== "function") throw new PluginManagerError("unsupported");
+      return storage.run(scope, async () => {
+        await api.onForeground!({ signal: scope.signal });
+        check();
+        return state("unknown");
+      });
+    }
     if ("mode" in account) {
       // A form is opened by the user in Flutter. Background account checks cannot
       // start a browser interaction or gain access to the website's cookie jar.
@@ -72,7 +80,14 @@ export class PluginAccountHost {
             result.components.filter(c => c.type === "formDialog").length !== 1) {
           throw new PluginManagerError("plugin_invalid_response");
         }
-        if (action === "state") return state(result.status, result.components, result.entries);
+        if (action === "state") {
+          const seconds = result.foregroundIntervalSeconds;
+          const response = state(result.status, result.components, result.entries);
+          if (seconds === undefined) return response;
+          if (typeof api.onForeground !== "function" || result.status !== "signedIn" ||
+              !Number.isInteger(seconds) || seconds < 300 || seconds > 86400) throw new PluginManagerError("plugin_invalid_response");
+          return { ...response, foregroundIntervalSeconds: seconds };
+        }
         if (result.status !== "signedIn") throw new PluginManagerError("interaction_required");
         return api.getPage({ target: request.target as string | null, cursor: request.cursor as string | null,
           collectionId: request.collectionId as string | null, pageSize: request.pageSize as number });

@@ -1,6 +1,6 @@
 /** 原包 Api.signedInfo 和 audio 的会员收听路径。仅接受与请求同一专辑、单集的完整授权。 */
 import { accountFetch, listenAgent, SessionExpired, type Credentials, type ListenQuota } from './account.mjs';
-import { audioAccess, audioFlag, audioMatches, audioFailure } from './audio-policy.mjs';
+import { audioAccess, audioFlag, audioMatches, audioFailure, isPublicTrack } from './audio-policy.mjs';
 import { AudioCrypto } from './audio-crypto.mjs';
 import { paidMediaUrl } from './paid-audio.mjs';
 import { audioUrl } from './media-url.mjs';
@@ -12,6 +12,7 @@ export function memberLocked(track: Row, supportsUsage=false): boolean | null {
   const access = audioAccess(track);
   if (access === 'denied' || audioFlag(track.isPublic) === false ||
       audioFlag(track.isNoCopyright) === true || audioFlag(track.isDeleted) === true) return true;
+  if (isPublicTrack(track)) return false;
   const authorized = audioFlag(track.isAuthorized ?? track.is_authorized);
   if (access === 'full' && (authorized === true || audioFlag(track.isPaid ?? track.is_paid) !== true)) return false;
   if (supportsUsage && access === 'quota' && audioFlag(track.isPaid ?? track.is_paid) === true) return null;
@@ -61,7 +62,7 @@ async function media(track: Row, member: Member, c: Credentials, key: string, al
   if (Array.isArray(variants)) {
     for (const quality of ['mp3_64','m4a_64','mp3_32']) {
       for (const variant of variants) {
-        if (variant?.type !== quality || typeof variant.url !== 'string') continue;
+        if (typeof variant?.type !== 'string' || variant.type.toLowerCase() !== quality || typeof variant.url !== 'string') continue;
         try {
           const value = variant.url.startsWith('http') ? variant.url : await new AudioCrypto().decrypt(variant.url);
           const url = audioUrl(value,key,true);

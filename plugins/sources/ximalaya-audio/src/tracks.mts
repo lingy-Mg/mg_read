@@ -6,21 +6,11 @@ import { audioUrl } from './media-url.mjs';
 import { SessionExpired } from './account.mjs';
 import { audio, blocked, count, date, member, mobile, nativeId, request, row, rows, text, type Row } from './api.mjs';
 import { contentLimits } from './content-limits.js';
-import { audioAccess, audioFlag, audioMatches } from './audio-policy.mjs';
+import { audioAccess, audioFlag, audioMatches, isPublicTrack } from './audio-policy.mjs';
 
 const pageSize = 200;
 const groupSize = 1000;
 export const deferredGroups = true;
-
-function isPublicTrack(track: Row) {
-  if (audioFlag(track.isPublic) !== true || audioFlag(track.isNoCopyright) === true || audioFlag(track.isDeleted) === true ||
-      audioAccess(track) === 'denied') return false;
-  // 免费专辑也有付费单集。普通免费单集的 isFree / isAuthorized 可能同时为 false，
-  // 这两个字段仅在付费内容中指示整集免费开放。
-  const paid = audioFlag(track.isPaid ?? track.is_paid);
-  return paid === false || (paid === true && audioFlag(track.isFree ?? track.is_free) === true &&
-    audioFlag(track.isAuthorized ?? track.is_authorized) === true);
-}
 
 /** 原包 publicFreeUrl 的匿名回退条件比普通目录更严格。明确免费时可没有 isPublic。 */
 function confirmedFree(track: Row) {

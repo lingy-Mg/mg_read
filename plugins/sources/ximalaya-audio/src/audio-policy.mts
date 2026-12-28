@@ -18,6 +18,9 @@ export interface AudioAccess {
   is_trial?: AudioFlag;
   isSample?: AudioFlag;
   is_sample?: AudioFlag;
+  isPublic?: AudioFlag;
+  isNoCopyright?: AudioFlag;
+  isDeleted?: AudioFlag;
 }
 export function audioFlag(value: unknown): boolean | undefined {
   if (value === true || value === 1 || value === '1' || value === 'true') return true;
@@ -68,4 +71,14 @@ export function audioAccess(r: AudioAccess): 'denied' | 'full' | 'quota' {
   const free = audioFlag(r.isFree ?? r.is_free);
   if (authorized === true || free === true || (paid === false && authorized !== false && free !== false)) return 'full';
   return 'quota';
+}
+
+// 登录前后的公开单集使用相同规则。非付费整集也会同时返回 isFree=false 和
+// isAuthorized=false。先校验公开状态、试听及冲突字段，付费内容仍要明确授权。
+export function isPublicTrack(track: AudioAccess) {
+  if (audioFlag(track.isPublic) !== true || audioFlag(track.isNoCopyright) === true || audioFlag(track.isDeleted) === true ||
+      audioAccess(track) === 'denied') return false;
+  const paid = audioFlag(track.isPaid ?? track.is_paid);
+  return paid === false || (paid === true && audioFlag(track.isFree ?? track.is_free) === true &&
+    audioFlag(track.isAuthorized ?? track.is_authorized) === true);
 }

@@ -6,6 +6,14 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
 import * as plugin from '../dist/index.mjs';
+import { isPublicTrack } from '../src/audio-policy.mts';
+
+test('怯富贵的公开整集不需要付费授权或扣听时，仍拒绝试听、冲突与下架',()=>{
+  const track={trackId:899428355,albumId:82080513,isPaid:false,isFree:false,isAuthorized:false,isPublic:true};
+  assert.equal(isPublicTrack(track),true);
+  for(const update of [{isPaid:true},{isPublic:false},{isPreview:true},{isSample:true},{isTrial:true},
+    {is_paid:true},{isNoCopyright:true},{isDeleted:true}]) assert.equal(isPublicTrack({...track,...update}),false);
+});
 
 const responses = {
   mixed: "E/xl2Tw29oO/+x5jwujZ9E8MsDJkHCOvDDtlEtCOarFm7I78ZiYDoEjkI/WCg82NSj+YuZv8Wp63LgvX+uhC+h4p86ECS5EZXb9K1Ry6FJb9zfzGpIY6+NtXlVd+c4x5Dl3SNLsr0Lc3aVf9Ffjkm5ht+KtlRldWxs9RcDMyhHSSiU2/ivZFIIoXdyx7f4ePobox79lFoGSqysVihF3/d1TNtSFans7HasyhK2JNZWauXUzVUitI3ZYL8AauzmLlAEXd0c7Q4dNFgMLaZI2nFXsOtaYxeg6+KvdWfPfWv89QGIPIg9PZIUzQquAzZ+tgygarzLJ7YgwFoQ+vSFXQnNpUjjdPXvKCr/Vp+Kn9FO1fbzHEECkbIeMNWuWzijBD0VGKJepr0ytUUnVagfxZ0rabX6dxnPKI84R6DZ7TehQR4j1+jiYDlZn2WH7WhOW2/qczmaPQBrACra3WCHuBWCgdG5Vla0LKIv7ZMRF0GwvGZzQmeGceeLtsF+wnQKvRT2d8wc7qytKfX3XVcydIpg==",
@@ -403,7 +411,7 @@ test('发现登录、恢复、授权目录、完整播放、拒绝试听及错�
   assert.deepEqual(account.entries,[{id:'membership',label:'会员中心',icon:'star',target:'member-center'}]);
   assert.doesNotMatch(JSON.stringify(account),/synthetic_session|12345678|10000000000/);
   const page=await plugin.account.getPage({target:'member-center',cursor:null,collectionId:null,pageSize:10});
-  assert.equal(page.document.components[0].details[0].value,'1 分 40 秒');
+  assert.deepEqual(page.document.components[0].details[0],{label:'听时余额',value:'0 小时 1 分 40 秒'});
   const components=await discover();
   assert.equal(components[0].type,'profileCard');
   assert.equal(components[1].id,'member-logout');
@@ -496,7 +504,7 @@ test('从当前账号添加短信账号，旧会话的迟到结果不能覆盖�
   resume.resolve();
   await assert.rejects(stale,/登录状态已变化/);
   assert.equal(await activeId(),'5678');
-  assert.ok((await manage()).some(c=>c.label.endsWith('6789')));
+  assert.ok((await manage()).some(c=>c.id.startsWith('member-switch-') && c.label.endsWith('6789')));
 });
 
 // 与原包 usage-ledger 测试使用相同的合成余额场景。
@@ -513,6 +521,127 @@ const balances={
   "true": "5r5v/mSjvggLF62fm6qxg5wpEiSIR1Ma3pdsMfgVWKU="
 };
 const playbackSession='test_player_session_001';
+async function rewardsFixture(t) {
+  const {ctx,state}=await setup(t);
+  ctx.dialog.accountForeground=true;
+  await login();
+  const fetch=ctx.http.fetch;
+  const payouts=[], quota=new Map();
+  const options={lost:false, target:72001, queries:0};
+  ctx.http.fetch=async(url,init)=>{
+    const headers=new Headers(init.headers);
+    const owner=/1&_token=(\d+)&/.exec(headers.get('cookie'))?.[1];
+    if(url.endsWith('/config')){
+      options.queries++;
+      const balance=quota.get(owner)??100;
+      return Response.json({ret:0,data:{newDevice:responses.newDevice,availableListenDuration:balances[balance]}});
+    }
+    if(url.startsWith('https://m.ximalaya.com/lite-earn/ting/welfare/rewardDuration/ts-')){
+      const r=JSON.parse(init.body);
+      assert.equal(init.method,'POST');
+      assert.equal(init.redirect,'error');
+      assert.equal(init.sensitive,true);
+      assert.equal(String(r.uid),owner);
+      assert.equal(r.ts,state.now);
+      assert.match(r.requestId,/^[a-f0-9-]{36}$/);
+      assert.ok(r.ticket.startsWith('TAC'));
+      assert.match(r.signature,/^[a-f0-9]{32}$/);
+      assert.equal(init.signal.aborted,false);
+      const key=createHash('sha256').update(owner).digest('hex');
+      assert.equal(JSON.parse(await readFile(join(ctx.dataDir,'listen-claim-'+key+'.json'),'utf8')),true);
+      payouts.push(owner);
+      if(options.lost)throw new Error('模拟响应丢失');
+      quota.set(owner,options.target);
+      return Response.json({data:{success:true}});
+    }
+    return fetch(url,init);
+  };
+  const form=async name=>(await manage()).find(c=>c.id.startsWith('listen-'+name+'-'));
+  const run=async name=>dialog('submit',{},(await form(name)).id);
+  const tick=async(signal=new AbortController().signal)=>plugin.account.onForeground({signal});
+  return {ctx,state,quota,payouts,options,form,run,tick};
+}
+
+test('账号管理与会员中心共用余额、查询和领取。结果不明确时重启仍暂停，核对后才可再领',async t=>{
+  const {ctx,payouts,form,run,tick,options}=await rewardsFixture(t);
+  assert.equal((await form('query')).direct,true);
+  assert.equal((await form('on')).toggleValue,false);
+  assert.equal((await form('claim')).direct,undefined);
+  assert.match((await run('query')).message,/0 小时 1 分 40 秒/);
+  const page=await plugin.account.getPage({target:'member-center',cursor:null,collectionId:null,pageSize:10});
+  assert.ok(page.document.components.some(c=>c.label==='领取一次'));
+  assert.equal((await plugin.account.getState()).foregroundIntervalSeconds,undefined);
+  await tick();
+  assert.equal(payouts.length,0);
+  options.lost=true;
+  const old=(await form('claim')).id;
+  assert.equal((await dialog('submit',{},old)).state,'error');
+  assert.equal((await dialog('submit',{},old)).state,'error');
+  assert.equal(payouts.length,1);
+  await plugin.activate(ctx);
+  assert.equal(await form('claim'),undefined);
+  assert.equal((await run('resume')).state,'done');
+  assert.equal(payouts.length,1);
+  options.lost=false;
+  assert.match((await run('claim')).message,/20 小时 0 分 1 秒/);
+  assert.equal(payouts.length,2);
+  await useCookie('23456789');
+  assert.equal((await dialog('submit',{},old)).state,'error');
+  assert.equal(payouts.length,2);
+});
+
+test('自动领取只在前台执行，5 分钟内去重，按账号检查和暂停，关闭后重启不领取',async t=>{
+  const {ctx,state,quota,payouts,options,run,tick,form}=await rewardsFixture(t);
+  await useCookie('23456789');
+  assert.equal((await run('on')).state,'done');
+  assert.equal((await form('off')).toggleValue,true);
+  await plugin.activate(ctx);
+  assert.equal((await plugin.account.getState()).foregroundIntervalSeconds,300);
+  // 两次检查相距五分钟，合成的同一份余额响应须在前后各三分钟有效期内。
+  state.now-=150000;
+  await tick(AbortSignal.abort());
+  assert.equal(payouts.length,0);
+  await Promise.all([tick(),tick()]);
+  assert.deepEqual(payouts,['23456789','12345678']);
+  quota.clear();
+  await tick();
+  assert.equal(payouts.length,2);
+  state.now+=300000;
+  quota.set('23456789',72001);
+  options.target=100;
+  await tick();
+  assert.deepEqual(payouts,['23456789','12345678','12345678']);
+  await plugin.activate(ctx);
+  options.lost=true;
+  await tick();
+  await plugin.activate(ctx);
+  await tick();
+  assert.equal(payouts.length,4);
+  assert.equal((await run('off')).state,'done');
+  await plugin.activate(ctx);
+  quota.clear();
+  await tick();
+  assert.equal(payouts.length,4);
+});
+
+test('扣时未对平时不能领取或自动改变余额',async t=>{
+  const {ctx,meter,prepare}=await usageFixture(t);
+  const send=await prepare();
+  await send('open');
+  meter.lost=true;
+  await send('settle',1100);
+  await send('close',1100);
+  let credits=0;
+  const fetch=ctx.http.fetch;
+  ctx.http.fetch=async (url,init)=>{
+    if(url.startsWith('https://m.ximalaya.com/'))credits++;
+    return fetch(url,init);
+  };
+  const claim=(await manage()).find(c=>c.label==='领取一次');
+  assert.equal((await dialog('submit',{},claim.id)).state,'error');
+  assert.equal(credits,0);
+});
+
 async function usageFixture(t) {
   const {ctx,state}=await setup(t);
   await login();

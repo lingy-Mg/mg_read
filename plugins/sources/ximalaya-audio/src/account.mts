@@ -49,11 +49,14 @@ function failureAt(stage: string, error: unknown) {
 /** 所有带登录态的 HTTP 请求在此限定站点并禁止重定向，不向媒体代理传递账号。 */
 export async function accountFetch(ctx: MgReadPluginContext, url: string, init: RequestInit, c?: Credentials) {
   const host = new URL(url).origin;
-  if (c ? !['https://mobile.ximalaya.com','https://mpaywsa.ximalaya.com'].includes(host)
+  const rewards = /^https:\/\/m\.ximalaya\.com\/lite-earn\/ting\/welfare\/rewardDuration\/ts-\d+$/u.test(url) && init.method === 'POST';
+  if (c ? !rewards && !['https://mobile.ximalaya.com','https://mpaywsa.ximalaya.com'].includes(host)
         : host !== 'https://passport.ximalaya.com') throw new Error('账号请求地址无效');
   const headers = new Headers(init.headers);
   if (c) headers.set('Cookie', sessionHeader(c));
-  const response = await ctx.http.fetch(url, { ...init, sensitive:true, headers, redirect:'error', signal: AbortSignal.timeout(25000) });
+  const limit = AbortSignal.timeout(25000);
+  const signal = init.signal ? AbortSignal.any([limit,init.signal]) : limit;
+  const response = await ctx.http.fetch(url, { ...init, sensitive:true, headers, redirect:'error', signal });
   if (c && response.status === 401) throw new SessionExpired();
   return response;
 }

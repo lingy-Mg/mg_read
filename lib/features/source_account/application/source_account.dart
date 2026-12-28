@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:mg_read/features/discovery/application/active_source.dart';
@@ -86,6 +87,12 @@ class SourceAccountController extends Notifier<SourceAccountState?> {
   Timer? _timer;
   DateTime? _expires;
   bool _open = false;
+  _ForegroundAccountTask? _foreground;
+
+  void _stopForeground() {
+    _foreground?.dispose();
+    _foreground = null;
+  }
 
   @override
   SourceAccountState? build() {
@@ -97,6 +104,7 @@ class SourceAccountController extends Notifier<SourceAccountState?> {
     _expires = null;
     ref.onDispose(() {
       _timer?.cancel();
+      _stopForeground();
       activation.cancel();
       if (_open) {
         invoke(SourceAccountInvocation(pluginId: source.id, action: PluginAccountAction.close), PluginInvocationCancellation()).ignore();
@@ -114,6 +122,7 @@ class SourceAccountController extends Notifier<SourceAccountState?> {
   Future<void> cancel() => _act(PluginAccountAction.close);
 
   void expired() {
+    _stopForeground();
     final previous = state;
     if (previous == null) return;
     state = SourceAccountState(previous.source, status: PluginAccountStatus.signedOut, message: '登录已过期，请重新登录。');
@@ -145,6 +154,11 @@ class SourceAccountController extends Notifier<SourceAccountState?> {
       }
       if (token.isCancelled) return;
       final document = result.content;
+      final interval = source.account!.usesForm && result.status == PluginAccountStatus.signedIn ? result.foregroundInterval : null;
+      if (interval != _foreground?.interval) {
+        _stopForeground();
+        if (interval != null) _foreground = _ForegroundAccountTask(source.id, interval, invoke);
+      }
       state = SourceAccountState(
         source,
         status: result.status,
@@ -158,6 +172,7 @@ class SourceAccountController extends Notifier<SourceAccountState?> {
       );
     } on Object catch (error) {
       if (token.isCancelled) return;
+      _stopForeground();
       if (action == PluginAccountAction.login || action == PluginAccountAction.close) _open = false;
       final unsupported = error is PluginRuntimeException && error.code == 'unsupported';
       state = SourceAccountState(
@@ -182,6 +197,51 @@ class SourceAccountController extends Notifier<SourceAccountState?> {
         }
       });
     }
+  }
+}
+
+/// The currently selected form account owns this timer. A cancelled tick
+/// never schedules its own successor. Resuming checks the original due time.
+class _ForegroundAccountTask {
+  _ForegroundAccountTask(this.pluginId, this.interval, this.invoke) {
+    _listener = AppLifecycleListener(onStateChange: _change);
+    _change(WidgetsBinding.instance.lifecycleState ?? AppLifecycleState.resumed);
+  }
+
+  final String pluginId;
+  final Duration interval;
+  final AccountInvoke invoke;
+  late final AppLifecycleListener _listener;
+  PluginInvocationCancellation? _running;
+  Timer? _timer;
+  DateTime? _due;
+
+  void _change(AppLifecycleState state) {
+    _timer?.cancel();
+    if (state != AppLifecycleState.resumed) {
+      _running?.cancel();
+      _running = null;
+      return;
+    }
+    final delay = _due?.difference(DateTime.now()) ?? Duration.zero;
+    _timer = Timer(delay.isNegative ? Duration.zero : delay, _tick);
+  }
+
+  void _tick() {
+    _due = DateTime.now().add(interval);
+    _timer = Timer(interval, _tick);
+    if (_running != null) return;
+    final token = _running = PluginInvocationCancellation();
+    final request = SourceAccountInvocation(pluginId: pluginId, action: PluginAccountAction.foreground);
+    Future.sync(() => invoke(request, token)).whenComplete(() {
+      if (identical(_running, token)) _running = null;
+    }).ignore();
+  }
+
+  void dispose() {
+    _listener.dispose();
+    _timer?.cancel();
+    _running?.cancel();
   }
 }
 

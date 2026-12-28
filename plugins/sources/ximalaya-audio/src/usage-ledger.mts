@@ -42,6 +42,22 @@ export class UsageLedger {
     this.#account=new Account(ctx,new SmsCooldown());
   }
   balance(c:Credentials) { return this.#account.quota(c); }
+  #file(c:Credentials) {
+    const key=createHash('sha256').update(uid(c)).digest('hex');
+    return join(this.ctx.dataDir,'usage-'+key+'.json');
+  }
+  // A credit must never change the balance while a debit is awaiting reconciliation.
+  // Share the playback queue, including the window between the report and the journal write.
+  credit(c:Credentials, change:()=>Promise<ListenQuota|undefined>) {
+    const job=this.#queue.then(async()=>{
+      if ((await restore(this.#file(c))).pending) throw new MeterError(uncertain);
+      const quota=await change();
+      if (quota && this.#active && uid(this.#active.credentials)===uid(c)) this.#active.quota=quota;
+      return quota;
+    });
+    this.#queue=job.then(()=>{},()=>{});
+    return job;
+  }
   // Identity changes invalidate unopened offers. A confirmed session keeps
   // its original binding only until the player closes and settles it.
   discardOffer() { this.#offered=undefined; }
@@ -68,8 +84,7 @@ export class UsageLedger {
     let a=this.#active;
     if (e.action==='open') {
       if (a || e.playedMs!==0 || !this.matches(binding.credentials)) return stopped(invalid);
-      const key=createHash('sha256').update(uid(binding.credentials)).digest('hex');
-      const file=join(this.ctx.dataDir,'usage-'+key+'.json');
+      const file=this.#file(binding.credentials);
       const journal=await restore(file);
       const quota=await this.balance(binding.credentials);
       if (journal.pending) {

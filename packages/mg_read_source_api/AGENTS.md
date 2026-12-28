@@ -17,6 +17,10 @@
 `PluginDialogReply` 和 `PluginDialogApi` 定义。来源通过 `ctx.dialog` 判断宿主支持，带登录态的请求声明
 `sensitive: true`。表单数据不进入搜索、发现导航、持久化或诊断。
 
+零字段动作可声明 `toggleValue` 与 `direct`。前台任务仅供表单账号使用，支持时
+`ctx.dialog.accountForeground` 为 true。登录后由 `getState` 按需返回 `foregroundIntervalSeconds`，
+由宿主通过 `onForeground({signal})` 通知来源，取消后不得继续启动新请求。
+
 单个无附加动作的密码输入用 `ctx.dialog.maxPasswordLength ?? 1024` 协商。只有当前身份变化的成功回复带
 `accountChanged: true`。可选 `audioUsage` 导出按 `PluginAudioUsageHandler` 处理确认后的计量事件。
 `PluginAudioContentRequest.playbackSession` 只由交互播放器提供，`PluginAudioUsageOffer` 与 media 同级。

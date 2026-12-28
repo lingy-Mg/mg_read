@@ -1,6 +1,7 @@
 /** 短信、用户主动提交的 Cookie 与已保存账号共用校验及原子切换流程。 */
 import { MemberStore, uid } from './member-store.mjs';
 import { UsageLedger } from './usage-ledger.mjs';
+import { ListeningRewards } from './listening-rewards.mjs';
 import type {
   MgReadPluginContext, PluginJsonObject, PluginDialogReply, PluginDialogSubmission, PluginDiscoveryFormDialogComponent,
 } from '@mgread/source-api';
@@ -50,9 +51,18 @@ export class Member {
   #cooldown = new SmsCooldown();
   #busy = false;
   readonly usage: UsageLedger;
+  readonly rewards: ListeningRewards;
   constructor(readonly ctx: MgReadPluginContext) {
     this.#store = new MemberStore(ctx.dataDir);
     this.usage = new UsageLedger(ctx,c=>this.matches(c));
+    this.rewards = new ListeningRewards(ctx,this.usage);
+  }
+
+  async foreground(signal:AbortSignal) {
+    const current=await this.current();
+    if(!current || !this.ctx.dialog?.accountForeground || this.#busy || signal.aborted) return;
+    await this.rewards.foreground([current,...this.#store.saved],c=>
+      this.matches(current) && (c===current || this.#store.saved.some(saved=>saved===c)),signal);
   }
 
   async current() { return this.ctx.dialog ? this.#store.current() : undefined; }
@@ -73,7 +83,7 @@ export class Member {
     if (this.retryForm) return [this.retryForm];
     if (this.#store.readError) return [confirm('member-reset','清理损坏的账号记录',
       '清理后将删除本机保存的全部喜马拉雅登录凭据。请先确认文件无法恢复。','删除记录')];
-    const items: PluginJsonObject[] = [current ? {...login,label:'短信添加账号'} : login,this.cookieForm()];
+    const items: PluginJsonObject[] = [current ? {...login,label:'添加账号'} : login,this.cookieForm()];
     for (const [i,account] of this.#store.saved.entries()) {
       const name = '账号 ' + (i+1) + ' · 尾号 ' + uid(account).slice(-4);
       items.push(confirm('member-switch-'+account.ref,'切换到'+name,'验证成功后切换。当前账号的登录信息会保留。','切换'),
@@ -132,6 +142,21 @@ export class Member {
       if (id === retry.id && action === 'submit') return reply('done','已重新读取本机账号。');
       if (id !== login.id) {
         if (action !== 'submit') return reply('error','操作无效。');
+        if (id.startsWith('listen-')) {
+          if (!current) return reply('error','请先登录。');
+          try {
+            const message=await this.rewards.submit(id,current,()=>revision===this.#revision && this.matches(current));
+            return reply('done',message);
+          } catch(error) {
+            if (error instanceof LoginError) return reply('error',error.message);
+            if (error instanceof SessionExpired) {
+              await this.expire(current);
+              return reply('error',error.message);
+            }
+            if (await this.rewards.paused(current)) return reply('error','领取已暂停，请先在官方 App 核对余额，刷新后可恢复领取。');
+            return reply('error','听时操作未完成，请先核对余额和扣时记录。');
+          }
+        }
         this.#challenge?.cancel();
         this.#challenge = undefined;
         if (id === 'member-reset') {

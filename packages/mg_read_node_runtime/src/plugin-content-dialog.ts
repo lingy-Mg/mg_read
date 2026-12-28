@@ -37,8 +37,13 @@ export function validateFormDialog(raw: Record<string, unknown>, id: string): Pl
   const requestLabel = readNullableString(raw, "requestLabel", MAX_LABEL_CHARACTERS);
   if (fields.some(f => f.maxLength > 1024 && (f.kind !== "password" || fields.length !== 1 || requestLabel !== null))) fail("Invalid password form.");
   if (requestLabel !== null && !fields.length) fail("A request button requires a field.");
+  const { toggleValue, direct } = raw;
+  if ((toggleValue !== undefined && (typeof toggleValue !== "boolean" || fields.length)) ||
+      (direct !== undefined && (direct !== true || fields.length))) fail("Invalid zero-field action.");
   return Object.freeze({
     type: "formDialog", id, fields, requestLabel,
+    ...(typeof toggleValue === "boolean" ? { toggleValue } : {}),
+    ...(direct === true ? { direct: true as const } : {}),
     title: readRequiredString(raw, "title", MAX_LABEL_CHARACTERS),
     label: readRequiredString(raw, "label", MAX_LABEL_CHARACTERS),
     description: readNullableString(raw, "description", 512),

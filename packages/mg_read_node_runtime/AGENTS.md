@@ -13,6 +13,10 @@
 
 ## Package 所有权
 
+- `plugin-account.ts` 校验表单账号声明的前台间隔（300 到 86400 秒），单独分发 `foreground` 和取消信号。
+  状态查询本身不产生前台任务。零字段动作的 `toggleValue` 和 `direct` 由 `plugin-content-dialog.ts` 校验。
+  回归见 `test/plugin-account.test.mjs` 和 `test/plugin-dialog.test.mjs`。
+
 - `plugin-web-dialog.ts` 只在用户表单操作期间启动一次性验证窗口。Android 使用独立的
   `mgdialog_` 标识和前台请求，收到回传或取消时中止该请求以关闭窗口。一次性地址和结果不进入日志，
   测试见 `test/plugin-dialog.test.mjs`。网站账号仍使用独立的 `mgaccount_` 资料。

@@ -30,6 +30,8 @@ final class PluginDiscoveryFormDialogComponent
     required List<PluginDialogField> fields,
     required this.submitLabel,
     required this.requestLabel,
+    this.toggleValue,
+    this.direct = false,
   }) : fields = List.unmodifiable(fields);
 
   final String title;
@@ -38,6 +40,8 @@ final class PluginDiscoveryFormDialogComponent
   final List<PluginDialogField> fields;
   final String submitLabel;
   final String? requestLabel;
+  final bool? toggleValue;
+  final bool direct;
 }
 
 PluginDiscoveryFormDialogComponent _decodeDiscoveryFormDialog(
@@ -47,12 +51,20 @@ PluginDiscoveryFormDialogComponent _decodeDiscoveryFormDialog(
 ) {
   final fields = _contentList(item, 'fields', context);
   final requestLabel = _contentNullableString(item, 'requestLabel', context);
+  final toggle = item['toggleValue'];
+  final direct = item['direct'];
+  if ((toggle != null && (toggle is! bool || fields.isNotEmpty)) ||
+      (direct != null && (direct != true || fields.isNotEmpty))) {
+    _contentInvalid('Invalid zero-field action.');
+  }
   if (fields.length > 8 || (requestLabel != null && fields.isEmpty))
     _contentInvalid('Invalid dialog fields.');
   final ids = <String>{};
   return PluginDiscoveryFormDialogComponent(
     id: id,
     requestLabel: requestLabel,
+    toggleValue: toggle as bool?,
+    direct: direct == true,
     title: _contentString(item, 'title', context),
     label: _contentString(item, 'label', context),
     description: _contentNullableString(item, 'description', context),

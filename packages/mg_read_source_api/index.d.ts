@@ -292,8 +292,12 @@ export type PluginAccountProfile = {
 };
 
 export interface PluginAccountModule {
+  /** Opt in from getState only for a signed-in form account. The host stops
+   * the current task on loss of foreground, source change or disposal. */
+  onForeground?(request: { readonly signal: AbortSignal }): Promise<void>;
   getState(): Promise<{
     readonly status: "signedIn" | "signedOut" | "unknown";
+    readonly foregroundIntervalSeconds?: number;
     /** A PluginAccountProfile and, for form accounts, one current formDialog.
      * Older sources may still supply a categoryCollection instead of entries. */
     readonly components: readonly PluginJsonObject[];
@@ -311,6 +315,10 @@ export interface PluginAccountModule {
 /** A discovery button. Values are transient and never used as discovery targets. */
 export type PluginDiscoveryFormDialogComponent = {
   readonly type: "formDialog";
+  /** Zero-field actions only. A toggle shows the current value. Activation
+   * still asks for confirmation unless direct is explicitly true. */
+  readonly toggleValue?: boolean;
+  readonly direct?: true;
   readonly id: string;
   readonly label: string;
   readonly title: string;
@@ -342,6 +350,8 @@ export type PluginDialogReply = {
 };
 
 export interface PluginDialogApi {
+  /** Host supports cancellable foreground tasks for form accounts. */
+  readonly accountForeground?: true;
   /** Single password field, submit only. Earlier hosts support 1024. */
   readonly maxPasswordLength?: number;
   /** Only during a user form action. Page calls window.mgreadDialog.complete(object),

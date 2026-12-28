@@ -28,6 +28,9 @@
   `{id,action,values}`，request 仅收到第一个字段，submit 收到全部，cancel 收到空对象。返回空 document 和同级
   `dialogReply: {state,message,retryAfterSeconds}`，stay 保留弹窗，error 就地提示，done 关闭并刷新。
   只有成功改变当前账号时在 done 回复中加 `accountChanged: true`，让宿主停止同源旧音频会话。
+  空字段动作可设置 `toggleValue: boolean` 展示当前开关值，点按后默认仍需确认。
+  查询余额等无需确认的动作可设置 `direct: true`，仅用户点击时提交，返回 done 或 error。
+  领取、开启自动操作等需要确认的动作保留弹窗，旧宿主会沿用确认按钮。将动作绑定到当前身份，切换账号后拒绝过期操作。
 - 请求或提交中可调用 `await ctx.dialog.openWebView({title,html,timeoutMs})` 加载来源自带 HTML（最多 256 KiB）。
   页面通过 `window.mgreadDialog.complete(object)` 回传最多 32 KiB 的 JSON 对象，`cancel()` 返回 null，`fail()` 抛错。
   如有 CSP 需允许 `connect-src 'self'`。默认等待 120 秒，上限 180 秒且不超过外层调用期限。关闭或取消会回收窗口。

@@ -42,11 +42,12 @@ test("form accounts share discover actions without a website identity or implici
   const installer = new PluginInstaller(root);
   const config = {...metadata,account:{version:1,mode:"form"}};
   const encode = data => '/* @mgread-source-v1\n'+JSON.stringify(data)+'\n*/\n'+`
-    let active=false, entries=[];
+    let active=false, entries=[], ticks=0, seconds;
     export function activate(ctx){if(ctx.account || !ctx.dialog)throw new Error();}
     export function search(){} export function getChapters(){} export function getContent(){} export function getDetail(){}
     export function discover({dialog}){
       active = dialog.id !== 'logout';
+      seconds = dialog.id === 'fast' ? 60 : 300;
       entries = dialog.id === 'invalid'
         ? [{id:'bad/path',label:'不应显示',target:'bad'}]
         : dialog.id === 'duplicate'
@@ -55,8 +56,9 @@ test("form accounts share discover actions without a website identity or implici
       return {kind:'document',document:{components:[]},dialogReply:{state:'done',message:'已完成',retryAfterSeconds:0}};
     }
     export const account={
-      async getState(){return {status:active?'signedIn':'signedOut',entries,components:[{
-        type:'formDialog',id:active?'logout':'login',label:'账号',title:'确认',fields:[],description:null,requestLabel:null,submitLabel:'完成'
+      async onForeground({signal}){if(!signal || signal.aborted) throw new Error();ticks++},
+      async getState(){return {status:active?'signedIn':'signedOut',entries,foregroundIntervalSeconds:active?seconds:undefined,components:[{
+        type:'formDialog',id:active?'logout':'login',label:'账号',title:'确认',fields:[],description:ticks?'ok':null,requestLabel:null,submitLabel:'完成'
       }]};},
       async getPage(){return {kind:'document',document:{components:[{id:'a',type:'text',text:'账户页'}]}};}
     };
@@ -74,7 +76,14 @@ test("form accounts share discover actions without a website identity or implici
   assert.equal((await invoke({accountAction:"state"})).document.components[0].id,"login");
   await assert.rejects(invoke({accountAction:"login"}),e=>e.code==="unsupported");
   await assert.rejects(invoke({accountAction:"page",target:"shelf"}),e=>e.code==="interaction_required");
+  await invoke({dialog:{id:"fast",action:"submit",values:{}}});
+  await assert.rejects(invoke({accountAction:"state"}),e=>e.code==="plugin_invalid_response");
   await invoke({dialog:{id:"login",action:"submit",values:{}}});
+  const selected=await invoke({accountAction:"state"});
+  assert.equal(selected.foregroundIntervalSeconds,300);
+  assert.equal(selected.document.components[0].description,null);
+  await invoke({accountAction:"foreground"});
+  assert.equal((await invoke({accountAction:"state"})).document.components[0].description,"ok");
   const mine = await invoke({accountAction:"state"});
   assert.equal(mine.accountStatus,"signedIn");
   assert.equal(mine.document.components[1].categories[0].target, "center");
