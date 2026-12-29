@@ -100,6 +100,23 @@ void metadata(std::string const& dir, lt::create_flags_t flags, bool priv = fals
   };
   mg::PublicTrackers original(true);
   check(!configure(original, p) && !original.apply(p, settings), "original tracker overridden");
+  auto tiers = p;
+  tiers.trackers.push_back("udp://127.0.0.1:8080/announce");
+  tiers.tracker_tiers = {0, 1};
+  using S = lt::settings_pack;
+  auto check_timeout = [](lt::add_torrent_params const& source, bool fast) {
+    auto plan = source;
+    S policy;
+    check(!mg::PublicTrackers(true).apply(plan, policy), "source trackers replaced");
+    check(plan.trackers == source.trackers && plan.tracker_tiers == source.tracker_tiers,
+          "source tracker order changed");
+    check(fast ? policy.get_int(S::tracker_receive_timeout) == 3 : !policy.has_val(S::tracker_receive_timeout),
+          "unexpected source tracker timeout");
+  };
+  check_timeout(p, false);
+  check_timeout(tiers, !priv);
+  tiers.ti.reset();
+  check_timeout(tiers, false);
   auto bare = lt::parse_magnet_uri(uri);
   bare.trackers.clear();
   bare.tracker_tiers.clear();
@@ -128,7 +145,6 @@ void metadata(std::string const& dir, lt::create_flags_t flags, bool priv = fals
   check(fallback.apply(bare, settings) == !priv, "tracker eligibility");
   check(priv ? bare.trackers.empty() : bare.trackers.size() == std::size(mg::trackers), "tracker count");
   check(!mg::PublicTrackers(true).apply(bare, settings), "duplicate public trackers");
-  using S = lt::settings_pack;
   auto const check_policy = [](lt::add_torrent_params plan, bool restoring, bool parallel) {
     auto const urls = plan.trackers;
     auto const tiers = plan.tracker_tiers;

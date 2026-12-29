@@ -145,6 +145,11 @@ public:
         p.trackers.clear();
         p.tracker_tiers.clear();
       }
+      // Source trackers are tried in order. A silent first endpoint would
+      // otherwise block the next tier for 10 seconds. Keep the normal timeout
+      // for private or unresolved metadata and when there is no alternative.
+      if (p.ti && !p.ti->priv() && p.trackers.size() > 1)
+        settings.set_int(lt::settings_pack::tracker_receive_timeout, 3);
       return false;
     }
     injected_ = p.trackers.empty() || !selected_.empty();
