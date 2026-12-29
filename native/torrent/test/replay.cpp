@@ -2,6 +2,7 @@
 #include "../discovery.hpp"
 #include "../trackers.hpp"
 #include "../storage.hpp"
+#include <libtorrent/aux_/enum_net.hpp>
 #include <libtorrent/create_torrent.hpp>
 #include <libtorrent/hasher.hpp>
 #include <libtorrent/load_torrent.hpp>
@@ -23,6 +24,23 @@ constexpr int page = MiB / 4;
 
 void check(bool ok, char const* reason) {
   if (!ok) throw std::runtime_error(reason);
+}
+
+void windows_routes() {
+  lt::aux::ip_route route{};
+  route.name[0] = 'x';
+  lt::span<lt::aux::ip_route const> routes(&route, 1);
+  auto verify = [&](char const* address, bool expected) {
+    route.destination = lt::make_address(address);
+    auto const family = lt::aux::family(route.destination);
+    check(lt::aux::has_internet_route("x", family, routes) == expected, address);
+    check(lt::aux::has_any_internet_route(routes) == expected, address);
+  };
+  verify("255.255.255.255", false);
+  verify("192.168.50.0", false);
+  verify("0.0.0.0", true);
+  verify("128.0.0.0", true);
+  verify("::", true);
 }
 
 // Keep all traffic on loopback. Substitute numeric endpoints only after
@@ -711,6 +729,7 @@ void replay(std::string const& dir) {
 } // namespace
 
 int main() try {
+  windows_routes();
   namespace fs = std::filesystem;
   auto const dir = fs::temp_directory_path() / ("mg-bt-replay-" + std::to_string(std::random_device{}()));
   check(fs::create_directory(dir), "could not reserve an empty directory");

@@ -41,6 +41,26 @@ set(webtorrent OFF CACHE BOOL "Use traditional BitTorrent transports only" FORCE
 set(logging OFF CACHE BOOL "Do not log peer or tracker traffic" FORCE)
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "Static libtorrent" FORCE)
 add_subdirectory("${deps}/libtorrent-rasterbar-2.1.3" rasterbar EXCLUDE_FROM_ALL)
+if(WIN32)
+  # Windows installs a limited broadcast route even on host-only adapters.
+  # In 2.1.3 this makes them eligible for random outbound uTP socket selection.
+  # Patch only route classification in this build, leaving shared sources intact.
+  get_target_property(lt_sources torrent-rasterbar SOURCES)
+  list(FILTER lt_sources INCLUDE REGEX "(^|/)enum_net[.]cpp$")
+  list(LENGTH lt_sources route_count)
+  file(READ "${deps}/libtorrent-rasterbar-2.1.3/src/enum_net.cpp" routes)
+  string(REPLACE "aux::is_global(r.destination)"
+    "(r.destination != address_v4::broadcast() && aux::is_global(r.destination))"
+    fixed_routes "${routes}")
+  if(NOT route_count EQUAL 1 OR fixed_routes STREQUAL routes)
+    message(FATAL_ERROR "Review libtorrent Windows route detection for this version")
+  endif()
+  set(route_file "${CMAKE_CURRENT_BINARY_DIR}/mg_enum_net.cpp")
+  file(CONFIGURE OUTPUT "${route_file}" CONTENT "${fixed_routes}" @ONLY)
+  get_target_property(sources torrent-rasterbar SOURCES)
+  list(REMOVE_ITEM sources "${lt_sources}")
+  set_property(TARGET torrent-rasterbar PROPERTY SOURCES "${sources};${route_file}")
+endif()
 if(MSVC)
   target_compile_options(torrent-rasterbar PRIVATE /MP10 /bigobj)
   target_compile_definitions(torrent-rasterbar INTERFACE _WIN32_WINNT=0x0A00)
