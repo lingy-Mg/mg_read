@@ -26,6 +26,7 @@ import 'package:mg_read/features/discovery/presentation/discovery_semantic_icons
 import 'package:mg_read/features/discovery/presentation/widgets/discovery_book_cover.dart';
 import 'package:mg_read/features/discovery/presentation/widgets/discovery_bookshelf_badge.dart';
 import 'package:mg_read/features/discovery/presentation/widgets/discovery_drag_scroll_behavior.dart';
+import 'package:mg_read/features/discovery/presentation/widgets/discovery_video_facts.dart';
 
 class DiscoveryCoverGrid extends StatelessWidget {
   const DiscoveryCoverGrid({required this.items, required this.onPressed, required this.isInBookshelf, super.key});
@@ -60,6 +61,7 @@ class DiscoveryCoverGrid extends StatelessWidget {
                   key: ValueKey(item.content.id),
                   width: width,
                   child: _CoverTile(
+                    inGrid: true,
                     item: item,
                     width: width,
                     coverHeight: tvGrid != null
@@ -476,6 +478,7 @@ class DiscoveryComponentChip extends StatelessWidget {
 
 class _CoverTile extends StatelessWidget {
   const _CoverTile({
+    this.inGrid = false,
     required this.item,
     required this.width,
     required this.coverHeight,
@@ -486,12 +489,14 @@ class _CoverTile extends StatelessWidget {
   final PluginDiscoveryContentItem item;
   final double width;
   final double? coverHeight;
+  final bool inGrid;
   final bool inBookshelf;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
     final content = item.content;
+    final video = DiscoveryVideoFacts.of(content);
     final theme = Theme.of(context);
     final tokens = AppThemeTokens.of(context);
     return DiscoveryRemoteAction(
@@ -521,6 +526,7 @@ class _CoverTile extends StatelessWidget {
                     width: width,
                     height: coverHeight,
                   ),
+                  ...?video?.overlays(context, inBookshelf: inBookshelf, hasMetric: item.metric != null),
                   if (inBookshelf) const Positioned(top: 6, right: 6, child: DiscoveryBookshelfBadge()),
                   if (item.metric != null)
                     Positioned(
@@ -548,8 +554,10 @@ class _CoverTile extends StatelessWidget {
               ),
               const SizedBox(height: 2),
               Text(
-                content.author ?? (content.categories.isEmpty ? _contentKindLabel(content.contentKind) : content.categories.first),
-                maxLines: 1,
+                video?.subtitle ??
+                    content.author ??
+                    (content.categories.isEmpty ? _contentKindLabel(content.contentKind) : content.categories.first),
+                maxLines: inGrid && video?.subtitle != null ? 3 : 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText),
               ),

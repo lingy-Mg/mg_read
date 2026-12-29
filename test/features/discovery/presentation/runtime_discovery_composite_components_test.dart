@@ -19,6 +19,42 @@ import 'package:mg_read/features/discovery/presentation/widgets/discovery_portra
 import 'package:mg_read/shared/presentation/widgets/async_book_cover_loader.dart';
 
 void main() {
+  testWidgets('a narrow movie wall keeps both scores, heat and genres and opens the correct film', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    const facts = [
+      PluginContentAttribute(key: 'videoFacts', label: '影片信息', value: '2026 / 美国 / 剧情 / 喜剧 / 爱情'),
+      PluginContentAttribute(key: 'doubanRating', label: '豆瓣', value: '6.6'),
+      PluginContentAttribute(key: 'imdbRating', label: 'IMDb', value: '6.3'),
+      PluginContentAttribute(key: 'heat', label: '热度', value: '1.6万'),
+      PluginContentAttribute(key: 'magnetCount', label: '磁力', value: '7'),
+    ];
+    for (final landscape in [false, true]) {
+      final items = [
+        _videoItem(orientation: landscape ? PluginCoverOrientation.landscape : PluginCoverOrientation.portrait, attributes: facts),
+      ];
+      PluginContentSummary? selected;
+      void open(PluginContentSummary item) => selected = item;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: Scaffold(
+            body: landscape
+                ? DiscoveryLandscapeCoverGrid(items: items, onPressed: open, isInBookshelf: (_) => false)
+                : DiscoveryCoverGrid(items: items, onPressed: open, isInBookshelf: (_) => false),
+          ),
+        ),
+      );
+      await tester.pump();
+      for (final value in ['6.6', '6.3', '1.6万', '2026 / 美国 / 剧情 / 喜剧 / 爱情', '磁力 7']) {
+        expect(find.text(value), findsOneWidget);
+      }
+      await tester.tap(find.text('6.3'));
+      expect(selected, same(items.single.content));
+      expect(tester.takeException(), isNull);
+    }
+  });
+
   test('maps the public video semantic icon to the host movie glyph', () {
     expect(discoverySemanticIcon(PluginDiscoveryIcon.video), Icons.movie_rounded);
   });
@@ -833,33 +869,35 @@ PluginDiscoveryContentItem _item(String id, String title, int rank) => PluginDis
   recommendation: null,
 );
 
-PluginDiscoveryContentItem _videoItem({PluginCoverOrientation orientation = PluginCoverOrientation.landscape}) =>
-    PluginDiscoveryContentItem(
-      content: PluginContentSummary(
-        id: 'video:101',
-        title: '麻豆横版电影',
-        contentKind: PluginContentKind.video,
-        coverOrientation: orientation,
-        author: null,
-        url: null,
-        coverUrl: Uri.parse('https://hsck.la/upload/fixture-cover.jpg'),
-        description: null,
-        language: 'zh-CN',
-        status: PluginContentStatus.ongoing,
-        access: PluginAccessKind.unknown,
-        wordCount: null,
-        chapterCount: null,
-        publishedAt: null,
-        updatedAt: null,
-        latestChapter: null,
-        categories: const <String>[],
-        tags: const <String>[],
-        attributes: const <PluginContentAttribute>[],
-      ),
-      rank: null,
-      metric: null,
-      recommendation: null,
-    );
+PluginDiscoveryContentItem _videoItem({
+  PluginCoverOrientation orientation = PluginCoverOrientation.landscape,
+  List<PluginContentAttribute> attributes = const [],
+}) => PluginDiscoveryContentItem(
+  content: PluginContentSummary(
+    id: 'video:101',
+    title: '麻豆横版电影',
+    contentKind: PluginContentKind.video,
+    coverOrientation: orientation,
+    author: null,
+    url: null,
+    coverUrl: Uri.parse('https://hsck.la/upload/fixture-cover.jpg'),
+    description: null,
+    language: 'zh-CN',
+    status: PluginContentStatus.ongoing,
+    access: PluginAccessKind.unknown,
+    wordCount: null,
+    chapterCount: null,
+    publishedAt: null,
+    updatedAt: null,
+    latestChapter: null,
+    categories: const <String>[],
+    tags: const <String>[],
+    attributes: attributes,
+  ),
+  rank: null,
+  metric: null,
+  recommendation: null,
+);
 
 final PluginDiscoveryDocumentResult _mixedMediaResult = PluginDiscoveryDocumentResult(
   pluginId: 'mixed.source',

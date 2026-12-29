@@ -70,13 +70,13 @@ class _DetailCatalogSection extends StatelessWidget {
                 key: ValueKey('source-chapter-${entry.id}'),
                 autofocus: entry == releases.first,
                 onPressed: entry.isLocked == true ? null : () => onChapterSelected(entry, catalog),
-                child: Text(entry.title, maxLines: 3, overflow: TextOverflow.ellipsis),
+                child: _TorrentReleaseSummary(entry),
               )
             else
               MotionListTile(
                 key: ValueKey('source-chapter-${entry.id}'),
                 contentPadding: EdgeInsets.zero,
-                title: Text(entry.title, maxLines: 3, overflow: TextOverflow.ellipsis),
+                title: _TorrentReleaseSummary(entry),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: entry.isLocked == true ? null : () => onChapterSelected(entry, catalog),
               ),
@@ -153,6 +153,59 @@ class _DetailCatalogSection extends StatelessWidget {
           ],
         ],
       ],
+    );
+  }
+}
+
+/// Website figures describe a release at the time of listing. They are
+/// independent of the peers in the session opened after a user selects it.
+class _TorrentReleaseSummary extends StatelessWidget {
+  const _TorrentReleaseSummary(this.entry);
+
+  final PluginChapterSummary entry;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppThemeTokens.of(context);
+    final theme = Theme.of(context).textTheme;
+    final facts = <Widget>[];
+    final stats = <Widget>[];
+    for (final attribute in entry.attributes) {
+      final value = attribute.value.trim();
+      if (value.isEmpty) continue;
+      final key = attribute.key;
+      final highlight = key == 'resolution' || key == 'size';
+      final seed = key == 'seeds';
+      final line = highlight || key == 'published' ? facts : stats;
+      line.add(
+        Text(
+          highlight ? value : '${attribute.label} $value',
+          style: theme.bodySmall?.copyWith(
+            color: seed
+                ? tokens.success
+                : highlight
+                ? tokens.accent
+                : tokens.mutedText,
+            fontWeight: highlight || seed ? FontWeight.w600 : null,
+          ),
+        ),
+      );
+    }
+    if (facts.isEmpty && stats.isEmpty) return Text(entry.title);
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.compact),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: tokens.divider)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: AppSpacing.unit,
+        children: [
+          if (facts.isNotEmpty) Wrap(spacing: AppSpacing.regular, runSpacing: AppSpacing.unit, children: facts),
+          Text(entry.title, style: theme.bodyMedium?.copyWith(fontWeight: FontWeight.w500)),
+          if (stats.isNotEmpty) Wrap(spacing: AppSpacing.regular, runSpacing: AppSpacing.unit, children: stats),
+        ],
+      ),
     );
   }
 }

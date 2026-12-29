@@ -2,7 +2,7 @@
 {
   "id": "org.mgread.hgeme",
   "displayName": "无名小站",
-  "version": "1.0.4",
+  "version": "1.0.11",
   "pluginApi": 1,
   "sourceUrl": "https://www.hgeme.com/",
   "contentKinds": ["video"],
@@ -23,10 +23,12 @@ let ctx;
 let lastDetail;
 let lastListing;
 const pending = new Map();
+const namedScores = new Map();
 
 export function activate(context) {
   ctx = context;
   pending.clear();
+  namedScores.clear();
   lastDetail = null;
   lastListing = null;
 }
@@ -52,6 +54,11 @@ function project(detail, gateOnly = false) {
       /请先登录|登录后才能|用户名\/邮件地址|登录已过期|尚未登录/u.test(message.slice(0, 600))) {
     return { login: true };
   }
+  // After verification the phone site can show a restricted-content screen
+  // with only an "立即登录" button. It is not an editable login form.
+  if (/登录后访问受限内容|您正在查看受限内容，请登录后继续/u.test(message.slice(0, 600))) {
+    return { login: true, prompt: true };
+  }
   if (gateOnly) return null;
   const href = location.href;
   if (detail) {
@@ -61,16 +68,28 @@ function project(detail, gateOnly = false) {
     const rows = links.map(a => {
       const row = a.closest('tr, li, .list-group-item, .magnet-item, .resource-item');
       const cells = row?.cells;
-      const field = selector => pick(row, selector)?.innerText?.trim();
-      const label = a.title || field('.name, .title, .magnet-name') || cells?.[0]?.innerText?.trim() || a.innerText?.trim();
+      const field = (selector, column) => pick(row, selector)?.innerText?.trim() || cells?.[column]?.innerText?.trim() || '';
+      // On phones the release title and the magnet action are different
+      // links. On desktop the same fields occupy separate table columns.
+      const title = pick(row, 'p a.svg-tf, td:first-child a, .magnet-name, .resource-name, .name, .title');
+      const label = [title?.title, title?.innerText, cells?.[0]?.innerText, a.title, a.innerText]
+        .map(s => s?.trim()).find(s => s && !/^(?:磁力(?:链接|下载)?|下载|种子|离线)$|(?:magnet:|https?:\/\/)/iu.test(s));
       const hash = new URL(a.href).searchParams.getAll('xt').find(x => /^urn:btih:[a-f0-9]{40}$/i.test(x));
-      return { hash: hash?.slice(9).toLowerCase(), name: label || '',
-        size: field('.size, .magnet-size') || cells?.[2]?.innerText?.trim() || '',
-        seeds: field('.seeds, .seeders') || cells?.[4]?.innerText?.trim() || '' };
+      return { hash: hash?.slice(9).toLowerCase() || '', name: label || '', size: field('.size, .magnet-size', 2),
+        published: field('.bottom .end, .publish-time', 3), seeds: field('.seeds-num, .seeds, .seeders', 4),
+        peers: field('.peers-num, .leechers', 5), completed: field('.completed-num, .completed', 6) };
     });
     const poster = many('main img, .movie-poster img').find(img => image(img).includes('/img' + location.pathname.replace(/\/$/, '') + '/'));
+    const info = many('.content-top .content-rt p').filter(visible).map(p => p.innerText.trim());
+    const ratings = many('.ratings-items .rating-main').filter(visible).map(block => {
+      const parent = block.closest('.rating-rt-col, .rating-item');
+      return { label: pick(parent, '.rating-name')?.innerText || '', score: pick(block, '.rating-score')?.innerText || '',
+        votes: pick(block, '.rating-meta')?.innerText || '' };
+    });
     return {
-      href, rows, title: heading.innerText, cover: image(poster),
+      href, rows, title: heading.innerText, cover: image(poster), info, ratings,
+      quality: document.querySelector('.content-head .meta-tags')?.innerText || '',
+      updated: document.querySelector('.content-head .otherbox')?.innerText?.match(/更新于\s*(.+)/u)?.[1] || '',
       description: document.querySelector('main .movie-summary .summary, main .movie-summary')?.innerText || '',
       empty: /暂无磁力|暂无资源|没有磁力|磁力\s*0\b/u.test(document.querySelector('main')?.innerText || '')
     };
@@ -78,8 +97,18 @@ function project(detail, gateOnly = false) {
   const anchors = many('a[href]');
   const cards = anchors.filter(a => /^\/(?:mv|tv|ac)\/[\w-]+\/?$/.test(a.pathname) && visible(a)).map(a => {
     const img = pick(a, 'img');
-    const name = pick(a.closest('.v5d'), 'a.d16')?.innerText || a.title || img?.alt || a.innerText?.trim();
-    return { path: a.pathname.replace(/\/$/, ''), origin: a.origin, name, cover: image(img), wide: a.classList.contains('carousel-link') };
+    const field = selector => pick(a, selector)?.innerText?.trim() || '';
+    const name = field('.card-title, .carousel-title, .content h3') || pick(a.closest('.v5d'), 'a.d16')?.innerText ||
+      a.title || img?.alt || a.innerText?.trim();
+    const search = field('.int');
+    const rating = search.match(/评分[：:]\s*([^\n]+)/u)?.[1] || '';
+    return { path: a.pathname.replace(/\/$/, ''), origin: a.origin, name, cover: image(img), wide: a.classList.contains('carousel-link'),
+      facts: field('.card-tags') || field('.int p'), rating: field('.card-score'), heat: field('.card-hot'),
+      douban: field('.douban-score, .card-douban') || rating.match(/豆瓣\s*([\d.]+)/u)?.[1] || '',
+      imdb: field('.imdb-score, .card-imdb') || rating.match(/IMDb\s*([\d.]+)/iu)?.[1] || '',
+      quality: field('.card-badge.is-quality'), status: field('.card-status'),
+      magnets: field('.card-badge.is-bt'), shares: field('.card-badge.is-wp'), streams: field('.card-badge.is-play'),
+      description: field('.carousel-desc') || search.match(/主演[：:][^\n]+/u)?.[0] || '' };
   }).filter(card => card.name && card.origin === location.origin);
   const next = anchors.find(a => (a.rel === 'next' || a.getAttribute('aria-label') === '下一页' ||
     a.innerText?.trim() === '下一页') && visible(a));
@@ -141,6 +170,7 @@ async function read(url, detail = false, progress = {}) {
   if (snapshot.login || snapshot.verify) {
     lastDetail = null;
     lastListing = null;
+    namedScores.clear();
     if (snapshot.verify) progress.verify = true;
     return null;
   }
@@ -156,15 +186,32 @@ async function login(dialog) {
   if (dialog.action === 'submit') {
     lastDetail = null;
     lastListing = null;
-    await ctx.webview.withPage({ visible: true }, async page => {
+    namedScores.clear();
+    await ctx.webview.withPage({ visible: true, timeoutMs: 65000 }, async page => {
       // Keep the original challenge/form and its in-progress inputs. A new
       // WebView may have been created since discovery if the old one was evicted.
-      const address = await page.getUrl().catch(() => null);
-      if (address && new URL(address).origin === origin) {
-        const state = await page.executeJavaScript('return (' + project.toString() + ')(false, true);').catch(() => null);
-        if (state?.verify || state?.login) return;
+      const inspect = async () => {
+        const address = await page.getUrl().catch(() => null);
+        if (!address || new URL(address).origin !== origin) return null;
+        return page.executeJavaScript('return (' + project.toString() + ')(false, true);').catch(() => null);
+      };
+      let state = await inspect();
+      if (!state?.verify && !state?.login) {
+        await page.navigate(origin + '/user/login');
+        state = await inspect();
       }
-      await page.navigate(origin + (dialog.id === verifyId ? '/' : '/user/login'));
+      if (state?.verify) {
+        // Leave verification to the user. Only follow the site's ordinary
+        // sign-in prompt after it replaces the challenge in this same window.
+        try {
+          await page.waitForText({ text: '立即登录', timeoutMs: 40000 });
+        } catch (error) {
+          if (error?.code === 'timeout') return;
+          throw error;
+        }
+        state = await inspect();
+      }
+      if (state?.prompt) await page.navigate(origin + '/user/login');
     });
   }
   // A direct form's "done" causes an immediate hidden discovery refresh,
@@ -200,6 +247,24 @@ function summary(id, title, image, wide = false) {
   };
 }
 
+// Only two public values per film. Never request details while drawing the
+// wall or keep whole search responses alive just to restore named scores.
+function scoresFor(id, incoming) {
+  const now = Date.now();
+  const prior = namedScores.get(id);
+  if (prior && prior.until <= now) namedScores.delete(id);
+  const current = namedScores.get(id);
+  const score = value => /^(?:10(?:\.0+)?|[0-9](?:\.\d+)?)$/u.test(text(value)) ? text(value) : '';
+  const douban = score(incoming.douban);
+  const imdb = score(incoming.imdb);
+  if (!douban && !imdb) return current || {};
+  const entry = { douban: douban || current?.douban, imdb: imdb || current?.imdb, until: now + 30 * 60 * 1000 };
+  namedScores.delete(id);
+  namedScores.set(id, entry);
+  if (namedScores.size > 512) namedScores.delete(namedScores.keys().next().value);
+  return entry;
+}
+
 function list(data) {
   const entries = new Map();
   for (const card of data.cards) {
@@ -209,7 +274,20 @@ function list(data) {
     const previous = entries.get(id);
     if (!previous || (card.cover && (!previous.cover || !card.wide))) entries.set(id, card);
   }
-  return [...entries].map(([id, card]) => summary(id, text(card.name), card.cover, card.wide));
+  return [...entries].map(([id, card]) => {
+    const item = summary(id, text(card.name), card.cover, card.wide);
+    item.description = text(card.description) || null;
+    // Mobile cards publish a single unlabelled score. Search and detail pages
+    // can supply two named scores. Reuse those only for the same content ID.
+    const { douban, imdb } = scoresFor(id, card);
+    item.attributes = attributes([
+      ['videoFacts', '影片信息', card.facts], ['quality', '画质', card.quality], ['episodeStatus', '更新', card.status],
+      ['doubanRating', '豆瓣', douban], ['imdbRating', 'IMDb', imdb], ['rating', '评分', douban || imdb ? '' : card.rating],
+      ['heat', '热度', card.heat], ['magnetCount', '磁力', card.magnets], ['shareCount', '网盘', card.shares],
+      ['streamCount', '播放', card.streams]
+    ]);
+    return item;
+  });
 }
 
 function nextPage(data, query, category) {
@@ -291,8 +369,13 @@ export async function discover(request) {
     }
     const components = [{ type: 'categoryCollection', id: 'channels', layout: 'chips',
       categories: [...categories].map(([id, title]) => ({ id, title, target: id, count: null, url: null, icon: 'video' })) }];
-    const items = home.slice(0, Math.min(10, request.pageSize)).map(wrap);
-    if (items.length) components.push(section('home', '首页推荐', items));
+    // Mixed orientations intentionally fall back to the host's list view.
+    // Keep the site's poster wall and wide features in separate collections.
+    const items = home.slice(0, request.pageSize);
+    const posters = items.filter(item => item.coverOrientation !== 'landscape').map(wrap);
+    const wide = items.filter(item => item.coverOrientation === 'landscape').map(wrap);
+    if (posters.length) components.push(section('home', '首页推荐', posters));
+    if (wide.length) components.push(section('featured', '焦点推荐', wide));
     return { kind: 'document', document: { components } };
   }
   check(categories.has(target) && (collectionId == null || collectionId === target));
@@ -301,6 +384,19 @@ export async function discover(request) {
   const continuation = nextCursor ? { target, cursor: nextCursor } : null;
   if (collectionId != null) return { kind: 'append', collectionId, items, continuation };
   return { kind: 'document', document: { components: [section(target, categories.get(target), items, continuation)] } };
+}
+
+function attributes(fields) {
+  return fields.filter(([, , value]) => text(value) && !/^[-—]+$/u.test(text(value)))
+    .map(([key, label, value]) => ({ key, label, value: text(value) }));
+}
+
+function releaseAttributes(row) {
+  const quality = text(row.name).match(/(?:^|[^0-9])((?:4320|2160|1440|1080|720|576|540|480)[pi]|[48]K)(?![a-z0-9])/iu)?.[1];
+  return attributes([
+    ['resolution', '清晰度', quality?.toUpperCase()], ['size', '大小', row.size], ['published', '发布', row.published],
+    ['seeds', '做种', row.seeds], ['peers', '下载', row.peers], ['completed', '完成', row.completed]
+  ]);
 }
 
 async function detailFor(id, refresh) {
@@ -313,15 +409,28 @@ async function detailFor(id, refresh) {
     check(text(data.title));
     const releases = new Map();
     for (const row of data.rows) {
-      if (!/^[0-9a-f]{40}$/.test(row.hash) || releases.has(row.hash) || !text(row.name)) continue;
-      const prefix = [text(row.size), /^[0-9]+$/.test(row.seeds) ? '做种 ' + row.seeds : ''].filter(Boolean);
-      const title = [...prefix, text(row.name)].join(' · ');
+      if (!/^[0-9a-f]{40}$/.test(row.hash) || releases.has(row.hash)) continue;
+      const title = text(row.name) || '磁力资源 ' + (releases.size + 1);
       releases.set(row.hash, { id: 'btih:' + row.hash, title, order: releases.size, url: null, volumeTitle: '磁力资源',
-        wordCount: null, updatedAt: null, isLocked: false, attributes: [] });
+        wordCount: null, updatedAt: null, isLocked: false, attributes: releaseAttributes(row) });
     }
     const items = [...releases.values()];
+    const ratings = {};
+    const fields = [['quality', '画质', data.quality], ['discoveryUpdatedLabel', '更新', data.updated]];
+    for (const { label, score, votes } of data.ratings) {
+      if (!/^\d+(?:\.\d+)?%?$/u.test(text(score)) || !text(label)) continue;
+      const source = text(label);
+      if (source === '豆瓣') ratings.douban = text(score);
+      if (source === 'IMDb') ratings.imdb = text(score);
+      fields.push(['score' + fields.length, source, [source, text(score), text(votes)].filter(Boolean).join(' ')]);
+    }
+    for (const line of data.info) {
+      const label = text(line).match(/^(导演|主演|类型|地区|语言|上映日期|片长|集数)[：:]/u)?.[1];
+      if (label) fields.push(['info' + fields.length, label, line]);
+    }
+    scoresFor(id, ratings);
     const result = { detail: { ...summary(id, text(data.title), data.cover), description: text(data.description) || null,
-      aliases: [], catalogUrl: origin + path }, items };
+      attributes: attributes(fields), aliases: [], catalogUrl: origin + path }, items };
     lastDetail = { id, until: Date.now() + 30000, data: result };
     return result;
   })();

@@ -18,6 +18,8 @@ import 'package:mg_read/features/discovery/presentation/source_content_detail_sh
 
 void main() {
   testWidgets('BT catalog shows named releases without autoplay or episode numbers', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(360, 740));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     PluginChapterSummary? selected;
     final gateway = _TorrentGateway();
     await tester.pumpWidget(
@@ -34,9 +36,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('开始播放'), findsNothing);
     expect(find.text('选集播放'), findsNothing);
-    final release = find.text('7 GB · 做种 8 · 合集');
+    final release = find.text(gateway.release.title);
     final scroll = find.descendant(of: find.byKey(const Key('source-content-detail-sheet')), matching: find.byType(Scrollable));
     await tester.scrollUntilVisible(release, 200, scrollable: scroll.first);
+    await tester.pumpAndSettle();
+    await Scrollable.ensureVisible(tester.element(release), alignment: .5);
+    await tester.pumpAndSettle();
+    for (final fact in ['1080P', '5.4GB', '发布 昨天', '做种 2916', '下载 0', '完成 2.1w']) {
+      expect(find.text(fact), findsOneWidget);
+    }
+    expect(tester.widget<Text>(release).maxLines, isNull);
     expect(selected, isNull);
     await tester.tap(release);
     await tester.pumpAndSettle();
@@ -177,7 +186,20 @@ void main() {
 }
 
 class _TorrentGateway extends _GroupedVideoGateway {
-  final release = _episode(id: 'btih:0123456789abcdef0123456789abcdef01234567', title: '7 GB · 做种 8 · 合集', order: 0, group: '磁力资源');
+  final release = _episode(
+    id: 'btih:0123456789abcdef0123456789abcdef01234567',
+    title: 'Fixture.2026.Extended.Cut.1080p.WEB-DL.DDP5.1.Atmos.HDR.10bit.x265.mkv',
+    order: 0,
+    group: '磁力资源',
+    attributes: const [
+      PluginContentAttribute(key: 'resolution', label: '清晰度', value: '1080P'),
+      PluginContentAttribute(key: 'size', label: '大小', value: '5.4GB'),
+      PluginContentAttribute(key: 'published', label: '发布', value: '昨天'),
+      PluginContentAttribute(key: 'seeds', label: '做种', value: '2916'),
+      PluginContentAttribute(key: 'peers', label: '下载', value: '0'),
+      PluginContentAttribute(key: 'completed', label: '完成', value: '2.1w'),
+    ],
+  );
 
   @override
   Future<PluginChaptersResult> getChapters({required String pluginId, required String id}) async => PluginChaptersResult(
@@ -304,18 +326,23 @@ final _detail = PluginContentDetail(
   catalogUrl: null,
 );
 
-PluginChapterSummary _episode({required String id, required String title, required int order, required String group}) =>
-    PluginChapterSummary(
-      id: id,
-      title: title,
-      order: order,
-      url: null,
-      volumeTitle: group,
-      wordCount: null,
-      updatedAt: null,
-      isLocked: false,
-      attributes: const <PluginContentAttribute>[],
-    );
+PluginChapterSummary _episode({
+  required String id,
+  required String title,
+  required int order,
+  required String group,
+  List<PluginContentAttribute> attributes = const [],
+}) => PluginChapterSummary(
+  id: id,
+  title: title,
+  order: order,
+  url: null,
+  volumeTitle: group,
+  wordCount: null,
+  updatedAt: null,
+  isLocked: false,
+  attributes: attributes,
+);
 
 final class _DeferredVideoGateway extends _GroupedVideoGateway implements SourceChapterGroupGateway {
   bool fail = true;

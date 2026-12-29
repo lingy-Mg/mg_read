@@ -20,6 +20,7 @@ import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/features/discovery/presentation/discovery_view_data.dart';
 import 'package:mg_read/features/discovery/presentation/widgets/discovery_book_cover.dart';
 import 'package:mg_read/features/discovery/presentation/widgets/discovery_list_tag.dart';
+import 'package:mg_read/features/discovery/presentation/widgets/discovery_video_facts.dart';
 
 class DiscoveryNovelListItem extends StatelessWidget {
   const DiscoveryNovelListItem({
@@ -169,7 +170,8 @@ class _PortraitContentListItem extends StatelessWidget {
     final tokens = AppThemeTokens.of(context);
     final tags = <String>[...content.categories, ...content.tags].take(3).toList(growable: false);
     final description = item.recommendation ?? content.description;
-    final metadataLine = _metadataLine(content, kind);
+    final video = DiscoveryVideoFacts.of(content);
+    final metadataLine = video?.subtitle ?? _metadataLine(content, kind);
     return LayoutBuilder(
       builder: (context, constraints) {
         final coverWidth = math.min(
@@ -226,14 +228,24 @@ class _PortraitContentListItem extends StatelessWidget {
                                 Icon(_kindIcon(kind), size: 16, color: tokens.accent),
                                 const SizedBox(width: AppSpacing.unit),
                                 Expanded(
-                                  child: Text(content.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: titleStyle),
+                                  child: Text(
+                                    content.title,
+                                    maxLines: video == null ? 1 : 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: titleStyle,
+                                  ),
                                 ),
                               ],
                             ),
                             if (metadataLine.isNotEmpty)
                               Padding(
                                 padding: const EdgeInsets.only(top: AppSpacing.unit),
-                                child: Text(metadataLine, maxLines: 1, overflow: TextOverflow.ellipsis, style: secondaryTextStyle),
+                                child: Text(
+                                  metadataLine,
+                                  maxLines: video == null ? 1 : 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: secondaryTextStyle,
+                                ),
                               ),
                             if (tags.isNotEmpty) ...<Widget>[
                               const SizedBox(height: AppSpacing.unit),
@@ -252,7 +264,7 @@ class _PortraitContentListItem extends StatelessWidget {
                               children: <Widget>[
                                 Expanded(
                                   child: Text(
-                                    _contentMetadata(content, kind),
+                                    video != null && video.scores.isNotEmpty ? video.scores : _contentMetadata(content, kind),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: metadataStyle,
