@@ -1,11 +1,68 @@
 """Regression tests for the APK policy shared by local tasks and Actions."""
 import hashlib
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 from zipfile import ZipFile, ZIP_DEFLATED, ZIP_STORED
 
 from verify_android_release import ANDROID, EXPECTED, RUNTIME, verify
+from verify_android_test_apk import verify_test_apk
+from run_android_runtime_benchmark import APP, install_benchmark_apk
+
+
+class TestApkIdentity(unittest.TestCase):
+    def test_benchmark_installs_the_verified_snapshot_after_concurrent_build(self):
+        with tempfile.TemporaryDirectory() as directory:
+            apk = Path(directory) / "benchmark.apk"
+            apk.write_bytes(b"test version")
+            verified = []
+
+            def check(snapshot, package):
+                self.assertEqual(package, APP)
+                self.assertEqual(snapshot.read_bytes(), b"test version")
+                verified.append(snapshot)
+                apk.write_bytes(b"another build")
+
+            def install(*arguments):
+                self.assertEqual(arguments, ("install", "-r", str(verified[0])))
+                self.assertEqual(verified[0].read_bytes(), b"test version")
+                return "Success"
+
+            with patch("run_android_runtime_benchmark.verify_test_apk", side_effect=check):
+                digest = install_benchmark_apk(apk, install)
+            self.assertEqual(digest, hashlib.sha256(b"test version").hexdigest())
+            self.assertFalse(verified[0].exists())
+            self.assertEqual(apk.read_bytes(), b"another build")
+
+            adb = Mock()
+            with patch("run_android_runtime_benchmark.verify_test_apk", side_effect=ValueError):
+                with self.assertRaises(ValueError):
+                    install_benchmark_apk(apk, adb)
+            adb.assert_not_called()
+
+    @patch("verify_android_test_apk._aapt2", return_value="aapt2")
+    @patch("subprocess.check_output")
+    def test_accepts_only_the_exact_isolated_package(self, dump, _tool):
+        apk = Path("test.apk")
+        production = "com.mgread.mg_read"
+        expected = production + ".integrationqa"
+        dump.return_value = f"package: name='{expected}' versionCode='7'\n"
+        verify_test_apk(apk, expected)
+        dump.assert_called_once_with(["aapt2", "dump", "badging", apk], encoding="utf-8", errors="replace")
+        with self.assertRaises(ValueError):
+            verify_test_apk(apk, production)
+        for actual in [production, expected + "2", expected.upper()]:
+            dump.return_value = f"package: name='{actual}' versionCode='7'\n"
+            with self.assertRaises(ValueError):
+                verify_test_apk(apk, expected)
+        dump.return_value = ""
+        with self.assertRaises(ValueError):
+            verify_test_apk(apk, expected)
+        dump.side_effect = subprocess.CalledProcessError(1, "aapt2")
+        with self.assertRaises(subprocess.CalledProcessError):
+            verify_test_apk(apk, expected)
 
 
 def fixture(path, abis, *, extra=None, omit=None, bad_marker=False, stored=False):

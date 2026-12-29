@@ -3,10 +3,23 @@
 Run Android integration tests against the selected Runtime backend.
 
 .DESCRIPTION
-Builds and installs a test APK on an explicitly selected connected device.
+Builds an isolated test APK and verifies its package with Android SDK aapt2
+before installing it on the selected device. Requires Python on PATH.
 The production Javet and native hosts run together by default. The private
 Node process requires arm64-v8a and uses Core CLI's private import inbox.
 The native-only and hybrid source tests use dedicated app-private inboxes.
+Start the corresponding host with flutter test test_driver/lan_sync/<host>_test.dart.
+Android targets (without _test.dart) map to hosts as follows.
+  android_paired_sync_cross_device          -> paired_sync_cross_device_host
+  android_paired_sync_runtime_receive       -> paired_sync_cross_device_runtime_host
+  android_paired_sync_many_development_plugins -> paired_sync_many_development_plugins_host
+Run each paired sync test separately with -Target, -CrossDeviceAddress and
+-CrossDevicePort after starting its Windows host. Use the port printed by
+that host. For the bulk plugin transfer, first start the Windows test with
+--dart-define=MGREAD_EXPECTED_PLUGIN_COUNT=<count> and
+--dart-define=MGREAD_EXPECTED_PLUGIN_IDS=<comma-separated IDs> from the
+expected active development packages (at least 50 distinct mgread.id values).
+Pass the host's printed MGREAD_MANY_DEVELOPMENT_IDS as -ExpectedPluginIds.
 Results are saved per target.
 #>
 [CmdletBinding(DefaultParameterSetName = 'Single')]
@@ -21,6 +34,18 @@ param(
 
     [Parameter(Mandatory, ParameterSetName = 'All')]
     [switch]$All,
+
+    [Parameter(ParameterSetName = 'Single')]
+    [ValidateNotNullOrEmpty()]
+    [string]$CrossDeviceAddress,
+
+    [Parameter(ParameterSetName = 'Single')]
+    [ValidateRange(1, 65535)]
+    [int]$CrossDevicePort,
+
+    [Parameter(ParameterSetName = 'Single')]
+    [ValidateNotNullOrEmpty()]
+    [string]$ExpectedPluginIds,
 
     [ValidateRange(1, 3600)]
     [int]$TimeoutSeconds = 600,
@@ -37,32 +62,71 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
-$adb = Get-Command adb -ErrorAction Stop
-$androidApplicationId = 'com.mgread.mg_read'
 $runtimeNodeRoot = Join-Path $projectRoot 'packages/mg_read_node_runtime/tools/node-v26.10.0-win-x64'
 $runtimeNpm = Join-Path $runtimeNodeRoot 'npm.cmd'
 $runtimeNode = Join-Path $runtimeNodeRoot 'node.exe'
 $nativeTestTarget = 'integration_test/android_native_source_test.dart'
 $hybridTestTarget = 'integration_test/android_hybrid_source_test.dart'
-$nativePluginArtifact = Join-Path $projectRoot 'plugins/sources/aisishuwu-native/dist/aisishuwu-native-0.1.0.mgplugin'
+$bulkSyncTarget = 'integration_test/android_paired_sync_many_development_plugins_test.dart'
+$pairedSyncTargets = @(
+    'integration_test/android_paired_sync_cross_device_test.dart',
+    'integration_test/android_paired_sync_runtime_receive_test.dart',
+    $bulkSyncTarget
+)
 
+# Device fixtures use these isolated packages for their own data and assertions.
+function Get-IntegrationTestSuffix([string]$TestPath) {
+    switch -Wildcard ([IO.Path]::GetFileName($TestPath)) {
+        'android_aisishuwu_*_test.dart' { return 'alicereadqa' }
+        'android_source_dialog_test.dart' { return 'xmverify' }
+        'companion_*_qa_test.dart' { return 'companionqa' }
+        'torrent_video_playback_test.dart' { return 'btqa' }
+        'tv_discovery_auto_pagination_test.dart' { return 'tvpaginationqa' }
+        'tv_native_video_playback_test.dart' { return 'tvdecodeqa' }
+        'tv_update_prompt_motion_test.dart' { return 'tvpromptqa' }
+        'tv_*_test.dart' { return 'tvqa' }
+        'mumu_release_smoke_test.dart' { return 'tvqa' }
+        default { return 'integrationqa' }
+    }
+}
+
+$Target = $Target.Replace('\', '/')
 if ($AndroidBackend -eq 'native') {
-    if ($All -or $Target.Replace('\', '/') -ne $nativeTestTarget) {
+    if ($All -or $Target -ne $nativeTestTarget) {
         throw "The native backend is isolated to '$nativeTestTarget'. Select that target and omit -All. No test was started."
     }
 }
 elseif ($AndroidBackend -eq 'hybrid') {
-    if ($All -or $Target.Replace('\', '/') -ne $hybridTestTarget) {
+    if ($All -or $Target -ne $hybridTestTarget) {
         throw "The hybrid backend test is '$hybridTestTarget'. Select that target and omit -All. No test was started."
     }
 }
-elseif ($Target.Replace('\', '/') -eq $nativeTestTarget) {
+elseif ($Target -eq $nativeTestTarget) {
     throw "'$nativeTestTarget' requires -AndroidBackend native. No test was started."
 }
-elseif ($Target.Replace('\', '/') -eq $hybridTestTarget) {
+elseif ($Target -eq $hybridTestTarget) {
     throw "'$hybridTestTarget' requires -AndroidBackend hybrid. No test was started."
 }
 
+if ($Target -in $pairedSyncTargets) {
+    if ([string]::IsNullOrWhiteSpace($CrossDeviceAddress) -or -not $CrossDevicePort) {
+        throw "Start the Windows host for '$Target' and supply -CrossDeviceAddress and -CrossDevicePort."
+    }
+    $syncDefines = @{
+        MGREAD_CROSS_DEVICE_ADDRESS = $CrossDeviceAddress
+        MGREAD_CROSS_DEVICE_PORT = "$CrossDevicePort"
+    }
+    if ($Target -eq $bulkSyncTarget) {
+        $ids = @($ExpectedPluginIds -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Sort-Object -CaseSensitive -Unique)
+        if ($ids.Count -lt 50) {
+            throw "Supply -ExpectedPluginIds with at least 50 distinct IDs from the Windows host."
+        }
+        $syncDefines.MGREAD_EXPECTED_PLUGIN_COUNT = "$($ids.Count)"
+        $syncDefines.MGREAD_EXPECTED_PLUGIN_IDS = $ids -join ','
+    }
+}
+
+$adb = Get-Command adb -ErrorAction Stop
 $deviceStateOutput = & $adb.Source -s $DeviceId get-state 2>$null | Out-String
 $deviceStateExitCode = $LASTEXITCODE
 $deviceState = $deviceStateOutput.Trim()
@@ -105,12 +169,15 @@ if ([string]::IsNullOrWhiteSpace($avdName) -or $avdName -match 'unknown command'
 }
 
 if ($All) {
-    $targets = Get-ChildItem -LiteralPath (Join-Path $projectRoot 'integration_test') -Filter '*.dart' -File -Recurse |
+    # Helpers and the release benchmark are not flutter drive entrypoints.
+    Write-Host 'Run paired sync targets separately with -Target, -CrossDeviceAddress and -CrossDevicePort. See Get-Help for bulk transfer.'
+    $targets = Get-ChildItem -LiteralPath (Join-Path $projectRoot 'integration_test') -Filter '*_test.dart' -File -Recurse |
         ForEach-Object { $_.FullName.Substring($projectRoot.Length + 1).Replace('\', '/') } |
+        Where-Object { $_ -notin @($nativeTestTarget, $hybridTestTarget) -and $_ -notin $pairedSyncTargets } |
         Sort-Object
 }
 else {
-    $targets = @($Target.Replace('\', '/'))
+    $targets = @($Target)
 }
 
 if ($targets.Count -eq 0) {
@@ -120,8 +187,16 @@ if ($targets.Count -eq 0) {
 if ($AndroidBackend -ne 'native' -and -not (Test-Path -LiteralPath $runtimeNpm -PathType Leaf)) {
     throw 'The pinned Runtime npm toolchain is unavailable. No Android test was started.'
 }
-if ($AndroidBackend -in @('native', 'hybrid') -and -not (Test-Path -LiteralPath $nativePluginArtifact -PathType Leaf)) {
-    throw "The native Android test plugin '$nativePluginArtifact' is unavailable. Build the package artifact first. No test was started."
+if ($AndroidBackend -in @('native', 'hybrid')) {
+    $nativeProject = Join-Path $projectRoot 'plugins/sources/aisishuwu-native'
+    $version = Select-String -LiteralPath (Join-Path $nativeProject 'Cargo.toml') -Pattern '^version\s*=\s*"([^"]+)"' |
+        Select-Object -First 1
+    if (-not $version) { throw 'Native test plugin version is missing.' }
+    $nativePackageName = "aisishuwu-native-$($version.Matches[0].Groups[1].Value).mgplugin"
+    $nativePluginArtifact = Join-Path $nativeProject "dist/$nativePackageName"
+    if (-not (Test-Path -LiteralPath $nativePluginArtifact -PathType Leaf)) {
+        throw "The native Android test plugin '$nativePluginArtifact' is unavailable. Build the package artifact first. No test was started."
+    }
 }
 
 $runId = Get-Date -Format 'yyyyMMdd-HHmmss'
@@ -169,22 +244,30 @@ if ($AndroidBackend -ne 'native') {
     }
 }
 
-if ($AndroidBackend -ne 'native' -and ($All -or $AndroidBackend -eq 'hybrid' -or $targets -contains 'integration_test/android_browser_session_test.dart' -or
-    $targets -contains 'integration_test/android_plugin_runtime_test.dart')) {
+$embeddedFixtureTargets = @('integration_test/android_javet_import_startup_test.dart', 'integration_test/android_runtime_proxy_test.dart')
+$inboxFixtureTargets = @('integration_test/android_browser_session_test.dart', 'integration_test/android_plugin_runtime_test.dart', $hybridTestTarget)
+if ($All -or $targets[0] -in ($embeddedFixtureTargets + $inboxFixtureTargets)) {
     $fixturePath = Join-Path $artifactDirectory 'org.mgread.android-runtime-fixture-1.0.0.mgplugin.js'
     & $runtimeNode (Join-Path $projectRoot 'tools/build_android_runtime_fixture.mjs') $fixturePath
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $fixturePath -PathType Leaf)) {
         throw 'Android Runtime fixture packaging failed.'
     }
-    $developmentPluginArtifacts += Get-Item -LiteralPath $fixturePath
+    if ($All -or $targets[0] -in $inboxFixtureTargets) {
+        $developmentPluginArtifacts += Get-Item -LiteralPath $fixturePath
+    }
+    if ($All -or $targets[0] -in $embeddedFixtureTargets) {
+        # The base64 fixture exceeds the Windows batch command-line limit.
+        $fixtureDefines = Join-Path $artifactDirectory 'fixture-defines.json'
+        @{ MGREAD_TEST_ARTIFACT_BASE64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($fixturePath)) } |
+            ConvertTo-Json | Set-Content -LiteralPath $fixtureDefines -Encoding ascii
+    }
 }
 $originalOutputDirectory = $env:FLUTTER_TEST_OUTPUTS_DIR
 $testExitCode = 0
 $nativeRunSuffix = "$runId-$PID"
 $nativeInboxRelativePath = "files/mgread-native/inbox/integration-tests/$nativeRunSuffix"
-$nativePackageName = [IO.Path]::GetFileName($nativePluginArtifact)
-$nativePackageRelativePath = "$nativeInboxRelativePath/$nativePackageName"
 $nativePackagePath = $null
+$apkLock = $null
 $nativeDeviceTemporaryPath = $null
 $hybridNodeInboxRelativePath = "files/mgread-runtime/import-inbox/integration-tests/$nativeRunSuffix"
 $hybridNodePackageName = 'org.mgread.android-runtime-fixture-1.0.0.mgplugin.js'
@@ -194,6 +277,8 @@ $hybridNodePackagePath = $null
 try {
     Push-Location $projectRoot
     foreach ($testTarget in $targets) {
+        $suffix = Get-IntegrationTestSuffix $testTarget
+        $androidApplicationId = "com.mgread.mg_read.$suffix"
         $targetName = ($testTarget -replace '[^A-Za-z0-9._-]', '_') -replace '\.dart$', ''
         $testArtifactDirectory = Join-Path $artifactDirectory $targetName
         New-Item -ItemType Directory -Force -Path $testArtifactDirectory | Out-Null
@@ -202,6 +287,7 @@ try {
             deviceId = $DeviceId
             avdName = $avdName
             androidBackend = $AndroidBackend
+            applicationId = $androidApplicationId
             target = $testTarget
             buildMode = $BuildMode
             startedAt = (Get-Date).ToUniversalTime().ToString('o')
@@ -210,7 +296,18 @@ try {
 
         Write-Host "Running Android Integration Test on user-provided $DeviceId ($avdName): $testTarget"
         $buildModeFlag = "--$BuildMode"
-        $buildArguments = @('build', 'apk', $buildModeFlag, '--target', $testTarget, '--no-pub')
+        $buildArguments = @('build', 'apk', $buildModeFlag, '--target', $testTarget, '--no-pub', "--dart-define=MGREAD_APPLICATION_ID_SUFFIX=$suffix")
+        if ($testTarget -in $embeddedFixtureTargets -or $testTarget -eq 'integration_test/android_source_dialog_test.dart') {
+            $buildArguments += '--dart-define=MGREAD_TEST_DIRECT_IMPORTS=true'
+        }
+        if ($testTarget -in $embeddedFixtureTargets) {
+            $buildArguments += "--dart-define-from-file=$fixtureDefines"
+        }
+        if ($testTarget -in $pairedSyncTargets) {
+            $syncPath = Join-Path $testArtifactDirectory 'paired-sync-defines.json'
+            [IO.File]::WriteAllText($syncPath, ($syncDefines | ConvertTo-Json))
+            $buildArguments += "--dart-define-from-file=$syncPath"
+        }
         if (-not [string]::IsNullOrWhiteSpace($HttpProxy)) {
             $buildArguments += "--dart-define=MGREAD_TEST_HTTP_PROXY=$HttpProxy"
         }
@@ -218,6 +315,7 @@ try {
             $buildArguments += @('--target-platform', 'android-arm64', '--dart-define=MGREAD_TEST_ANDROID_NODE_PROCESS=true')
         }
         elseif ($AndroidBackend -in @('native', 'hybrid')) {
+            $nativePackageRelativePath = "$nativeInboxRelativePath/$nativePackageName"
             $nativeImportPath = "/data/user/0/$androidApplicationId/$nativePackageRelativePath"
             $buildArguments += "--dart-define=MGREAD_TEST_NATIVE_IMPORT_PATH=$nativeImportPath"
             if ($AndroidBackend -eq 'native') {
@@ -239,6 +337,13 @@ try {
             throw "Android Integration Test APK build failed for '$testTarget'."
         }
         $testApk = Join-Path $projectRoot "build/app/outputs/flutter-apk/app-$BuildMode.apk"
+        # Another build shares this output path. Keep the verified file open
+        # for reading only through both adb install and flutter drive on Windows.
+        $apkLock = [IO.File]::OpenRead($testApk)
+        & python (Join-Path $PSScriptRoot 'verify_android_test_apk.py') $testApk $androidApplicationId
+        if ($LASTEXITCODE -ne 0) {
+            throw "APK identity check failed for '$testTarget'. Nothing was installed."
+        }
         & $adb.Source -s $DeviceId install -r -t $testApk
         if ($LASTEXITCODE -ne 0) {
             throw "Android Integration Test APK installation failed for '$testTarget'."
@@ -314,6 +419,8 @@ try {
         }
         & flutter @driveArguments
         $commandExitCode = $LASTEXITCODE
+        $apkLock.Dispose()
+        $apkLock = $null
         $result.exitCode = $commandExitCode
         $result.completedAt = (Get-Date).ToUniversalTime().ToString('o')
         $result.status = if ($commandExitCode -eq 0) { 'passed' } else { 'failed' }
@@ -326,6 +433,7 @@ try {
     }
 }
 finally {
+    if ($null -ne $apkLock) { $apkLock.Dispose() }
     if ($null -ne $nativePackagePath) {
         try {
             & $adb.Source -s $DeviceId shell run-as $androidApplicationId rm -f $nativePackageRelativePath

@@ -6,6 +6,9 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mg_read/features/lan_sync/data/paired_sync_transport.dart';
+
 import 'package:mg_read/features/lan_sync/application/device_identity_store.dart';
 import 'package:mg_read/features/lan_sync/application/lan_sync_gateway.dart';
 import 'package:mg_read/features/lan_sync/application/paired_device_repository.dart';
@@ -211,3 +214,67 @@ LanSyncPluginDescriptor _offer(String id) => LanSyncPluginDescriptor(
 );
 
 List<int> _artifactBytes(String pluginId) => List<int>.generate(256 * 1024, (index) => (index + pluginId.length) % 251);
+
+/// Same client assertions for the local HTTP regression and the real Android client.
+Future<void> verifyPairedClient(String address, int port) async {
+  final gateway = CrossDeviceSyncGateway(side: 'android', pluginIds: const <String>['org.example.android.one']);
+  final session = await PairedSyncClientSession.connectAny(
+    endpoints: <PairedSyncEndpoint>[
+      PairedSyncEndpoint(
+        address: address,
+        deviceId: crossDeviceWindowsIdentity.deviceId,
+        expiresAtUtc: DateTime.now().toUtc().add(const Duration(minutes: 2)),
+        label: crossDeviceWindowsIdentity.label,
+        port: port,
+      ),
+    ],
+    identity: crossDeviceAndroidIdentity,
+    peer: crossDevicePeer(crossDeviceWindowsIdentity, PairedDevicePlatform.windows),
+    sharedSecret: crossDeviceSecret(),
+  );
+
+  addTearDown(session.close);
+  final summary = await session.run(gateway: gateway);
+
+  expect(summary.receivedBooks, 1);
+  expect(summary.receivedPlugins, 3);
+  expect(summary.sentBooks, 1);
+  expect(summary.sentPlugins, 1);
+  expect(gateway.appliedShelfItems.single.remoteContentId, 'windows-book');
+  expect(gateway.appliedShelfItems.single.progress?.chapterId, 'windows-chapter-2');
+  expect(gateway.importedPluginIds, <String>{'org.example.windows.one', 'org.example.windows.two', 'org.example.windows.three'});
+}
+
+/// Keep transport, manifest and commit assertions identical in both hosts.
+Future<void> verifyPairedHost(Future<void> Function(int port) onReady) async {
+  final gateway = CrossDeviceSyncGateway(
+    side: 'windows',
+    pluginIds: const <String>['org.example.windows.one', 'org.example.windows.two', 'org.example.windows.three'],
+  );
+  final result = Completer<PairedSyncRunSummary>();
+  final host = await PairedSyncHost.start(
+    identity: crossDeviceWindowsIdentity,
+    devices: CrossDevicePairedRepository(crossDevicePeer(crossDeviceAndroidIdentity, PairedDevicePlatform.android)),
+    identityStore: CrossDeviceIdentityStore(crossDeviceWindowsIdentity, crossDeviceAndroidIdentity.deviceId),
+    discoveryPort: 0,
+    onIncoming: (session) async {
+      try {
+        result.complete(await session.run(gateway: gateway));
+      } on Object catch (error, stackTrace) {
+        result.completeError(error, stackTrace);
+      }
+    },
+  );
+  addTearDown(host.close);
+  await onReady(host.port);
+
+  final summary = await result.future.timeout(const Duration(minutes: 6));
+
+  expect(summary.receivedBooks, 1);
+  expect(summary.receivedPlugins, 1);
+  expect(summary.sentBooks, 1);
+  expect(summary.sentPlugins, 3);
+  expect(gateway.appliedShelfItems.single.remoteContentId, 'android-book');
+  expect(gateway.appliedShelfItems.single.progress?.chapterId, 'android-chapter-2');
+  expect(gateway.importedPluginIds, <String>{'org.example.android.one'});
+}

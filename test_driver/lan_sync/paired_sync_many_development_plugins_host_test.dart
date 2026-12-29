@@ -16,7 +16,7 @@ import 'package:mg_read/features/lan_sync/data/mg_read_lan_sync_gateway.dart';
 import 'package:mg_read/features/lan_sync/data/paired_sync_transport.dart';
 import 'package:mg_read/features/lan_sync/domain/paired_device_models.dart';
 
-import 'paired_sync_cross_device_support.dart';
+import '../../test/features/lan_sync/data/paired_sync_cross_device_support.dart';
 
 const int _expectedPluginCount = int.fromEnvironment('MGREAD_EXPECTED_PLUGIN_COUNT');
 const String _expectedPluginIdsText = String.fromEnvironment('MGREAD_EXPECTED_PLUGIN_IDS');

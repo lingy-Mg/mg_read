@@ -22,12 +22,11 @@ import 'package:mg_read/features/network_proxy/application/network_proxy_setting
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   const pluginId = 'org.mgread.aisishuwu.native';
-  const nativeImportPath = String.fromEnvironment(
-    'MGREAD_TEST_NATIVE_IMPORT_PATH',
-    defaultValue: '/data/user/0/com.mgread.mg_read/files/mgread-native/inbox/aisishuwu-native-0.3.0.mgplugin',
-  );
+  const nativeImportPath = String.fromEnvironment('MGREAD_TEST_NATIVE_IMPORT_PATH');
 
   testWidgets('native Rust Runtime imports and serves the Android source UI', (tester) async {
+    expect(const String.fromEnvironment('MGREAD_APPLICATION_ID_SUFFIX'), isNotEmpty);
+    expect(nativeImportPath, isNotEmpty);
     final evidence = <String, Object?>{};
     binding.reportData = evidence;
     // integration_test leaves the real IME attached. Its unregistered test
@@ -321,7 +320,8 @@ Future<void> _configureProxy(PluginRuntime runtime) async {
 }
 
 Future<List<String>> _nativeWorkerModuleBasenames() async {
-  const workerProcess = 'com.mgread.mg_read:mgread_native';
+  const suffix = String.fromEnvironment('MGREAD_APPLICATION_ID_SUFFIX');
+  const workerProcess = 'com.mgread.mg_read.$suffix:mgread_native';
   final pidResult = await Process.run('/system/bin/pidof', <String>[workerProcess]);
   final pids = (pidResult.stdout as String).trim().split(RegExp(r'\s+')).where((pid) => pid.isNotEmpty).toList();
   expect(pidResult.exitCode, 0);

@@ -13,14 +13,14 @@ import 'package:mg_read/features/lan_sync/data/paired_sync_transport.dart';
 import 'package:mg_read/features/lan_sync/domain/lan_sync_models.dart';
 import 'package:mg_read/features/lan_sync/domain/paired_device_models.dart';
 
-import 'paired_sync_cross_device_support.dart';
+import '../../test/features/lan_sync/data/paired_sync_cross_device_support.dart';
 
 const String _pluginId = 'org.mgread.discovery-demo';
 const String _pluginVersion = '0.1.2';
 
 void main() {
   test('Windows sends a real plugin artifact and bookshelf metadata to Android', () async {
-    final artifact = File('plugins/sources/mgread-discovery-demo/artifacts/org.mgread.discovery-demo-0.1.2.mgplugin.js');
+    final artifact = File('test_driver/lan_sync/discovery-demo.mgplugin.js');
     expect(await artifact.exists(), isTrue);
     final gateway = _FilePluginSenderGateway(artifact);
     final result = Completer<PairedSyncRunSummary>();

@@ -11,14 +11,33 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import shutil
 import statistics
 import subprocess
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from verify_android_test_apk import verify_test_apk
+
 ROOT = Path(__file__).resolve().parents[1]
-APP = "com.mgread.mg_read.runtimebench1029"
+SUFFIX = "runtimebench1029"
+APP = f"com.mgread.mg_read.{SUFFIX}"
+
+
+def install_benchmark_apk(apk: Path, adb) -> str:
+    # Parallel builds can replace the shared APK, including during --skip-build.
+    with tempfile.TemporaryDirectory(dir=apk.parent, prefix="install-") as directory:
+        snapshot = Path(directory) / apk.name
+        shutil.copyfile(apk, snapshot)
+        verify_test_apk(snapshot, APP)
+        digest = hashlib.sha256()
+        with snapshot.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        print(adb("install", "-r", str(snapshot)).strip(), flush=True)
+        return digest.hexdigest()
 
 
 def main():
@@ -53,7 +72,7 @@ def main():
                            f"await createPluginSingleFile({json.dumps(fixture)}, {json.dumps(artifact.as_posix())});\n", encoding="utf-8")
         node = ROOT / "packages/mg_read_node_runtime/tools/node-v26.10.0-win-x64/node.exe"
         command([str(node), str(builder)])
-        defines = {"MGREAD_APPLICATION_ID_SUFFIX": "runtimebench1029", "MGREAD_NODE_ONLY": "true",
+        defines = {"MGREAD_APPLICATION_ID_SUFFIX": SUFFIX, "MGREAD_NODE_ONLY": "true",
                    "MGREAD_BENCH_CONTROL_PORT": str(args.port),
                    "MGREAD_BENCH_ARTIFACT_BASE64": base64.b64encode(artifact.read_bytes()).decode()}
         defines_path = output / "defines.json"
@@ -72,8 +91,7 @@ def main():
     for prop in ["ro.product.model", "ro.build.version.release", "ro.product.cpu.abi", "ro.soc.model"]:
         metadata[prop] = adb("shell", "getprop", prop).strip()
     metadata["batteryBefore"] = adb("shell", "dumpsys", "battery")
-    metadata["apkSha256"] = hashlib.sha256((output / "benchmark.apk").read_bytes()).hexdigest()
-    print(adb("install", "-r", str(output / "benchmark.apk")).strip(), flush=True)
+    metadata["apkSha256"] = install_benchmark_apk(output / "benchmark.apk", adb)
     adb("reverse", f"tcp:{args.port}", f"tcp:{args.port}")
     state = {"config": {}, "run": None}
     done = threading.Event()
