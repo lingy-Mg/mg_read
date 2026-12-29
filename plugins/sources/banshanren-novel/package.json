@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/banshanren-novel",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "搬山人小说网的图书推荐、站内搜索、章节目录与公开正文。",
   "type": "module",
@@ -38,6 +38,6 @@
     "contentKinds": [
       "novel"
     ],
-    "r18": true
+    "r18": false
   }
 }

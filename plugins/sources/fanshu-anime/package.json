@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/fanshu-anime",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "private": true,
   "description": "Native MgRead source for Fanshu Anime's current Yoapp API.",
   "type": "module",
@@ -36,6 +36,6 @@
     "contentKinds": [
       "video"
     ],
-    "r18": true
+    "r18": false
   }
 }

@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/shukuge-365",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "private": true,
   "description": "MgRead conversion of the user-provided 365小说网 source.",
   "type": "module",
@@ -39,6 +39,6 @@
     "contentKinds": [
       "novel"
     ],
-    "r18": true
+    "r18": false
   }
 }

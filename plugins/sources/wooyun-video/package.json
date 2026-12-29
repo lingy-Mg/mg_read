@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/wooyun-video",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "private": true,
   "description": "MgRead native source for Wooyun video.",
   "type": "module",
@@ -39,6 +39,6 @@
     "contentKinds": [
       "video"
     ],
-    "r18": true
+    "r18": false
   }
 }

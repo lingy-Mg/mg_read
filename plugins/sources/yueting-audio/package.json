@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/yueting-audio",
-  "version": "1.0.12",
+  "version": "1.0.13",
   "private": true,
   "description": "MgRead native source for Yueting audiobooks.",
   "type": "module",
@@ -39,7 +39,7 @@
     "contentKinds": [
       "audio"
     ],
-    "r18": true
+    "r18": false
   },
   "dependencies": {
     "@noble/ciphers": "2.4.0"

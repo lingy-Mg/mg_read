@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/yinghuadongman",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "private": true,
   "description": "MgRead video source for Yinghua Dongman.",
   "type": "module",
@@ -39,6 +39,6 @@
     "contentKinds": [
       "video"
     ],
-    "r18": true
+    "r18": false
   }
 }
