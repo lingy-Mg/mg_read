@@ -18,6 +18,41 @@ import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 
 void main() {
+  testWidgets('TV shelf accepts search and refresh keys without repeating or bypassing the menu', (tester) async {
+    var searches = 0;
+    var refreshes = 0;
+    await _mount(
+      tester,
+      callbacks: LibraryHomeCallbacks(onSearch: () => searches++),
+      onRefresh: () async => refreshes++,
+    );
+    for (final modifier in [LogicalKeyboardKey.controlLeft, LogicalKeyboardKey.metaLeft]) {
+      await tester.sendKeyDownEvent(modifier);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyF);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.keyF);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyF);
+      await tester.sendKeyUpEvent(modifier);
+    }
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyEvent(LogicalKeyboardKey.f5);
+    await tester.pumpAndSettle();
+    expect(searches, 2);
+    expect(refreshes, 1);
+
+    final card = find.byKey(const Key('tv-card-movie'));
+    await tester.ensureVisible(card);
+    tester.widget<Focus>(find.descendant(of: card, matching: find.byType(Focus)).first).focusNode!.requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+    await tester.pumpAndSettle();
+    expect(find.text('取消'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.browserSearch);
+    await tester.sendKeyEvent(LogicalKeyboardKey.f5);
+    await tester.pumpAndSettle();
+    expect(searches, 2);
+    expect(refreshes, 1);
+  });
+
   testWidgets('holding OK opens the card menu and releasing keeps its default action unselected', (tester) async {
     final played = <String>[];
     await _mount(tester, onPlay: (book) async => played.add(book.id));

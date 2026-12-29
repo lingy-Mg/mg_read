@@ -71,6 +71,37 @@ void main() {
     ),
   );
 
+  testWidgets('TV page and boundary keys keep focus in the active settings pane', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(640, 360));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final opened = <String>[];
+    await tester.pumpWidget(host(onSetting: opened.add, onModeChanged: (_) => opened.add('mode')));
+    await tester.pumpAndSettle();
+    Future<void> press(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    final first = _focus(tester, 'tv-settings-section-0');
+    first.requestFocus();
+    await tester.pumpAndSettle();
+    await press(LogicalKeyboardKey.pageDown);
+    expect(first.hasFocus, isFalse);
+    await press(LogicalKeyboardKey.end);
+    expect(_focus(tester, 'tv-settings-exit-mode').hasFocus, isTrue);
+    expect(find.byKey(const Key('tv-settings-exit-mode')).hitTestable(), findsOneWidget);
+    await press(LogicalKeyboardKey.home);
+    expect(first.hasFocus, isTrue);
+    await press(LogicalKeyboardKey.arrowRight);
+    final novel = _focus(tester, 'tv-setting-novel-settings');
+    expect(novel.hasFocus, isTrue);
+    await press(LogicalKeyboardKey.end);
+    expect(novel.hasFocus, isFalse);
+    await press(LogicalKeyboardKey.home);
+    expect(novel.hasFocus, isTrue);
+    expect(opened, isEmpty);
+  });
+
   testWidgets('wide TV settings accept mouse clicks and keep vertical focus in the same column', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1920, 1080));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -415,6 +446,12 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
     await tester.pumpAndSettle();
     expect(body.position.pixels, lessThan(body.position.viewportDimension));
+    await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    await tester.pumpAndSettle();
+    expect(body.position.pixels, body.position.maxScrollExtent);
+    await tester.sendKeyEvent(LogicalKeyboardKey.home);
+    await tester.pumpAndSettle();
+    expect(body.position.pixels, body.position.minScrollExtent);
     await tester.pumpWidget(
       host(
         scale: 1.6,

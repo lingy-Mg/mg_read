@@ -48,11 +48,16 @@ class _GitHubApkUpdateTvPromptState extends State<GitHubApkUpdateTvPrompt> {
       return KeyEventResult.handled;
     }
     if (!_scroll.hasClients) return KeyEventResult.ignored;
-    final down = event.logicalKey == LogicalKeyboardKey.arrowDown || event.logicalKey == LogicalKeyboardKey.pageDown;
-    final up = event.logicalKey == LogicalKeyboardKey.arrowUp || event.logicalKey == LogicalKeyboardKey.pageUp;
-    if (!up && !down) return KeyEventResult.ignored;
     final position = _scroll.position;
-    final next = (position.pixels + (down ? 1 : -1) * position.viewportDimension * .75).clamp(0.0, position.maxScrollExtent);
+    final step = position.viewportDimension * .75;
+    final next = switch (event.logicalKey) {
+      LogicalKeyboardKey.home => position.minScrollExtent,
+      LogicalKeyboardKey.end => position.maxScrollExtent,
+      LogicalKeyboardKey.arrowUp || LogicalKeyboardKey.pageUp => position.pixels - step,
+      LogicalKeyboardKey.arrowDown || LogicalKeyboardKey.pageDown => position.pixels + step,
+      _ => null,
+    }?.clamp(position.minScrollExtent, position.maxScrollExtent);
+    if (next == null) return KeyEventResult.ignored;
     if ((next - position.pixels).abs() < 1) return KeyEventResult.ignored;
     if (MediaQuery.disableAnimationsOf(context)) {
       _scroll.jumpTo(next);

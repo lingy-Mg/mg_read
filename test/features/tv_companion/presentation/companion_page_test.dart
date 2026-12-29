@@ -24,6 +24,8 @@ import 'package:mg_read/features/tv_companion/presentation/companion_remote_shor
 import 'package:mg_read/features/profile/presentation/profile_page.dart';
 import 'package:mg_read/features/tv_companion/presentation/companion_receiver_view.dart';
 import 'package:mg_read/features/tv_companion/presentation/companion_widgets.dart';
+import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
+import 'package:mg_read/shared/presentation/widgets/tv_focus_region.dart';
 
 import '../../../support/visual_evidence.dart';
 import '../application/companion_controller_testkit.dart';
@@ -280,6 +282,46 @@ void main() {
     await tester.pumpWidget(view(busy: false, error: '需要本地网络权限。'));
     expect(find.text('需要本地网络权限。'), findsOneWidget);
     expect(tester.widget<IconButton>(find.byKey(const Key('companion-refresh'))).onPressed, isNotNull);
+  });
+
+  testWidgets('TV receiver tools work with directions, remote OK and keyboard Enter on a short screen', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(640, 360));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final actions = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: TvModeScope(
+          enabled: true,
+          onChanged: (_) {},
+          child: TvFocusRegion(
+            child: Scaffold(
+              body: CompanionReceiverView(
+                enabled: true,
+                label: '客厅电视',
+                addresses: const ['192.168.1.20:43521'],
+                controllers: const [],
+                tools: CompanionTools(onHistory: () => actions.add('history'), onSync: () => actions.add('sync')),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Focus.of(tester.element(find.text('192.168.1.20:43521'))).requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(find.text('观看记录').hitTestable(), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(find.text('设备同步与来源传输').hitTestable(), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(actions, ['history', 'sync']);
   });
 
   testWidgets('receiver exposes its transient LAN address for manual connection', (tester) async {

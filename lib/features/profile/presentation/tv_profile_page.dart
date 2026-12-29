@@ -77,10 +77,38 @@ class _TvProfilePageState extends State<TvProfilePage> {
     requestTvFocus(first);
   }
 
+  // Page within the active pane. Moving focus keeps the next OK on a visible
+  // control, whereas scrolling the viewport alone leaves it on the old row.
+  bool _jump(KeyEvent event, Iterable<FocusNode> nodes) {
+    final key = event.logicalKey;
+    final page = key == LogicalKeyboardKey.pageUp || key == LogicalKeyboardKey.pageDown;
+    if (!page && key != LogicalKeyboardKey.home && key != LogicalKeyboardKey.end) return false;
+    final current = FocusManager.instance.primaryFocus;
+    final context = current?.context;
+    if (context == null || context.findAncestorWidgetOfExactType<EditableText>() != null) return false;
+    final up = key == LogicalKeyboardKey.home || key == LogicalKeyboardKey.pageUp;
+    final ordered = ReadingOrderTraversalPolicy.sort(nodes).toList();
+    if (ordered.isEmpty) return false;
+    var target = up ? ordered.first : ordered.last;
+    if (page) {
+      final viewport = Scrollable.maybeOf(context)?.position.viewportDimension;
+      if (viewport == null) return false;
+      final y = current!.rect.center.dy + viewport * (up ? -.8 : .8);
+      final beyond = (up ? ordered.reversed : ordered).where((node) => up ? node.rect.center.dy <= y : node.rect.center.dy >= y);
+      target = beyond.firstOrNull ?? target;
+    }
+    requestTvFocus(
+      target,
+      alignmentPolicy: up ? ScrollPositionAlignmentPolicy.keepVisibleAtStart : ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+    );
+    return true;
+  }
+
   // Follow list order even when the next category or mode switch is offscreen.
   KeyEventResult _moveRail(FocusNode _, KeyEvent event) {
     final index = _rail.indexWhere((node) => node.hasFocus);
     if (index < 0 || event is KeyUpEvent) return KeyEventResult.ignored;
+    if (_jump(event, _rail)) return KeyEventResult.handled;
     switch (event.logicalKey) {
       case LogicalKeyboardKey.arrowRight:
         _enterPanel();
@@ -99,6 +127,7 @@ class _TvProfilePageState extends State<TvProfilePage> {
   // change prefer its saved choice, so a vertical move never proposes a change.
   KeyEventResult _movePanel(FocusNode _, KeyEvent event) {
     if (event is KeyUpEvent) return KeyEventResult.ignored;
+    if (_jump(event, _controls)) return KeyEventResult.handled;
     final current = FocusManager.instance.primaryFocus;
     if (current == null) return KeyEventResult.ignored;
     final key = event.logicalKey;

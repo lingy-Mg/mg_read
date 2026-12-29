@@ -381,8 +381,11 @@ void main() {
 
       await controller.requestFullscreen(true);
       expect(observer.fullscreenRequests, <bool>[true]);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
       await tester.pump();
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
       expect(observer.fullscreenRequests, <bool>[true, false]);
       expect(observer.exitCount, 0);
       expect(find.byKey(const Key('video-player-surface')), findsOneWidget);

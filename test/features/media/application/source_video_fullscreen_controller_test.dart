@@ -13,6 +13,7 @@ void main() {
   test('TV enters landscape before playback and never requests portrait when fullscreen is cleared', () async {
     final platform = _FakeFullscreenPlatform();
     final controller = SourceVideoFullscreenController.withPlatform(platform, tvMode: true);
+    expect(controller.initiallyFullscreen, isFalse);
     await controller.activate();
     await controller.setFullscreen(false);
     await controller.setFullscreen(true);
@@ -125,6 +126,16 @@ void main() {
     await controller.restoreAndClose();
 
     expect(platform.calls, <String>['desktop:true', 'desktop:false']);
+  });
+
+  test('TV window starts fullscreen and does not leave fullscreen twice after Escape', () async {
+    final platform = _FakeFullscreenPlatform(usesDesktopWindowFullscreen: true);
+    final controller = SourceVideoFullscreenController.withPlatform(platform, tvMode: true);
+    expect(controller.initiallyFullscreen, isTrue);
+    await controller.activate();
+    await controller.setFullscreen(false);
+    await controller.restoreAndClose();
+    expect(platform.calls, ['desktop:true', 'desktop:false']);
   });
 
   test('desktop route cleanup exits the current window fullscreen after a pending enter', () async {

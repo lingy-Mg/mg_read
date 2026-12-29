@@ -44,6 +44,7 @@ import 'package:mg_read/features/plugins/application/plugin_runtime_connection.d
 import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_text_input_navigation.dart';
+import 'package:mg_read/shared/presentation/widgets/tv_search_shortcuts.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 import 'widgets/tv_discovery_workspace.dart';
 
@@ -212,7 +213,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       onClear: _clearQuery,
     );
 
-    return MotionScaffold(
+    final page = MotionScaffold(
       body: SafeArea(
         child: AppSecondaryPageContent(
           child: Column(
@@ -255,6 +256,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         ),
       ),
     );
+    return TvSearchShortcuts(onSearch: state.status == SearchPageStatus.searching ? null : _queryFocusNode.requestFocus, child: page);
   }
 
   void _onQueryChanged() => setState(() {});

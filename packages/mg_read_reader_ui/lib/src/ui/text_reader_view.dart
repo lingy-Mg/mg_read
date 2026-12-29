@@ -55,6 +55,7 @@ import 'reader_accessible_tooltip.dart';
 import 'reader_body_text.dart';
 import 'reader_control_ink.dart';
 import 'reader_failure_details.dart';
+import 'reader_keyboard_input.dart';
 import 'reader_source_strip.dart';
 import 'reader_strings.dart';
 import 'reader_theme.dart';

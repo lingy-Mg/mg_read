@@ -5,6 +5,8 @@ library;
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
 import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
+import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 
 class CompanionPanel extends StatelessWidget {
   const CompanionPanel({required this.child, this.tonal = false, this.padding = AppSpacing.comfortable, super.key});
@@ -117,32 +119,49 @@ class CompanionTools extends StatelessWidget {
   final VoidCallback onHistory;
   final VoidCallback? onSync;
 
+  Widget _tool(BuildContext context, Key key, IconData icon, String title, String subtitle, VoidCallback? onPressed) {
+    if (TvModeScope.isEnabled(context)) {
+      return TvFocusable(
+        key: key,
+        onPressed: onPressed,
+        child: Row(
+          children: [
+            Icon(icon),
+            const SizedBox(width: AppSpacing.regular),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: Theme.of(context).textTheme.titleMedium),
+                  Text(subtitle, style: Theme.of(context).textTheme.bodyMedium),
+                ],
+              ),
+            ),
+            const Icon(Icons.chevron_right_rounded),
+          ],
+        ),
+      );
+    }
+    return MotionListTile(
+      key: key,
+      contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.comfortable, vertical: AppSpacing.unit),
+      shape: const RoundedRectangleBorder(borderRadius: AppRadii.card),
+      leading: Icon(icon),
+      title: Text(title),
+      subtitle: Text(subtitle),
+      trailing: const Icon(Icons.chevron_right_rounded),
+      onTap: onPressed,
+    );
+  }
+
   @override
   Widget build(BuildContext context) => CompanionPanel(
     padding: 0,
     child: Column(
       children: [
-        MotionListTile(
-          key: const Key('companion-history'),
-          contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.comfortable, vertical: AppSpacing.unit),
-          shape: const RoundedRectangleBorder(borderRadius: AppRadii.card),
-          leading: const Icon(Icons.history_rounded),
-          title: const Text('观看记录'),
-          subtitle: const Text('查看本机与 TV 的观看进度'),
-          trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: onHistory,
-        ),
+        _tool(context, const Key('companion-history'), Icons.history_rounded, '观看记录', '查看本机与 TV 的观看进度', onHistory),
         const Divider(height: 1, indent: AppSpacing.comfortable, endIndent: AppSpacing.comfortable),
-        MotionListTile(
-          key: const Key('companion-sync'),
-          contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.comfortable, vertical: AppSpacing.unit),
-          shape: const RoundedRectangleBorder(borderRadius: AppRadii.card),
-          leading: const Icon(Icons.sync_rounded),
-          title: const Text('设备同步与来源传输'),
-          subtitle: const Text('管理设备，向 TV 传输数据源'),
-          trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: onSync,
-        ),
+        _tool(context, const Key('companion-sync'), Icons.sync_rounded, '设备同步与来源传输', '管理设备，向 TV 传输数据源', onSync),
       ],
     ),
   );

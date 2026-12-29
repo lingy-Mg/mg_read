@@ -1,10 +1,82 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:novel_reader_ui/novel_reader_ui.dart';
 
 void main() {
+  testWidgets(
+    'TV novel gives arrows and OK to visible controls, then returns to reading',
+    (tester) async {
+      final controller = TextReaderController();
+      final navigator = GlobalKey<NavigatorState>();
+      final observer = _ToolbarObserver(() => navigator.currentState!.pop());
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorKey: navigator,
+          home: const Scaffold(body: Text('书架')),
+          initialRoute: '/read',
+          routes: {
+            '/read': (context) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(navigationMode: NavigationMode.directional),
+              child: Scaffold(
+                body: TextReaderView(
+                  bookId: 'remote',
+                  dataSource: _DelayedToolbarChapterDataSource(2),
+                  stateStore: const _ToolbarChapterStateStore(),
+                  controller: controller,
+                  observer: observer,
+                ),
+              ),
+            ),
+          },
+        ),
+      );
+      await _pumpUntil(tester, () => controller.snapshot.chapter?.index == 1);
+      await tester.pumpAndSettle();
+      final reading = FocusManager.instance.primaryFocus;
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.select);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
+      expect(controller.snapshot.controlsVisible, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.controlsVisible, isFalse);
+      await tester.sendKeyEvent(LogicalKeyboardKey.gameButtonA);
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.controlsVisible, isTrue);
+      final back = Focus.of(
+        tester.element(find.byIcon(Icons.arrow_back_ios_new_rounded)),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(back.hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      expect(back.hasFocus, isFalse);
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.bookmark_rounded), findsOneWidget);
+      expect(controller.snapshot.chapter?.index, 1);
+      expect(controller.snapshot.controlsVisible, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(observer.exits, 0);
+      expect(controller.snapshot.controlsVisible, isFalse);
+      expect(FocusManager.instance.primaryFocus, same(reading));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(observer.exits, 1);
+      expect(find.text('书架'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.dispose();
+    },
+  );
+
   for (final scenario in <_ToolbarChapterScenario>[
     const _ToolbarChapterScenario(
       name: 'next',
@@ -96,6 +168,18 @@ void main() {
         controller.dispose();
       },
     );
+  }
+}
+
+class _ToolbarObserver extends ReaderObserver {
+  _ToolbarObserver(this.close);
+  final VoidCallback close;
+  int exits = 0;
+
+  @override
+  void onExitRequested(ReaderProgress? progress) {
+    exits++;
+    close();
   }
 }
 

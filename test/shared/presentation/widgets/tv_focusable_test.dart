@@ -142,6 +142,24 @@ void main() {
     });
   }
 
+  testWidgets('Shift+F10 opens one menu and modified confirmation keys leave the control alone', (tester) async {
+    var opened = 0;
+    var menus = 0;
+    await _mount(tester, onPressed: () => opened++, onMore: () => menus++);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.f10);
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.f10);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.f10);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump(const Duration(seconds: 1));
+    expect(menus, 1);
+    expect(opened, 0);
+  });
+
   testWidgets('menu key cancels the hold and opens the menu immediately', (tester) async {
     var opened = 0;
     var menus = 0;

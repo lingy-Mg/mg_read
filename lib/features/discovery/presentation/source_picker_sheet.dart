@@ -18,6 +18,7 @@ import 'package:mg_read/features/discovery/application/source_content_gateway.da
 import 'package:mg_read/shared/presentation/source_branding.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_text_input_navigation.dart';
+import 'package:mg_read/shared/presentation/widgets/tv_search_shortcuts.dart';
 
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focus_region.dart';
@@ -134,6 +135,7 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
   bool _searchExpanded = false;
   String _query = '';
   late final TextEditingController _searchController;
+  final _tvSearchFocus = FocusNode();
   late List<String> _pinnedSourceIds;
 
   @override
@@ -145,6 +147,7 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
 
   @override
   void dispose() {
+    _tvSearchFocus.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -252,7 +255,15 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
       onWebViewAction: (sourceId, action) =>
           Navigator.of(context).pop(DiscoverySourceWebViewActionRequested(sourceId: sourceId, action: action)),
     );
-    if (tv) return _buildTvPicker(sourceList, visibleSources, emptyCategory: filtered.isEmpty && visibleSources.isNotEmpty);
+    if (tv) {
+      return TvSearchShortcuts(
+        onSearch: () {
+          if (!_searchExpanded) _toggleSearch();
+          _tvSearchFocus.requestFocus();
+        },
+        child: _buildTvPicker(sourceList, visibleSources, emptyCategory: filtered.isEmpty && visibleSources.isNotEmpty),
+      );
+    }
     final footer = _SourcePickerFooter(
       onManagePressed: () => Navigator.of(context).pop(const DiscoverySourceManagementRequested()),
       onAddPressed: () => Navigator.of(context).pop(const DiscoverySourceManagementRequested()),

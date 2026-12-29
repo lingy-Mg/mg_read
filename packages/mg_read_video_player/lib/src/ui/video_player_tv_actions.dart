@@ -1,6 +1,7 @@
 /// Remote key routing owned by the mounted player session.
 /// Directions seek only on the stage; focused controls retain normal traversal.
-/// Back dismisses controls before flushing progress through the normal exit.
+/// Remote Back dismisses controls first. Desktop Escape leaves fullscreen
+/// or exits playback even when pointer movement has revealed the controls.
 part of 'video_player_view.dart';
 
 extension _VideoPlayerTvActions on _VideoPlayerViewState {
@@ -23,12 +24,15 @@ extension _VideoPlayerTvActions on _VideoPlayerViewState {
     _update(() => _controlsVisible = false);
   }
 
-  void _tvBack() {
+  void _tvBack({bool hideControlsFirst = true}) {
+    if (_exitRequested) return;
     _tvSeekGesture.cancel();
-    if (_controlsVisible && _status == VideoPlayerStatus.ready) {
+    if (hideControlsFirst &&
+        _controlsVisible &&
+        _status == VideoPlayerStatus.ready) {
       _tvHideControls();
     } else {
-      unawaited(requestExit());
+      unawaited(_actionRequestExit(leaveFullscreenFirst: true));
     }
   }
 
@@ -55,38 +59,47 @@ extension _VideoPlayerTvActions on _VideoPlayerViewState {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
       return KeyEventResult.ignored;
     }
+    if (videoShortcutModified) return KeyEventResult.ignored;
+    if (_exitRequested) return KeyEventResult.handled;
     if (!seekKey) _tvSeekGesture.cancel();
     final repeated = event is KeyRepeatEvent;
-    if (key == LogicalKeyboardKey.escape || key == LogicalKeyboardKey.goBack) {
-      if (!repeated) _tvBack();
+    if (videoTvBackKeys.contains(key)) {
+      if (repeated) return KeyEventResult.handled;
+      final desktopEscape =
+          key == LogicalKeyboardKey.escape &&
+          videoPlayerUsesPointerControls(context);
+      _tvBack(hideControlsFirst: !desktopEscape);
       return KeyEventResult.handled;
     }
     if (_status != VideoPlayerStatus.ready) return KeyEventResult.ignored;
     if (_controlsVisible) _scheduleControlsHide();
-    if (key == LogicalKeyboardKey.mediaPlayPause) {
-      if (!repeated) unawaited(playOrPause());
-      return KeyEventResult.handled;
-    }
     if (key == LogicalKeyboardKey.contextMenu) {
       if (!repeated) _tvReveal();
       return KeyEventResult.handled;
     }
-    // Child buttons/sliders must receive their own activation and directions.
-    if (!_focusNode.hasPrimaryFocus) return KeyEventResult.ignored;
-    if (key == LogicalKeyboardKey.enter ||
+    // Only activation and directions belong to the focused control. Desktop
+    // and media commands stay available while navigating the control band.
+    final activate =
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter ||
         key == LogicalKeyboardKey.select ||
         key == LogicalKeyboardKey.space ||
-        key == LogicalKeyboardKey.gameButtonA) {
+        key == LogicalKeyboardKey.gameButtonA;
+    final reveal =
+        key == LogicalKeyboardKey.arrowDown ||
+        key == LogicalKeyboardKey.arrowUp;
+    if (!activate && !seekKey && !reveal) {
+      return handleVideoPlayerKeyEvent(event, this, _snapshot);
+    }
+    if (!_focusNode.hasPrimaryFocus) return KeyEventResult.ignored;
+    if (activate) {
       if (!repeated) unawaited(playOrPause());
     } else if (seekKey) {
       if (!repeated) {
         _tvSeekGesture.press(key == LogicalKeyboardKey.arrowLeft ? -1 : 1);
       }
-    } else if (key == LogicalKeyboardKey.arrowDown ||
-        key == LogicalKeyboardKey.arrowUp) {
-      if (!repeated) _tvReveal();
-    } else {
-      return KeyEventResult.ignored;
+    } else if (!repeated) {
+      _tvReveal();
     }
     return KeyEventResult.handled;
   }

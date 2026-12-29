@@ -3,7 +3,7 @@
 /// 职责：
 /// - 以稳定封面载体遮蔽正文首帧前的异步准备与排版。
 /// - 消费阅读器公开的文本首帧或漫画首图及失败通知，完成可打断的视觉交接。
-/// - 将系统返回统一交给宿主 Observer，避免退出动画阻塞进度保存。
+/// - 封面阶段由宿主处理返回，TV 正文阶段由阅读器先收起工具栏，再通过 Observer 退出。
 /// - 首帧交接前临时持有沉浸式系统栏，交接后仍由阅读偏好接管。
 ///
 /// 注意：
@@ -24,6 +24,7 @@ import 'package:novel_reader_ui/novel_reader_ui.dart';
 import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/features/reader/application/reader_launch_request.dart';
 import 'package:mg_read/features/reader/presentation/reader_host_page.dart';
+import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/default_content_cover_artwork.dart';
 
 const SystemUiOverlayStyle _readerEntrySystemUiStyle = SystemUiOverlayStyle(
@@ -382,12 +383,13 @@ class _ReaderEntryTransitionState extends State<ReaderEntryTransition> with Tick
   Widget build(BuildContext context) {
     final double entryProgress = Curves.easeOutCubic.transform(_entryController.value);
     final double handoff = Curves.easeOutQuart.transform(_handoffController.value);
+    final readerHandlesBack = _handoffComplete && TvModeScope.isEnabled(context);
     return Theme(
       data: AppTheme.novelReader(),
       child: PopScope<void>(
-        canPop: false,
+        canPop: readerHandlesBack,
         onPopInvokedWithResult: (bool didPop, void result) {
-          if (!didPop) _requestExit();
+          if (!didPop && !readerHandlesBack) _requestExit();
         },
         child: Semantics(
           container: true,
@@ -401,7 +403,12 @@ class _ReaderEntryTransitionState extends State<ReaderEntryTransition> with Tick
                   opacity: _firstContentPresented || _handoffComplete ? handoff : 0,
                   child: KeyedSubtree(
                     key: ValueKey<int>(_readerEpoch),
-                    child: ReaderHostPage(request: _boundRequest, catalogRefreshToken: widget.catalogRefreshToken),
+                    child: MediaQuery(
+                      data: MediaQuery.of(
+                        context,
+                      ).copyWith(navigationMode: readerHandlesBack ? NavigationMode.directional : NavigationMode.traditional),
+                      child: ReaderHostPage(request: _boundRequest, catalogRefreshToken: widget.catalogRefreshToken),
+                    ),
                   ),
                 ),
               ),

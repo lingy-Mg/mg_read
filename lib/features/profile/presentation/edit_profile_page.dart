@@ -11,6 +11,8 @@ library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_text_input_navigation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -59,7 +61,7 @@ final class _EditProfilePageState extends ConsumerState<EditProfilePage> {
       _displayNameController.text = identity.displayName;
       _mottoController.text = identity.motto;
     }
-    return MotionScaffold(
+    final page = MotionScaffold(
       resizeToAvoidBottomInset: true,
       body: SafeArea(
         bottom: false,
@@ -103,6 +105,20 @@ final class _EditProfilePageState extends ConsumerState<EditProfilePage> {
         ),
       ),
     );
+    if (!TvModeScope.isEnabled(context)) return page;
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyS, control: true, includeRepeats: false): _saveFromKeyboard,
+        const SingleActivator(LogicalKeyboardKey.keyS, meta: true, includeRepeats: false): _saveFromKeyboard,
+      },
+      child: page,
+    );
+  }
+
+  void _saveFromKeyboard() {
+    // Leave incomplete text with the IME, including an in-progress Chinese composition.
+    if (_saving || !_displayNameController.value.composing.isCollapsed || !_mottoController.value.composing.isCollapsed) return;
+    _save();
   }
 
   Future<void> _save() async {

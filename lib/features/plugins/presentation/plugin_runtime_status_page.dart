@@ -23,6 +23,7 @@ import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focus_traversal.dart';
 import 'source_management_tv.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_text_input_navigation.dart';
+import 'package:mg_read/shared/presentation/widgets/tv_search_shortcuts.dart';
 import 'package:mg_read/features/plugins/application/plugin_runtime_connection.dart';
 import 'package:mg_read/features/plugins/application/source_collection_import.dart';
 import 'package:mg_read/features/plugins/application/source_plugin_transfer_gateway.dart';

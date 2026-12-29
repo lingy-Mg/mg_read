@@ -380,7 +380,10 @@ final class SourceVideoPlayerDestinationState extends State<SourceVideoPlayerDes
     _fullscreenController = SourceVideoFullscreenController(tvMode: widget.container.read(appSettingsProvider).get(AppSettingKeys.tvMode));
     _playbackPlatformController = SourceVideoPlaybackPlatformController();
     _audioSessionController = SourceVideoAudioSessionController(onPauseRequested: _pauseForSystemInterruption);
-    await _fullscreenController.activate();
+    // A failed handoff can restore a player that Escape already windowed.
+    if (!_fullscreenController.initiallyFullscreen || _playerController.snapshot.fullscreenRequested) {
+      await _fullscreenController.activate();
+    }
     await _playbackPlatformController.setPlaybackActive(_playerController.snapshot.playing);
     await _audioSessionController.setPlaybackActive(_playerController.snapshot.playing);
   }
@@ -481,6 +484,7 @@ final class SourceVideoPlayerDestinationState extends State<SourceVideoPlayerDes
       onExit: _exit,
       child: VideoPlayerView(
         tvMode: widget.container.read(appSettingsProvider).get(AppSettingKeys.tvMode),
+        initiallyFullscreen: _fullscreenController.initiallyFullscreen,
         key: const Key('source-video-player'),
         contentId: widget.detail.summary.id,
         dataSource: setup.dataSource,
@@ -509,6 +513,7 @@ final class SourceVideoPlayerDestinationState extends State<SourceVideoPlayerDes
             _fullscreenController,
             _playbackPlatformController,
             _audioSessionController,
+            route: ModalRoute.of(context),
           ),
           onPresented: _presentPlayer,
           onActivationFailure: (failure) {
@@ -654,8 +659,16 @@ Future<void> _openLocalVideoPlayer(
         dataSource: source,
         stateStore: stateStore,
         controller: controller,
-        observer: _DismissVideoPlayerObserver(navigator, fullscreen, platform, audio, prefetch: prefetch),
+        observer: _DismissVideoPlayerObserver(
+          navigator,
+          fullscreen,
+          platform,
+          audio,
+          route: ModalRoute.of(playerContext),
+          prefetch: prefetch,
+        ),
         tvMode: tvMode,
+        initiallyFullscreen: fullscreen.initiallyFullscreen,
         // BT may need separate verified pieces for the header and index.
         firstFrameTimeout: torrent == null ? const Duration(seconds: 25) : const Duration(minutes: 2),
         // Pauses, episode changes and exit always flush the last position.
@@ -920,10 +933,12 @@ final class _DismissVideoPlayerObserver extends VideoPlayerObserver {
     this._fullscreenController,
     this._playbackPlatformController,
     this._audioSessionController, {
+    required this.route,
     this.prefetch,
   });
 
   final NavigatorState _navigator;
+  final ModalRoute<dynamic>? route;
   final SourceVideoFullscreenController _fullscreenController;
   final SourceVideoPlaybackPlatformController _playbackPlatformController;
   final SourceVideoAudioSessionController _audioSessionController;
@@ -964,7 +979,9 @@ final class _DismissVideoPlayerObserver extends VideoPlayerObserver {
     } on Object {
       // Platform cleanup failures must not trap the user in the player route.
     } finally {
-      if (_navigator.mounted && _navigator.canPop()) _navigator.pop();
+      // Another back gesture or a replacement session may already have
+      // removed this route while native window and audio cleanup ran.
+      if (_navigator.mounted && route?.isCurrent == true && _navigator.canPop()) _navigator.pop();
     }
   }
 }

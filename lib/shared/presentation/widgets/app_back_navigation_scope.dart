@@ -23,6 +23,7 @@ class AppBackNavigationScope extends StatefulWidget {
     required this.child,
     this.backButtonDispatcher,
     this.captureBackKeys = false,
+    this.delegateEscapeToFocus,
     super.key,
   });
 
@@ -30,6 +31,10 @@ class AppBackNavigationScope extends StatefulWidget {
   final Future<bool> Function() onBackRequested;
   final BackButtonDispatcher? backButtonDispatcher;
   final bool captureBackKeys;
+
+  /// A focused desktop surface can own Escape while the shared gesture
+  /// still absorbs key repeats, release and a matching platform back.
+  final bool Function(BuildContext focusContext)? delegateEscapeToFocus;
   final Widget child;
 
   @override
@@ -105,7 +110,14 @@ class _AppBackNavigationScopeState extends State<AppBackNavigationScope> with Wi
   }
 
   KeyEventResult _captureBackKey(KeyEvent event) {
-    final back = event.logicalKey == LogicalKeyboardKey.escape || event.logicalKey == LogicalKeyboardKey.goBack;
+    final back =
+        const [
+          LogicalKeyboardKey.escape,
+          LogicalKeyboardKey.goBack,
+          LogicalKeyboardKey.browserBack,
+          LogicalKeyboardKey.gameButtonB,
+        ].contains(event.logicalKey) ||
+        const SingleActivator(LogicalKeyboardKey.arrowLeft, alt: true).accepts(event, HardwareKeyboard.instance);
     if (!back && !_heldBackKeys.contains(event.physicalKey)) {
       if (event is KeyDownEvent && _heldBackKeys.isEmpty) _keyboardEcho = false;
       return KeyEventResult.ignored;
@@ -120,7 +132,16 @@ class _AppBackNavigationScopeState extends State<AppBackNavigationScope> with Wi
       _echoTimer?.cancel();
       _keyboardEcho = false;
       _platformEcho = true;
-      if (!echo) unawaited(_dispatchBack());
+      if (!echo) {
+        final focus = FocusManager.instance.primaryFocus?.context;
+        if (event.logicalKey == LogicalKeyboardKey.escape &&
+            focus != null &&
+            focus.mounted &&
+            (widget.delegateEscapeToFocus?.call(focus) ?? false)) {
+          return KeyEventResult.ignored;
+        }
+        unawaited(_dispatchBack());
+      }
     }
     return KeyEventResult.handled;
   }

@@ -14,6 +14,37 @@ import 'package:mg_read/features/discovery/presentation/runtime_discovery_page.d
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
 void main() {
+  testWidgets('TV category search and refresh dispatch only the local actions', (tester) async {
+    final events = <String>[];
+    await tester.pumpWidget(
+      _host(
+        RuntimeDiscoveryPage(
+          result: null,
+          onDestinationRequested: (_) {},
+          onSourcePressed: () {},
+          onSearchRequested: () => events.add('search'),
+          onTabSelected: (_) {},
+          onCategorySelected: (_) {},
+          onContentPressed: (_) {},
+          onRefreshRequested: () => events.add('refresh'),
+          onLoadMore: (_) {},
+          canNavigateBack: true,
+          navigationDepth: 1,
+          onBackRequested: () => events.add('back'),
+          loadingCollectionId: null,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.browserSearch);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(events, ['search', 'refresh', 'back']);
+  });
+
   for (final size in [const Size(640, 360), const Size(1280, 720), const Size(1920, 1080)]) {
     testWidgets('TV nested category uses the available screen width at $size', (tester) async {
       await tester.binding.setSurfaceSize(size);

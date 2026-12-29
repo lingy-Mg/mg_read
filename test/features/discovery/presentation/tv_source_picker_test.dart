@@ -131,15 +131,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('影院'), findsOneWidget);
     expect(find.text('听书'), findsNothing);
-    await tester.tap(find.byKey(const Key('discovery-source-picker-search-toggle')));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pumpAndSettle();
-    await tester.enterText(find.byKey(const Key('discovery-source-picker-search')), '听书');
+    final field = find.byKey(const Key('discovery-source-picker-search'));
+    final editor = find.descendant(of: field, matching: find.byType(EditableText));
+    expect(tester.widget<EditableText>(editor).focusNode.hasFocus, isTrue);
+    await tester.enterText(field, '听书');
     await tester.pumpAndSettle();
     expect(find.text('暂无视频数据源'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('tv-source-filter-all')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('discovery-source-picker-a')), findsOneWidget);
     expect(find.text('影院'), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.browserSearch);
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(editor).focusNode.hasFocus, isTrue);
+    expect(tester.widget<EditableText>(editor).controller.text, '听书');
   });
 
   testWidgets('pinning and unpinning keeps the same source control focused and visible', (tester) async {

@@ -10,6 +10,7 @@ import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
 import 'package:mg_read/shared/presentation/widgets/app_bottom_navigation.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focus_region.dart';
+import 'package:mg_read/shared/presentation/widgets/tv_search_shortcuts.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 
 import '../application/discovery_page_state.dart';
@@ -50,25 +51,27 @@ class _TvDiscoverySourcesPageState extends State<TvDiscoverySourcesPage> {
     final loading = state.status == DiscoveryPageStatus.loadingSources || state.status == DiscoveryPageStatus.loadingContent;
     final theme = Theme.of(context);
     final tokens = AppThemeTokens.of(context);
-    return TvFocusRegion(
+    final singleRow = MediaQuery.sizeOf(context).width >= MediaQuery.textScalerOf(context).scale(1140);
+    final filters = TvSourceFilters(sources: state.sources, selected: kind, onChanged: (value) => setState(() => _kind = value));
+    final page = TvFocusRegion(
       child: MotionScaffold(
         key: const Key('tv-discovery-sources'),
         appBar: AppBottomNavigation(selected: AppNavigationDestination.discover, onSelected: widget.onDestinationRequested),
         body: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 32),
+            padding: const EdgeInsets.symmetric(horizontal: 24),
             child: CustomScrollView(
               slivers: [
                 SliverToBoxAdapter(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 8),
                       Row(
                         children: [
-                          Expanded(
-                            child: Text('选择数据源', style: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w600)),
-                          ),
+                          Text('选择数据源', style: theme.textTheme.titleLarge),
+                          const SizedBox(width: 24),
+                          if (singleRow) Expanded(child: filters) else const Spacer(),
                           if (widget.onManage != null) ...[
                             TvFocusable(
                               onPressed: widget.onManage,
@@ -84,11 +87,10 @@ class _TvDiscoverySourcesPageState extends State<TvDiscoverySourcesPage> {
                           if (widget.onSearch != null) TvDiscoverySearchAction(onPressed: widget.onSearch!),
                         ],
                       ),
-                      const SizedBox(height: 16),
-                      TvSourceFilters(sources: state.sources, selected: kind, onChanged: (value) => setState(() => _kind = value)),
-                      const SizedBox(height: 12),
+                      if (!singleRow) ...[const SizedBox(height: 6), filters],
+                      const SizedBox(height: 6),
                       if (loading) const MotionLinearProgressIndicator() else Divider(height: 4, color: tokens.divider),
-                      const SizedBox(height: 20),
+                      const SizedBox(height: 8),
                       if (state.error != null) ...[
                         const Text('数据源加载失败，请重试。'),
                         TvFocusable(onPressed: widget.onRefresh, child: const Text('重试')),
@@ -108,8 +110,9 @@ class _TvDiscoverySourcesPageState extends State<TvDiscoverySourcesPage> {
                 // 只为视口附近的行加载图标。每行按实际内容增高，留出大字号和多类型标签的空间。
                 SliverLayoutBuilder(
                   builder: (context, constraints) {
-                    const gap = 16.0;
-                    final columns = ((constraints.crossAxisExtent + gap) / 340).floor().clamp(1, 6);
+                    const gap = 8.0;
+                    final columnWidth = 120 + MediaQuery.textScalerOf(context).scale(160);
+                    final columns = ((constraints.crossAxisExtent + gap) / columnWidth).floor().clamp(1, 8);
                     final width = (constraints.crossAxisExtent - (columns - 1) * gap) / columns;
                     return SliverList.builder(
                       itemCount: (visible.length / columns).ceil(),
@@ -143,6 +146,7 @@ class _TvDiscoverySourcesPageState extends State<TvDiscoverySourcesPage> {
         ),
       ),
     );
+    return TvSearchShortcuts(onSearch: widget.onSearch, onRefresh: loading ? null : widget.onRefresh, child: page);
   }
 }
 

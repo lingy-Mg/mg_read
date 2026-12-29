@@ -119,6 +119,31 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('TV keyboard and remote find open one source search without modifying a cancelled query', (tester) async {
+    _viewport(tester);
+    await tester.pumpWidget(_host());
+    await tester.pumpAndSettle();
+    const search = Key('data-source-search');
+    final category = _focus(tester, 'data-source-filter-all');
+    category.requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await _key(tester, LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.enterText(find.byKey(search), '起点');
+    await _key(tester, LogicalKeyboardKey.escape);
+    expect(category.hasFocus, isTrue);
+    expect(find.text('番茄小说'), findsOneWidget);
+    await _key(tester, LogicalKeyboardKey.browserSearch);
+    expect(find.byKey(search), findsOneWidget);
+    await tester.enterText(find.byKey(search), '起点');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(find.byKey(search), findsNothing);
+    expect(find.text('番茄小说'), findsNothing);
+    expect(find.text('起点中文网'), findsOneWidget);
+  });
+
   testWidgets('TV search applies on confirmation and supports cancel and clearing no matches', (tester) async {
     _viewport(tester);
     await tester.pumpWidget(_host());

@@ -110,6 +110,16 @@ class _TvFocusableState extends State<TvFocusable> with AutomaticKeepAliveClient
 
   KeyEventResult _onKeyEvent(FocusNode _, KeyEvent event) {
     final key = event.logicalKey;
+    final keyboard = HardwareKeyboard.instance;
+    final more =
+        key == LogicalKeyboardKey.contextMenu || const SingleActivator(LogicalKeyboardKey.f10, shift: true).accepts(event, keyboard);
+    // Only a plain OK starts a hold. A pending key-up still belongs to us
+    // when a modifier is pressed between the down and up events.
+    if (!more &&
+        key != _heldKey &&
+        (keyboard.isAltPressed || keyboard.isControlPressed || keyboard.isMetaPressed || keyboard.isShiftPressed)) {
+      return KeyEventResult.ignored;
+    }
     final activate = const [
       LogicalKeyboardKey.select,
       LogicalKeyboardKey.enter,
@@ -117,8 +127,8 @@ class _TvFocusableState extends State<TvFocusable> with AutomaticKeepAliveClient
       LogicalKeyboardKey.space,
       LogicalKeyboardKey.gameButtonA,
     ].contains(key);
-    final more = key == LogicalKeyboardKey.contextMenu;
     if (!activate && !more) return KeyEventResult.ignored;
+    if (more && widget.onMore == null) return KeyEventResult.ignored;
     if (widget.onPressed == null) return KeyEventResult.handled;
     if (more) {
       if (event is KeyDownEvent) {

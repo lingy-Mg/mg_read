@@ -53,7 +53,10 @@ class _TvDataSourceContent extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      TvSearchShortcuts(onSearch: sources.isEmpty ? null : () => _search(context), child: _content(context));
+
+  Widget _content(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = AppThemeTokens.of(context);
     final busy = progress != null;

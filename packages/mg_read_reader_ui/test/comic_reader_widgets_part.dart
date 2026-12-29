@@ -422,6 +422,68 @@ void _registerComicWidgetTests() {
     expect(controller.snapshot.progress?.imageFraction, .4);
   });
 
+  testWidgets(
+    'TV comic opens controls without scrolling and back dismisses before exit',
+    (tester) async {
+      final observer = _RecordingComicObserver();
+      final controller = ComicReaderController();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(navigationMode: NavigationMode.directional),
+              child: ComicReaderView(
+                bookId: 'book',
+                dataSource: _LongComicSource(),
+                stateStore: _MemoryComicStateStore(),
+                observer: observer,
+                controller: controller,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final position = tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position;
+      final start = position.pixels;
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.controlsVisible, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.numpadEnter);
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.controlsVisible, isFalse);
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(
+        Focus.of(
+          tester.element(find.byIcon(Icons.bookmarks_outlined)),
+        ).hasFocus,
+        isTrue,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      await tester.pumpAndSettle();
+      expect(position.pixels, start);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.controlsVisible, isFalse);
+      expect(observer.exitCount, 0);
+      await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      await tester.pumpAndSettle();
+      expect(position.pixels, greaterThan(start));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(observer.exitCount, 1);
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.dispose();
+    },
+  );
+
   testWidgets('rapid page shortcuts each advance a viewport-relative step', (
     tester,
   ) async {
@@ -450,6 +512,13 @@ void _registerComicWidgetTests() {
     expect(
       position.pixels - start,
       closeTo(position.viewportDimension * .9 * 3, 1),
+    );
+    final previous = position.pixels;
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(
+      position.pixels - previous,
+      closeTo(position.viewportDimension * .9, 1),
     );
   });
 

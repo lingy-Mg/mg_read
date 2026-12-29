@@ -27,6 +27,7 @@ import 'package:flutter/services.dart';
 import 'package:mg_read_audio_player/mg_read_audio_player.dart';
 
 import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/app_bottom_navigation.dart';
 import 'package:mg_read/shared/presentation/widgets/app_cover_image.dart';
 import 'package:mg_read/core/settings/settings.dart';
@@ -50,6 +51,14 @@ final class SourceAudioPlaybackNavigator extends ConsumerStatefulWidget {
 
   final BackButtonDispatcher backButtonDispatcher;
   final Widget child;
+
+  /// TV captures keyboard and platform back together, even when focus is
+  /// in the audio Navigator above the router. Null leaves the page in charge.
+  static Future<bool>? handleTvBack(BuildContext context) {
+    final host = context.findAncestorStateOfType<_SourceAudioPlaybackNavigatorState>();
+    if (host == null || host.ref.read(sourceAudioPlaybackServiceProvider).presentation != SourceAudioPresentation.expanded) return null;
+    return _handleAudioBack(host.ref, host._navigatorKey.currentState);
+  }
 
   @override
   ConsumerState<SourceAudioPlaybackNavigator> createState() => _SourceAudioPlaybackNavigatorState();
@@ -93,34 +102,43 @@ final class _SourceAudioPlaybackNavigatorState extends ConsumerState<SourceAudio
     return Stack(
       fit: StackFit.expand,
       children: [
-        AppBottomNavigationScope(
-          trailing: minimized && controller != null
-              ? _SourceAudioNavigationPlayer(
-                  key: ValueKey(playback.sessionId),
-                  request: playback.request!,
-                  controller: controller,
-                  onVisibilityChanged: _navigationPlayerChanged,
-                  onExpand: service.expand,
-                  onStop: stop,
-                )
-              : null,
-          child: widget.child,
+        ExcludeFocus(
+          excluding: playback.presentation == SourceAudioPresentation.expanded,
+          child: AppBottomNavigationScope(
+            trailing: minimized && controller != null
+                ? _SourceAudioNavigationPlayer(
+                    key: ValueKey(playback.sessionId),
+                    request: playback.request!,
+                    controller: controller,
+                    onVisibilityChanged: _navigationPlayerChanged,
+                    onExpand: service.expand,
+                    onStop: stop,
+                  )
+                : null,
+            child: widget.child,
+          ),
         ),
         // The player Navigator's modal barrier must also leave the semantics
         // tree when minimized, so the routed page and its cover stay reachable.
         if (playback.isActive)
           Offstage(
             offstage: minimized,
-            child: HeroControllerScope.none(
-              child: Navigator(
-                key: _navigatorKey,
-                onGenerateRoute: (settings) => PageRouteBuilder<void>(
-                  settings: settings,
-                  opaque: false,
-                  transitionDuration: Duration.zero,
-                  reverseTransitionDuration: Duration.zero,
-                  pageBuilder: (context, animation, secondaryAnimation) =>
-                      SourceAudioPlaybackHost(backButtonDispatcher: widget.backButtonDispatcher, playbackNavigatorKey: _navigatorKey),
+            child: TvRemoteShortcuts(
+              enabled: TvModeScope.isEnabled(context),
+              child: ExcludeFocus(
+                excluding: minimized,
+                child: HeroControllerScope.none(
+                  child: Navigator(
+                    key: _navigatorKey,
+                    onGenerateRoute: (settings) => PageRouteBuilder<void>(
+                      settings: settings,
+                      opaque: false,
+                      transitionDuration: Duration.zero,
+                      reverseTransitionDuration: Duration.zero,
+                      pageBuilder: (context, animation, secondaryAnimation) =>
+                          SourceAudioPlaybackHost(backButtonDispatcher: widget.backButtonDispatcher, playbackNavigatorKey: _navigatorKey),
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -189,7 +207,33 @@ final class _ActiveSourceAudioPlaybackHost extends ConsumerStatefulWidget {
   ConsumerState<_ActiveSourceAudioPlaybackHost> createState() => _ActiveSourceAudioPlaybackHostState();
 }
 
+Future<bool> _handleAudioBack(WidgetRef ref, NavigatorState? navigator) async {
+  final playback = ref.read(sourceAudioPlaybackServiceProvider);
+  if (playback.presentation != SourceAudioPresentation.expanded) return false;
+  final service = ref.read(sourceAudioPlaybackServiceProvider.notifier);
+  if (service.usagePrompt.value case final prompt?) {
+    if (prompt.stopped) {
+      await service.stop(sessionId: playback.sessionId);
+    } else {
+      service.resolveUsage(false);
+    }
+  } else if (playback.exitDecisionRequested) {
+    service.cancelExitDecision(playback.sessionId!);
+  } else if (navigator != null && navigator.canPop()) {
+    await navigator.maybePop();
+  } else {
+    final controller = playback.controller;
+    if (controller == null || !controller.isAttached) {
+      await service.stop(sessionId: playback.sessionId);
+    } else {
+      await controller.requestExit();
+    }
+  }
+  return true;
+}
+
 final class _ActiveSourceAudioPlaybackHostState extends ConsumerState<_ActiveSourceAudioPlaybackHost> {
+  bool _tvMode = false;
   bool _rememberExitChoice = false;
   late final SourceAudioPlaybackService _service;
   late ChildBackButtonDispatcher _backButtonDispatcher;
@@ -202,26 +246,17 @@ final class _ActiveSourceAudioPlaybackHostState extends ConsumerState<_ActiveSou
     _service = ref.read(sourceAudioPlaybackServiceProvider.notifier);
   }
 
-  Future<bool> _handlePlatformBack() async {
-    if (widget.playback.presentation != SourceAudioPresentation.expanded) return false;
-    if (_service.usagePrompt.value case final prompt?) {
-      if (prompt.stopped) {
-        await _service.stop(sessionId: widget.playback.sessionId);
-      } else {
-        _service.resolveUsage(false);
-      }
-      return true;
-    }
-    final navigator = widget.playbackNavigatorKey.currentState;
-    if (navigator != null && navigator.canPop()) {
-      return navigator.maybePop();
-    }
-    await _requestBack();
-    return true;
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tvMode = TvModeScope.isEnabled(context);
+    _syncBackButtonPriority();
   }
 
+  Future<bool> _handlePlatformBack() => _handleAudioBack(ref, widget.playbackNavigatorKey.currentState);
+
   void _syncBackButtonPriority() {
-    if (widget.playback.presentation == SourceAudioPresentation.expanded) {
+    if (!_tvMode && widget.playback.presentation == SourceAudioPresentation.expanded) {
       _backButtonDispatcher.takePriority();
     } else {
       widget.backButtonDispatcher.forget(_backButtonDispatcher);
@@ -236,6 +271,7 @@ final class _ActiveSourceAudioPlaybackHostState extends ConsumerState<_ActiveSou
   @override
   void didUpdateWidget(covariant _ActiveSourceAudioPlaybackHost oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!widget.playback.exitDecisionRequested) _rememberExitChoice = false;
     if (!identical(oldWidget.backButtonDispatcher, widget.backButtonDispatcher)) {
       _backButtonDispatcher.removeCallback(_handlePlatformBack);
       _attachBackButtonDispatcher(widget.backButtonDispatcher);
@@ -245,7 +281,8 @@ final class _ActiveSourceAudioPlaybackHostState extends ConsumerState<_ActiveSou
   }
 
   bool _handleKeyEvent(KeyEvent event) {
-    if (widget.playback.presentation != SourceAudioPresentation.expanded ||
+    if (_tvMode ||
+        widget.playback.presentation != SourceAudioPresentation.expanded ||
         event is! KeyDownEvent ||
         event.logicalKey != LogicalKeyboardKey.escape) {
       return false;
@@ -262,15 +299,6 @@ final class _ActiveSourceAudioPlaybackHostState extends ConsumerState<_ActiveSou
     unawaited(_handlePlatformBack());
   }
 
-  Future<void> _requestBack() async {
-    final controller = widget.playback.controller;
-    if (controller == null || !controller.isAttached) {
-      await _service.stop(sessionId: widget.playback.sessionId);
-    } else {
-      await controller.requestExit();
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     if (widget.playback.presentation == SourceAudioPresentation.minimized) {
@@ -282,37 +310,43 @@ final class _ActiveSourceAudioPlaybackHostState extends ConsumerState<_ActiveSou
       child: Stack(
         fit: StackFit.expand,
         children: <Widget>[
-          _buildExpandedPlayer(context),
-          if (widget.playback.exitDecisionRequested) _buildExitPrompt(context),
+          // Preserve the previous control in the route's focus history so
+          // cancelling the dialog restores keyboard playback immediately.
+          ExcludeFocusTraversal(excluding: widget.playback.exitDecisionRequested, child: _buildExpandedPlayer(context)),
+          if (widget.playback.exitDecisionRequested) FocusScope(autofocus: true, child: _buildExitPrompt(context)),
           ValueListenableBuilder(
             valueListenable: _service.usagePrompt,
             builder: (context, prompt, _) {
               if (prompt == null) return const SizedBox.shrink();
-              return Stack(
-                fit: StackFit.expand,
-                children: [
-                  const ModalBarrier(dismissible: false, color: Colors.black54),
-                  AlertDialog(
-                    scrollable: true,
-                    title: Text(prompt.stopped ? '听时播放已暂停' : '使用听时收听'),
-                    content: Text(
-                      prompt.stopped
-                          ? prompt.message
-                          : '${prompt.message}\n本次播放《${widget.playback.request!.detail.summary.title}》及后续需要听时的章节，将按实际播放时间和倍速扣除听时。暂停、缓冲和拖动进度不计时。',
+              return FocusScope(
+                autofocus: true,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    const ModalBarrier(dismissible: false, color: Colors.black54),
+                    AlertDialog(
+                      scrollable: true,
+                      title: Text(prompt.stopped ? '听时播放已暂停' : '使用听时收听'),
+                      content: Text(
+                        prompt.stopped
+                            ? prompt.message
+                            : '${prompt.message}\n本次播放《${widget.playback.request!.detail.summary.title}》及后续需要听时的章节，将按实际播放时间和倍速扣除听时。暂停、缓冲和拖动进度不计时。',
+                      ),
+                      actions: prompt.stopped
+                          ? [
+                              FilledButton(
+                                autofocus: true,
+                                onPressed: () => _service.stop(sessionId: widget.playback.sessionId),
+                                child: const Text('结束播放'),
+                              ),
+                            ]
+                          : [
+                              TextButton(autofocus: true, onPressed: () => _service.resolveUsage(false), child: const Text('取消')),
+                              FilledButton(onPressed: () => _service.resolveUsage(true), child: const Text('继续收听')),
+                            ],
                     ),
-                    actions: prompt.stopped
-                        ? [
-                            FilledButton(
-                              onPressed: () => _service.stop(sessionId: widget.playback.sessionId),
-                              child: const Text('结束播放'),
-                            ),
-                          ]
-                        : [
-                            TextButton(autofocus: true, onPressed: () => _service.resolveUsage(false), child: const Text('取消')),
-                            FilledButton(onPressed: () => _service.resolveUsage(true), child: const Text('继续收听')),
-                          ],
-                  ),
-                ],
+                  ],
+                ),
               );
             },
           ),
@@ -339,7 +373,7 @@ final class _ActiveSourceAudioPlaybackHostState extends ConsumerState<_ActiveSou
         onExit: () => unawaited(_service.stop(sessionId: playback.sessionId)),
       );
     }
-    return MediaEntryCoverTransition(
+    final player = MediaEntryCoverTransition(
       kind: MediaEntryKind.audio,
       title: request.detail.summary.title,
       coverBytes: request.detail.summary.coverBytes,
@@ -355,6 +389,29 @@ final class _ActiveSourceAudioPlaybackHostState extends ConsumerState<_ActiveSou
         onKeepScreenOnChanged: _service.setKeepScreenOn,
         rememberPosition: playback.rememberPosition,
         onRememberPositionChanged: _service.setRememberPosition,
+      ),
+    );
+    if (!_tvMode) return player;
+    // The focused button owns OK first. On the playback surface the same
+    // action toggles playback. Modal routes own their own shortcuts.
+    return Actions(
+      actions: {ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) => controller.toggle())},
+      child: CallbackShortcuts(
+        bindings: {
+          for (final key in [LogicalKeyboardKey.keyK, LogicalKeyboardKey.mediaPlayPause])
+            SingleActivator(key, includeRepeats: false): controller.toggle,
+          const SingleActivator(LogicalKeyboardKey.mediaPlay, includeRepeats: false): controller.play,
+          const SingleActivator(LogicalKeyboardKey.mediaPause, includeRepeats: false): controller.pause,
+          for (final key in [LogicalKeyboardKey.keyN, LogicalKeyboardKey.mediaTrackNext])
+            SingleActivator(key, includeRepeats: false): controller.next,
+          for (final key in [LogicalKeyboardKey.keyP, LogicalKeyboardKey.mediaTrackPrevious])
+            SingleActivator(key, includeRepeats: false): controller.previous,
+          for (final key in [LogicalKeyboardKey.keyJ, LogicalKeyboardKey.mediaRewind, LogicalKeyboardKey.mediaSkipBackward])
+            SingleActivator(key): () => controller.seekBy(const Duration(seconds: -10)),
+          for (final key in [LogicalKeyboardKey.keyL, LogicalKeyboardKey.mediaFastForward, LogicalKeyboardKey.mediaSkipForward])
+            SingleActivator(key): () => controller.seekBy(const Duration(seconds: 10)),
+        },
+        child: player,
       ),
     );
   }
@@ -407,6 +464,7 @@ final class _ActiveSourceAudioPlaybackHostState extends ConsumerState<_ActiveSou
                 ),
                 FilledButton(
                   key: const Key('audio-background-continue'),
+                  autofocus: true,
                   onPressed: () => unawaited(_resolveExit(true)),
                   child: const Text('继续播放'),
                 ),

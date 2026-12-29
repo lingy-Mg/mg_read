@@ -6,6 +6,7 @@ library;
 // ignore_for_file: public_member_api_docs
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'video_player_keyboard.dart';
 
 class VideoTvShortcuts extends StatelessWidget {
   const VideoTvShortcuts({required this.child, this.enabled = true, super.key});
@@ -29,16 +30,24 @@ class VideoTvShortcuts extends StatelessWidget {
         ? KeyEventResult.handled
         : KeyEventResult.ignored,
     child: Shortcuts(
-      shortcuts: enabled
-          ? const {
-              SingleActivator(LogicalKeyboardKey.select, includeRepeats: false):
-                  ActivateIntent(),
-              SingleActivator(
-                LogicalKeyboardKey.gameButtonA,
-                includeRepeats: false,
-              ): ActivateIntent(),
-            }
-          : const {},
+      shortcuts: {
+        if (enabled) ...{
+          const SingleActivator(
+            LogicalKeyboardKey.select,
+            includeRepeats: false,
+          ): const ActivateIntent(),
+          const SingleActivator(
+            LogicalKeyboardKey.gameButtonA,
+            includeRepeats: false,
+          ): const ActivateIntent(),
+          // The episode sheet and rate dialog own Back until dismissed.
+          // The stage handles its own controls, fullscreen and saved exit.
+          if (ModalRoute.of(context) is PopupRoute)
+            for (final key in videoTvBackKeys)
+              SingleActivator(key, includeRepeats: false):
+                  const DismissIntent(),
+        },
+      },
       child: child,
     ),
   );

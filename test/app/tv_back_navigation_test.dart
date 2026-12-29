@@ -176,6 +176,57 @@ void main() {
     }
   }
 
+  testWidgets('Windows TV Escape closes a sheet, exits fullscreen, then saves and returns to detail', (tester) async {
+    await _startTvApp(tester, runtimeDiscovery: true);
+    await _openTvDetail(tester);
+    final controller = VideoPlayerController();
+    final store = TvFixtureVideoStore();
+    final observer = _DesktopVideoObserver();
+    addTearDown(controller.dispose);
+    appRootNavigatorKey.currentState!.push<void>(
+      MaterialPageRoute(
+        builder: (_) => VideoPlayerView(
+          tvMode: true,
+          initiallyFullscreen: true,
+          observer: observer,
+          contentId: 'show',
+          dataSource: TvFixtureVideoSource(),
+          stateStore: store,
+          controller: controller,
+          backendFactory: TvFixtureVideoBackend.new,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tv-video-episodes')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const Key('video-player-episode-sheet')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('video-player-episode-sheet')), findsNothing);
+    expect(observer.fullscreen, isEmpty);
+    expect(controller.snapshot.controlsVisible, isTrue);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(observer.fullscreen, [false]);
+    expect(observer.exits, 0);
+    expect(find.byType(VideoPlayerView), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(observer.exits, 1);
+    expect(store.saved, isNotNull);
+    expect(find.byType(VideoPlayerView), findsNothing);
+    expect(find.byKey(const Key('source-content-detail-sheet')), findsOneWidget);
+    expect(exitCount, 0);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.windows));
+
   testWidgets('TV player back hides controls, exits to detail, and never also backs discovery', (tester) async {
     final router = await _startTvApp(tester, runtimeDiscovery: true);
     await _openTvDetail(tester);
@@ -384,6 +435,20 @@ void main() {
     expect(frameworkBack.last, isTrue);
     expect(exitCount, 0);
   });
+}
+
+class _DesktopVideoObserver extends VideoPlayerObserver {
+  final fullscreen = <bool>[];
+  int exits = 0;
+
+  @override
+  void onFullscreenRequested(bool value) => fullscreen.add(value);
+
+  @override
+  void onExitRequested(VideoPlaybackProgress? progress) {
+    exits++;
+    appRootNavigatorKey.currentState!.pop();
+  }
 }
 
 Future<GoRouter> _startTvApp(WidgetTester tester, {bool runtimeDiscovery = false}) async {

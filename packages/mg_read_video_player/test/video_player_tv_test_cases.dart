@@ -2,6 +2,237 @@
 part of 'video_player_view_test.dart';
 
 void _registerTvTests() {
+  testWidgets(
+    'TV Back closes only the active menu, controls, fullscreen or player',
+    (tester) async {
+      final controller = VideoPlayerController();
+      final observer = _RecordingObserver();
+      final store = _RecordingStore();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: VideoPlayerView(
+            tvMode: true,
+            contentId: 'show',
+            dataSource: const _ImmediateDataSource(),
+            stateStore: store,
+            observer: observer,
+            controller: controller,
+            backendFactory: _FakeVideoBackend.new,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+      await tester.pumpAndSettle();
+      expect(observer.fullscreenRequests, [true]);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      for (final (button, menu, back) in [
+        ('tv-video-rate', find.text('播放速度'), LogicalKeyboardKey.escape),
+        (
+          'tv-video-episodes',
+          find.byKey(const Key('video-player-episode-sheet')),
+          LogicalKeyboardKey.goBack,
+        ),
+      ]) {
+        await tester.tap(find.byKey(Key(button)));
+        // The episode selector animates its playing indicator continuously.
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(menu, findsOneWidget);
+        // Android's logical Back key has no matching Flutter scan code.
+        const physicalKey = PhysicalKeyboardKey.escape;
+        await tester.sendKeyDownEvent(back, physicalKey: physicalKey);
+        await tester.pumpAndSettle();
+        await tester.sendKeyRepeatEvent(back, physicalKey: physicalKey);
+        await tester.sendKeyUpEvent(back, physicalKey: physicalKey);
+        await tester.pumpAndSettle();
+        expect(menu, findsNothing);
+        expect(controller.snapshot.controlsVisible, isTrue);
+        expect(controller.snapshot.fullscreenRequested, isTrue);
+        expect(observer.exitCount, 0);
+      }
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.gameButtonB);
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.controlsVisible, isFalse);
+      expect(observer.fullscreenRequests, [true]);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.controlsVisible, isFalse);
+      expect(observer.fullscreenRequests, [true, false]);
+      expect(observer.exitCount, 0);
+      await tester.sendKeyEvent(
+        LogicalKeyboardKey.browserBack,
+        platform: 'windows',
+      );
+      await tester.pumpAndSettle();
+      expect(observer.exitCount, 1);
+      expect(store.saved.last.episodeId, 'episode-1');
+    },
+  );
+
+  testWidgets(
+    'desktop TV Escape dismisses a menu, restores the window then exits with the controls visible',
+    (tester) async {
+      final controller = VideoPlayerController();
+      final observer = _RecordingObserver();
+      final store = _RecordingStore();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: VideoPlayerView(
+            tvMode: true,
+            initiallyFullscreen: true,
+            contentId: 'show',
+            dataSource: const _ImmediateDataSource(),
+            stateStore: store,
+            observer: observer,
+            controller: controller,
+            backendFactory: _FakeVideoBackend.new,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.fullscreenRequested, isTrue);
+      expect(observer.fullscreenRequests, isEmpty);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('tv-video-rate')));
+      await tester.pumpAndSettle();
+      expect(find.text('播放速度'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('播放速度'), findsNothing);
+      expect(observer.fullscreenRequests, isEmpty);
+      expect(controller.snapshot.controlsVisible, isTrue);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(observer.fullscreenRequests, [false]);
+      expect(controller.snapshot.fullscreenRequested, isFalse);
+      expect(observer.exitCount, 0);
+      expect(controller.snapshot.controlsVisible, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(observer.exitCount, 1);
+      expect(store.saved.last.episodeId, 'episode-1');
+    },
+    variant: TargetPlatformVariant.desktop(),
+  );
+
+  for (final button in [true, false]) {
+    testWidgets(
+      'TV fullscreen ${button ? 'exit button' : 'controller exit'} saves and exits once despite Back during save',
+      (tester) async {
+        final gate = Completer<void>();
+        final store = _RecordingStore(firstSave: gate);
+        final controller = VideoPlayerController();
+        final observer = _RecordingObserver();
+        final backend = _FakeVideoBackend();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: VideoPlayerView(
+              tvMode: true,
+              initiallyFullscreen: true,
+              contentId: 'show',
+              dataSource: const _ImmediateDataSource(),
+              stateStore: store,
+              observer: observer,
+              controller: controller,
+              backendFactory: () => backend,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        backend.emitPosition(const Duration(seconds: 33));
+        if (button) {
+          await tester.tap(find.byKey(const Key('tv-video-exit')));
+        } else {
+          unawaited(controller.requestExit());
+        }
+        await tester.pump();
+        expect(store.saved.first.position, const Duration(seconds: 33));
+        expect(observer.exitCount, 0);
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.escape);
+        await tester.sendKeyRepeatEvent(LogicalKeyboardKey.escape);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.escape);
+        await controller.handleRemoteKey(VideoRemoteKey.back);
+        await tester.binding.handlePopRoute();
+        await controller.requestExit();
+        await tester.pump();
+        expect(controller.snapshot.controlsVisible, isTrue);
+        expect(observer.exitCount, 0);
+        expect(backend.pauseCount, 1);
+        gate.complete();
+        await tester.pumpAndSettle();
+        expect(observer.exitCount, 1);
+        expect(observer.fullscreenRequests, isEmpty);
+      },
+      variant: const TargetPlatformVariant({TargetPlatform.windows}),
+    );
+  }
+
+  testWidgets(
+    'TV media and desktop keys work without stealing button navigation',
+    (tester) async {
+      final backend = _FakeVideoBackend();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: VideoPlayerView(
+            tvMode: true,
+            contentId: 'show',
+            dataSource: const _ImmediateDataSource(),
+            stateStore: _RecordingStore(),
+            backendFactory: () => backend,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<void> press(LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
+
+      await press(LogicalKeyboardKey.numpadEnter);
+      expect(backend.state.value.playing, isFalse);
+      await press(LogicalKeyboardKey.arrowDown);
+      await press(LogicalKeyboardKey.arrowRight);
+      expect(backend.seekCalls, isEmpty);
+      await press(LogicalKeyboardKey.keyK);
+      expect(backend.state.value.playing, isTrue);
+      await press(LogicalKeyboardKey.mediaPause);
+      await press(LogicalKeyboardKey.mediaPause);
+      expect(backend.state.value.playing, isFalse);
+      await press(LogicalKeyboardKey.mediaPlay);
+      expect(backend.state.value.playing, isTrue);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await press(LogicalKeyboardKey.keyL);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      expect(backend.seekCalls, isEmpty);
+      await press(LogicalKeyboardKey.keyL);
+      expect(backend.state.value.position, const Duration(seconds: 10));
+      await press(LogicalKeyboardKey.mediaRewind);
+      expect(backend.state.value.position, Duration.zero);
+      await press(LogicalKeyboardKey.keyM);
+      expect(backend.state.value.volume, 0);
+      await press(LogicalKeyboardKey.mediaTrackNext);
+      expect(backend.openCalls.last.episode.id, 'episode-2');
+      await press(LogicalKeyboardKey.keyP);
+      expect(backend.openCalls.last.episode.id, 'episode-1');
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
   testWidgets('TV host action remains available while its dialog is open', (
     tester,
   ) async {

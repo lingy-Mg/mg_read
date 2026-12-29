@@ -12,6 +12,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read_video_player/mg_read_video_player.dart';
 
@@ -203,6 +204,49 @@ void main() {
 
     expect(backend.events.where((event) => event == 'play'), isEmpty);
     expect(backend.state.value.playing, isFalse);
+  });
+
+  testWidgets('Escape exits a TV route even when backend open is blocked', (
+    WidgetTester tester,
+  ) async {
+    final openGate = Completer<void>();
+    final backend = _OrderedBackend(openGate: openGate);
+    final store = _Store();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (_) => VideoPlayerView(
+                  tvMode: true,
+                  contentId: 'show',
+                  dataSource: _Source(_content()),
+                  stateStore: store,
+                  backendFactory: () => backend,
+                ),
+              ),
+            ),
+            child: const Text('打开视频'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开视频'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(backend.events, ['open:start']);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    expect(find.byType(VideoPlayerView), findsNothing);
+    expect(backend.disposed, isTrue);
+    openGate.complete();
+    await tester.pump();
+    expect(store.saved, isEmpty);
+    expect(backend.events, isNot(contains('open:end')));
   });
 
   testWidgets('route disposal starts cleanup while open is still blocked', (

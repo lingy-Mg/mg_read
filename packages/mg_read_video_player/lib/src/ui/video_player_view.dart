@@ -22,6 +22,7 @@ import 'video_player_host_bridge.dart';
 import 'video_player_shutdown.dart';
 import 'video_player_keyboard.dart';
 import 'video_player_stage.dart';
+import 'video_player_visuals.dart' show videoPlayerUsesPointerControls;
 import 'video_tv_seek_gesture.dart';
 
 part 'video_player_view_actions.dart';
@@ -42,6 +43,7 @@ final class VideoPlayerView extends StatefulWidget {
     this.backendFactory = createMediaKitVideoPlaybackBackend,
     this.autoPlay = true,
     this.tvMode = false,
+    this.initiallyFullscreen = false,
     this.autoAdvance = true,
     this.progressSaveThrottle = const Duration(seconds: 2),
     this.controlsAutoHideDelay = const Duration(seconds: 3),
@@ -83,6 +85,12 @@ final class VideoPlayerView extends StatefulWidget {
 
   /// Enables remote-first controls without changing content or persistence.
   final bool tvMode;
+
+  /// Whether the host already entered fullscreen before mounting this view.
+  ///
+  /// Sampled once. This seeds the first snapshot without asking the host to
+  /// enter fullscreen again, so Escape can return to the existing window.
+  final bool initiallyFullscreen;
 
   /// Whether natural completion should continue with the next ordered episode.
   final bool autoAdvance;
@@ -140,7 +148,7 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
   VideoFitMode _fitMode = VideoFitMode.contain;
   bool _controlsVisible = true;
   bool _pointerOverControls = false;
-  bool _fullscreenRequested = false;
+  late bool _fullscreenRequested;
   bool _controlsLocked = false;
   late bool _autoAdvance;
   late bool _playbackDesired;
@@ -165,6 +173,7 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
   @override
   void initState() {
     super.initState();
+    _fullscreenRequested = widget.initiallyFullscreen;
     _focusNode.addListener(_handleTvSeekFocus);
     _ownsController = widget.controller == null;
     _controller = widget.controller ?? VideoPlayerController();
@@ -475,7 +484,7 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
   }
 
   void _handleBackendState() {
-    if (_disposed) return;
+    if (_disposed || (_exitRequested && !_episodeOpened)) return;
     final previous = _backendState;
     final next = _backend.state.value;
     _backendState = next;

@@ -34,6 +34,7 @@ import '../../platform/reader_platform.dart';
 import '../../platform/screen_awake_coordinator.dart';
 import '../comments/reader_comment_strings.dart';
 import '../comments/reader_comment_widgets.dart';
+import '../reader_keyboard_input.dart';
 import '../reader_strings.dart';
 import '../reader_theme.dart';
 import '../reader_source_strip.dart';
@@ -409,11 +410,18 @@ class _ComicReaderViewState extends State<ComicReaderView>
       value: _controlsVisible
           ? _comicReaderControlsSystemUiStyle
           : _comicReaderImmersiveSystemUiStyle,
-      child: PopScope<void>(
-        canPop: true,
-        onPopInvokedWithResult: (bool didPop, void result) {
-          if (didPop) unawaited(_requestExit());
-        },
+      child: ReaderKeyboardInput(
+        focusNode: _focusNode,
+        controlsVisible: _controlsVisible,
+        onToggleControls: _currentChapter == null || _settingsVisible
+            ? null
+            : () => _setControlsVisible(!_controlsVisible),
+        onExit: () => unawaited(_requestExit()),
+        onPage: _preferences.pageTurnShortcuts && !_settingsVisible
+            ? _scrollByViewport
+            : null,
+        onVerticalStep: (direction) => _scrollBy(72.0 * direction),
+        enterTurnsPage: true,
         child: MediaQuery.withClampedTextScaling(
           minScaleFactor: .85,
           maxScaleFactor: 1.3,
@@ -433,96 +441,96 @@ class _ComicReaderViewState extends State<ComicReaderView>
                 'sans-serif',
               ],
             ),
-            child: KeyboardListener(
-              focusNode: _focusNode,
-              autofocus: true,
-              onKeyEvent: _handleKeyEvent,
-              child: MotionScaffold(
-                backgroundColor: Colors.white,
-                body: LayoutBuilder(
-                  builder: (BuildContext context, BoxConstraints constraints) {
-                    final double previousWidth = _viewportWidth;
-                    final double previousPixelWidth = _viewportPixelWidth;
-                    final double previousHeight = _viewportHeight;
-                    final double previousTopPadding = _topPadding;
-                    _viewportWidth =
-                        constraints.maxWidth *
-                        _preferences.contentWidthFraction;
-                    _viewportPixelWidth =
-                        _viewportWidth * MediaQuery.devicePixelRatioOf(context);
-                    if (previousPixelWidth != _viewportPixelWidth) {
-                      WidgetsBinding.instance.addPostFrameCallback(
-                        (_) => _startChapterPreload(),
+            child: MotionScaffold(
+              backgroundColor: Colors.white,
+              body: LayoutBuilder(
+                builder: (BuildContext context, BoxConstraints constraints) {
+                  final double previousWidth = _viewportWidth;
+                  final double previousPixelWidth = _viewportPixelWidth;
+                  final double previousHeight = _viewportHeight;
+                  final double previousTopPadding = _topPadding;
+                  _viewportWidth =
+                      constraints.maxWidth * _preferences.contentWidthFraction;
+                  _viewportPixelWidth =
+                      _viewportWidth * MediaQuery.devicePixelRatioOf(context);
+                  if (previousPixelWidth != _viewportPixelWidth) {
+                    WidgetsBinding.instance.addPostFrameCallback(
+                      (_) => _startChapterPreload(),
+                    );
+                  }
+                  _horizontalInset =
+                      ((constraints.maxWidth - _viewportWidth) / 2).clamp(
+                        0,
+                        double.infinity,
                       );
-                    }
-                    _horizontalInset =
-                        ((constraints.maxWidth - _viewportWidth) / 2).clamp(
-                          0,
-                          double.infinity,
-                        );
-                    _viewportHeight = constraints.maxHeight;
-                    _topPadding = MediaQuery.paddingOf(context).top;
-                    final bool widthChanged =
-                        previousWidth > 0 &&
-                        (previousWidth - _viewportWidth).abs() > .5;
-                    final bool preciseVerticalMetricsChanged =
-                        _supportsPreciseProgress &&
-                        previousHeight > 0 &&
-                        ((previousHeight - _viewportHeight).abs() > .5 ||
-                            (previousTopPadding - _topPadding).abs() > .5);
-                    if ((widthChanged || preciseVerticalMetricsChanged) &&
-                        _progress != null &&
-                        !_restoring) {
-                      final ComicReaderProgress anchor = _progress!;
-                      _restoring = true;
-                      WidgetsBinding.instance.addPostFrameCallback((_) {
-                        if (_disposed) return;
-                        _restorePosition(anchor);
-                        _restoring = false;
-                      });
-                    }
-                    return Stack(
-                      fit: StackFit.expand,
-                      children: <Widget>[
-                        ColoredBox(
-                          color: Colors.white,
-                          // Keep image semantics under their own boundary as
-                          // live width changes relayout a modal-covered list.
-                          child: Semantics(
-                            container: true,
-                            explicitChildNodes: true,
+                  _viewportHeight = constraints.maxHeight;
+                  _topPadding = MediaQuery.paddingOf(context).top;
+                  final bool widthChanged =
+                      previousWidth > 0 &&
+                      (previousWidth - _viewportWidth).abs() > .5;
+                  final bool preciseVerticalMetricsChanged =
+                      _supportsPreciseProgress &&
+                      previousHeight > 0 &&
+                      ((previousHeight - _viewportHeight).abs() > .5 ||
+                          (previousTopPadding - _topPadding).abs() > .5);
+                  if ((widthChanged || preciseVerticalMetricsChanged) &&
+                      _progress != null &&
+                      !_restoring) {
+                    final ComicReaderProgress anchor = _progress!;
+                    _restoring = true;
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      if (_disposed) return;
+                      _restorePosition(anchor);
+                      _restoring = false;
+                    });
+                  }
+                  return Stack(
+                    fit: StackFit.expand,
+                    children: <Widget>[
+                      ColoredBox(
+                        color: Colors.white,
+                        // Keep image semantics under their own boundary as
+                        // live width changes relayout a modal-covered list.
+                        child: Semantics(
+                          container: true,
+                          explicitChildNodes: true,
+                          child: ExcludeFocus(
+                            excluding: _controlsVisible,
                             child: _buildReadingSurface(palette),
                           ),
                         ),
-                        IgnorePointer(
-                          child: ColoredBox(
-                            color: Colors.black.withValues(
-                              alpha: 1 - _preferences.brightness,
-                            ),
+                      ),
+                      IgnorePointer(
+                        child: ColoredBox(
+                          color: Colors.black.withValues(
+                            alpha: 1 - _preferences.brightness,
                           ),
                         ),
-                        if (_controlsVisible) _buildControlsInteractionLock(),
-                        _buildChrome(palette),
-                        if (_loading && _window.isEmpty)
-                          _buildLoadingOverlay(palette),
-                        if (_failure != null && _window.isEmpty)
-                          _buildFailureOverlay(palette),
-                        if (_failure != null && _window.isNotEmpty)
-                          _buildInlineFailure(palette),
-                        if (_loading && _window.isNotEmpty)
-                          const Align(
-                            alignment: Alignment.topCenter,
-                            child: MotionLinearProgressIndicator(
-                              key: ValueKey<String>(
-                                'comic-reader-chapter-loading',
-                              ),
-                              minHeight: 2,
+                      ),
+                      if (_controlsVisible) _buildControlsInteractionLock(),
+                      ExcludeFocus(
+                        excluding: !_controlsVisible,
+                        child: _buildChrome(palette),
+                      ),
+                      if (_loading && _window.isEmpty)
+                        _buildLoadingOverlay(palette),
+                      if (_failure != null && _window.isEmpty)
+                        _buildFailureOverlay(palette),
+                      if (_failure != null && _window.isNotEmpty)
+                        _buildInlineFailure(palette),
+                      if (_loading && _window.isNotEmpty)
+                        const Align(
+                          alignment: Alignment.topCenter,
+                          child: MotionLinearProgressIndicator(
+                            key: ValueKey<String>(
+                              'comic-reader-chapter-loading',
                             ),
+                            minHeight: 2,
                           ),
-                      ],
-                    );
-                  },
-                ),
+                        ),
+                    ],
+                  );
+                },
               ),
             ),
           ),

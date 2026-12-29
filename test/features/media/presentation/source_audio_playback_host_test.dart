@@ -14,6 +14,7 @@ import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:mg_read_audio_player/mg_read_audio_player.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
+import 'package:mg_read/app/app_router.dart';
 import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
@@ -22,12 +23,87 @@ import 'package:mg_read/features/media/presentation/source_audio_playback_host.d
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
 import 'package:mg_read/shared/presentation/widgets/app_bottom_navigation.dart';
 
+import '../../../app/mg_read_app_test_support.dart';
 import '../../../core/settings/settings_testkit.dart';
 import '../../../support/visual_evidence.dart';
 
 part 'source_audio_visual_evidence_part.dart';
 
 void main() {
+  testWidgets('TV audio owns playback keys and back while the page underneath stays put', (tester) async {
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (_) async => null);
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final settings = await createTestAppSettings();
+    addTearDown(settings.close);
+    await settings.set(AppSettingKeys.tvMode, true);
+    await settings.set(AppSettingKeys.sourceAutoUpdateCheckEnabled, false);
+    final request = _request();
+    final backend = _FakeAudioBackend();
+    final scope = testMgReadApp(settings, sourceGateway: _AudioGateway(request)) as ProviderScope;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [...scope.overrides, sourceAudioPlaybackBackendFactoryProvider.overrideWithValue(() => backend)],
+        child: scope.child,
+      ),
+    );
+    await tester.pumpAndSettle();
+    unawaited(appRootNavigatorKey.currentState!.push<void>(MaterialPageRoute(builder: (_) => const Scaffold(body: Text('底层详情')))));
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(tester.element(find.text('底层详情')), listen: false);
+    final service = container.read(sourceAudioPlaybackServiceProvider.notifier);
+    final session = service.open(request);
+    await _pumpUntil(tester, () => backend.snapshot.playing && find.byKey(const Key('media-entry-cover-transition')).evaluate().isEmpty);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+    await _pumpUntil(tester, () => !backend.snapshot.playing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyL);
+    await _pumpUntil(tester, () => backend.snapshot.position == const Duration(seconds: 10));
+    await tester.sendKeyEvent(LogicalKeyboardKey.mediaPlayPause);
+    await _pumpUntil(tester, () => backend.snapshot.playing);
+
+    final surface = FocusManager.instance.primaryFocus;
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus, isNot(same(surface)));
+    expect(FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<AudioPlayerView>(), isNotNull);
+    await tester.tap(find.byKey(const Key('audio-queue')));
+    await _pumpUntil(tester, () => find.byKey(const Key('audio-queue-list')).evaluate().isNotEmpty);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.binding.handlePopRoute();
+    await _pumpUntil(tester, () => find.byKey(const Key('audio-queue-list')).evaluate().isEmpty);
+    final dialog = find.byKey(const Key('audio-background-exit-dialog'));
+    expect(dialog, findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.goBack, physicalKey: PhysicalKeyboardKey.escape);
+    await _pumpUntil(tester, () => dialog.evaluate().isNotEmpty);
+    await tester.sendKeyEvent(LogicalKeyboardKey.gameButtonB, physicalKey: PhysicalKeyboardKey.escape);
+    await _pumpUntil(tester, () => dialog.evaluate().isEmpty);
+    expect(container.read(sourceAudioPlaybackServiceProvider).presentation, SourceAudioPresentation.expanded);
+    expect(find.text('底层详情'), findsOneWidget);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.mediaPause);
+    await _pumpUntil(tester, () => !backend.snapshot.playing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.mediaPlay);
+    await _pumpUntil(tester, () => backend.snapshot.playing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await _pumpUntil(tester, () => dialog.evaluate().isNotEmpty);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await _pumpUntil(tester, () => container.read(sourceAudioPlaybackServiceProvider).presentation == SourceAudioPresentation.minimized);
+    expect(find.text('底层详情'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.browserBack, platform: 'windows');
+    await _pumpUntil(tester, () => find.text('底层详情').evaluate().isEmpty);
+    expect(backend.snapshot.playing, isTrue);
+    await service.stop();
+    await session;
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
   testWidgets('minimized audio follows the mobile bar and keeps the same session on pages without one', (tester) async {
     // Complete platform futures in this test's fake clock before the next
     // window takes over the shared media system UI coordinator.

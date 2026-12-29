@@ -168,7 +168,14 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
       final scrollable = find.descendant(of: notes, matching: find.byType(Scrollable)).first;
-      expect(tester.state<ScrollableState>(scrollable).position.pixels, greaterThan(0));
+      final position = tester.state<ScrollableState>(scrollable).position;
+      expect(position.pixels, greaterThan(0));
+      await tester.sendKeyEvent(LogicalKeyboardKey.end);
+      await tester.pumpAndSettle();
+      expect(position.pixels, position.maxScrollExtent);
+      await tester.sendKeyEvent(LogicalKeyboardKey.home);
+      await tester.pumpAndSettle();
+      expect(position.pixels, position.minScrollExtent);
       expect(FocusManager.instance.primaryFocus, focus);
       expect(find.byKey(const Key('github-apk-update-install')).hitTestable(), findsOneWidget);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);

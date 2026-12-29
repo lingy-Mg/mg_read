@@ -15,6 +15,7 @@ import 'package:mg_read/features/lan_sync/application/device_sync_controller.dar
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
+import 'package:mg_read/shared/presentation/widgets/tv_search_shortcuts.dart';
 
 import '../application/companion_controller.dart';
 import '../domain/companion_models.dart';
@@ -181,24 +182,27 @@ final class _CompanionPageState extends ConsumerState<CompanionPage> {
     return AnimatedBuilder(
       animation: service,
       builder: (context, _) => tv
-          ? MotionScaffold(
-              body: SafeArea(
-                child: AppSecondaryPageContent(
-                  child: Column(
-                    children: [
-                      AppSecondaryPageTopBar(
-                        title: '手机辅助 TV',
-                        onBack: widget.onBackRequested ?? () => Navigator.of(context).maybePop(),
-                        actions: [
-                          TvFocusable(
-                            key: const Key('companion-receiver-refresh'),
-                            onPressed: _busy ? null : _start,
-                            child: Text(_busy ? '刷新中…' : '刷新状态'),
-                          ),
-                        ],
-                      ),
-                      Expanded(child: _receiverStatus()),
-                    ],
+          ? TvSearchShortcuts(
+              onRefresh: _busy ? null : _start,
+              child: MotionScaffold(
+                body: SafeArea(
+                  child: AppSecondaryPageContent(
+                    child: Column(
+                      children: [
+                        AppSecondaryPageTopBar(
+                          title: '手机辅助 TV',
+                          onBack: widget.onBackRequested ?? () => Navigator.of(context).maybePop(),
+                          actions: [
+                            TvFocusable(
+                              key: const Key('companion-receiver-refresh'),
+                              onPressed: _busy ? null : _start,
+                              child: Text(_busy ? '刷新中…' : '刷新状态'),
+                            ),
+                          ],
+                        ),
+                        Expanded(child: _receiverStatus()),
+                      ],
+                    ),
                   ),
                 ),
               ),

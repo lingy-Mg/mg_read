@@ -300,7 +300,9 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
     _update(() {
       _fullscreenRequested = fullscreen;
       if (!fullscreen) _controlsLocked = false;
-      _controlsVisible = true;
+      // Leaving fullscreen must not reopen the TV controls just dismissed
+      // by Back. Preserve their current visibility in both directions.
+      if (!widget.tvMode) _controlsVisible = true;
     });
     final observer = widget.observer;
     if (observer != null) {
@@ -310,19 +312,32 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
     _scheduleControlsHide();
   }
 
-  Future<void> _actionRequestExit() async {
+  Future<void> _actionRequestExit({required bool leaveFullscreenFirst}) async {
+    if (_exitRequested) return;
     _tvSeekGesture.cancel();
-    if (_fullscreenRequested) {
+    if (leaveFullscreenFirst && _fullscreenRequested) {
       await _actionRequestFullscreen(false);
       return;
     }
-    if (_exitRequested) return;
     _exitRequested = true;
     // An exit invalidates pending resolution/open even before the route pops.
+    _reloadGeneration++;
     _loadGeneration++;
     _episodeGeneration++;
+    _cancelFirstFrameTimeout();
     _playbackDesired = false;
-    await _pauseBackend(code: 'exit_pause_failed', reportFailure: false);
+    final pause = _pauseBackend(
+      code: 'exit_pause_failed',
+      reportFailure: false,
+    );
+    if (_episodeOpened) {
+      await pause;
+    } else {
+      // A queued pause cannot complete before a pending open. No timestamps
+      // belong to that episode yet. Let disposal stop the backend immediately
+      // while the queued pause still covers a host that keeps the view alive.
+      unawaited(pause);
+    }
     await _flushProgress(force: true);
     if (_disposed) return;
     _update(() => _exitAuthorized = true);

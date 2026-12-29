@@ -236,6 +236,41 @@ class _AudioViewState extends State<AudioPlayerView>
     super.dispose();
   }
 
+  // The initial focus covers the full screen. Directional traversal searches
+  // outside that rectangle, so the first arrow must enter the controls.
+  KeyEventResult _enterControls(FocusNode node, KeyEvent event) {
+    if (!node.hasPrimaryFocus || event is! KeyDownEvent) {
+      return KeyEventResult.ignored;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isAltPressed ||
+        keyboard.isControlPressed ||
+        keyboard.isMetaPressed ||
+        keyboard.isShiftPressed) {
+      return KeyEventResult.ignored;
+    }
+    final edge = switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowUp => node.rect.topCenter,
+      LogicalKeyboardKey.arrowDown => node.rect.bottomCenter,
+      LogicalKeyboardKey.arrowLeft => node.rect.centerLeft,
+      LogicalKeyboardKey.arrowRight => node.rect.centerRight,
+      _ => null,
+    };
+    if (edge == null) return KeyEventResult.ignored;
+    FocusNode? nearest;
+    var distance = double.infinity;
+    for (final target in node.traversalDescendants) {
+      final delta = (target.rect.center - edge).distanceSquared;
+      if (delta < distance) {
+        nearest = target;
+        distance = delta;
+      }
+    }
+    if (nearest == null) return KeyEventResult.ignored;
+    FocusTraversalPolicy.defaultTraversalRequestFocusCallback(nearest);
+    return KeyEventResult.handled;
+  }
+
   @override
   Widget build(BuildContext context) {
     final snapshot = _surfaceSnapshot;
@@ -256,6 +291,7 @@ class _AudioViewState extends State<AudioPlayerView>
             child: Focus(
               focusNode: _focusNode,
               autofocus: true,
+              onKeyEvent: _enterControls,
               child: MotionScaffold(
                 backgroundColor: AudioPlayerColors.backgroundBottom,
                 // Modal routes must capture the player theme, including when

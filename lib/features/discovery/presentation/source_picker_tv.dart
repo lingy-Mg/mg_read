@@ -25,6 +25,7 @@ extension _TvSourcePickerLayout on _DiscoverySourcePickerSheetState {
                   child: MotionTextField(
                     key: const Key('discovery-source-picker-search'),
                     controller: _searchController,
+                    focusNode: _tvSearchFocus,
                     autofocus: true,
                     onChanged: _setTvQuery,
                     decoration: const InputDecoration(hintText: '名称或用途', prefixIcon: Icon(Icons.search)),

@@ -626,37 +626,6 @@ extension _ComicReaderChrome on _ComicReaderViewState {
     );
   }
 
-  void _handleKeyEvent(KeyEvent event) {
-    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return;
-    if (event.logicalKey == LogicalKeyboardKey.escape) {
-      unawaited(_requestExit());
-      return;
-    }
-    if (!_preferences.pageTurnShortcuts ||
-        _settingsVisible ||
-        _controlsVisible ||
-        !_scrollController.hasClients) {
-      return;
-    }
-    final double delta = switch (event.logicalKey) {
-      LogicalKeyboardKey.arrowDown => 72,
-      LogicalKeyboardKey.arrowUp => -72,
-      LogicalKeyboardKey.arrowRight => _pageTurnDistance,
-      LogicalKeyboardKey.space when !HardwareKeyboard.instance.isShiftPressed =>
-        _pageTurnDistance,
-      LogicalKeyboardKey.enter => _pageTurnDistance,
-      LogicalKeyboardKey.pageDown => _pageTurnDistance,
-      LogicalKeyboardKey.arrowLeft => -_pageTurnDistance,
-      LogicalKeyboardKey.space => -_pageTurnDistance,
-      LogicalKeyboardKey.pageUp => -_pageTurnDistance,
-      LogicalKeyboardKey.audioVolumeDown => _pageTurnDistance,
-      LogicalKeyboardKey.audioVolumeUp => -_pageTurnDistance,
-      _ => 0,
-    };
-    if (delta == 0) return;
-    _scrollBy(delta);
-  }
-
   Future<void> _addBookmark() async {
     final ComicReaderProgress? progress = _progress;
     final ComicChapterInfo? chapter = _currentChapter;

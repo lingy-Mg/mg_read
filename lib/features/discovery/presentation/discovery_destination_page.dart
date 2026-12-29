@@ -26,6 +26,7 @@ import 'package:flutter/material.dart';
 import 'package:mg_read/shared/presentation/motion/app_content_transition.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focus_region.dart';
+import 'package:mg_read/shared/presentation/widgets/tv_search_shortcuts.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
@@ -164,7 +165,7 @@ class DiscoveryDestinationPage extends ConsumerWidget {
     };
 
     final tvNavigation = TvModeScope.isEnabled(context) && !SourcePreviewScope.active(context);
-    return _TvDiscoveryLifecycle(
+    final page = _TvDiscoveryLifecycle(
       child: TvFocusRegion(
         child: MotionScaffold(
           extendBody: !TvModeScope.isEnabled(context),
@@ -221,6 +222,7 @@ class DiscoveryDestinationPage extends ConsumerWidget {
         ),
       ),
     );
+    return TvSearchShortcuts(onSearch: openSearch, child: page);
   }
 }
 

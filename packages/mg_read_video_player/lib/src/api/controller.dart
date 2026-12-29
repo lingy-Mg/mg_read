@@ -170,7 +170,9 @@ final class VideoPlayerController extends ChangeNotifier {
   Future<void> requestFullscreen(bool fullscreen) =>
       _requireDelegate().requestFullscreen(fullscreen);
 
-  /// Flushes progress and requests host route exit.
+  /// In TV mode, explicitly exits playback after saving, even in fullscreen.
+  /// Use [handleRemoteKey] with [VideoRemoteKey.back] for layered TV Back.
+  /// In ordinary mode, a fullscreen request is dismissed before route exit.
   Future<void> requestExit() => _requireDelegate().requestExit();
 
   /// Routes one discrete key through the same actions as the TV key handler.

@@ -133,11 +133,16 @@ class _TvSourceScrollBodyState extends State<TvSourceScrollBody> {
 
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     if (!node.hasPrimaryFocus || event is KeyUpEvent || !_scroll.hasClients) return KeyEventResult.ignored;
-    final down = event.logicalKey == LogicalKeyboardKey.arrowDown;
-    final up = event.logicalKey == LogicalKeyboardKey.arrowUp;
-    if (!down && !up) return KeyEventResult.ignored;
     final position = _scroll.position;
-    final target = (position.pixels + (down ? 1 : -1) * position.viewportDimension * .7).clamp(0.0, position.maxScrollExtent);
+    final step = position.viewportDimension * .7;
+    final target = switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowDown || LogicalKeyboardKey.pageDown => position.pixels + step,
+      LogicalKeyboardKey.arrowUp || LogicalKeyboardKey.pageUp => position.pixels - step,
+      LogicalKeyboardKey.home => position.minScrollExtent,
+      LogicalKeyboardKey.end => position.maxScrollExtent,
+      _ => null,
+    }?.clamp(position.minScrollExtent, position.maxScrollExtent);
+    if (target == null) return KeyEventResult.ignored;
     if ((target - position.pixels).abs() < 1) return KeyEventResult.ignored;
     _scroll.jumpTo(target);
     return KeyEventResult.handled;

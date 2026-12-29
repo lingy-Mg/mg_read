@@ -16,6 +16,7 @@ import 'package:mg_read/features/library/presentation/tv_library_data.dart';
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focus_region.dart';
+import 'package:mg_read/shared/presentation/widgets/tv_search_shortcuts.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_top_navigation.dart';
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'tv_library_cards.dart';
@@ -152,7 +153,7 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
     final hero = _filter == TvLibraryFilter.all ? widget.data.resume ?? entries.firstOrNull : null;
     final theme = Theme.of(context);
     final tokens = AppThemeTokens.of(context);
-    return PopScope<void>(
+    final page = PopScope<void>(
       canPop: _filter == TvLibraryFilter.all,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) {
@@ -173,6 +174,7 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
                   TargetPlatform.windows || TargetPlatform.macOS || TargetPlatform.linux => true,
                   _ => false,
                 };
+                final searchKey = defaultTargetPlatform == TargetPlatform.macOS ? '⌘F' : 'Ctrl+F';
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -302,7 +304,8 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                       child: Text(
                         desktop && constraints.maxWidth >= 1100
-                            ? '单击 打开    右键 更多    方向键 移动    OK 打开    长按 OK / 菜单键 更多    返回键 返回'
+                            ? '单击 / Enter 打开    右键 / 菜单键 更多    方向键 移动    '
+                                  '${widget.callbacks.onSearch == null ? '' : '$searchKey 搜索    '}F5 刷新    Esc 返回'
                             : '方向键 移动    OK 打开    长按 OK / 菜单键 更多    返回键 返回',
                         textAlign: TextAlign.center,
                         style: theme.textTheme.bodyLarge?.copyWith(color: tokens.mutedText),
@@ -316,6 +319,7 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
         ),
       ),
     );
+    return TvSearchShortcuts(onSearch: widget.callbacks.onSearch, onRefresh: () => _run(widget.onRefresh), child: page);
   }
 
   Widget _transitionContent(Widget child) => TweenAnimationBuilder<double>(

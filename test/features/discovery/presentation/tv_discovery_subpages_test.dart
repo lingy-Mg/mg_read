@@ -67,6 +67,26 @@ void main() {
     });
   }
 
+  testWidgets('TV search key returns to the query without clearing or submitting it', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [sourceContentGatewayProvider.overrideWithValue(_Gateway()), searchHistoryStoreProvider.overrideWithValue(_History())],
+        child: _app(const SearchPage()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final field = find.byKey(const Key('source-search-query'));
+    final editor = find.descendant(of: field, matching: find.byType(EditableText));
+    await tester.enterText(field, '未提交');
+    await _focus(tester, find.byKey(const Key('source-search-submit')));
+    expect(tester.widget<EditableText>(editor).focusNode.hasFocus, isFalse);
+    await tester.sendKeyEvent(LogicalKeyboardKey.browserSearch);
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(editor).focusNode.hasFocus, isTrue);
+    expect(tester.widget<EditableText>(editor).controller.text, '未提交');
+    expect(find.byKey(const Key('source-search-results')), findsNothing);
+  });
+
   testWidgets('wide TV search preserves both poster and album shapes and opens the clicked result', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1920, 1080);
@@ -198,13 +218,23 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.pumpAndSettle();
     expect(find.text('关闭').hitTestable(), findsOneWidget);
+    final scroll = tester.widget<SingleChildScrollView>(find.byKey(const Key('tv-discovery-reading-scroll'))).controller!;
+    final close = FocusManager.instance.primaryFocus;
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    expect(scroll.offset, greaterThan(0));
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageUp);
+    expect(scroll.offset, 0);
+    await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    expect(scroll.offset, scroll.position.maxScrollExtent);
+    await tester.sendKeyEvent(LogicalKeyboardKey.home);
+    expect(scroll.offset, 0);
+    expect(FocusManager.instance.primaryFocus, same(close));
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
     await tester.pumpAndSettle();
     for (var i = 0; i < 40; i++) {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
     }
-    final scroll = tester.widget<SingleChildScrollView>(find.byKey(const Key('tv-discovery-reading-scroll'))).controller!;
     expect(scroll.offset, scroll.position.maxScrollExtent);
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.pumpAndSettle();

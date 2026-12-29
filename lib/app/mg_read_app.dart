@@ -327,25 +327,25 @@ class _MgReadAppState extends ConsumerState<MgReadApp> with WidgetsBindingObserv
             child: Stack(
               fit: StackFit.expand,
               children: <Widget>[
-                SourceAudioPlaybackNavigator(
-                  backButtonDispatcher: router.backButtonDispatcher,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: <Widget>[
-                      AppStartupGate(
-                        child: DataSourceSystemErrorDialogHost(
-                          reporter: ref.watch(dataSourceSystemErrorReporterProvider),
-                          child: AppFatalErrorDialogHost(
-                            reporter: ref.watch(fatalErrorReporterProvider),
-                            child: AppTvBackNavigation(
-                              router: router,
-                              enabled: tvMode,
-                              child: AppThemeModeScope(
-                                themeMode: themeMode,
-                                onToggleTheme: _toggleTheme,
-                                child: TvModeScope(
-                                  enabled: tvMode,
-                                  onChanged: (value) => unawaited(settings.set(AppSettingKeys.tvMode, value)),
+                TvModeScope(
+                  enabled: tvMode,
+                  onChanged: (value) => unawaited(settings.set(AppSettingKeys.tvMode, value)),
+                  child: SourceAudioPlaybackNavigator(
+                    backButtonDispatcher: router.backButtonDispatcher,
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: <Widget>[
+                        AppStartupGate(
+                          child: DataSourceSystemErrorDialogHost(
+                            reporter: ref.watch(dataSourceSystemErrorReporterProvider),
+                            child: AppFatalErrorDialogHost(
+                              reporter: ref.watch(fatalErrorReporterProvider),
+                              child: AppTvBackNavigation(
+                                router: router,
+                                enabled: tvMode,
+                                child: AppThemeModeScope(
+                                  themeMode: themeMode,
+                                  onToggleTheme: _toggleTheme,
                                   child: TvNavigationHandoff(
                                     child: AppTvSourceNavigation(
                                       enabled: tvMode,
@@ -361,10 +361,10 @@ class _MgReadAppState extends ConsumerState<MgReadApp> with WidgetsBindingObserv
                             ),
                           ),
                         ),
-                      ),
-                      const AppBackgroundTasks(),
-                      const ChapterCacheTaskBar(),
-                    ],
+                        const AppBackgroundTasks(),
+                        const ChapterCacheTaskBar(),
+                      ],
+                    ),
                   ),
                 ),
                 if (tvMode) CompanionConnectionNotice(connections: ref.watch(companionControllerProvider).receiverConnections),

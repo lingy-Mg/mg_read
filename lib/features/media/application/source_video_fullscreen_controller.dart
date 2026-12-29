@@ -66,10 +66,14 @@ final class SourceVideoFullscreenController {
   bool _desktopRestoreNeeded = false;
   bool _closed = false;
 
+  /// Initial window state shared with the player's Escape and fullscreen keys.
+  /// The TV landscape lease on mobile does not create a separate window.
+  bool get initiallyFullscreen => tvMode && _platform.usesDesktopWindowFullscreen;
+
   /// Enters the route-scoped immersive mode, landscape for TV.
   Future<void> activate() {
     if (_closed) return Future<void>.value();
-    if (_platform.usesDesktopWindowFullscreen) return tvMode ? setFullscreen(true) : Future<void>.value();
+    if (_platform.usesDesktopWindowFullscreen) return initiallyFullscreen ? setFullscreen(true) : Future<void>.value();
     return _lease.setMode(tvMode ? SourceMediaSystemUiMode.landscapeImmersive : SourceMediaSystemUiMode.portraitImmersive);
   }
 

@@ -18,35 +18,6 @@ extension _TextReaderRootWidgets on _TextReaderViewState {
 
   Widget _buildReaderRoot(BuildContext context) {
     final ReaderPalette palette = _palette;
-    final Map<ShortcutActivator, VoidCallback> shortcuts =
-        <ShortcutActivator, VoidCallback>{
-          const SingleActivator(LogicalKeyboardKey.escape): () =>
-              unawaited(_requestExit()),
-        };
-    if (_preferences.pageTurnShortcuts) {
-      shortcuts.addAll(<ShortcutActivator, VoidCallback>{
-        const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
-            unawaited(_nextPage()),
-        const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
-            unawaited(_nextPage()),
-        const SingleActivator(LogicalKeyboardKey.pageDown): () =>
-            unawaited(_nextPage()),
-        const SingleActivator(LogicalKeyboardKey.space): () =>
-            unawaited(_nextPage()),
-        const SingleActivator(LogicalKeyboardKey.audioVolumeDown): () =>
-            unawaited(_nextPage()),
-        const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
-            unawaited(_previousPage()),
-        const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
-            unawaited(_previousPage()),
-        const SingleActivator(LogicalKeyboardKey.pageUp): () =>
-            unawaited(_previousPage()),
-        const SingleActivator(LogicalKeyboardKey.space, shift: true): () =>
-            unawaited(_previousPage()),
-        const SingleActivator(LogicalKeyboardKey.audioVolumeUp): () =>
-            unawaited(_previousPage()),
-      });
-    }
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value:
           (palette.systemBrightness == Brightness.dark
@@ -61,64 +32,69 @@ extension _TextReaderRootWidgets on _TextReaderViewState {
               ),
       child: MotionTheme(
         data: readerThemeData(palette, font: _preferences.font),
-        child: PopScope<void>(
-          canPop: true,
-          onPopInvokedWithResult: (bool didPop, void result) {
-            if (didPop) unawaited(_requestExit());
-          },
+        child: ReaderKeyboardInput(
+          focusNode: _focusNode,
+          controlsVisible: _controlsVisible,
+          onToggleControls: _content == null || _readerSettingsVisible
+              ? null
+              : () => _setControlsVisible(!_controlsVisible),
+          onExit: () => unawaited(_requestExit()),
+          onPage: _preferences.pageTurnShortcuts && !_readerSettingsVisible
+              ? (direction) =>
+                    unawaited(direction > 0 ? _nextPage() : _previousPage())
+              : null,
           child: MotionMaterial(
             color: palette.background,
-            child: CallbackShortcuts(
-              bindings: shortcuts,
-              child: Focus(
-                focusNode: _focusNode,
-                autofocus: true,
-                child: LayoutBuilder(
-                  builder: (BuildContext context, BoxConstraints constraints) {
-                    _ensurePagination(constraints.biggest);
-                    return ScrollConfiguration(
-                      behavior: const _ReaderScrollBehavior().copyWith(
-                        physics: motionDisabled(context)
-                            ? const InstantScrollPhysics()
-                            : null,
-                        overscroll: !motionDisabled(context),
+            child: LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints constraints) {
+                _ensurePagination(constraints.biggest);
+                return ScrollConfiguration(
+                  behavior: const _ReaderScrollBehavior().copyWith(
+                    physics: motionDisabled(context)
+                        ? const InstantScrollPhysics()
+                        : null,
+                    overscroll: !motionDisabled(context),
+                  ),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: <Widget>[
+                      ExcludeFocus(
+                        excluding: _controlsVisible,
+                        child: _buildReaderContentSurface(palette),
                       ),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: <Widget>[
-                          _buildReaderContentSurface(palette),
-                          if (_horizontalChapterHandoff != null)
-                            _buildHorizontalChapterHandoff(
-                              _horizontalChapterHandoff!,
-                            ),
-                          if (_layoutDebugMode)
-                            _buildLayoutDebugOverlay(context),
-                          if (_controlsVisible && !_readerSettingsVisible)
-                            _buildControlsInteractionLock(),
-                          if (_content != null) _buildChrome(),
-                          if (_readerSettingsVisible)
-                            _buildSettingsInteractionLock(),
-                          if (_awaitingPreviousChapterTail)
-                            _PreviousChapterTailMask(palette: palette),
-                          if (_chapterLoadingOverlayVisible)
-                            _ChapterLoadingMask(palette: palette),
-                          if (_retryChapterLoad != null && !_changingChapter)
-                            _ChapterLoadFailureMask(
-                              palette: palette,
-                              failure: _failure!,
-                              bookId: widget.bookId,
-                              bookTitle: _book?.title,
-                              onRetry: _retryFailedChapter,
-                              onDismiss: _dismissChapterLoadFailure,
-                            ),
-                          if (_noticeMessage != null)
-                            _ReaderNotice(message: _noticeMessage!),
-                        ],
-                      ),
-                    );
-                  },
-                ),
-              ),
+                      if (_horizontalChapterHandoff != null)
+                        _buildHorizontalChapterHandoff(
+                          _horizontalChapterHandoff!,
+                        ),
+                      if (_layoutDebugMode) _buildLayoutDebugOverlay(context),
+                      if (_controlsVisible && !_readerSettingsVisible)
+                        _buildControlsInteractionLock(),
+                      if (_content != null)
+                        ExcludeFocus(
+                          excluding: !_controlsVisible,
+                          child: _buildChrome(),
+                        ),
+                      if (_readerSettingsVisible)
+                        _buildSettingsInteractionLock(),
+                      if (_awaitingPreviousChapterTail)
+                        _PreviousChapterTailMask(palette: palette),
+                      if (_chapterLoadingOverlayVisible)
+                        _ChapterLoadingMask(palette: palette),
+                      if (_retryChapterLoad != null && !_changingChapter)
+                        _ChapterLoadFailureMask(
+                          palette: palette,
+                          failure: _failure!,
+                          bookId: widget.bookId,
+                          bookTitle: _book?.title,
+                          onRetry: _retryFailedChapter,
+                          onDismiss: _dismissChapterLoadFailure,
+                        ),
+                      if (_noticeMessage != null)
+                        _ReaderNotice(message: _noticeMessage!),
+                    ],
+                  ),
+                );
+              },
             ),
           ),
         ),

@@ -7,11 +7,14 @@ library;
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:mg_read_video_player/mg_read_video_player.dart';
 
 import 'package:mg_read/app/app_router.dart';
+import 'package:mg_read/features/media/presentation/source_audio_playback_host.dart';
 import 'package:mg_read/shared/presentation/widgets/app_back_navigation_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focus_region.dart';
 
@@ -61,6 +64,11 @@ class _AppTvBackNavigationState extends State<AppTvBackNavigation> with WidgetsB
   }
 
   Future<bool> _requestBack() async {
+    final audioBack = widget.enabled ? SourceAudioPlaybackNavigator.handleTvBack(context) : null;
+    if (audioBack != null) {
+      _clearExit();
+      return audioBack;
+    }
     if (await popApplicationRoute()) {
       _clearExit();
       return true;
@@ -100,6 +108,12 @@ class _AppTvBackNavigationState extends State<AppTvBackNavigation> with WidgetsB
   Widget build(BuildContext context) => AppBackNavigationScope(
     backButtonDispatcher: widget.enabled ? widget.router.backButtonDispatcher : null,
     captureBackKeys: widget.enabled,
+    // The player knows whether the native window is fullscreen. Its sheets
+    // live on separate routes and still go through the normal back stack.
+    delegateEscapeToFocus: (focus) =>
+        const {TargetPlatform.windows, TargetPlatform.linux, TargetPlatform.macOS}.contains(defaultTargetPlatform) &&
+        focus.findAncestorWidgetOfExactType<VideoPlayerView>() != null &&
+        (ModalRoute.of(focus)?.isCurrent ?? false),
     onBackRequested: _requestBack,
     child: widget.child,
   );

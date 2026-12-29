@@ -400,6 +400,12 @@ final class SourceAudioPlaybackService extends Notifier<SourceAudioPlaybackState
     state = state.copyWith(presentation: SourceAudioPresentation.expanded);
   }
 
+  /// Dismisses the choice without changing playback or the saved preference.
+  void cancelExitDecision(int sessionId) {
+    if (_disposed || state.sessionId != sessionId || !state.exitDecisionRequested) return;
+    state = state.copyWith(exitDecisionRequested: false);
+  }
+
   Future<void> resolveExitDecision({required int sessionId, required bool continuePlaying, required bool remember}) async {
     if (_disposed || state.sessionId != sessionId) return;
     state = state.copyWith(exitDecisionRequested: false);

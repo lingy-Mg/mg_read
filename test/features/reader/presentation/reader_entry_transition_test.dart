@@ -25,6 +25,7 @@ import 'package:mg_read/features/reader/application/reader_launch_request.dart';
 import 'package:mg_read/features/reader/presentation/reader_destination_page.dart';
 import 'package:mg_read/features/reader/presentation/reader_entry_transition.dart';
 import 'package:mg_read/features/reader/presentation/reader_host_page.dart';
+import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 
 import '../../../core/diagnostics/diagnostics_testkit.dart';
 import '../../../support/visual_evidence.dart';
@@ -140,6 +141,30 @@ void main() {
     expect(find.byKey(const Key('reader-entry-back')), findsNothing);
     expect(observer.firstFrames, hasLength(1));
     expect(find.text('正在准备正文'), findsNothing);
+  });
+
+  testWidgets('TV back dismisses the reader toolbar before requesting one route exit', (tester) async {
+    final observer = _RecordingObserver();
+    await tester.pumpWidget(
+      TvModeScope(
+        enabled: true,
+        onChanged: (_) {},
+        child: _readerApp(_request(dataSource: const _ImmediateDataSource(), observer: observer), reduceMotion: true),
+      ),
+    );
+    await _pumpReader(tester);
+    final back = find.byKey(const ValueKey<String>('reader-back-action')).hitTestable();
+    expect(back, findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(back, findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(back, findsNothing);
+    expect(observer.exitRequests, 0);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(observer.exitRequests, 1);
   });
 
   testWidgets('keeps the supplied cover visible while text is still loading', (WidgetTester tester) async {

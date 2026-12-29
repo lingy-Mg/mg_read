@@ -6,6 +6,44 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read/shared/presentation/widgets/app_back_navigation_scope.dart';
 
 void main() {
+  testWidgets('TV browser back, gamepad B and Alt+Left return once per gesture', (tester) async {
+    var calls = 0;
+    var left = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AppBackNavigationScope(
+          captureBackKeys: true,
+          onBackRequested: () async {
+            calls++;
+            return true;
+          },
+          child: CallbackShortcuts(
+            bindings: {const SingleActivator(LogicalKeyboardKey.arrowLeft): () => left++},
+            child: const Focus(autofocus: true, child: SizedBox.expand()),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final key in [LogicalKeyboardKey.browserBack, LogicalKeyboardKey.gameButtonB]) {
+      final platform = key == LogicalKeyboardKey.browserBack ? 'windows' : 'android';
+      await tester.sendKeyDownEvent(key, platform: platform);
+      await tester.sendKeyRepeatEvent(key, platform: platform);
+      await tester.sendKeyUpEvent(key, platform: platform);
+      await tester.pump();
+    }
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pump();
+    expect(calls, 3);
+    expect(left, 0);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    expect(left, 1);
+  });
+
   testWidgets('TV coalesces repeated platform-only callbacks but accepts a subsequent gesture', (tester) async {
     final dispatcher = RootBackButtonDispatcher();
     Future<bool> fallback() async => false;

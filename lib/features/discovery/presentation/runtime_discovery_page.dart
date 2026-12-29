@@ -52,6 +52,7 @@ import 'package:mg_read/shared/presentation/tv_source_navigation_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/app_bottom_navigation.dart';
 import 'package:mg_read/shared/presentation/widgets/async_book_cover_loader.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focus_region.dart';
+import 'package:mg_read/shared/presentation/widgets/tv_search_shortcuts.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 
 /// Host-controlled, lossless renderer for a validated source discovery tree.
@@ -336,9 +337,9 @@ class RuntimeDiscoveryPage extends StatelessWidget {
         ),
       ),
     );
-    return accountPage
-        ? AccountActionScope(refresh: onRefreshRequested, loading: isContentLoading || loadingCollectionId != null, child: page)
-        : page;
+    final loading = isContentLoading || loadingCollectionId != null;
+    if (accountPage) return AccountActionScope(refresh: onRefreshRequested, loading: loading, child: page);
+    return TvSearchShortcuts(onSearch: onSearchRequested, onRefresh: loading ? null : onRefreshRequested, child: page);
   }
 }
 
