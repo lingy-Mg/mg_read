@@ -231,6 +231,15 @@ class _ProfileVideoSettingsState extends ConsumerState<ProfileVideoSettings> {
 
         const SizedBox(height: AppSpacing.regular),
         _choices(
+          id: 'video-network-stats',
+          title: '播放时显示网络统计',
+          description: '准备视频时自动显示可用的下载速度。开启后，播放时也会在画面左上角显示下载速度等网络信息。',
+          selected: settings.get(AppSettingKeys.videoNetworkStats) ? 'on' : 'off',
+          options: const [('off', '关闭'), ('on', '开启')],
+          onSelect: (value) => _selectFlag(AppSettingKeys.videoNetworkStats, 'video-network-stats', value == 'on'),
+        ),
+        const SizedBox(height: AppSpacing.regular),
+        _choices(
           id: 'video-torrent-download',
           title: 'BT 自动保存完整视频',
           description: '播放磁力链接或 .torrent 种子中的视频时，优先缓冲播放位置，继续下载所选视频的其余部分。退出播放器后，应用运行期间仍会下载。完成后可在「视频下载」离线观看。',

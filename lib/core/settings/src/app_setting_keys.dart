@@ -284,6 +284,15 @@ final class AppSettingKeys {
     validator: _validateBool,
   );
 
+  /// Keep network statistics visible after the first frame.
+  static const videoNetworkStats = SettingKey<bool>(
+    id: 'mediaPlayback.videoNetworkStats',
+    documentKind: 'settings.mediaPlayback',
+    defaultValue: false,
+    codec: SettingCodec<bool>(_boolEncode, _boolDecode),
+    validator: _validateBool,
+  );
+
   static const videoTorrentAutoDownload = SettingKey<bool>(
     id: 'mediaPlayback.videoTorrentAutoDownload',
     documentKind: 'settings.mediaPlayback',
@@ -417,6 +426,7 @@ final class AppSettingKeys {
     videoDecoderMode,
     videoAndroidOutputMode,
     videoAdFilterEnabled,
+    videoNetworkStats,
     videoTorrentAutoDownload,
     torrentDownKiB,
     torrentUpKiB,

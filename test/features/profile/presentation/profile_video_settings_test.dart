@@ -64,6 +64,19 @@ void main() {
     }
   }
 
+  testWidgets('network statistics default off and can be toggled independently of BT downloads', (tester) async {
+    await tester.pumpWidget(await host());
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceChip>(find.byKey(const Key('video-network-stats-off'))).selected, isTrue);
+    await choose(tester, 'video-network-stats-on');
+    expect(settings.get(AppSettingKeys.videoNetworkStats), isTrue);
+    expect(settings.get(AppSettingKeys.videoTorrentAutoDownload), isFalse);
+    expect(find.text('已保存，重新打开视频后生效。'), findsOneWidget);
+    await choose(tester, 'video-network-stats-off');
+    expect(settings.get(AppSettingKeys.videoNetworkStats), isFalse);
+    expect(restartCount, 0);
+  });
+
   testWidgets('BT full download defaults off and can be toggled without restarting', (tester) async {
     await tester.pumpWidget(await host());
     await tester.pumpAndSettle();
