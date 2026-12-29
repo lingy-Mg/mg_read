@@ -1,4 +1,4 @@
-/// Covers APK update cadence, range recovery, file verification, and stage order.
+/// Covers APK selection by ABI, update cadence, range recovery, file verification, and stage order.
 library;
 
 import 'dart:async';
@@ -92,6 +92,7 @@ void main() {
       supportDirectory: () async => root,
       manifestUri: Uri.parse('http://127.0.0.1:${server.port}/manifest'),
       isAndroid: true,
+      processAbi: () => 'arm64-v8a',
     );
     final a = coordinator.checkForUpdate();
     await received.future;
@@ -107,43 +108,91 @@ void main() {
     expect((await coordinator.checkForUpdate()).status, UpdateCheckStatus.skipped);
   });
 
-  test('new clients prefer ARM universal assets and reject a mismatched filename', () async {
-    final root = await Directory.systemTemp.createTemp('mgread-universal-update-');
-    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    var tampered = false;
-    final listener = server.listen((request) async {
-      request.response.write(
-        jsonEncode({
-          'schema': 'mgread.android-update.v1',
-          'repository': 'lingy-Mg/mg_read',
-          'version': '1.2.3',
-          'buildNumber': 4,
-          'tag': 'v1.2.3+4',
-          'publishedAt': '2026-11-01T00:00:00Z',
-          'apk': {'name': 'MgRead-1.2.3+4-android-arm64.apk', 'sha256': List.filled(64, 'a').join()},
-          'universalApk': {'name': tampered ? 'other.apk' : 'MgRead-1.2.3+4-android-universal.apk', 'sha256': List.filled(64, 'b').join()},
-        }),
+  group('Android update ABI selection', () {
+    late GitHubApkUpdateCoordinator coordinator;
+    late Map<String, Object?> manifest;
+    String? abi;
+    setUp(() async {
+      abi = null;
+      manifest = {
+        'schema': 'mgread.android-update.v1',
+        'repository': 'lingy-Mg/mg_read',
+        'version': '1.2.3',
+        'buildNumber': 4,
+        'tag': 'v1.2.3+4',
+        'publishedAt': '2026-11-01T00:00:00Z',
+        'apk': {'name': 'MgRead-1.2.3+4-android-arm64.apk', 'sha256': 'a' * 64, 'size': 95},
+        'armv7Apk': {'name': 'MgRead-1.2.3+4-android-armv7.apk', 'sha256': 'B' * 64, 'size': 73},
+        'universalApk': {'name': 'MgRead-1.2.3+4-android-universal.apk', 'sha256': 'c' * 64, 'size': 138},
+      };
+      final root = await Directory.systemTemp.createTemp('mgread-abi-update-');
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final listener = server.listen((request) async {
+        request.response.write(jsonEncode(manifest));
+        await request.response.close();
+      });
+      addTearDown(() async {
+        await server.close(force: true);
+        await listener.cancel();
+        await root.delete(recursive: true);
+      });
+      coordinator = GitHubApkUpdateCoordinator(
+        currentVersion: () async => const AppVersionInfo(platform: AppUpdatePlatform.android, version: '1.0.0', buildNumber: 1),
+        downloadAndInstall: (_, {onProgress}) async => fail('checks must not install'),
+        supportDirectory: () async => root,
+        manifestUri: Uri.parse('http://127.0.0.1:${server.port}/manifest'),
+        isAndroid: true,
+        processAbi: () => abi,
       );
-      await request.response.close();
     });
-    addTearDown(() async {
-      await server.close(force: true);
-      await listener.cancel();
-      await root.delete(recursive: true);
+
+    Future<void> expectPackage(String variant, String hashDigit, int size) async {
+      final result = await coordinator.checkForUpdate(force: true);
+      expect(result.status, UpdateCheckStatus.available);
+      final release = result.value!;
+      final name = 'MgRead-1.2.3+4-android-$variant.apk';
+      expect(release.apkName, name);
+      expect(release.apkUrl.pathSegments.last, name);
+      expect(release.sha256, hashDigit * 64);
+      expect(release.assets.single.name, name);
+      expect(release.assets.single.size, size);
+    }
+
+    test('keeps the filename, digest and size together for each process ABI', () async {
+      abi = 'arm64-v8a';
+      await expectPackage('arm64', 'a', 95);
+      abi = 'armeabi-v7a';
+      await expectPackage('armv7', 'b', 73);
+      abi = null;
+      await expectPackage('universal', 'c', 138);
     });
-    final coordinator = GitHubApkUpdateCoordinator(
-      currentVersion: () async => const AppVersionInfo(platform: AppUpdatePlatform.android, version: '1.0.0', buildNumber: 1),
-      downloadAndInstall: (_, {onProgress}) async => fail('checks must not install'),
-      supportDirectory: () async => root,
-      manifestUri: Uri.parse('http://127.0.0.1:${server.port}/manifest'),
-      isAndroid: true,
-    );
-    final result = await coordinator.checkForUpdate(force: true);
-    expect(result.status, UpdateCheckStatus.available);
-    expect(result.value?.apkName, 'MgRead-1.2.3+4-android-universal.apk');
-    expect(result.value?.sha256, List.filled(64, 'b').join());
-    tampered = true;
-    expect((await coordinator.checkForUpdate(force: true)).status, UpdateCheckStatus.failed);
+
+    test('an older manifest offers universal to ARMv7 and never ARM64 to an incompatible process', () async {
+      manifest.remove('armv7Apk');
+      abi = 'armeabi-v7a';
+      await expectPackage('universal', 'c', 138);
+      manifest.remove('universalApk');
+      expect((await coordinator.checkForUpdate(force: true)).status, UpdateCheckStatus.failed);
+      abi = null;
+      expect((await coordinator.checkForUpdate(force: true)).status, UpdateCheckStatus.failed);
+    });
+
+    test('malformed advertised packages fail even when a valid alternative is present', () async {
+      abi = 'armeabi-v7a';
+      final apk = manifest['armv7Apk']! as Map<String, Object>;
+      for (final invalid in [
+        null,
+        manifest['apk'],
+        {...apk, 'sha256': 'bad'},
+        for (final size in [0, -1, '73', null, appUpdateMaxPackageBytes + 1]) {...apk, 'size': size},
+      ]) {
+        manifest['armv7Apk'] = invalid;
+        expect((await coordinator.checkForUpdate(force: true)).status, UpdateCheckStatus.failed);
+      }
+      manifest['armv7Apk'] = apk;
+      manifest['universalApk'] = {'name': 'other.apk', 'sha256': 'c' * 64};
+      expect((await coordinator.checkForUpdate(force: true)).status, UpdateCheckStatus.failed);
+    });
   });
 
   test('startup checks become due at the 30 minute boundary', () {

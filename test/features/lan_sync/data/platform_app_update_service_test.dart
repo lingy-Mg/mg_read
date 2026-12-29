@@ -24,6 +24,42 @@ void main() {
     if (await temporary.exists()) await temporary.delete(recursive: true);
   });
 
+  test('APK ABI comes from its libraries, independent of the sender ABI and file name', () async {
+    final apk = File('${temporary.path}/universal.apk');
+    Future<String?> inspect(List<String> engines, {List<String>? snapshots}) async {
+      final archive = Archive();
+      for (final abi in engines) {
+        archive.addFile(ArchiveFile.bytes('lib/$abi/libflutter.so', [1]));
+      }
+      for (final abi in snapshots ?? engines) {
+        archive.addFile(ArchiveFile.bytes('lib/$abi/libapp.so', [2]));
+      }
+      await apk.writeAsBytes(ZipEncoder().encode(archive));
+      return readSingleApkAbi(apk);
+    }
+
+    expect(await inspect(['arm64-v8a']), 'arm64-v8a');
+    expect(await inspect(['armeabi-v7a']), 'armeabi-v7a');
+    expect(await inspect(['arm64-v8a', 'armeabi-v7a']), isNull);
+    await expectLater(inspect(['arm64-v8a', 'armeabi-v7a'], snapshots: ['arm64-v8a']), throwsStateError);
+    await expectLater(inspect(['x86_64']), throwsStateError);
+    await apk.writeAsBytes([0, 1, 2]);
+    await expectLater(readSingleApkAbi(apk), throwsStateError);
+  });
+
+  test('a single ABI APK requires an explicit matching recipient, a universal offer works with legacy peers', () {
+    const android = AppVersionInfo(platform: AppUpdatePlatform.android, version: '1.0.0', buildNumber: 1);
+    const universal = AppPackageOffer(version: android, available: true);
+    expect(universal.toJson(), isNot(contains('apkAbi')));
+    final legacy = AppPackageOffer.fromJson(universal.toJson());
+    for (final abi in ['arm64-v8a', 'armeabi-v7a', null]) {
+      expect(legacy.supportsReceiver(abi), isTrue);
+      final single = AppPackageOffer.fromJson({...universal.toJson(), 'apkAbi': 'arm64-v8a'});
+      expect(single.supportsReceiver(abi), abi == 'arm64-v8a');
+    }
+    expect(AppPackageOffer.fromJson({...universal.toJson(), 'apkAbi': 'unknown'}).available, isFalse);
+  });
+
   test('Gradle output metadata provides the APK own version and build number', () {
     final version = parseAndroidOutputMetadata('''
       {"elements":[{"versionCode":321,"versionName":"2.4.6"}]}

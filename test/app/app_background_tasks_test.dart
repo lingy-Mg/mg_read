@@ -333,6 +333,7 @@ final class _TestApp {
     httpClientFactory: () => _Client(() => requests++, newRelease),
     clock: () => now,
     isAndroid: true,
+    processAbi: () => 'arm64-v8a',
   );
   late final router = GoRouter(
     navigatorKey: appRootNavigatorKey,

@@ -91,6 +91,7 @@
 
 - 本 package 独立拥有唯一 Flutter Facade、Node/原生双 Supervisor、Android 组合后端和桌面平台宿主；Node.js Core
   位于同级 `mg_read_node_runtime`，构建后只以 package asset 形式进入本 package。
+  各平台 Runtime 资产在 pubspec 中按目标平台声明，正式包只携带本平台运行时，桌面仍同时保留 Node 和 Bun。
 - 主应用只调用版本化 `PluginRuntime.invoke`；不得获得 executable、PID、端口、ready、bootId、内部 URL、
   wire envelope、Runtime 数据根或平台对象。
 - Android 正常包同时包含 Javet 与 arm64-v8a 私有 Service 中的 Node 24.21.0；设置页保存所选 Node 后端，

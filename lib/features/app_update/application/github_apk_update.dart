@@ -65,6 +65,35 @@ bool isGitHubApkUpdateCheckDue(DateTime? lastCheck, DateTime now) =>
 String githubAndroidApkAssetName(AppVersionInfo version) =>
     'MgRead-${version.version}${version.buildNumber > 0 ? '+${version.buildNumber}' : ''}-android-arm64.apk';
 
+typedef _ManifestApk = ({String name, String sha256, int size});
+
+/// Validate every advertised package before selection. Old v1 manifests may omit
+/// a variant or the byte count. A broken entry must never trigger a fallback.
+_ManifestApk? _selectManifestApk(Map<String, dynamic> manifest, AppVersionInfo version, String? abi) {
+  _ManifestApk? read(String key, String name) {
+    if (!manifest.containsKey(key)) return null;
+    final apk = manifest[key];
+    if (apk is! Map<String, dynamic> || apk['name'] != name) throw const FormatException('Invalid APK name');
+    final sha256 = apk['sha256'];
+    if (sha256 is! String || !RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(sha256)) throw const FormatException('Invalid APK digest');
+    final size = apk['size'];
+    if (apk.containsKey('size') && (size is! int || size <= 0 || size > appUpdateMaxPackageBytes)) {
+      throw const FormatException('Invalid APK size');
+    }
+    return (name: name, sha256: sha256.toLowerCase(), size: size as int? ?? 0);
+  }
+
+  final prefix = 'MgRead-${version.version}+${version.buildNumber}-android';
+  final arm64 = read('apk', githubAndroidApkAssetName(version));
+  final armv7 = read('armv7Apk', '$prefix-armv7.apk');
+  final universal = read('universalApk', '$prefix-universal.apk');
+  return switch (abi) {
+    'arm64-v8a' => arm64 ?? universal,
+    'armeabi-v7a' => armv7 ?? universal,
+    _ => universal,
+  };
+}
+
 final githubApkUpdateCoordinatorProvider = Provider<GitHubApkUpdateCoordinator>((ref) {
   final service = ref.watch(appUpdateServiceProvider);
   return GitHubApkUpdateCoordinator(
@@ -324,10 +353,12 @@ final class GitHubApkUpdateCoordinator {
     HttpClient Function()? httpClientFactory,
     Uri? manifestUri,
     bool? isAndroid,
+    String? Function()? processAbi,
   }) : _supportDirectory = supportDirectory ?? getApplicationSupportDirectory,
        _clock = clock ?? DateTime.now,
        _httpClientFactory = httpClientFactory ?? HttpClient.new,
        _manifestUri = manifestUri ?? Uri.parse(githubApkUpdateManifestUrl),
+       _processAbi = processAbi ?? androidUpdateAbi,
        _isAndroid = isAndroid ?? Platform.isAndroid;
 
   final Future<AppVersionInfo> Function() _currentVersion;
@@ -336,6 +367,7 @@ final class GitHubApkUpdateCoordinator {
   final DateTime Function() _clock;
   final HttpClient Function() _httpClientFactory;
   final Uri _manifestUri;
+  final String? Function() _processAbi;
   final bool _isAndroid;
   Future<UpdateCheckResult<GitHubApkRelease>>? _checkInFlight;
   final AutomaticCheckTiming _timing = AutomaticCheckTiming();
@@ -424,7 +456,7 @@ final class GitHubApkUpdateCoordinator {
   /// Parses the `mgread.android-update.v1` asset uploaded with each GitHub Release.
   ///
   /// Required fields: schema, repository, version, buildNumber, tag,
-  /// publishedAt, and apk.name/apk.sha256. APK and release URLs are derived
+  /// publishedAt, and a compatible APK with a name and digest. APK and release URLs are derived
   /// from the fixed repository and tag to keep the manifest compact.
   GitHubApkRelease? _parseManifest(List<int> bytes) {
     try {
@@ -437,8 +469,6 @@ final class GitHubApkUpdateCoordinator {
       final versionText = manifest['version'];
       final buildNumber = manifest['buildNumber'];
       final tag = manifest['tag'];
-      final hasUniversalApk = manifest.containsKey('universalApk');
-      final apk = hasUniversalApk ? manifest['universalApk'] : manifest['apk'];
       final publishedAt = DateTime.tryParse(manifest['publishedAt'] as String? ?? '');
       if (versionText is! String ||
           !RegExp(r'^\d+\.\d+\.\d+$').hasMatch(versionText) ||
@@ -447,14 +477,13 @@ final class GitHubApkUpdateCoordinator {
           buildNumber > 2147483647 ||
           tag is! String ||
           tag != 'v$versionText+$buildNumber' ||
-          apk is! Map<String, dynamic> ||
           publishedAt == null) {
         return null;
       }
       final version = AppVersionInfo(platform: AppUpdatePlatform.android, version: versionText, buildNumber: buildNumber);
-      final apkName = hasUniversalApk ? 'MgRead-$versionText+$buildNumber-android-universal.apk' : githubAndroidApkAssetName(version);
-      final sha256 = apk['sha256'];
-      if (apk['name'] != apkName || sha256 is! String || !RegExp(r'^[a-fA-F0-9]{64}$').hasMatch(sha256)) return null;
+      final apk = _selectManifestApk(manifest, version, _processAbi());
+      if (apk == null) return null;
+      final apkName = apk.name;
       final apkUrl = Uri.parse('https://github.com/lingy-Mg/mg_read/releases/latest/download/${Uri.encodeComponent(apkName)}');
       final releaseUrl = Uri.parse('https://github.com/lingy-Mg/mg_read/releases/tag/${Uri.encodeComponent(tag)}');
       final tagUrl = Uri.parse('https://github.com/lingy-Mg/mg_read/tree/${Uri.encodeComponent(tag)}');
@@ -472,12 +501,11 @@ final class GitHubApkUpdateCoordinator {
           : Uri.https('github.com', '/lingy-Mg/mg_read/commit/$commitSha');
       final compareUrl = _githubUri(manifest['compareUrl']);
       final createdAt = DateTime.tryParse(manifest['createdAt'] as String? ?? '');
-      final assetSize = apk['size'] is int && (apk['size'] as int) > 0 ? apk['size'] as int : 0;
       final assets = <GitHubApkReleaseAsset>[
         GitHubApkReleaseAsset(
           name: apkName,
           downloadUrl: apkUrl,
-          size: assetSize,
+          size: apk.size,
           downloadCount: 0,
           contentType: 'application/vnd.android.package-archive',
           createdAt: createdAt,
@@ -488,7 +516,7 @@ final class GitHubApkUpdateCoordinator {
         version: version,
         apkUrl: apkUrl,
         apkName: apkName,
-        sha256: sha256.toLowerCase(),
+        sha256: apk.sha256,
         repository: 'lingy-Mg/mg_read',
         title: manifest['title'] is String && (manifest['title'] as String).isNotEmpty ? manifest['title'] as String : tag,
         tag: tag,

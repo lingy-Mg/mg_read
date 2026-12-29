@@ -24,12 +24,21 @@ flutter:
       windows:
         pluginClass: MgreadPluginRuntimePluginCApi
   assets:
-    - assets/runtime/android/runtime-version.txt
-    - assets/runtime/android/dist/
-    - assets/runtime/android/dist/debug-ui/
-    - assets/runtime/windows-x64/node/
-    - assets/runtime/windows-x64/dist/
-    - assets/runtime/windows-x64/dist/debug-ui/
-    - assets/runtime/macos-arm64/node/
-    - assets/runtime/macos-arm64/dist/
-    - assets/runtime/macos-arm64/dist/debug-ui/
+    - path: assets/runtime/android/runtime-version.txt
+      platforms: [android]
+    - path: assets/runtime/android/dist/
+      platforms: [android]
+    - path: assets/runtime/android/dist/debug-ui/
+      platforms: [android]
+    - path: assets/runtime/windows-x64/node/
+      platforms: [windows]
+    - path: assets/runtime/windows-x64/dist/
+      platforms: [windows]
+    - path: assets/runtime/windows-x64/dist/debug-ui/
+      platforms: [windows]
+    - path: assets/runtime/macos-arm64/node/
+      platforms: [macos]
+    - path: assets/runtime/macos-arm64/dist/
+      platforms: [macos]
+    - path: assets/runtime/macos-arm64/dist/debug-ui/
+      platforms: [macos]

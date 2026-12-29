@@ -1,7 +1,7 @@
 name: mg_read
 description: "Main Flutter application for MgRead."
 publish_to: 'none'
-version: 0.15.70+594
+version: 0.15.71+595
 
 environment:
   sdk: ^3.12.2
@@ -68,7 +68,7 @@ flutter:
     - assets/data_sources/aisishuwu.webp
     - assets/data_sources/shudugu.webp
     - assets/profile/profile-traveler-avatar.webp
-    - assets/illustrations/library_empty_updates.png
-    - assets/illustrations/home/
-    - assets/illustrations/page_backdrops/
+    # Ship the two active illustrations without bundling retired page artwork.
+    - assets/illustrations/home/first_book.webp
+    - assets/illustrations/page_backdrops/lan_sync_transfer_tips.png
     - assets/fixtures/home_covers/

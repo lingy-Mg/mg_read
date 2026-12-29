@@ -153,7 +153,7 @@ LibraryBookListItemViewData _book(String id, CoverOrientation orientation) => Li
 String _coverAssetPath(CoverOrientation orientation) => switch (orientation) {
   CoverOrientation.portrait => 'assets/fixtures/home_covers/lord_of_mysteries.png',
   CoverOrientation.square => 'assets/branding/mg_read_logo.png',
-  CoverOrientation.landscape => 'assets/illustrations/home/continue_reading_backdrop.png',
+  CoverOrientation.landscape => 'assets/illustrations/home/first_book.webp',
 };
 
 Widget _host(Widget child, {double width = 390}) => ProviderScope(

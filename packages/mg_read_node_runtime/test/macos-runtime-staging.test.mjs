@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { access, readFile, stat } from "node:fs/promises";
+import { access, readdir, readFile, stat } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
@@ -44,6 +44,11 @@ test("macOS staging uses the pinned Node executable and Runtime entrypoint", asy
   ]);
   assert.deepEqual(stagedBytes, sourceBytes);
   assert.deepEqual(stagedDist, sourceDist);
+  const entries = await readdir(dirname(entrypoint), { recursive: true });
+  assert.ok(entries.includes("desktop-runtime.js"));
+  assert.ok(entries.includes("plugin-http-client.js"));
+  assert.ok(!entries.some((name) =>
+    name.endsWith(".map") || name.endsWith(".d.ts") || name === "windows-release"));
   // Windows can validate the staged macOS artifact bytes but neither preserves
   // POSIX execute bits nor can launch a Mach-O binary.
   if (process.platform === "darwin") {

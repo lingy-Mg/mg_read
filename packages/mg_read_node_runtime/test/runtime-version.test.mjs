@@ -18,7 +18,7 @@ const flutterPubspec = resolve(
 );
 async function runtimeAssetEntries() {
   const pubspec = await readFile(flutterPubspec, "utf8");
-  return [...pubspec.matchAll(/^\s+- (assets\/runtime\/[^\r\n]+)$/gm)]
+  return [...pubspec.matchAll(/^\s+- (?:path: )?(assets\/runtime\/[^\r\n]+)$/gm)]
     .map((match) => match[1]);
 }
 

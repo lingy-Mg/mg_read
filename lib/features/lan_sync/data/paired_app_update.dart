@@ -16,11 +16,16 @@ extension _PairedAppUpdateHost on PairedSyncHost {
         segments[0] == 'v4' &&
         segments[1] == 'app-packages' &&
         segments[3] == 'prepare') {
-      await _readAuthenticatedJson(request);
+      final body = await _readAuthenticatedJson(request);
       final platform = AppUpdatePlatform.parse(segments[2]);
       final service = _appUpdates;
       if (service == null || platform == AppUpdatePlatform.unknown) {
         throw const LanSyncTransportException('app_update_package_unavailable');
+      }
+      if (platform == AppUpdatePlatform.android) {
+        final offer = (await service.availablePackages()).where((item) => item.available && item.version.platform == platform).firstOrNull;
+        if (offer == null) throw const LanSyncTransportException('app_update_package_unavailable');
+        if (!offer.supportsReceiver(body['androidAbi'])) throw const LanSyncTransportException('app_update_abi_mismatch');
       }
       if (_appPackages.length >= 2) throw const LanSyncTransportException('lan_sync_peer_busy');
       final prepared = await service.preparePackage(platform);
@@ -67,9 +72,12 @@ Future<void> pullPairedAppUpdate({
   final local = await service.currentVersion();
   final offer = endpoint.appOffers.where((item) => item.available && item.version.platform == local.platform).firstOrNull;
   if (offer == null) throw const LanSyncTransportException('app_update_platform_mismatch');
+  final abi = androidUpdateAbi();
+  if (!offer.supportsReceiver(abi)) throw const LanSyncTransportException('app_update_abi_mismatch');
   if (!force && !isRemoteAppUpgrade(offer.version, local)) {
     throw const LanSyncTransportException('app_update_not_newer');
   }
+  await service.ensureInstallPermission();
   final client = createLanSyncHttpClient();
   final base = Uri.parse('http://${endpoint.address}:${endpoint.port}');
   File? file;
@@ -78,7 +86,7 @@ Future<void> pullPairedAppUpdate({
       client,
       base.resolve('/v4/app-packages/${offer.version.platform.name}/prepare'),
       'POST',
-      const <String, Object?>{},
+      <String, Object?>{if (local.platform == AppUpdatePlatform.android) 'androidAbi': abi},
       identity.deviceId,
       sharedSecret,
     );

@@ -128,8 +128,9 @@ class _DeviceSummaryTile extends StatelessWidget {
         ? (online ? '等待同步' : '打开另一台设备后可同步')
         : '最近同步：${_relativeTime(device.lastSyncAtUtc!)}';
     final actionsEnabled = online && canStartAction;
+    final abiMismatch = appOffer?.supportsReceiver(androidUpdateAbi()) == false;
     final appUpgradeAvailable =
-        appOffer?.available == true && localAppVersion != null && isRemoteAppUpgrade(appOffer!.version, localAppVersion!);
+        !abiMismatch && appOffer?.available == true && localAppVersion != null && isRemoteAppUpgrade(appOffer!.version, localAppVersion!);
     const compactButtonStyle = ButtonStyle(visualDensity: VisualDensity.compact);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.compact),
@@ -164,7 +165,9 @@ class _DeviceSummaryTile extends StatelessWidget {
                       ),
                       if (online && appOffer != null)
                         Text(
-                          '对方 App ${appOffer!.version.displayVersion}${appUpgradeAvailable ? ' · 有新版本' : ''}',
+                          abiMismatch
+                              ? appUpdateAbiMismatchMessage
+                              : '对方 App ${appOffer!.version.displayVersion}${appUpgradeAvailable ? ' · 有新版本' : ''}',
                           key: Key('device-sync-app-version-${device.deviceId}'),
                           style: Theme.of(context).textTheme.bodySmall?.copyWith(
                             color: appUpgradeAvailable ? tokens.accent : tokens.mutedText,
@@ -198,7 +201,7 @@ class _DeviceSummaryTile extends StatelessWidget {
                 icon: const Icon(Icons.file_upload_outlined, size: 18),
                 label: const Text('推送'),
               ),
-              if (online && appOffer?.available == true)
+              if (online && !abiMismatch && appOffer?.available == true)
                 appUpgradeAvailable
                     ? FilledButton.tonalIcon(
                         key: Key('device-sync-app-upgrade-${device.deviceId}'),

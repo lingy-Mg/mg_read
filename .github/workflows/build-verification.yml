@@ -93,6 +93,13 @@ jobs:
           $tests = @('test/app/app_startup_gate_test.dart', 'test/app/app_settings_bootstrap_test.dart', 'test/app/app_startup_test.dart', 'test/app/tv_mode_test.dart')
           ./tools/run_flutter_checks.ps1 -DartPath $owned -TestPath $tests
 
+      - name: Check Android update selection and LAN compatibility
+        run: >-
+          flutter test --no-pub
+          test/features/app_update/github_apk_update_test.dart
+          test/features/lan_sync/data/platform_app_update_service_test.dart
+          test/features/lan_sync/data/app_transfer_transport_test.dart
+
       - name: Preserve Android check logs
         if: always()
         uses: actions/upload-artifact@v7
@@ -466,6 +473,7 @@ jobs:
         run: |
           npm ci
           npm run stage:flutter-macos
+          node --test test/macos-runtime-staging.test.mjs
           npm run verify:staged-bun
           npm run test:bun:compiled
 
@@ -517,6 +525,10 @@ jobs:
           "$APP/Contents/MacOS/MgReadNode" --version
           export MGREAD_BUN_BUNDLE_ROOT="$APP/Contents/Frameworks/App.framework/Resources/flutter_assets/packages/mgread_plugin_runtime/assets/runtime/macos-arm64"
           export MGREAD_BUN_EXECUTABLE="$APP/Contents/MacOS/MgReadBun"
+          test ! -e "$MGREAD_BUN_BUNDLE_ROOT/../android"
+          test ! -e "$MGREAD_BUN_BUNDLE_ROOT/../windows-x64"
+          test -f "$MGREAD_BUN_BUNDLE_ROOT/dist/cli.js"
+          du -sk "$APP"
           cd packages/mg_read_node_runtime
           npm run verify:staged-bun
 
@@ -665,6 +677,35 @@ jobs:
             sha256sum MgRead-* > SHA256SUMS.txt
           )
 
+          # Keep the package table out of the Android app's plain-text changelog.
+          python3 - <<'PY' > release/github-notes.md
+          import os
+          from pathlib import Path
+
+          version = os.environ["VERSION"]
+          print("## 选择下载包")
+          print()
+          print("在 Assets 中选一个文件。按架构下载也保留阅读、听书和视频播放等完整功能。")
+          print()
+          print("| 设备 | 文件 | 下载大小 | 怎么选 |")
+          print("| --- | --- | ---: | --- |")
+          for device, suffix, hint in [
+              ("Android 手机或电视", "android-arm64.apk", "64 位 ARM 系统优先选用（arm64-v8a）"),
+              ("Android 手机或电视", "android-armv7.apk", "仅支持 32 位 ARM 的系统（armeabi-v7a）"),
+              ("Android 通用包", "android-universal.apk", "包含以上两种架构，适合不确定位数或多台设备共用"),
+              ("Windows x64", "windows-x64.7z", "优先下载，体积更小"),
+              ("Windows x64", "windows-x64.zip", "不方便解压 7z 时选用，两种格式解压后内容相同"),
+              ("macOS", "macos-arm64.zip", "使用 Apple 芯片的 M 系列 Mac"),
+          ]:
+              asset = Path("release/final") / f"MgRead-{version}-{suffix}"
+              print(f"| {device} | `{asset.name}` | {asset.stat().st_size / 1048576:.2f} MiB | {hint} |")
+          print()
+          print("Android 64 位 ARM 版内置 Javet 和独立 Node 进程，32 位 ARM 版使用独立 Node 进程。")
+          print("Windows 和 macOS 都内置 Node.js 与 Bun 两种数据源运行环境。")
+          print()
+          print(Path("release/release-notes.txt").read_text(encoding="utf-8"), end="")
+          PY
+
       - name: Prepare Android update manifest
         if: steps.existing.outputs.exists != 'true' && steps.version.outputs.prerelease != 'true'
         env:
@@ -687,6 +728,10 @@ jobs:
           APK_PATH="release/final/$APK_NAME"
           APK_SHA256="$(sha256sum "$APK_PATH" | cut -d ' ' -f 1)"
           APK_SIZE="$(stat -c '%s' "$APK_PATH")"
+          ARMV7_NAME="MgRead-${VERSION}-android-armv7.apk"
+          ARMV7_PATH="release/final/$ARMV7_NAME"
+          ARMV7_SHA256="$(sha256sum "$ARMV7_PATH" | cut -d ' ' -f 1)"
+          ARMV7_SIZE="$(stat -c '%s' "$ARMV7_PATH")"
           UNIVERSAL_NAME="MgRead-${VERSION}-android-universal.apk"
           UNIVERSAL_PATH="release/final/$UNIVERSAL_NAME"
           UNIVERSAL_SHA256="$(sha256sum "$UNIVERSAL_PATH" | cut -d ' ' -f 1)"
@@ -712,6 +757,9 @@ jobs:
             --arg apkName "$APK_NAME" \
             --arg apkSha256 "$APK_SHA256" \
             --argjson apkSize "$APK_SIZE" \
+            --arg armv7Name "$ARMV7_NAME" \
+            --arg armv7Sha256 "$ARMV7_SHA256" \
+            --argjson armv7Size "$ARMV7_SIZE" \
             --arg universalName "$UNIVERSAL_NAME" \
             --arg universalSha256 "$UNIVERSAL_SHA256" \
             --argjson universalSize "$UNIVERSAL_SIZE" \
@@ -728,6 +776,7 @@ jobs:
               compareUrl: (if $compareUrl == "" then null else $compareUrl end),
               releaseNotes: ($releaseNotes | sub("\\n$"; "")),
               apk: {name: $apkName, sha256: $apkSha256, size: $apkSize},
+              armv7Apk: {name: $armv7Name, sha256: $armv7Sha256, size: $armv7Size},
               universalApk: {name: $universalName, sha256: $universalSha256, size: $universalSize}
             }' > release/final/update.json
 
@@ -748,7 +797,7 @@ jobs:
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
             --title "MgRead v$VERSION" \
-            --notes-file release/release-notes.txt \
+            --notes-file release/github-notes.md \
             --latest
 
       - name: Publish prerelease
@@ -763,6 +812,6 @@ jobs:
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
             --title "MgRead v$VERSION" \
-            --notes-file release/release-notes.txt \
+            --notes-file release/github-notes.md \
             --prerelease \
             --latest=false

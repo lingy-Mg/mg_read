@@ -9,9 +9,20 @@
 /// - 路径、配对密钥和下载地址都不进入跨设备模型。
 library;
 
+import 'dart:ffi' show Abi;
+
 import 'package:flutter/foundation.dart';
 
 const int appUpdateMaxPackageBytes = 1536 * 1024 * 1024;
+
+/// 本机进程对应的发布架构。未知架构只请求通用包，不能据此推断本机 APK 包含哪些库。
+String? androidUpdateAbi() => switch (Abi.current()) {
+  Abi.androidArm64 => 'arm64-v8a',
+  Abi.androidArm => 'armeabi-v7a',
+  _ => null,
+};
+
+const appUpdateAbiMismatchMessage = '安装包与本机架构不匹配。请在本机「关于」中检查更新，或让对方发送 Android 通用包。';
 
 enum AppUpdatePlatform {
   android,
@@ -58,13 +69,23 @@ final class AppVersionInfo {
 
 @immutable
 final class AppPackageOffer {
-  const AppPackageOffer({required this.version, required this.available, this.reason});
+  const AppPackageOffer({required this.version, required this.available, this.reason, this.apkAbi});
 
   final AppVersionInfo version;
   final bool available;
   final String? reason;
 
-  Map<String, Object?> toJson() => <String, Object?>{...version.toJson(), 'available': available, if (reason != null) 'reason': reason};
+  /// 仅单架构 APK 声明。旧端没有该字段，接收后仍需验证文件里的实际架构。
+  final String? apkAbi;
+
+  bool supportsReceiver(Object? androidAbi) => apkAbi == null || apkAbi == androidAbi;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    ...version.toJson(),
+    'available': available,
+    if (reason != null) 'reason': reason,
+    if (apkAbi != null) 'apkAbi': apkAbi,
+  };
 
   factory AppPackageOffer.fromJson(Map<String, Object?> json) {
     final available = json['available'];
@@ -72,7 +93,12 @@ final class AppPackageOffer {
     if (available is! bool || (reason != null && (reason is! String || reason.length > 128))) {
       throw const FormatException('invalid_app_offer');
     }
-    return AppPackageOffer(version: AppVersionInfo.fromJson(json), available: available, reason: reason as String?);
+    final version = AppVersionInfo.fromJson(json);
+    final abi = json['apkAbi'];
+    if (abi != null && (version.platform != AppUpdatePlatform.android || (abi != 'arm64-v8a' && abi != 'armeabi-v7a'))) {
+      return AppPackageOffer(version: version, available: false, reason: 'app_update_abi_mismatch');
+    }
+    return AppPackageOffer(version: version, available: available, reason: reason as String?, apkAbi: abi as String?);
   }
 }
 

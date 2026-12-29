@@ -298,6 +298,7 @@ String _appTransferErrorCode(Object error) {
 }
 
 String _appTransferMessage(String code) => switch (code) {
+  'app_update_abi_mismatch' => appUpdateAbiMismatchMessage,
   'app_update_not_newer' => '对方版本不高于本机；如确实需要，请选择强制安装',
   'app_update_platform_mismatch' => '对方没有适用于当前设备平台的 App 安装包',
   'app_update_package_unavailable' => '本机没有可发送的 App 安装包',

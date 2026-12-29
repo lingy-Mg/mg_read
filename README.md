@@ -117,13 +117,18 @@ MgRead 提供 Android、Windows 和 macOS 版本。桌面界面会把书架放�
 
 ## 在你的设备上开始阅读
 
-| 平台 | 选择的文件 | 下载 |
-| :--- | :--- | :--- |
-| **Android** | ARM64 · `.apk` | [下载 Android 版](https://github.com/lingy-Mg/mg_read/releases/latest) |
-| **Windows** | x64 · `.zip` | [下载 Windows 版](https://github.com/lingy-Mg/mg_read/releases/latest) |
-| **macOS** | Apple Silicon · `.zip` | [下载 macOS 版](https://github.com/lingy-Mg/mg_read/releases/latest) |
+从 [最新稳定版](https://github.com/lingy-Mg/mg_read/releases/latest) 的 **Assets** 中选一个文件。发布页会列出每个包的下载大小。
 
-进入发布页后，在 **Assets** 中选择对应平台的文件。应用持续更新，功能以所下载版本为准。
+| 设备 | 文件名后缀 | 怎么选 |
+| --- | --- | --- |
+| Android 手机或电视 · 64 位 ARM | `android-arm64.apk` | 系统支持 `arm64-v8a` 时优先选这个 |
+| Android 手机或电视 · 32 位 ARM | `android-armv7.apk` | 适用于只支持 `armeabi-v7a` 的系统，包括部分电视盒子 |
+| Android · ARM 通用包 | `android-universal.apk` | 同时包含以上两种架构，适合不确定系统位数或需要在多台设备间共用一个包时下载 |
+| Windows x64 | `windows-x64.7z` | 优先下载，体积更小 |
+| Windows x64 | `windows-x64.zip` | 不方便解压 7z 时选这个，解压后内容相同 |
+| macOS · Apple 芯片 | `macos-arm64.zip` | 适用于 M 系列 Mac |
+
+按架构下载也保留阅读、听书和视频播放等完整功能。Android 64 位 ARM 版内置 Javet 和独立 Node 进程，32 位 ARM 版使用独立 Node 进程。Windows 和 macOS 都内置 Node.js 与 Bun 两种数据源运行环境。
 
 ## 三步，开始使用
 

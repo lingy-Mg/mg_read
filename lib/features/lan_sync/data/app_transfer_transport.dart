@@ -131,6 +131,7 @@ final class AppTransferSenderService {
         }
         final offer = offers.where((item) => item.available && item.version.platform == remote.platform).firstOrNull;
         if (offer == null) throw const LanSyncTransportException('app_update_platform_mismatch');
+        if (!offer.supportsReceiver(body['androidAbi'])) throw const LanSyncTransportException('app_update_abi_mismatch');
         final serverNonce = _randomToken(16);
         final code = _pairing('$sessionId|$nonce|$serverNonce');
         _pairingCode = code;
@@ -215,6 +216,7 @@ final class AppTransferReceiverConnection {
           'sessionId': offer.sessionId,
           'clientNonce': nonce,
           ...localVersion.toJson(),
+          if (localVersion.platform == AppUpdatePlatform.android) 'androidAbi': androidUpdateAbi(),
         }, null).timeout(const Duration(seconds: 5));
         final serverNonce = value['serverNonce'];
         final code = value['pairingCode'];
@@ -224,10 +226,14 @@ final class AppTransferReceiverConnection {
         final remote = AppPackageOffer.fromJson(
           (value['offer'] as Map).map<String, Object?>((key, value) => MapEntry(key as String, value)),
         );
+        if (!remote.available || !remote.supportsReceiver(androidUpdateAbi())) {
+          throw const LanSyncTransportException('app_update_abi_mismatch');
+        }
         return AppTransferReceiverConnection._(remote, code! as String, base, client, controlTimeout);
       } on Object catch (error) {
         last = error;
         client.close(force: true);
+        if (error is LanSyncTransportException && error.code == 'app_update_abi_mismatch') rethrow;
       }
     }
     throw last ?? const LanSyncTransportException('app_update_connect_failed');

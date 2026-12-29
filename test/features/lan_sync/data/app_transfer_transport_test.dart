@@ -14,6 +14,48 @@ import 'package:mg_read/features/lan_sync/domain/app_update_models.dart';
 import 'package:mg_read/features/lan_sync/domain/paired_device_models.dart';
 
 void main() {
+  final incompatibleAbi = androidUpdateAbi() == 'arm64-v8a' ? 'armeabi-v7a' : 'arm64-v8a';
+  final mismatch = throwsA(isA<LanSyncTransportException>().having((error) => error.code, 'code', 'app_update_abi_mismatch'));
+
+  test('paired force cannot request a different ABI, even before permission and HTTP', () async {
+    const identity = LocalDeviceIdentity(deviceId: 'android_client_123456', label: 'Android');
+    const peer = LocalDeviceIdentity(deviceId: 'android_host_12345678', label: 'Android TV');
+    final receiver = await _FakeAppUpdateService.create('1.0.0', 1, platform: AppUpdatePlatform.android);
+    addTearDown(receiver.close);
+    final endpoint = PairedSyncEndpoint(
+      address: '127.0.0.1',
+      deviceId: peer.deviceId,
+      expiresAtUtc: DateTime.now().toUtc().add(const Duration(minutes: 1)),
+      label: peer.label,
+      port: 1,
+      appOffers: [AppPackageOffer(version: receiver.version, available: true, apkAbi: incompatibleAbi)],
+    );
+    await expectLater(
+      pullPairedAppUpdate(
+        endpoint: endpoint,
+        identity: identity,
+        peer: _device(peer),
+        sharedSecret: const [],
+        service: receiver,
+        force: true,
+      ),
+      mismatch,
+    );
+    expect(receiver.permissionCalls, 0);
+    expect(receiver.installedBytes, isNull);
+  });
+
+  test('QR pairing rejects an unsupported or legacy recipient before preparing a single ABI package', () async {
+    if ((await eligibleLanSyncAddresses()).isEmpty) return;
+    final service = await _FakeAppUpdateService.create('2.0.0', 2, platform: AppUpdatePlatform.android);
+    service.apkAbi = incompatibleAbi;
+    addTearDown(service.close);
+    final sender = await AppTransferSenderService.start(service);
+    addTearDown(sender.close);
+    await expectLater(AppTransferReceiverConnection.connectAny(sender.connectionOffer, service.version), mismatch);
+    expect(await service.root.list().isEmpty, isTrue);
+  });
+
   test('temporary App channel compares versions, transfers verified bytes, and launches receiver installer', () async {
     final addresses = await eligibleLanSyncAddresses();
     if (addresses.isEmpty) return;
@@ -82,11 +124,13 @@ final class _FakeAppUpdateService implements AppUpdateService {
   final Directory root;
   final List<int> packageBytes;
   List<int>? installedBytes;
+  String? apkAbi;
+  int permissionCalls = 0;
 
-  static Future<_FakeAppUpdateService> create(String version, int build) async {
+  static Future<_FakeAppUpdateService> create(String version, int build, {AppUpdatePlatform platform = AppUpdatePlatform.windows}) async {
     final root = await Directory.systemTemp.createTemp('mgread-app-transfer-test-');
     return _FakeAppUpdateService._(
-      AppVersionInfo(platform: AppUpdatePlatform.windows, version: version, buildNumber: build),
+      AppVersionInfo(platform: platform, version: version, buildNumber: build),
       root,
       utf8.encode('mgread-package-$version-$build'),
     );
@@ -96,10 +140,14 @@ final class _FakeAppUpdateService implements AppUpdateService {
   Future<AppVersionInfo> currentVersion() async => version;
 
   @override
-  Future<List<AppPackageOffer>> availablePackages() async => <AppPackageOffer>[AppPackageOffer(version: version, available: true)];
+  Future<List<AppPackageOffer>> availablePackages() async => <AppPackageOffer>[
+    AppPackageOffer(version: version, available: true, apkAbi: apkAbi),
+  ];
 
   @override
-  Future<void> ensureInstallPermission() async {}
+  Future<void> ensureInstallPermission() async {
+    permissionCalls++;
+  }
 
   @override
   Future<PreparedAppPackage> preparePackage(AppUpdatePlatform platform) async {

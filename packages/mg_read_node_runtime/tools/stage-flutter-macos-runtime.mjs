@@ -85,7 +85,14 @@ await mkdir(stagedNodeDirectory, { recursive: true });
 await copyFile(sourceNodeExecutable, stagedNodeExecutable);
 await chmod(stagedNodeExecutable, 0o755);
 await copyFile(sourceNodeLicense, stagedNodeLicense);
-await cp(sourceDist, stagedDist, { recursive: true });
+// Keep the complete executable module graph and inspector, but no compiler metadata.
+await cp(sourceDist, stagedDist, {
+  recursive: true,
+  filter(source) {
+    const path = relative(sourceDist, source);
+    return !path.endsWith(".d.ts") && !path.endsWith(".map") && path !== "windows-release";
+  },
+});
 await stageBunRuntime("macos-arm64", stagedNodeDirectory);
 
 process.stdout.write(

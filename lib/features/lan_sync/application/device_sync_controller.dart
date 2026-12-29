@@ -485,7 +485,6 @@ final class DeviceSyncController extends _DeviceSyncOperationsBase {
       final identity = _identity ?? await ref.read(deviceIdentityStoreProvider).loadOrCreateIdentity();
       if (secret == null) throw StateError('paired_secret_missing');
       final appUpdates = ref.read(appUpdateServiceProvider);
-      await appUpdates.ensureInstallPermission();
       await pullPairedAppUpdate(
         endpoint: endpoint,
         identity: identity,
@@ -798,11 +797,13 @@ final class DeviceSyncController extends _DeviceSyncOperationsBase {
 }
 
 String _appUpdateFailureCode(Object error) {
+  if (error is PairedSyncPeerFailureException && error.code == 'app_update_abi_mismatch') return error.code;
   final match = RegExp(r'(app_update_[a-z_]+|lan_sync_[a-z_]+)').firstMatch(error.toString());
   return match?.group(1) ?? 'app_update_failed';
 }
 
 String _appUpdateFailureMessage(String label, String code) => switch (code) {
+  'app_update_abi_mismatch' => appUpdateAbiMismatchMessage,
   'app_update_not_newer' => '$label 的 App 版本不高于本机；如确实需要，请选择强制安装',
   'app_update_platform_mismatch' => '$label 没有适用于当前设备平台的 App 安装包',
   'app_update_install_permission_required' => '请在系统设置中允许安装未知来源应用，返回后再次升级',

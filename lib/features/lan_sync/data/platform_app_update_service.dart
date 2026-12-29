@@ -94,7 +94,7 @@ final class PlatformAppUpdateService implements AppUpdateService {
     final offer = offers.where((item) => item.version.platform == platform && item.available).firstOrNull;
     if (offer == null) throw StateError('app_update_package_unavailable');
     return switch (platform) {
-      AppUpdatePlatform.android => _prepareAndroidPackage(offer.version),
+      AppUpdatePlatform.android => _prepareAndroidPackage(offer),
       AppUpdatePlatform.windows => _prepareWindowsPackage(offer.version),
       AppUpdatePlatform.macos || AppUpdatePlatform.unknown => throw UnsupportedError('app_update_platform_unsupported'),
     };
@@ -113,6 +113,9 @@ final class PlatformAppUpdateService implements AppUpdateService {
   @override
   Future<void> launchInstaller(File package, AppPackageDescriptor descriptor) async {
     if (descriptor.version.platform == AppUpdatePlatform.android && _dependencies.isAndroid) {
+      // 旧端和第三方下载没有可靠的架构声明；进入系统安装器前检查实际 APK。
+      final abi = await readSingleApkAbi(package);
+      if (abi != null && abi != androidUpdateAbi()) throw StateError('app_update_abi_mismatch');
       try {
         await _appUpdateChannel.invokeMethod<void>('installApk', <String, Object?>{'path': package.path});
         return;
@@ -147,29 +150,48 @@ final class PlatformAppUpdateService implements AppUpdateService {
 
   Future<List<AppPackageOffer>> _readAvailablePackages() async {
     final current = await currentVersion();
+    if (_dependencies.isAndroid) {
+      try {
+        final apk = await _installedApk();
+        return List<AppPackageOffer>.unmodifiable([await _androidOffer(current, apk)]);
+      } on PlatformException {
+        return const [];
+      }
+    }
     final offers = <AppPackageOffer>[
       AppPackageOffer(
         version: current,
-        available: current.platform == AppUpdatePlatform.android || current.platform == AppUpdatePlatform.windows,
+        available: current.platform == AppUpdatePlatform.windows,
         reason: current.platform == AppUpdatePlatform.macos ? 'app_update_platform_unsupported' : null,
       ),
     ];
     if (_dependencies.isWindows && _dependencies.isDebug) {
       final apk = await locateDebugReleaseApk(_candidateProjectRoots());
-      if (apk != null) offers.add(AppPackageOffer(version: apk.version, available: true));
+      if (apk != null) offers.add(await _androidOffer(apk.version, apk.file));
     }
     return List<AppPackageOffer>.unmodifiable(offers);
   }
 
-  Future<PreparedAppPackage> _prepareAndroidPackage(AppVersionInfo version) async {
-    File? source;
-    if (_dependencies.isAndroid) {
-      final path = await _appUpdateChannel.invokeMethod<String>('getInstalledApkPath');
-      if (path != null && path.isNotEmpty) source = File(path);
-    } else if (_dependencies.isWindows && _dependencies.isDebug) {
-      source = (await locateDebugReleaseApk(_candidateProjectRoots()))?.file;
+  Future<File?> _installedApk() async {
+    final path = await _appUpdateChannel.invokeMethod<String>('getInstalledApkPath');
+    return path == null || path.isEmpty ? null : File(path);
+  }
+
+  Future<AppPackageOffer> _androidOffer(AppVersionInfo version, File? source) async {
+    // _offersFuture 缓存发现结果，避免每次广播都读取包目录。
+    try {
+      if (source != null) return AppPackageOffer(version: version, available: true, apkAbi: await readSingleApkAbi(source));
+    } on StateError {
+      // 无法判明架构的安装包不可转发，不影响书架同步和本机更新。
     }
+    return AppPackageOffer(version: version, available: false, reason: 'app_update_package_unavailable');
+  }
+
+  Future<PreparedAppPackage> _prepareAndroidPackage(AppPackageOffer offer) async {
+    final source = _dependencies.isAndroid ? await _installedApk() : (await locateDebugReleaseApk(_candidateProjectRoots()))?.file;
     if (source == null || !await source.exists()) throw StateError('app_update_package_unavailable');
+    if (await readSingleApkAbi(source) != offer.apkAbi) throw StateError('app_update_package_changed');
+    final version = offer.version;
     return _existingPackage(source, version, 'mg_read-${version.version}-android.apk');
   }
 
@@ -277,6 +299,42 @@ final class WindowsBundleFile {
 
   final File file;
   final String relativePath;
+}
+
+/// 只读取 ZIP 中央目录，不解压库。仅同时包含两种 ARM 架构时返回 null。
+@visibleForTesting
+Future<String?> readSingleApkAbi(File file) => compute(_inspectApkAbi, file.path);
+
+String? _inspectApkAbi(String path) {
+  try {
+    final input = InputFileStream(path);
+    try {
+      if (input.length > appUpdateMaxPackageBytes) throw const FormatException();
+      final engines = <String>{};
+      final snapshots = <String>{};
+      var entries = 0;
+      for (final entry in ZipDirectory().headers(input, files: false, verify: true)) {
+        if (++entries > 65535) throw const FormatException();
+        if (entry.uncompressedSize == 0 || !entry.filename.startsWith('lib/')) continue;
+        if (entry.filename.split('/') case ['lib', final abi, final library]) {
+          if (library == 'libflutter.so') engines.add(abi);
+          if (library == 'libapp.so') snapshots.add(abi);
+        }
+      }
+      // Debug 使用 JIT，没有 libapp.so。若存在 AOT，则每个引擎必须有对应的快照。
+      if (snapshots.isNotEmpty && !setEquals(snapshots, engines)) throw const FormatException();
+      final arm64 = engines.contains('arm64-v8a');
+      final armv7 = engines.contains('armeabi-v7a');
+      if (arm64 && armv7) return null;
+      if (arm64) return 'arm64-v8a';
+      if (armv7) return 'armeabi-v7a';
+    } finally {
+      input.closeSync();
+    }
+  } on Object {
+    // 截断、无效目录和读文件失败统一拒绝，绝不能当作通用包。
+  }
+  throw StateError('app_update_package_invalid');
 }
 
 /// The debug-only APK candidate and the version embedded by Gradle's output metadata.
