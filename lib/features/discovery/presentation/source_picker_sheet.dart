@@ -21,6 +21,7 @@ import 'package:mg_read/shared/presentation/widgets/tv_text_input_navigation.dar
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focus_region.dart';
 import 'widgets/tv_discovery_workspace.dart';
+import 'widgets/tv_source_summary.dart';
 
 part 'source_picker_tv.dart';
 part 'source_picker_sheet_controls.dart';

@@ -71,6 +71,7 @@ void main() {
             enabled: true,
             id: 'org.example.ready',
             iconUrl: 'http://127.0.0.1:1/v1/plugin-icon/ready-test-token',
+            r18: true,
             name: 'ready',
             pendingVersion: null,
             status: 'active',
@@ -104,6 +105,7 @@ void main() {
     expect(await sources, hasLength(1));
     expect((await sources).single.id, 'org.example.ready');
     expect((await sources).single.iconUrl, 'http://127.0.0.1:1/v1/plugin-icon/ready-test-token');
+    expect((await sources).single.r18, isTrue);
   });
 }
 

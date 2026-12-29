@@ -107,19 +107,7 @@ class _TvSourcePickerRow extends StatelessWidget {
         autofocus: owner.selected,
         onPressed: owner.onPressed,
         onMore: () => _more(context),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(owner.source.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: 6),
-            Text(
-              SourceBranding.description(sourceId: owner.source.id, displayName: owner.source.displayName, value: owner.source.description),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ],
-        ),
+        child: TvSourceSummary(source: owner.source, selected: owner.selected),
       ),
       const SizedBox(height: 8),
       Row(

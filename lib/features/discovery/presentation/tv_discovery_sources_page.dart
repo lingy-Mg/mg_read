@@ -9,6 +9,7 @@ import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
 import 'package:mg_read/shared/presentation/widgets/app_bottom_navigation.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focus_region.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
+import 'widgets/tv_source_summary.dart';
 
 class TvDiscoverySourcesPage extends StatelessWidget {
   const TvDiscoverySourcesPage({
@@ -62,13 +63,7 @@ class TvDiscoverySourcesPage extends StatelessWidget {
                           key: ValueKey('tv-source-choice-${source.id}'),
                           selected: source.id == state.selectedSourceId,
                           onPressed: () => onSelected(source.id),
-                          child: Row(
-                            children: [
-                              Icon(source.id == state.selectedSourceId ? Icons.check_circle_rounded : Icons.extension_outlined),
-                              const SizedBox(width: 12),
-                              Expanded(child: Text(source.displayName, style: Theme.of(context).textTheme.titleLarge)),
-                            ],
-                          ),
+                          child: TvSourceSummary(source: source, selected: source.id == state.selectedSourceId),
                         ),
                       ),
                   ],

@@ -2,7 +2,7 @@
 ///
 /// 职责：
 /// - 通过强类型 Runtime Facade 查询搜索、发现与详情内容。
-/// - 透传数据源图标元数据，并返回不等待封面字节的内容投影，使页面可先显示主体。
+/// - 透传数据源图标和 R18 标记，并返回不等待封面字节的内容投影，使页面可先显示主体。
 ///
 /// 注意：
 /// - 封面由共享展示组件异步解析，网关不得耦合持久化或网络读取。
@@ -34,6 +34,7 @@ final class PluginSourceDescriptor {
     required Iterable<PluginContentKind> contentKinds,
     this.description,
     this.iconUrl,
+    this.r18 = false,
     this.account,
     this.pluginVersion = 'unknown',
   }) : contentKinds = List<PluginContentKind>.unmodifiable(contentKinds);
@@ -42,6 +43,7 @@ final class PluginSourceDescriptor {
   final String displayName;
   final String? description;
   final String? iconUrl;
+  final bool r18;
   final PluginWebsiteAccount? account;
   final String pluginVersion;
   final List<PluginContentKind> contentKinds;
@@ -172,6 +174,7 @@ final class MgReadSourceContentGateway
                   displayName: plugin.displayName,
                   description: plugin.description,
                   iconUrl: plugin.iconUrl,
+                  r18: plugin.r18,
                   account: plugin.account,
                   pluginVersion: plugin.activeVersion!,
                   contentKinds: plugin.contentKinds.map(_contentKind),

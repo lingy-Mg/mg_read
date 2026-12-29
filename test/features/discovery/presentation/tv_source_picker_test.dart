@@ -1,18 +1,78 @@
-/// TV picker layout, keyboard focus and remote selection with local descriptors.
+/// TV source grid and picker metadata, keyboard focus and remote selection.
 library;
+
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/app/app_tv_theme.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
+import 'package:mg_read/shared/presentation/widgets/async_book_cover_loader.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 import 'package:mg_read/features/discovery/presentation/source_picker_sheet.dart';
+import 'package:mg_read/features/discovery/presentation/tv_discovery_sources_page.dart';
+import 'package:mg_read/features/discovery/application/discovery_page_state.dart';
 import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
 void main() {
+  testWidgets('TV source grid shows the declared icon, kinds and rating even with a long title', (tester) async {
+    const iconUrl = 'https://icons.example/mixed.png';
+    final requests = <BookCoverRequest>[];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          bookCoverBytesLoaderAvailableProvider.overrideWithValue(true),
+          bookCoverBytesProvider.overrideWith((ref, request) async {
+            requests.add(request);
+            return base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=');
+          }),
+        ],
+        child: MaterialApp(
+          theme: appTvTheme(AppTheme.dark()).copyWith(platform: TargetPlatform.windows),
+          builder: (_, child) => TvModeScope(enabled: true, onChanged: (_) {}, child: child!),
+          home: TvDiscoverySourcesPage(
+            state: DiscoveryPageState.loadingContent(
+              sources: [
+                PluginSourceDescriptor(
+                  id: 'mixed',
+                  displayName: '这是一个名称很长的多类型测试数据源',
+                  description: '  图文与影音  ',
+                  iconUrl: iconUrl,
+                  r18: true,
+                  contentKinds: PluginContentKind.values,
+                ),
+                PluginSourceDescriptor(id: 'other', displayName: '备用源', contentKinds: const [PluginContentKind.audio]),
+              ],
+              selectedSourceId: 'mixed',
+              canNavigateBack: false,
+              navigationDepth: 0,
+              target: null,
+            ),
+            onSelected: (_) {},
+            onDestinationRequested: (_) {},
+            onRefresh: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    final mixed = find.byKey(const ValueKey('tv-source-choice-mixed'));
+    expect(requests.single.coverUrl.toString(), iconUrl);
+    expect(find.descendant(of: mixed, matching: find.byType(Image)), findsOneWidget);
+    for (final label in ['图文与影音', '📖 小说', '🎨 漫画', '🎧 音频', '🎬 视频', 'R18']) {
+      expect(find.descendant(of: mixed, matching: find.text(label)).hitTestable(), findsOneWidget);
+    }
+    expect(find.text('R18'), findsOneWidget);
+    expect(find.text('备'), findsOneWidget);
+    expect(find.text('--'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('pinning and unpinning keeps the same source control focused and visible', (tester) async {
     await tester.binding.setSurfaceSize(const Size(960, 540));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -116,6 +176,7 @@ void main() {
                         id: 'video',
                         displayName: '影视测试源',
                         description: '电影与电视剧',
+                        r18: true,
                         contentKinds: const [PluginContentKind.video],
                       ),
                     ],
@@ -154,6 +215,10 @@ void main() {
         await tester.pumpAndSettle();
       }
       expect(source.hitTestable(), findsOneWidget);
+      expect(find.descendant(of: source, matching: find.text('视频')), findsOneWidget);
+      expect(find.descendant(of: source, matching: find.byIcon(Icons.movie_rounded)), findsOneWidget);
+      expect(find.descendant(of: source, matching: find.text('R18')), findsOneWidget);
+      expect(find.descendant(of: source, matching: find.text('电影与电视剧')), findsOneWidget);
       expect(tester.getRect(source).bottom, lessThanOrEqualTo(360 - keyboardHeight));
       if (keyboardHeight == 0) {
         await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/tv_source_picker_short_large_text.png'));
