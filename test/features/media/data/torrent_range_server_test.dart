@@ -123,6 +123,82 @@ void main() {
     expect(released, [1]);
   });
 
+  test('ready short pieces flush before a gap and resume at the exact cursor', () async {
+    const first = 31;
+    const chunk = 16 << 10;
+    const gap = first + 3 * chunk;
+    const last = first + 11 * chunk + 35;
+    final resume = Completer<void>();
+    uri = server.select(
+      name: 'v.mp4',
+      size: payload.length,
+      read: (id, position, target) {
+        offsets.add(position);
+        if (position == gap && !resume.isCompleted) return 0;
+        final count = min(chunk, target.length);
+        target.setRange(0, count, payload, position);
+        return count;
+      },
+      cancel: released.add,
+    );
+    final response = await request(range: 'bytes=$first-$last');
+    final received = BytesBuilder(copy: false);
+    await for (final bytes in response.timeout(const Duration(seconds: 3))) {
+      received.add(bytes);
+      if (received.length == gap - first && !resume.isCompleted) resume.complete();
+    }
+    expect(resume.isCompleted, isTrue);
+    expect(received.takeBytes(), payload.sublist(first, last + 1));
+    expect(offsets.toSet(), {for (var i = first; i <= last; i += chunk) i});
+    expect(released, [1]);
+  });
+
+  test('a short read followed by an error only delivers the verified prefix', () async {
+    uri = server.select(
+      name: 'v.mp4',
+      size: 96,
+      read: (id, position, target) {
+        offsets.add(position);
+        if (position >= 48) return -1;
+        target.setRange(0, 16, payload, position);
+        return 16;
+      },
+      cancel: released.add,
+    );
+    final response = await request();
+    final received = BytesBuilder();
+    await expectLater(response.forEach(received.add), throwsA(isA<HttpException>()));
+    expect(received.takeBytes(), payload.sublist(0, 48));
+    expect(offsets, [0, 16, 32, 48]);
+    expect(released, [1]);
+  });
+
+  test('a newer seek gets priority while the original reader survives a temporary index probe', () async {
+    final original = Completer<void>();
+    var foregroundMisses = 0;
+    var backgroundMisses = 0;
+    uri = server.select(
+      name: 'v.mp4',
+      size: payload.length,
+      read: (id, position, target) {
+        if (id == 1 && released.isEmpty) {
+          if (!original.isCompleted) original.complete();
+          if (foregroundMisses > 0) backgroundMisses++;
+          return 0;
+        }
+        if (id == 2 && ++foregroundMisses <= 7) return 0;
+        return read(id, position, target);
+      },
+      cancel: released.add,
+    );
+    final first = request(range: 'bytes=10-49').then(body);
+    await original.future.timeout(const Duration(seconds: 2));
+    expect(await body(await request(range: 'bytes=-24')), payload.sublist(payload.length - 24));
+    expect(await first.timeout(const Duration(seconds: 2)), payload.sublist(10, 50));
+    expect(backgroundMisses, lessThan(foregroundMisses ~/ 2));
+    expect(released, [2, 1]);
+  });
+
   test('reader errors and unready timeouts are retryable, not EOF or 416', () async {
     await server.close();
     server = await TorrentRangeServer.bind(readTimeout: const Duration(milliseconds: 90));

@@ -18,6 +18,7 @@
 namespace mg {
 class Cache {
  public:
+  static constexpr int page = 256 * 1024;
   Cache(std::string directory, int memory, std::int64_t disk);
   ~Cache();
   void write(std::int64_t offset, char const* input, int count);
@@ -49,12 +50,14 @@ class Cache {
   int replay_limit() const;
 
   std::atomic<std::int64_t> written{0};
+  // File reads serving playback, uploads and verification via read_locked.
+  std::atomic<std::uint64_t> backing_reads{0};
   std::atomic<int> resident{0};
   std::atomic<bool> failed{false};
 
  private:
   static constexpr int block = 16384;
-  static constexpr int page = 16 * block;
+  static_assert(page == 16 * block);
   struct Movie {
     std::string path;
     std::int64_t end, cursor;

@@ -149,10 +149,11 @@ final class _Session with WidgetsBindingObserver implements TorrentVideoSession 
   int _target = 0;
   @override
   bool get publicTrackers => _worker == runTrackerWorker;
-  (int, int, int) _limits = (0, 0, 0);
+  TorrentLimits _limits = (0, 0, 0);
 
   @override
   void configureNetwork({required int downKiB, required int upKiB, required int peers}) {
+    if (_limits == (downKiB, upKiB, peers)) return;
     _limits = (downKiB, upKiB, peers);
     _commands?.send(('limits', downKiB, upKiB, peers));
   }
@@ -205,9 +206,10 @@ final class _Session with WidgetsBindingObserver implements TorrentVideoSession 
       directory = await root.createTemp('mg-bt-');
       final budget = _budget = await TorrentCacheBudget.detect(directory.path);
       if (_closed) return;
+      final initialLimits = _limits;
       await Isolate.spawn(
         _worker,
-        (events.sendPort, input, directory.path, budget.memoryBytes, budget.readAheadBytes, budget.freeDiskBytes),
+        (events.sendPort, input, directory.path, budget.memoryBytes, budget.readAheadBytes, budget.freeDiskBytes, initialLimits),
         onError: events.sendPort,
         onExit: events.sendPort,
         debugName: 'torrent-stream',
@@ -216,11 +218,11 @@ final class _Session with WidgetsBindingObserver implements TorrentVideoSession 
         if (event == null) break;
         if (event is SendPort) {
           _commands = event;
-          event.send(('limits', _limits.$1, _limits.$2, _limits.$3));
           if (_closed) {
             event.send('close');
-          } else if (_pressured) {
-            event.send('pressure');
+          } else {
+            if (_limits != initialLimits) event.send(('limits', _limits.$1, _limits.$2, _limits.$3));
+            if (_pressured) event.send('pressure');
           }
         } else if (!_closed) {
           switch (event) {

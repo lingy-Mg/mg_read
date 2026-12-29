@@ -32,7 +32,7 @@ Future<({int restored, int payload})> _transfer(Directory dir, String library, O
   SendPort? commands;
   int? selected;
   int? restored;
-  final start = (events.sendPort, input, scratch.path, (resume ? 8 : 128) * _mib, 24 * _mib, 512 * _mib);
+  final TorrentStart start = (events.sendPort, input, scratch.path, (resume ? 8 : 128) * _mib, 24 * _mib, 512 * _mib, null);
   final worker = await Isolate.spawn(_worker, (start, library), onExit: exited.sendPort, onError: events.sendPort);
   final clock = Stopwatch()..start();
   final stopped = exited.first;

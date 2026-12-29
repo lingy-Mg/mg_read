@@ -3,10 +3,13 @@
 #include "../trackers.hpp"
 #include "../storage.hpp"
 #include <libtorrent/create_torrent.hpp>
+#include <libtorrent/hasher.hpp>
 #include <libtorrent/load_torrent.hpp>
 #include <libtorrent/magnet_uri.hpp>
+#include <libtorrent/storage_defs.hpp>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <iostream>
 #include <random>
 #include <stdexcept>
@@ -52,10 +55,54 @@ void metadata(std::string const& dir, lt::create_flags_t flags, bool priv = fals
   check(mg::add_public_trackers(bare, settings) == !priv, "tracker eligibility");
   check(priv ? bare.trackers.empty() : bare.trackers.size() == std::size(mg::trackers), "tracker count");
   check(!mg::add_public_trackers(bare, settings), "duplicate public trackers");
+  using S = lt::settings_pack;
+  auto const check_policy = [](lt::add_torrent_params plan, bool restoring, bool parallel) {
+    auto const urls = plan.trackers;
+    auto const tiers = plan.tracker_tiers;
+    S policy;
+    check(!mg::add_public_trackers(plan, policy, restoring), "existing trackers marked as injected");
+    check(plan.trackers == urls && plan.tracker_tiers == tiers, "tracker list changed");
+    check(policy.get_bool(S::announce_to_all_trackers) == parallel &&
+          !policy.get_bool(S::announce_to_all_tiers), "unexpected tracker parallelism");
+    check(parallel ? policy.get_int(S::stop_tracker_timeout) == 1 : !policy.has_val(S::stop_tracker_timeout),
+          "unexpected tracker shutdown timeout");
+  };
+  check_policy(p, true, false);
+  auto legacy = p;
+  legacy.trackers.assign(std::rbegin(mg::trackers), std::rend(mg::trackers));
+  legacy.tracker_tiers.assign(legacy.trackers.size(), 0);
+  check_policy(legacy, false, false);
+  check_policy(legacy, true, !priv);
+  if (!priv) {
+    check_policy(bare, true, false); // Metadata has not arrived.
+    auto source = legacy;
+    source.flags |= lt::torrent_flags::disable_dht;
+    check_policy(source, true, false);
+    source = legacy;
+    source.tracker_tiers.back() = 1;
+    check_policy(source, true, false);
+    source = legacy;
+    source.trackers.front() = source.trackers.back();
+    check_policy(source, true, false);
+    source.trackers.erase(source.trackers.begin());
+    source.tracker_tiers.pop_back();
+    check_policy(source, true, false);
+    source.trackers.push_back("http://127.0.0.1/new");
+    source.tracker_tiers.push_back(0);
+    check_policy(source, true, false);
+    auto const supplied = source.trackers;
+    mg::strip_public_trackers(source);
+    check(source.trackers == supplied && source.tracker_tiers == legacy.tracker_tiers,
+          "source tracker lost from plan");
+    mg::strip_public_trackers(legacy);
+    check(legacy.trackers.empty() && legacy.tracker_tiers.empty(), "injected trackers persisted");
+    S restored;
+    check(mg::add_public_trackers(legacy, restored, true) && restored.get_bool(S::announce_to_all_trackers) &&
+          restored.get_int(S::stop_tracker_timeout) == 1, "fresh plan did not restore tracker policy");
+  }
   p.save_path = dir;
   p.flags = lt::torrent_flags::paused | lt::torrent_flags::default_dont_download;
 
-  using S = lt::settings_pack;
   lt::session_params options;
   options.settings.set_str(S::listen_interfaces, "127.0.0.1:0");
   options.settings.set_str(S::dht_bootstrap_nodes, "");
@@ -88,6 +135,73 @@ void metadata(std::string const& dir, lt::create_flags_t flags, bool priv = fals
   auto expired = lt::parse_magnet_uri(uri);
   mg::recall(expired, options, false);
   check(!expired.ti && entries.empty(), "expired metadata restored");
+}
+
+void verify_piece(std::string const& dir, int size, int payload, bool v1, bool v2, int index) {
+  constexpr int block = lt::default_block_size;
+  int const offset = index * size;
+  lt::file_storage files;
+  files.set_piece_length(size);
+  files.add_file("test/video.mp4", offset + payload);
+  if (payload < size) files.add_file("test/.pad/data", size - payload, lt::file_storage::flag_pad_file);
+  files.set_num_pieces(index + 1);
+  auto cache = std::make_shared<mg::Cache>(dir, page, size + 2 * page);
+  std::vector<char> input(size);
+  for (int i = 0; i < payload; ++i) input[i] = char((i + i / block + payload) % 251);
+  cache->write(offset, input.data(), payload);
+  cache->write(offset + size + page, input.data(), 1); // evict the entire piece
+  auto const written = cache->written.load();
+  if (payload == size && offset == 0) {
+    // The old per-block loop on exactly the same cold backing.
+    char scratch[block];
+    for (int i = 0; i < size; i += block) cache->read(i, scratch, block);
+    check(cache->backing_reads == size / block, "unexpected per-block read count");
+  }
+  auto const before = cache->backing_reads.load();
+  lt::io_context io;
+  auto disk = mg::make_storage(io, cache);
+  auto storage = disk->new_torrent({files, {}, dir, {}, lt::storage_mode_sparse, {}, {}, v1, v2}, {});
+  std::vector<lt::sha256_hash> hashes(v2 ? (payload + block - 1) / block : 0);
+  auto const flags = v1 ? lt::disk_interface::v1_hash : lt::disk_job_flags_t{};
+  bool completed = false;
+  disk->async_hash(storage, lt::piece_index_t(index), hashes, flags,
+    [&](lt::piece_index_t p, lt::sha1_hash const& value, lt::storage_error const& e) {
+      check(!e && int(p) == index, "piece verification failed");
+      if (v1) check(value == lt::hasher(input.data(), size).final(), "wrong v1 digest");
+      for (int j = 0; j < int(hashes.size()); ++j) {
+        int const pos = j * block;
+        check(hashes[j] == lt::hasher256(input.data() + pos, std::min(block, payload - pos)).final(),
+              "wrong v2 block digest");
+      }
+      completed = true;
+    });
+  disk->abort(true);
+  io.run();
+  check(completed && cache->resident == page && cache->written == written, "hashing modified the page cache");
+  auto const pages = (offset % page + payload + page - 1) / page;
+  check(cache->backing_reads - before == pages, "verification did not batch cold reads by page");
+}
+
+void verify_concurrently(std::filesystem::path const& dir) {
+  namespace fs = std::filesystem;
+  auto start = [&](char const* name, int size, int payload, bool v1, bool v2, int index = 0) {
+    auto const folder = dir / name;
+    fs::create_directory(folder);
+    return std::async(std::launch::async, [=] {
+      verify_piece(folder.u8string(), size, payload, v1, v2, index);
+      fs::remove(folder);
+    });
+  };
+  auto small = start("small", page, page, true, false);
+  auto large = start("large", 4 * MiB, 4 * MiB, true, true);
+  auto padded = start("hybrid", MiB, 2 * page + 713, true, true);
+  auto tail = start("tail", page, 15117, false, true);
+  auto split = start("unaligned", page + 17, page + 17, true, false, 1);
+  small.get();
+  large.get();
+  padded.get();
+  tail.get();
+  split.get();
 }
 
 void save_movie(std::filesystem::path const& dir) {
@@ -325,6 +439,32 @@ void resume_padding(std::filesystem::path const& dir) {
   fs::remove(fs::u8path(path + ".resume"));
 }
 
+void bootstrap_policy() {
+  using mg::discovery::Bootstrap;
+  using Clock = mg::discovery::Clock;
+  auto const start = Clock::now();
+  auto const early = start + std::chrono::seconds(2);
+  auto const late = start + std::chrono::seconds(4);
+  Bootstrap policy;
+  lt::session_params opts;
+  auto const key = lt::settings_pack::dht_bootstrap_nodes;
+  opts.settings.set_bool(lt::settings_pack::enable_dht, true);
+  policy.prepare(opts, start);
+  check(opts.settings.get_str(key) == Bootstrap::routers && !policy.fallback(late, 0, true), "cold routers");
+  for (int i = 0; i < 8; ++i)
+    opts.dht_state.nodes.emplace_back(lt::make_address("192.0.2." + std::to_string(i + 1)), 6881);
+  policy.prepare(opts, start);
+  check(opts.settings.get_str(key).empty() && !policy.fallback(early, 0, true), "waited for DNS on warm DHT");
+  check(policy.fallback(late, 0, true) && !policy.fallback(late, 0, true), "stale DHT fallback must run once");
+  policy.prepare(opts, start);
+  check(!policy.fallback(early, 8, true) && !policy.fallback(late, 0, true), "healthy table restarted");
+  policy.prepare(opts, start);
+  check(!policy.fallback(late, 0, false), "private magnet attempted bootstrap");
+  opts.settings.set_bool(lt::settings_pack::enable_dht, false);
+  policy.prepare(opts, start);
+  check(opts.settings.get_str(key).empty() && !policy.fallback(late, 0, true), "disabled DHT contacted routers");
+}
+
 void replay(std::string const& dir) {
   mg::Cache low(dir, 8 * MiB, 0), old(dir, 64 * MiB, 0), next(dir, 256 * MiB, 0);
   check(!low.replay_limit() && old.replay_limit() == 32 * MiB &&
@@ -356,7 +496,9 @@ int main() try {
   metadata(dir.u8string(), lt::create_torrent::v2_only);
   metadata(dir.u8string(), {});
   metadata(dir.u8string(), {}, true);
+  bootstrap_policy();
   replay(dir.u8string());
+  verify_concurrently(dir);
   save_movie(dir);
   resume_movie(dir);
   retarget_movie(dir);

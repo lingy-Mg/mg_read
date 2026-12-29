@@ -211,6 +211,7 @@ void Cache::read_locked(std::int64_t offset, char* output, int count, bool touch
           auto* input = p.stream(file_);
           seek(input, p.backing + start);
           check(std::fread(output, 1, saved, input) == std::size_t(saved));
+          backing_reads.fetch_add(1, std::memory_order_relaxed);
         }
         std::memset(output + saved, 0, n - saved);
       }
@@ -623,6 +624,7 @@ class Storage final : public lt::disk_interface, public lt::buffer_allocator_int
     int const v2 = hashes.empty() ? 0 : files_->piece_size2(piece);
     bool const v1 = bool(flags & lt::disk_interface::v1_hash);
     int const length = v1 ? files_->piece_size(piece) : v2;
+    int const window = std::min(Cache::page, files_->piece_length());
     // The v2 span points into the completion callback's captured vector.
     // Move that owner through both queues. Copying it invalidates the span
     // as soon as async_hash returns to the library.
@@ -631,12 +633,22 @@ class Storage final : public lt::disk_interface, public lt::buffer_allocator_int
       Error error;
       try {
         lt::hasher hasher;
-        char block[lt::default_block_size];
-        for (int i = 0, j = 0; i < length; i += lt::default_block_size, ++j) {
-          int const n = std::min(lt::default_block_size, length - i);
-          cache_->read(start + i, block, n);
-          if (v1) hasher.update({block, n});
-          if (i < v2 && j < hashes.size()) hashes[j] = lt::hasher256(lt::span<char const>{block, std::min(n, v2 - i)}).final();
+        // One cache page per lock acquisition and file read. Hash outside the
+        // lock. A v1 piece can start mid-page, v2 blocks are always aligned.
+        static_assert(Cache::page % lt::default_block_size == 0);
+        if (hash_buffer_.size() < std::size_t(window)) hash_buffer_.resize(window);
+        auto* data = hash_buffer_.data();
+        for (int i = 0, j = 0; i < length;) {
+          int const room = int(Cache::page - (start + i) % Cache::page);
+          int const n = std::min(length - i, room);
+          cache_->read(start + i, data, n);
+          if (v1) hasher.update({data, n});
+          int const payload = std::min(n, v2 - i);
+          for (int pos = 0; pos < payload && j < hashes.size(); pos += lt::default_block_size, ++j) {
+            auto const bytes = std::min(lt::default_block_size, payload - pos);
+            hashes[j] = lt::hasher256(lt::span<char const>{data + pos, bytes}).final();
+          }
+          i += n;
         }
         if (v1) result = hasher.final();
       } catch (...) { error = failure(); }
@@ -697,6 +709,9 @@ class Storage final : public lt::disk_interface, public lt::buffer_allocator_int
   std::shared_ptr<Cache> cache_;
   lt::file_storage const* files_ = nullptr;
   std::atomic<int> queued_{0};
+  // Only the single storage worker touches this scratch buffer. Queue depth
+  // does not multiply its size, even for multi-MiB pieces.
+  std::vector<char> hash_buffer_;
   boost::asio::thread_pool jobs_{1};
 };
 } // namespace

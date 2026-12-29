@@ -36,14 +36,13 @@ final class _Client {
   int peakUp = 0;
   String? failure;
 
-  void setLimits(bool restricted) => _commands!.send(restricted ? ('limits', 4096, 1024, 16) : ('limits', 0, 0, 0));
+  void removeLimits() => _commands!.send(('limits', 0, 0, 0));
 
   Future<Uri> open(Directory dir, String library, Uint8List metainfo, {bool restricted = false}) async {
     _events.listen((event) {
       switch (event) {
         case SendPort commands:
           _commands = commands;
-          setLimits(restricted);
         case (Uint8List _, String _, List<TorrentEntry> entries):
           final file = entries.singleWhere((entry) => entry.$2.endsWith('video.mp4'));
           _commands!.send((1, file.$1));
@@ -68,7 +67,15 @@ final class _Client {
       }
       if (failure != null && !_ready.isCompleted) _ready.completeError(StateError(failure!));
     });
-    final start = (_events.sendPort, TransferableTypedData.fromList([metainfo]), dir.path, 8 * _mib, 24 * _mib, 512 * _mib);
+    final TorrentStart start = (
+      _events.sendPort,
+      TransferableTypedData.fromList([metainfo]),
+      dir.path,
+      8 * _mib,
+      24 * _mib,
+      512 * _mib,
+      restricted ? (4096, 1024, 16) : (0, 0, 0),
+    );
     _workerIsolate = await Isolate.spawn(_worker, (start, library), onError: _events.sendPort, onExit: _events.sendPort);
     return _ready.future.timeout(_timeout);
   }
@@ -181,7 +188,7 @@ Future<void> main(List<String> arguments) async {
         _check(app.uploaded > 0 && app.uploaded <= (seconds + 1) * _mib, 'Upload cap ignored');
         _check(app.verified > 0 && app.verified <= (seconds + 1) * 4 * _mib, 'Download cap ignored');
         stdout.writeln('CAPPED seconds=$seconds downloaded=${app.verified} uploaded=${app.uploaded}');
-        app.setLimits(false);
+        app.removeLimits();
       }
       final result = await _fetch(client, second, size);
       _check(result == await sha256.bind(original.openRead()).first, 'Wrong uploaded movie');

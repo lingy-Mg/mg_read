@@ -122,12 +122,15 @@ void main() {
         final response = await request.close();
         expect(response.statusCode, 200);
         final bytes = await response.fold<List<int>>([], (data, chunk) => data..addAll(chunk));
+        // Include metadata discovery and decoding, exclude test resource setup.
+        final startup = Stopwatch()..start();
         if (magnet) {
           await session.openMagnet(utf8.decode(bytes));
         } else {
           await session.openTorrent(Uint8List.fromList(bytes));
         }
         expect(session.files, hasLength(1));
+        final catalogMs = startup.elapsedMilliseconds;
         await tester.pumpWidget(
           MaterialApp(
             home: VideoPlayerView(
@@ -163,6 +166,7 @@ void main() {
         }
 
         await wait((s) => s.firstFrameReady && s.duration.inSeconds > 25 && s.status == VideoPlayerStatus.ready);
+        final frameMs = startup.elapsedMilliseconds;
         await tester.pump(const Duration(milliseconds: 500));
         debugPrint(
           'BT_OPEN playing=${controller.snapshot.playing} position=${controller.snapshot.position} duration=${controller.snapshot.duration}',
@@ -174,12 +178,19 @@ void main() {
         expect(first, lessThan(session.files.single.size));
         final slider = find.byKey(const Key('video-player-slider'));
         final rect = tester.getRect(slider);
+        final jump = Stopwatch()..start();
         await tester.dragFrom(rect.centerLeft + Offset(rect.width * .12, 0), Offset(rect.width * .6, 0));
         await wait((s) => s.position > duration * .55 && s.playing);
         final seeked = controller.snapshot.position;
+        // A slider can report the target position before decoding resumes.
+        await wait((s) => !s.buffering && s.playing && s.position > seeked + const Duration(milliseconds: 100));
+        final seekAdvanceMs = jump.elapsedMilliseconds;
         await wait((s) => s.position > seeked + const Duration(milliseconds: 750));
         expect(cache.entries.single.status, SourceVideoCacheStatus.downloading);
-        debugPrint('BT_NATIVE_OK $resource firstBytes=$first size=${session.files.single.size} seek=$seeked duration=$duration');
+        debugPrint(
+          'BT_NATIVE_OK $resource catalogMs=$catalogMs firstFrameMs=$frameMs seekAdvanceMs=$seekAdvanceMs '
+          'firstBytes=$first size=${session.files.single.size} seek=$seeked duration=$duration',
+        );
       } finally {
         client.close(force: true);
         await tester.pumpWidget(const SizedBox.shrink());

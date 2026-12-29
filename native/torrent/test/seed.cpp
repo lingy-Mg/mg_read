@@ -119,12 +119,22 @@ int main(int argc, char** argv) try {
     lt::session session(lt::session_params{std::move(pack)});
     const auto handle = session.add_torrent(seed);
     const auto deadline = std::chrono::steady_clock::now() + 60s;
+    auto retry_listen = std::chrono::steady_clock::now() + 1s;
     for (;;) {
         const auto status = handle.status();
         if (status.errc) throw std::runtime_error(status.errc.message());
-        if (status.is_seeding && session.listen_port() != 0) break;
+        const auto port = session.listen_port();
+        if (status.is_seeding && port != 0) break;
         if (requested_stop()) return 0;
-        if (std::chrono::steady_clock::now() >= deadline) throw std::runtime_error("seeder startup timed out");
+        const auto now = std::chrono::steady_clock::now();
+        // A busy test host can lose the initial ephemeral loopback port.
+        // Retry only the listener, before any benchmark clock starts.
+        if (!port && now >= retry_listen) {
+            std::cerr << "seed: retrying loopback listener" << std::endl;
+            session.reopen_network_sockets({});
+            retry_listen = now + 3s;
+        }
+        if (now >= deadline) throw std::runtime_error(port ? "seeder verification timed out" : "loopback listener unavailable");
         std::this_thread::sleep_for(50ms);
     }
     const auto port = session.listen_port();

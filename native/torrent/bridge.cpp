@@ -43,6 +43,7 @@ struct Reader {
   std::int64_t start;
   std::int64_t cursor;
   bool streaming;
+  int verified = -1;
 };
 
 struct Window {
@@ -61,6 +62,7 @@ struct Download {
   int gap;
   std::vector<bool> queued;
   std::shared_ptr<Transfer> transfer = std::make_shared<Transfer>();
+  int accounted = 0;
 };
 
 // Save only torrent metadata, hash layers and the original announce list.
@@ -118,6 +120,7 @@ struct Session {
   std::int64_t uploaded = 0;
   int upload_rate = 0;
   int lookups = 0;
+  mg::discovery::Bootstrap bootstrap;
   std::chrono::steady_clock::time_point last_lookup;
   lt::add_torrent_params params;
   std::unique_ptr<lt::session> network;
@@ -220,6 +223,10 @@ struct Session {
     settings.set_int(Opt::max_out_request_queue, constrained ? 512 : 2048);
     settings.set_bool(Opt::strict_end_game_mode, false);
     settings.set_int(Opt::whole_pieces_threshold, 0);
+    // The default cold picker ignores rarity for its first four pieces.
+    // Use the priority-aware picker from the first request, so idle peers
+    // help the header before selecting a speculative index or bulk data.
+    settings.set_int(Opt::initial_picker_threshold, 0);
     settings.set_int(Opt::max_metadata_size, mg::discovery::max_metadata);
     settings.set_int(Opt::max_piece_count, 524288);
     settings.set_int(Opt::max_queued_disk_bytes, MiB);
@@ -235,7 +242,6 @@ struct Session {
       settings.set_bool(Opt::enable_outgoing_utp, false);
       settings.set_bool(Opt::enable_incoming_utp, false);
       settings.set_str(Opt::outgoing_interfaces, "127.0.0.1");
-      settings.set_str(Opt::dht_bootstrap_nodes, "");
       block("0.0.0.0", "126.255.255.255");
       block("128.0.0.0", "255.255.255.255");
       block("::", "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff");
@@ -250,8 +256,6 @@ struct Session {
       settings.set_int(Opt::utp_syn_resends, 1);
       settings.set_int(Opt::dht_search_branching, 12);
       settings.set_int(Opt::dht_upload_rate_limit, 32000);
-      if (!priv) settings.set_str(Opt::dht_bootstrap_nodes,
-        "dht.libtorrent.org:25401,dht.transmissionbt.com:6881,router.bittorrent.com:6881");
       block("0.0.0.0", "0.255.255.255");
       block("10.0.0.0", "10.255.255.255");
       block("127.0.0.0", "127.255.255.255");
@@ -267,12 +271,13 @@ struct Session {
       mg::recall(params, options, local);
       if (!restoring) resume();
     }
+    bootstrap.prepare(options, mg::discovery::Clock::now());
     // A magnet with unknown privacy must wait for its metadata. libtorrent
     // owns both router mappings and removes them with this session.
     bool const map_ports = !local && params.ti && !params.ti->priv();
     settings.set_bool(Opt::enable_upnp, map_ports);
     settings.set_bool(Opt::enable_natpmp, map_ports);
-    if (public_trackers) public_trackers = mg::add_public_trackers(params, settings);
+    if (public_trackers) public_trackers = mg::add_public_trackers(params, settings, restoring);
     options.disk_io_constructor = [store = cache](lt::io_context& io, lt::settings_interface const&, lt::counters&) {
       return mg::make_storage(io, store);
     };
@@ -354,7 +359,10 @@ struct Session {
           wanted.push_back({last, last + 1});
           boundaries.push_back(last);
           boundaries.push_back(last + 1);
-          next.emplace(last, 250);
+          // Large tail probes can cost a second full piece before the
+          // first bytes are playable. Allow spare peers to fetch the tail,
+          // but reserve urgent requests for the header until a real seek.
+          if (piece_size <= probe_bytes) next.emplace(last, 250);
         }
       }
     }
@@ -419,20 +427,19 @@ struct Session {
       auto const& file = files[index];
       auto const end = file.offset + file.size;
       auto const last = int((end - 1) / piece_size);
-      if (state.pieces.size() <= last) continue;
-      int gap = last + 1;
-      for (int p = int(file.offset / piece_size); p <= last; ++p) {
-        if (!state.pieces[Piece(p)]) {
-          gap = std::min(gap, p);
-          continue;
-        }
-        if (job.queued[p]) continue;
+      // num_pieces is the total verified count for the entire torrent.
+      // Even with multiple files it is an upper bound for this job. Stop
+      // once we've found all those pieces, resuming at the first gap.
+      if (state.pieces.size() <= last || job.transfer->failed) continue;
+      for (int p = job.gap; p <= last && job.accounted < state.num_pieces; ++p) {
         // Backpressure on the journal queue, independent of network speed.
         // Unscheduled pieces stay eligible on the next poll.
-        if (job.transfer->pending >= 256 || job.transfer->failed) continue;
+        if (job.transfer->pending >= 256) break;
+        if (job.queued[p] || !state.pieces[Piece(p)]) continue;
         auto const start = std::int64_t(p) * piece_size;
         auto const count = std::min(end, start + piece_size) - std::max(file.offset, start);
         job.queued[p] = true;
+        ++job.accounted;
         ++job.transfer->pending;
         // One bounded, serialized disk writer per active session. The network
         // thread and the Range isolate never wait for journal writes.
@@ -447,8 +454,9 @@ struct Session {
           --active->pending;
         });
       }
-      moved |= job.gap != gap;
-      job.gap = gap;
+      auto const previous = job.gap;
+      while (job.gap <= last && job.queued[job.gap]) ++job.gap;
+      moved |= job.gap != previous;
     }
     if (moved) schedule();
   }
@@ -582,12 +590,18 @@ API int mg_bt_poll(Session* s, std::int64_t* stats) noexcept try {
   if (s->pressured) s->cache->pressure();
   if (!s->network && !s->params.ti) s->connect();
   if (s->network) {
-    auto const state = s->handle.status(lt::torrent_handle::query_pieces);
+    // Building a full piece map is linear in torrent size. During metadata
+    // browsing and after detaching the last consumer only counters are needed.
+    auto const query = s->readers.empty() && s->downloads.empty()
+        ? lt::status_flags_t{} : lt::torrent_handle::query_pieces;
+    auto const state = s->handle.status(query);
     if (state.errc) return -1;
+    bool allow_dht = !s->local && !(state.flags & flags::disable_dht);
     if (s->files.empty() && state.has_metadata) {
       auto info = s->handle.torrent_file();
       if (info) {
         if (info->priv()) {
+          allow_dht = false;
           if (s->public_trackers) s->handle.replace_trackers({});
           s->handle.set_flags(flags::disable_dht | flags::disable_lsd | flags::disable_pex);
           // The privacy flag may only become known after magnet resolution.
@@ -615,12 +629,17 @@ API int mg_bt_poll(Session* s, std::int64_t* stats) noexcept try {
     s->update_downloads(state);
     s->counters(stats);
     auto const now = std::chrono::steady_clock::now();
+    if (s->bootstrap.fallback(now, stats[8], allow_dht)) {
+      lt::settings_pack fallback;
+      fallback.set_str(Opt::dht_bootstrap_nodes, mg::discovery::Bootstrap::routers);
+      s->network->apply_settings(fallback);
+    }
     // Early lookups can race DHT bootstrap. A few connected but stalled
     // peers should not suppress discovery before the first piece arrives.
     constexpr int retry_after[] = {2, 8, 14};
-    if (!s->local && s->lookups < 3 && stats[8] > 0 && state.total_done == 0 &&
+    if (allow_dht && s->lookups < 3 && stats[8] > 0 &&
+        (state.total_done == 0 || (!s->downloads.empty() && state.total_payload_download == 0)) &&
         (state.num_peers < 4 || state.download_payload_rate < 256 * 1024) &&
-        !(state.flags & flags::disable_dht) &&
         now - s->last_lookup > std::chrono::seconds(retry_after[s->lookups])) {
       s->last_lookup = now;
       ++s->lookups;
@@ -643,6 +662,7 @@ API std::int64_t mg_bt_size(Session* s, int index) noexcept {
 API int mg_bt_plan(Session* s, char* bytes, int capacity) noexcept try {
   if (!bytes) {
     auto data = s->network ? s->handle.get_resume_data(lt::torrent_handle::save_info_dict) : s->params;
+    if (s->network && s->public_trackers) mg::strip_public_trackers(data);
     s->plan = lt::write_resume_data_buf(metadata_only(std::move(data)));
     if (s->plan.size() > 32 * MiB) { s->plan.clear(); return 0; }
     return int(s->plan.size());
@@ -695,6 +715,7 @@ API std::int64_t mg_bt_save_progress(Session* s, int index) noexcept try {
         if (p < job.gap || p > (file.offset + file.size - 1) / s->piece_size || job.queued[p]) continue;
         s->params.have_pieces.set_bit(Piece(p));
         job.queued[p] = true;
+        ++job.accounted;
         auto const start = std::int64_t(p) * s->piece_size;
         verified += std::min(file.offset + file.size, start + s->piece_size) - std::max(file.offset, start);
       }
@@ -761,7 +782,13 @@ API int mg_bt_read(Session* s, int reader, std::int64_t pos, char* output, int c
   r.cursor = offset;
   if (expand) r.streaming = true;
   if (added || previous / s->piece_size != piece || expand) s->schedule();
-  if (!s->handle.have_piece(Piece(piece))) return 0;
+  // have_piece synchronizes with the network thread. A verified piece is
+  // immutable in this session, including after it spills to disk. Cache a
+  // positive result only, scoped to this reader and this piece.
+  if (r.verified != piece) {
+    if (!s->handle.have_piece(Piece(piece))) return 0;
+    r.verified = piece;
+  }
   int n = int(std::min<std::int64_t>({capacity, file->size - pos, s->piece_size - offset % s->piece_size}));
   s->cache->read(offset, output, n);
   if (s->recently_read.empty() || s->recently_read.front() != piece) {

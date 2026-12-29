@@ -14,7 +14,8 @@ import 'torrent_metadata_cache.dart';
 import 'torrent_range_server.dart';
 
 typedef TorrentEntry = (int, String, int);
-typedef TorrentStart = (SendPort, Object, String, int, int, int?);
+typedef TorrentLimits = (int downKiB, int upKiB, int peers);
+typedef TorrentStart = (SendPort, Object, String, int, int, int?, TorrentLimits?);
 
 class _Native {
   _Native(this.lib);
@@ -79,7 +80,7 @@ void clearIdleTorrentPages() {
 }
 
 Future<void> serveTorrent(TorrentStart input, {String? libraryPath, bool loopbackOnly = false, bool publicTrackers = false}) async {
-  final (events, source, directory, memory, window, free) = input;
+  final (events, source, directory, memory, window, free, limits) = input;
   final commands = ReceivePort();
   events.send(commands.sendPort);
   TorrentRangeServer? server;
@@ -113,6 +114,9 @@ Future<void> serveTorrent(TorrentStart input, {String? libraryPath, bool loopbac
       events.send(source is String ? '磁力链接无效，请检查链接是否完整。' : '种子损坏或超出安全限制。');
       return;
     }
+    // The first metadata poll can open the network before the command
+    // port round-trip completes. Apply the user's budgets before that poll.
+    if (limits != null) api.limits(handle, limits.$1, limits.$2, limits.$3);
     TorrentMetadataCache? metadata;
     if (source is String && !loopbackOnly) {
       final cache = TorrentMetadataCache(Directory(directory).parent, api.name(handle, -2).toDartString());
@@ -132,7 +136,7 @@ Future<void> serveTorrent(TorrentStart input, {String? libraryPath, bool loopbac
     final names = <int, String>{};
     final elapsed = Stopwatch()..start();
     bool ready = false;
-    bool reportTraffic = false;
+    bool reportTraffic = limits != null;
     bool foundPeers = false;
     int? selected;
     void stopSave(int index) {
@@ -151,6 +155,7 @@ Future<void> serveTorrent(TorrentStart input, {String? libraryPath, bool loopbac
       }
       final size = api.size(handle, index);
       var previous = -1;
+      var intervalMs = 500;
       void step() {
         final count = api.saveProgress(handle, index);
         if (count == -3) {
@@ -165,9 +170,17 @@ Future<void> serveTorrent(TorrentStart input, {String? libraryPath, bool loopbac
           return;
         }
         if (count >= 0 && count < size) {
+          // Check promptly near completion. A stalled last piece must not
+          // turn into a permanent high-frequency poll on mobile.
+          final nearEnd = count > 0 && size - count <= stats[0].clamp(1024 * 1024, 64 * 1024 * 1024);
+          intervalMs = !nearEnd
+              ? 500
+              : previous != count
+              ? 60
+              : (intervalMs * 2).clamp(60, 500);
           if (previous != count) events.send(('progress', index, count));
           previous = count;
-          saves[index] = Timer(const Duration(milliseconds: 500), step);
+          saves[index] = Timer(Duration(milliseconds: intervalMs), step);
           return;
         }
         final link = count == size ? using((temp) => api.saveLink(handle, index, destination.toNativeUtf8(allocator: temp))) : -1;

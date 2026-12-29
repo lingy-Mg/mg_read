@@ -45,6 +45,34 @@ inline Hints& hints() {
   return state;
 }
 
+// libtorrent waits for every configured router lookup before starting the
+// DHT. A recent route table already contains numeric bootstrap endpoints.
+// Try those immediately, falling back once if e.g. the network changed.
+struct Bootstrap {
+  static constexpr char const* routers =
+    "dht.libtorrent.org:25401,dht.transmissionbt.com:6881,router.bittorrent.com:6881";
+  Clock::time_point retry{};
+
+  void prepare(lt::session_params& options, Clock::time_point now) {
+    bool const enabled = options.settings.get_bool(lt::settings_pack::enable_dht);
+    auto const& dht = options.dht_state;
+    bool const warm = enabled && (dht.nodes.size() >= 8 || dht.nodes6.size() >= 8);
+    options.settings.set_str(lt::settings_pack::dht_bootstrap_nodes, enabled && !warm ? routers : "");
+    retry = warm ? now + std::chrono::seconds(3) : Clock::time_point{};
+  }
+
+  bool fallback(Clock::time_point now, std::int64_t nodes, bool enabled) {
+    if (retry == Clock::time_point{}) return false;
+    if (!enabled || nodes >= 4) {
+      retry = {};
+      return false;
+    }
+    if (now < retry) return false;
+    retry = {};
+    return true;
+  }
+};
+
 inline bool matches(lt::info_hash_t const& requested, lt::info_hash_t const& known) {
   // A hybrid can be opened by either full hash. If supplied, both must match.
   return (requested.has_v1() || requested.has_v2()) &&

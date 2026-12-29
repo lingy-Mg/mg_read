@@ -4,6 +4,8 @@
 /// To isolate one scenario append a version and optional source, e.g. v2 torrent.
 /// Append `parallel` to test three independent seeds and paced playback.
 /// Append `save` for persistent playback, seek, detach and byte comparison.
+/// Append `bulk` for a three-peer predownload without a player or Range reads.
+/// Use `-DMG_TORRENT_TEST_BIN=<folder>` before the script name for A/B runs.
 /// Append `large [magnet|torrent]` to time verified 64 KiB reads with 16 MiB
 /// pieces and three rate-limited peers. These timings exclude video decoding.
 /// For device playback append `serve <absolute_path.mp4>` to seed a copy of
@@ -36,6 +38,7 @@ void _check(bool valid, String reason) {
 Future<void> main(List<String> arguments) async {
   const versions = ['v1', 'v2', 'hybrid'];
   final parallel = arguments.length == 1 && arguments.first == 'parallel';
+  final bulk = arguments.length == 1 && arguments.first == 'bulk';
   final large = arguments.firstOrNull == 'large';
   final save = arguments.firstOrNull == 'save';
   File? movie;
@@ -44,23 +47,23 @@ Future<void> main(List<String> arguments) async {
     _check(arguments.length == 2, 'Expected serve <absolute_path.mp4>');
     movie = File(arguments.last);
     _check(movie.isAbsolute && movie.path.toLowerCase().endsWith('.mp4') && movie.existsSync(), 'Expected an existing absolute MP4 path');
-  } else if (!parallel) {
+  } else if (!parallel && !bulk) {
     source = arguments.length == 2 ? arguments[1] : null;
     _check(
       arguments.length <= 2 && (large || save || arguments.isEmpty || versions.contains(arguments.first)),
-      'Expected v1, v2, hybrid, save or large',
+      'Expected v1, v2, hybrid, parallel, bulk, save or large',
     );
     _check(source == null || source == 'magnet' || source == 'torrent', 'Expected magnet or torrent');
   }
-  final bin = Directory('build/torrent-win/Release').absolute;
+  final bin = Directory(const String.fromEnvironment('MG_TORRENT_TEST_BIN', defaultValue: 'build/torrent-win/Release')).absolute;
   final dll = File('${bin.path}/mg_torrent.dll');
   final seed = File('${bin.path}/mg_torrent_seed.exe');
   _check(Platform.isWindows && (movie != null || dll.existsSync()) && seed.existsSync(), 'Build the Windows targets in ${bin.path} first.');
   final parent = await bin.parent.resolveSymbolicLinks();
   final work = await Directory(parent).createTemp('playback-');
   try {
-    if (parallel) {
-      await _withSeed('v1', seed.path, dll.path, work, 'parallel');
+    if (parallel || bulk) {
+      await _withSeed('v1', seed.path, dll.path, work, arguments.first, save: bulk);
       return;
     }
     if (movie != null) {
@@ -116,7 +119,7 @@ Future<String> _withSeed(
   try {
     final (port, magnet) = await start(dir);
     final ports = {port};
-    final parallel = source == 'parallel';
+    final parallel = source == 'parallel' || source == 'bulk';
     if (parallel || large) {
       for (var i = 2; i <= 3; i++) {
         final (otherPort, otherMagnet) = await start(await Directory('${dir.path}/seed-$i').create());
@@ -236,8 +239,12 @@ Future<String> _exercise(
   bool save = false,
 }) async {
   final size = large ? _largeSize : _videoSize;
+  final bulk = parallel && save;
   stdout.writeln('START $label RAM=$ramMiB MiB');
   final cache = await dir.createTemp('cache-');
+  // The restart journal outlives the worker. As in SourceVideoCache, it
+  // belongs to the persistent job directory, not the disposable page cache.
+  final job = save ? await dir.createTemp('download-') : null;
   final events = ReceivePort();
   final ready = Completer<Uri>();
   final stopped = Completer<void>();
@@ -276,8 +283,8 @@ Future<String> _exercise(
         } else {
           selected = videos.single.$1;
           catalogMs = clock.elapsedMilliseconds;
-          commands!.send((1, selected));
-          if (save) commands!.send(('save', selected, destination.path, cache.path));
+          if (!bulk) commands!.send((1, selected));
+          if (job != null) commands!.send(('save', selected, destination.path, job.path));
         }
       case ('progress', int index, int bytes):
         if (index != selected || bytes < received || bytes >= size) failure = 'Bad progress $bytes';
@@ -332,11 +339,33 @@ Future<String> _exercise(
     throw StateError('$label unstable stats $stats');
   }
 
-  final TorrentStart start = (events.sendPort, input, cache.path, ramMiB * _mib, (ramMiB == 8 ? 24 : 64) * _mib, 512 * _mib);
+  final TorrentStart start = (events.sendPort, input, cache.path, ramMiB * _mib, (ramMiB == 8 ? 24 : 64) * _mib, 512 * _mib, null);
   Isolate? worker;
   try {
     clock.start();
     worker = await Isolate.spawn(_worker, (start, dll), onError: events.sendPort, onExit: events.sendPort);
+    if (bulk) {
+      final result = await Future.any([saved.future, ready.future.then((_) => 'unexpected playback')]).timeout(_timeout);
+      final elapsed = clock.elapsedMilliseconds;
+      _check(failure == null && result.isEmpty && received > 0, '$label prefetch failed: $failure $result');
+      _check(peakMemory <= ramMiB * _mib && peakActive >= 2 && parallelSpeed > 0, 'Expected bounded concurrent prefetch');
+      final state = await sample();
+      _check(state.written >= size && state.written <= size + 3 * _piece, 'Repeated disk writes: $state');
+      closing = true;
+      commands!.send('close');
+      await stopped.future.timeout(_timeout);
+      await File('${job!.path}/save-$selected.tmp').delete();
+      _check(
+        await destination.length() == size &&
+            await sha256.bind(destination.openRead()).first == await sha256.bind(File('${dir.path}/fixture/video.mp4').openRead()).first,
+        'Prefetched video did not match the original',
+      );
+      stdout.writeln(
+        'PASS $label prefetchMs=$elapsed avgMiBs=${(size * 1000 / elapsed / _mib).toStringAsFixed(2)} '
+        'active=$peakActive verified=$size written=${state.written} peakRAM=$peakMemory',
+      );
+      return identity!;
+    }
     final uri = await ready.future.timeout(_timeout);
     _check(identity?.isNotEmpty == true && uri.host == '127.0.0.1', '$label missing identity or local playback URL');
     final head = await (await client.headUrl(uri)).close().timeout(_timeout);
@@ -344,10 +373,13 @@ Future<String> _exercise(
     await head.drain<void>();
     if (save) {
       await _verifyBytes(client, uri, 0, 64 * 1024).timeout(_timeout);
+      final firstMs = clock.elapsedMilliseconds;
       await _verifyBytes(client, uri, size * 7 ~/ 10, _piece + 17).timeout(_timeout);
+      final seekMs = clock.elapsedMilliseconds - firstMs;
       _check(!saved.isCompleted && !await destination.exists(), 'Premature publication after seek');
       if (ramMiB == 8) commands!.send('detach');
       final result = await saved.future.timeout(_timeout);
+      final completeMs = clock.elapsedMilliseconds;
       _check(failure == null && result.isEmpty && received > 0, '$label save failed: $failure $result');
       final published = await staging.rename('${dir.path}/published');
       if (ramMiB > 8) await _verifyBytes(client, uri, size ~/ 2, _piece).timeout(_timeout);
@@ -357,14 +389,17 @@ Future<String> _exercise(
       closing = true;
       commands!.send('close');
       await stopped.future.timeout(_timeout);
-      await File('${cache.path}/save-$selected.tmp').delete();
+      await File('${job!.path}/save-$selected.tmp').delete();
       final video = File('${published.path}/video.mp4');
       final original = File('${dir.path}/fixture/video.mp4');
       _check(
         await video.length() == size && await sha256.bind(video.openRead()).first == await sha256.bind(original.openRead()).first,
         'Offline bytes differ from selected file',
       );
-      stdout.writeln('PASS $label seek70 detached=${ramMiB == 8} verified=$size written=${finalStats.written} peakRAM=$peakMemory');
+      stdout.writeln(
+        'PASS $label firstMs=$firstMs seek70Ms=$seekMs completeMs=$completeMs detached=${ramMiB == 8} '
+        'verified=$size written=${finalStats.written} peakRAM=$peakMemory',
+      );
       return identity!;
     }
     if (large) {
@@ -391,7 +426,8 @@ Future<String> _exercise(
       _check(replayed.downloaded == sought.downloaded && replayed.written == 0, 'Cache miss or unexpected disk writes: $replayed');
       _check(peakMemory <= ramMiB * _mib && peakActive >= 2 && parallelSpeed > 0, 'Expected concurrent transfer within RAM budget');
       stdout.writeln(
-        'PASS $label 16MiB pieces catalogMs=$catalogMs firstMs=$firstMs tailMs=$tailMs seek70Ms=$seekMs replayMs=$replayMs '
+        'PASS $label 16MiB pieces catalogMs=$catalogMs firstMs=$firstMs tailMs=$tailMs headersMs=${firstMs + tailMs} '
+        'seek70Ms=$seekMs replayMs=$replayMs '
         'active=$peakActive peakBytesPerSecond=$peakSpeed verified=${replayed.downloaded}/$size written=${replayed.written}',
       );
       return identity!;
