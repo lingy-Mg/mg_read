@@ -116,6 +116,38 @@ inline bool legacy(lt::add_torrent_params const& p, bool restoring) {
 class PublicTrackers {
   bool enabled_, sealed_ = false, injected_ = false;
   std::vector<std::string> selected_;
+  std::vector<std::string> source_urls_;
+  std::vector<int> source_tiers_;
+
+  // Many public torrents put each UDP tracker in its own tier. One empty
+  // reply can then hide every other peer source. Race up to six consecutive
+  // public UDP endpoints at a time, preserving explicit multi-tracker groups.
+  void batch_udp(lt::add_torrent_params& p, lt::settings_pack& settings) {
+    auto& tiers = p.tracker_tiers;
+    if ((p.flags & lt::torrent_flags::disable_dht) || tiers.size() < 2 || tiers.size() != p.trackers.size() ||
+        tiers.front() < 0 || tiers.back() > 255 ||
+        std::adjacent_find(tiers.begin(), tiers.end(), [](int a, int b) { return a >= b; }) != tiers.end() ||
+        std::any_of(p.trackers.begin(), p.trackers.end(), [](auto const& url) { return url.size() > 512; })) return;
+    int batch = 0;
+    for (std::size_t i = 0; i < tiers.size(); ++i) {
+      if (tracker_detail::canonical_url(p.trackers[i]).compare(0, 6, "udp://") != 0) {
+        batch = 0;
+        continue;
+      }
+      if (batch++ > 0) {
+        if (source_tiers_.empty()) {
+          source_urls_ = p.trackers;
+          source_tiers_ = tiers;
+        }
+        tiers[i] = tiers[i - 1];
+      }
+      if (batch == 6) batch = 0;
+    }
+    if (source_tiers_.empty()) return;
+    settings.set_bool(lt::settings_pack::announce_to_all_trackers, true);
+    settings.set_bool(lt::settings_pack::prefer_udp_trackers, false);
+    settings.set_int(lt::settings_pack::stop_tracker_timeout, 1);
+  }
 
   bool eligible(lt::add_torrent_params const& p, bool restoring) const {
     return enabled_ && !(p.flags & lt::torrent_flags::disable_dht) && !(p.ti && p.ti->priv()) &&
@@ -148,8 +180,10 @@ public:
       // Source trackers are tried in order. A silent first endpoint would
       // otherwise block the next tier for 10 seconds. Keep the normal timeout
       // for private or unresolved metadata and when there is no alternative.
-      if (p.ti && !p.ti->priv() && p.trackers.size() > 1)
+      if (p.ti && p.ti->is_valid() && !p.ti->priv() && p.trackers.size() > 1) {
         settings.set_int(lt::settings_pack::tracker_receive_timeout, 3);
+        batch_udp(p, settings);
+      }
       return false;
     }
     injected_ = p.trackers.empty() || !selected_.empty();
@@ -171,7 +205,7 @@ public:
   // results for UDP, HTTP and HTTP redirects. The filter also affects peers,
   // so keep public IPv6 and carrier NAT64 addresses reachable.
   void protect(lt::ip_filter& filter) const {
-    if (!using_selection()) return;
+    if (!using_selection() && source_tiers_.empty()) return;
     auto block = [&](char const* first, char const* last) {
       filter.add_rule(lt::make_address(first), lt::make_address(last), lt::ip_filter::blocked);
     };
@@ -207,6 +241,13 @@ public:
   // Only an empty source list or the exact legacy fallback can be replaced.
   // Strip by session ownership even if libtorrent changed the order or URLs.
   void strip(lt::add_torrent_params& plan) const {
+    if (!source_tiers_.empty()) {
+      // libtorrent can reorder URLs after a successful response. Persist
+      // the exact original pair, never the session's temporary batches.
+      plan.trackers = source_urls_;
+      plan.tracker_tiers = source_tiers_;
+      return;
+    }
     if (!injected_) return;
     plan.trackers.clear();
     plan.tracker_tiers.clear();

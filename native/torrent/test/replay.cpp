@@ -15,6 +15,7 @@
 #include <iostream>
 #include <random>
 #include <stdexcept>
+#include <thread>
 
 namespace {
 constexpr int MiB = 1024 * 1024;
@@ -22,6 +23,33 @@ constexpr int page = MiB / 4;
 
 void check(bool ok, char const* reason) {
   if (!ok) throw std::runtime_error(reason);
+}
+
+// Keep all traffic on loopback. Substitute numeric endpoints only after
+// applying the policy to the synthetic public hostnames.
+void check_udp_batch(lt::add_torrent_params plan, lt::settings_pack settings, std::string const& dir) {
+  using S = lt::settings_pack;
+  lt::io_context io;
+  std::vector<lt::udp::socket> sockets;
+  for (auto& url : plan.trackers) {
+    sockets.emplace_back(io, lt::udp::endpoint(lt::make_address("127.0.0.1"), 0));
+    url = "udp://127.0.0.1:" + std::to_string(sockets.back().local_endpoint().port()) + "/announce";
+  }
+  settings.set_str(S::listen_interfaces, "127.0.0.1:0");
+  settings.set_str(S::dht_bootstrap_nodes, "");
+  for (auto key : {S::enable_dht, S::enable_lsd, S::enable_natpmp, S::enable_upnp,
+                   S::enable_outgoing_tcp, S::enable_outgoing_utp}) settings.set_bool(key, false);
+  plan.flags = lt::torrent_flags::disable_dht | lt::torrent_flags::disable_lsd;
+  plan.save_path = dir;
+  lt::session session(settings);
+  session.add_torrent(plan);
+  auto const until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+  for (std::size_t i = 0; i < sockets.size(); ++i) {
+    while (i < 6 && !sockets[i].available() && std::chrono::steady_clock::now() < until)
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    if (bool(sockets[i].available()) != (i < 6))
+      throw std::runtime_error("wrong initial UDP announce at index " + std::to_string(i));
+  }
 }
 
 void tracker_input() {
@@ -117,6 +145,34 @@ void metadata(std::string const& dir, lt::create_flags_t flags, bool priv = fals
   check_timeout(tiers, !priv);
   tiers.ti.reset();
   check_timeout(tiers, false);
+  {
+    auto plan = p;
+    plan.trackers.clear();
+    plan.tracker_tiers.clear();
+    for (int i = 0; i < 11; ++i) {
+      plan.trackers.push_back("udp://tracker" + std::to_string(i) + ".example.com:6969/announce");
+      plan.tracker_tiers.push_back(i);
+    }
+    plan.trackers[8] += "?token=private";
+    auto const source = plan;
+    mg::PublicTrackers policy(true);
+    S config;
+    check(!policy.apply(plan, config) && !policy.injected(), "source trackers treated as injected");
+    check(plan.trackers == source.trackers && config.get_bool(S::announce_to_all_trackers) == !priv &&
+          !config.get_bool(S::announce_to_all_tiers), "changed tracker URL or unexpected fanout");
+    if (!priv) {
+      check(plan.tracker_tiers == std::vector<int>{0,0,0,0,0,0,6,6,8,9,9}, "unbounded or unsafe UDP group");
+      if (flags == lt::create_torrent::v1_only) check_udp_batch(plan, config, dir);
+      std::reverse(plan.trackers.begin(), plan.trackers.end());
+    }
+    policy.strip(plan);
+    check(plan.trackers == source.trackers && plan.tracker_tiers == source.tracker_tiers, "temporary groups persisted");
+    plan.tracker_tiers[1] = 0;
+    check_timeout(plan, !priv);
+    plan = source;
+    plan.ti.reset();
+    check_timeout(plan, false);
+  }
   auto bare = lt::parse_magnet_uri(uri);
   bare.trackers.clear();
   bare.tracker_tiers.clear();
