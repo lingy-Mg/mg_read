@@ -195,6 +195,12 @@ struct Session {
     if (network) return;
     lt::session_params options;
     auto& settings = options.settings;
+#ifdef MG_BT_QB_IDENTITY_TEST
+    // Capture from qBittorrent Enhanced 5.2.4.10. The remaining 12 bytes
+    // of the peer ID are generated independently for every torrent.
+    settings.set_str(Opt::user_agent, "qBittorrent Enhanced/5.2.4.10");
+    settings.set_str(Opt::peer_fingerprint, "-qB524A-");
+#endif
     bool const priv = params.ti && params.ti->priv();
     settings.set_bool(Opt::enable_lsd, false);
     // A temporary empty request window (metadata, seeking or switching
