@@ -83,6 +83,18 @@ extension on WindowsBrowserSessionHost {
       _checkHiddenOwner(job, session, request);
     }
     if (control) {
+      // A refresh is also a foreground invocation. It must not take over
+      // this source's visible login/verification page while the user types.
+      if (pluginId == WindowsBrowserSessionHost._mobileSource &&
+          operation == 'page.open' &&
+          !request.visible &&
+          !_debugPinnedPlugins.contains(pluginId)) {
+        final visible = await _platform.isVisible(session.sessionId);
+        _check(job);
+        if (visible || previousRevision != session.visibilityRevision) {
+          throw const WindowsBrowserSessionException('interaction_required');
+        }
+      }
       final revision = ++session.visibilityRevision;
       final pinned = _debugPinnedPlugins.contains(pluginId);
       final presenting =

@@ -2,7 +2,7 @@
 {
   "id": "org.mgread.hgeme",
   "displayName": "无名小站",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "pluginApi": 1,
   "sourceUrl": "https://www.hgeme.com/",
   "contentKinds": ["video"],
@@ -17,6 +17,7 @@ const origin = 'https://www.hgeme.com';
 const categories = new Map([['mv', '电影'], ['tv', '剧集'], ['ac', '动漫']]);
 const groupId = 'mgread.btih.v1';
 const loginId = 'hgeme-login';
+const verifyId = 'hgeme-verify';
 const loginMessage = '请在无名小站发现页点击「网页登录」，登录完成后返回并刷新。';
 let ctx;
 let lastDetail;
@@ -35,42 +36,54 @@ function check(ok) {
   if (!ok) throw new Error('无名小站请求或页面格式无效。');
 }
 
-function project(detail) {
+function project(detail, gateOnly = false) {
   const pick = (node, selector) => node?.querySelector(selector);
-  const image = node => node?.getAttribute('data-src') || node?.getAttribute('src') || '';
+  const image = node => node?.getAttribute('data-src') || node?.getAttribute('data-original') || node?.getAttribute('src') || '';
   const many = selector => Array.from(document.querySelectorAll(selector));
-  const visible = node => node.getClientRects().length > 0;
-  if (document.querySelector('form input[name="password"]') || /^\/user\/(login|logout)/.test(location.pathname)) {
+  const visible = node => node.getClientRects().length > 0 && getComputedStyle(node).visibility !== 'hidden';
+  const message = document.body?.innerText?.trim() || '';
+  // Login, search and detail can all display a challenge over a populated
+  // mobile page. Inspect it before projecting any catalog information.
+  if (many('#challenge-running, #challenge-stage, #challenge-form, .cf-turnstile, iframe[src*="challenges.cloudflare.com"], iframe[src*="captcha"]').some(visible) ||
+      /人机验证|浏览器验证|安全验证|请验证您是真人|验证您是人类|正在验证您|verify (?:that )?you are human|checking your browser/iu.test(message.slice(0, 1200)) ||
+      /^(?:just a moment|attention required|请稍候|正在进行安全检查)/iu.test(document.title || '')) return { verify: true };
+  if (many('form input[name="password"], input[type="password"]').some(visible) ||
+      /^\/user\/(?:login|logout)\/?$/.test(location.pathname) ||
+      /请先登录|登录后才能|用户名\/邮件地址|登录已过期|尚未登录/u.test(message.slice(0, 600))) {
     return { login: true };
   }
+  if (gateOnly) return null;
   const href = location.href;
   if (detail) {
-    const heading = document.querySelector('main h1');
-    if (!heading || !visible(heading)) return null;
-    const links = many('main tr a[href^="magnet:"]').filter(visible);
+    const heading = many('main h1, .movie-title, h1').find(visible);
+    if (!heading) return null;
+    const links = many('a[href^="magnet:" i]').filter(visible);
     const rows = links.map(a => {
-      const cells = a.closest('tr').cells;
-      const value = i => cells[i]?.innerText?.trim() || '';
+      const row = a.closest('tr, li, .list-group-item, .magnet-item, .resource-item');
+      const cells = row?.cells;
+      const field = selector => pick(row, selector)?.innerText?.trim();
+      const label = a.title || field('.name, .title, .magnet-name') || cells?.[0]?.innerText?.trim() || a.innerText?.trim();
       const hash = new URL(a.href).searchParams.getAll('xt').find(x => /^urn:btih:[a-f0-9]{40}$/i.test(x));
-      return { hash: hash?.slice(9).toLowerCase(), name: a.title || value(0), size: value(2), seeds: value(4) };
+      return { hash: hash?.slice(9).toLowerCase(), name: label || '',
+        size: field('.size, .magnet-size') || cells?.[2]?.innerText?.trim() || '',
+        seeds: field('.seeds, .seeders') || cells?.[4]?.innerText?.trim() || '' };
     });
-    const poster = many('main img').find(img => image(img).includes('/img' + location.pathname + '/'));
+    const poster = many('main img, .movie-poster img').find(img => image(img).includes('/img' + location.pathname.replace(/\/$/, '') + '/'));
     return {
       href, rows, title: heading.innerText, cover: image(poster),
       description: document.querySelector('main .movie-summary .summary, main .movie-summary')?.innerText || '',
       empty: /暂无磁力|暂无资源|没有磁力|磁力\s*0\b/u.test(document.querySelector('main')?.innerText || '')
     };
   }
-  const cards = many('.card-cover a[href], .v5d .img a[href], a.carousel-link[href]').map(a => {
+  const anchors = many('a[href]');
+  const cards = anchors.filter(a => /^\/(?:mv|tv|ac)\/[\w-]+\/?$/.test(a.pathname) && visible(a)).map(a => {
     const img = pick(a, 'img');
-    const name = pick(a.closest('.v5d'), 'a.d16')?.innerText || a.title || img?.alt;
-    return { path: a.pathname, origin: a.origin, name, cover: image(img), wide: a.classList.contains('carousel-link') };
-  });
-  const next = many('a[href]').find(a => a.innerText.trim() === '下一页' && visible(a));
+    const name = pick(a.closest('.v5d'), 'a.d16')?.innerText || a.title || img?.alt || a.innerText?.trim();
+    return { path: a.pathname.replace(/\/$/, ''), origin: a.origin, name, cover: image(img), wide: a.classList.contains('carousel-link') };
+  }).filter(card => card.name && card.origin === location.origin);
+  const next = anchors.find(a => (a.rel === 'next' || a.getAttribute('aria-label') === '下一页' ||
+    a.innerText?.trim() === '下一页') && visible(a));
   if (!cards.length) {
-    const message = document.body?.innerText?.trim() || '';
-    if (/请先登录|登录后才能|用户名\/邮件地址|登录已过期|尚未登录/u.test(message)) return { login: true };
-    if (/人机验证|浏览器验证|安全验证|请验证您是真人|verify you are human/iu.test(message)) return { verify: true };
     if (!/暂无数据|没有找到|未找到|暂无结果|没有搜索到/u.test(message)) {
       return { pending: message ? 'content' : 'blank' };
     }
@@ -104,7 +117,6 @@ async function read(url, detail = false, progress = {}) {
       }
       const current = new URL(address);
       check(current.origin === origin);
-      if (loginRoute(current)) return { login: true };
       // WebView executes an async function body, not a standalone expression.
       progress.step = '读取网页';
       const data = await page.executeJavaScript('return (' + project.toString() + ')(' + detail + ');');
@@ -114,7 +126,7 @@ async function read(url, detail = false, progress = {}) {
         progress.step = '核对页面';
         const actual = new URL(data.href);
         const wanted = new URL(url);
-        check(actual.origin === origin && actual.pathname === wanted.pathname &&
+        check(actual.origin === origin && actual.pathname.replace(/\/$/, '') === wanted.pathname.replace(/\/$/, '') &&
           actual.searchParams.get('q') === wanted.searchParams.get('q') &&
           actual.searchParams.get('page') === wanted.searchParams.get('page'));
         if (!detail || data.rows.length || data.empty) return data;
@@ -140,14 +152,26 @@ function needLogin() {
 }
 
 async function login(dialog) {
-  check(ctx.dialog && dialog.id === loginId && ['submit', 'cancel'].includes(dialog.action));
+  check(ctx.dialog && [loginId, verifyId].includes(dialog.id) && ['submit', 'cancel'].includes(dialog.action));
   if (dialog.action === 'submit') {
     lastDetail = null;
     lastListing = null;
-    await ctx.webview.withPage({ visible: true }, page => page.navigate(origin + '/user/login'));
+    await ctx.webview.withPage({ visible: true }, async page => {
+      // Keep the original challenge/form and its in-progress inputs. A new
+      // WebView may have been created since discovery if the old one was evicted.
+      const address = await page.getUrl().catch(() => null);
+      if (address && new URL(address).origin === origin) {
+        const state = await page.executeJavaScript('return (' + project.toString() + ')(false, true);').catch(() => null);
+        if (state?.verify || state?.login) return;
+      }
+      await page.navigate(origin + (dialog.id === verifyId ? '/' : '/user/login'));
+    });
   }
+  // A direct form's "done" causes an immediate hidden discovery refresh,
+  // interrupting the human verification that has only just opened.
   return { kind: 'document', document: { components: [] }, dialogReply: {
-    state: 'done', message: dialog.action === 'submit' ? '登录完成后返回并刷新。' : '', retryAfterSeconds: 0
+    state: dialog.action === 'submit' ? 'stay' : 'done',
+    message: dialog.action === 'submit' ? '请在网页完成验证和登录，返回后刷新发现页。' : '已取消。', retryAfterSeconds: 0
   } };
 }
 
@@ -156,7 +180,9 @@ function cover(value) {
   try { url = new URL(value, origin); } catch { return null; }
   if (url.origin !== 'https://img.1234cdn.com' || url.username || url.password || url.search || url.hash ||
       !/^\/img\/(?:mv|tv|ac)\/[\w-]+\/[\w.-]+\.(?:webp|jpg|png|avif)$/i.test(url.pathname)) return null;
-  return ctx.resource.proxy({ kind: 'image', url: url.href, headers: { Referer: origin + '/' } });
+  return ctx.resource.proxy({ kind: 'image', url: url.href, headers: {
+    Referer: origin + '/', 'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36'
+  } });
 }
 
 function pathFor(id) {
@@ -180,7 +206,8 @@ function list(data) {
     const match = /^\/(mv|tv|ac)\/([\w-]+)$/.exec(card.path);
     if (card.origin !== origin || !match || !text(card.name)) continue;
     const id = match[1] + ':' + match[2];
-    if (!entries.has(id) || !card.wide) entries.set(id, card);
+    const previous = entries.get(id);
+    if (!previous || (card.cover && (!previous.cover || !card.wide))) entries.set(id, card);
   }
   return [...entries].map(([id, card]) => summary(id, text(card.name), card.cover, card.wide));
 }
@@ -250,17 +277,21 @@ export async function discover(request) {
       lastDetail = null;
       description = progress.step + '未完成。请检查网络，或打开官网确认登录后刷新。';
     }
-    if (!data) {
+    // An empty shell or a search-style "no results" message cannot confirm
+    // a successful login (also used by the app's Cookie import check).
+    const home = data && list(data);
+    if (!home?.length) {
       if (!ctx.dialog) return needLogin();
       if (progress.verify) description = '请到官网完成验证，返回后刷新发现页。';
       return { kind: 'document', document: { components: [{
-        type: 'formDialog', id: loginId, label: '网页登录', title: '登录无名小站', direct: true,
+        type: 'formDialog', id: progress.verify ? verifyId : loginId,
+        label: progress.verify ? '网页验证' : '网页登录', title: '登录无名小站', direct: true,
         description, fields: [], requestLabel: null, submitLabel: '打开官网'
       }] } };
     }
     const components = [{ type: 'categoryCollection', id: 'channels', layout: 'chips',
       categories: [...categories].map(([id, title]) => ({ id, title, target: id, count: null, url: null, icon: 'video' })) }];
-    const items = list(data).slice(0, Math.min(10, request.pageSize)).map(wrap);
+    const items = home.slice(0, Math.min(10, request.pageSize)).map(wrap);
     if (items.length) components.push(section('home', '首页推荐', items));
     return { kind: 'document', document: { components } };
   }

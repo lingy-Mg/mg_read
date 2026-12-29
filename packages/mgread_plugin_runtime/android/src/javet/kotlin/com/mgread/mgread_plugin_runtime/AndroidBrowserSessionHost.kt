@@ -25,6 +25,7 @@ import android.os.Looper
 import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
@@ -436,6 +437,22 @@ internal class AndroidBrowserSessionHost(private val context: Context, private v
             WebViewCompat.setProfile(webView, profileName(job.request.pluginId))
         }
         configure(webView)
+        job.request.mobileUserAgent?.let { agent ->
+            // Configure once before the first navigation. Changing UA mid-page
+            // can reload an active verification prompt and discard user input.
+            webView.settings.userAgentString = agent
+            webView.settings.useWideViewPort = false
+            // Detached discovery pages have no parent to lay them out. Give
+            // them a phone viewport until the dialog measures the real screen.
+            val metrics = webView.resources.displayMetrics
+            val width = minOf(metrics.widthPixels, (390 * metrics.density).toInt())
+            val height = metrics.heightPixels
+            webView.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY),
+            )
+            webView.layout(0, 0, width, height)
+        }
         val session = Session(
             contextWrapper = wrapper,
             cookieManager = if (profileMode == ProfileMode.ISOLATED) {

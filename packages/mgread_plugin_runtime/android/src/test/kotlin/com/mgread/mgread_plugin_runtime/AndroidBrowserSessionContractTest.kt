@@ -9,6 +9,20 @@ import org.junit.Test
 
 class AndroidBrowserSessionContractTest {
     @Test
+    fun mobileLoginCannotBeReplacedBySilentRefreshUntilDismissed() {
+        val normal = htmlRequest().copy(operation = "page.open")
+        val mobile = normal.copy(pluginId = "org.mgread.hgeme")
+        assertNull(normal.mobileUserAgent)
+        assertTrue(mobile.mobileUserAgent!!.contains("Mobile Safari"))
+        assertEquals(mobile.mobileUserAgent, mobile.copy(presentation = "visible").mobileUserAgent)
+        assertEquals("interaction_required", mobile.admissionError(true, true, false))
+        assertNull(mobile.admissionError(true, false, false))
+        assertNull(mobile.copy(operation = "page.release").admissionError(true, true, false))
+        assertNull(mobile.copy(presentation = "visible").admissionError(true, true, false))
+        assertNull(normal.admissionError(true, true, false))
+    }
+
+    @Test
     fun verificationOnlyAcceptsTheOneShotLoopbackRoute() {
         val path = "b".repeat(48)
         val url = "http://127.0.0.1:42001/$path"

@@ -13,6 +13,55 @@ import 'test_paths.dart';
 
 void main() {
   test(
+    'mobile login keeps one phone profile and rejects hidden takeover',
+    () async {
+      final root = await Directory.systemTemp.createTemp('mobile-browser-');
+      addTearDown(() => root.delete(recursive: true));
+      final platform = _FakeBrowserPlatform();
+      final host = WindowsBrowserSessionHost(root, platform: platform);
+      addTearDown(host.dispose);
+      var serial = 0;
+      Future<void> open(bool visible) async {
+        await host.request(
+          jobId: 'mobile:${++serial}',
+          deadlineUnixMs: DateTime.now().millisecondsSinceEpoch + 5000,
+          raw: _page('page.open', {
+            'visible': visible,
+            'pluginId': 'org.mgread.hgeme',
+          }),
+        );
+      }
+
+      await open(false);
+      final agent =
+          jsonDecode(platform.cdpCalls.first.split('Override:').last) as Map;
+      expect(agent['userAgent'], contains('Mobile Safari'));
+      expect(agent['userAgentMetadata']['mobile'], isTrue);
+      final viewport =
+          jsonDecode(platform.cdpCalls.last.split('Override:').last) as Map;
+      expect(viewport['mobile'], isTrue);
+      expect(viewport['width'], 390);
+      await open(true);
+      final shown = platform.visibleSession;
+      expect(shown, isNotNull);
+      await expectLater(
+        open(false),
+        throwsA(
+          isA<WindowsBrowserSessionException>().having(
+            (e) => e.code,
+            'code',
+            'interaction_required',
+          ),
+        ),
+      );
+      expect(platform.visibleSession, shown);
+      await platform.hide(shown!);
+      await open(false);
+      expect(platform.cdpCalls, hasLength(2));
+    },
+  );
+
+  test(
     'Windows browser accepts a 10 MiB response budget and rejects one byte more',
     () async {
       final root = await Directory.systemTemp.createTemp(

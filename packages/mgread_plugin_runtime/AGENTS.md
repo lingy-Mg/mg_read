@@ -13,6 +13,9 @@
   安装网址匹配的独立网页资料，拒绝可见窗口、调试固定和占用中的网页。两个 Android 后端都使用主进程
   对应 Profile，不回退到默认 CookieManager。导出只在用户确认后写剪贴板，导入失败要核对回滚。
   回归见 `test/webview_cookie_transfer_test.dart`，只用合成数据，不读用户会话。
+- 无名小站的普通网页由宿主在首次导航前配置手机 UA 与布局，Android 两种后端共用 WebView 配置。
+  登录或验证窗口可见期间拒绝同源隐藏打开，用户返回后才允许刷新。调整时核对 Windows、Android
+  与该来源封面请求使用同一 UA，回归见 `windows_browser_session_host_test.dart` 和 `AndroidBrowserSessionContractTest`。
 - Android Javet 或私有 Node 进程/WebView：读所选后端的 Kotlin、Dart Supervisor、公开 provider 类型和直接 contract。
 - Windows WebView2/Job：读目标 C++ 或 Dart host、reverse-wire fixture 和直接测试。
 - Node.js Core、安装、artifact 或内部协议变化：转到同级 `../mg_read_node_runtime/`，读取其最近

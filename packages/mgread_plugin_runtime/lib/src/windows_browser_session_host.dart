@@ -317,6 +317,9 @@ final class WindowsBrowserSessionHost implements RuntimeBrowserSessionHost {
   final Map<String, _WindowsCreation> _creating = {};
   final Set<String> _debugPinnedPlugins = {};
   final Set<String> _cookieEditors = {};
+  static const _mobileSource = 'org.mgread.hgeme';
+  static const _mobileAgent =
+      'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36';
   int _reserved = 0;
   Completer<void>? _poolChanged;
   bool _disposed = false;
@@ -727,9 +730,42 @@ final class WindowsBrowserSessionHost implements RuntimeBrowserSessionHost {
         pluginName: pluginName,
         profilePath: profile.path,
       );
-      if (_disposed || creation.abandoned) {
+      try {
+        _checkCreation(creation);
+        if (pluginId == _mobileSource) {
+          // Set the phone profile before publishing the session, including
+          // sessions created for a cookie import before the first navigation.
+          await _platform.callDevToolsProtocolMethod(
+            sessionId,
+            method: 'Emulation.setUserAgentOverride',
+            paramsJson: jsonEncode({
+              'userAgent': _mobileAgent,
+              'userAgentMetadata': {
+                'platform': 'Android',
+                'platformVersion': '10.0.0',
+                'architecture': '',
+                'model': '',
+                'mobile': true,
+              },
+            }),
+          );
+          _checkCreation(creation);
+          await _platform.callDevToolsProtocolMethod(
+            sessionId,
+            method: 'Emulation.setDeviceMetricsOverride',
+            paramsJson: jsonEncode({
+              'width': 390,
+              'height': 0,
+              'deviceScaleFactor': 1,
+              'mobile': true,
+              'screenWidth': 390,
+            }),
+          );
+          _checkCreation(creation);
+        }
+      } catch (_) {
         await _platform.dispose(sessionId);
-        throw const WindowsBrowserSessionException('cancelled');
+        rethrow;
       }
       final session = _WindowsBrowserSession(
         pluginId,

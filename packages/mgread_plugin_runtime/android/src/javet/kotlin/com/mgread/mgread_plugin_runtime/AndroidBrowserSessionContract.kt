@@ -44,6 +44,11 @@ internal data class AndroidBrowserSessionRequest(
     val headless: Boolean get() = input == "headless"
     val verification: Boolean get() = pluginId.startsWith("mgdialog_")
 
+    // Selected by the host, never accepted as a WebView setting from a plugin.
+    val mobileUserAgent: String? get() = if (pluginId == "org.mgread.hgeme") {
+        "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36"
+    } else null
+
     fun acceptsDocument(previous: String?, current: String, marked: Boolean): Boolean {
         if (!current.startsWith("https://") && !current.startsWith("http://")) return false
         // A fragment-only navigation stays in the same document. Reloading the
@@ -56,6 +61,9 @@ internal data class AndroidBrowserSessionRequest(
 
     fun admissionError(hasPage: Boolean, foreground: Boolean, pinned: Boolean): String? {
         if (operation == "page.release") return null
+        // Discovery or a queued search must not replace an in-progress login.
+        if (mobileUserAgent != null && foreground && !pinned && operation == "page.open" &&
+            presentation == "hidden") return "interaction_required"
         if (!hasPage && operation.startsWith("page.") && operation != "page.open" && operation != "page.close") {
             return "unsupported"
         }
