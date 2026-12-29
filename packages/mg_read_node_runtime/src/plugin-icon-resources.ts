@@ -5,7 +5,7 @@
  * 注意：不向 wire 暴露路径或图标字节，资源总量限制为每 Runtime 进程 1024 项。
  */
 import { randomBytes } from "node:crypto";
-import { lstat, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 
 import type {
@@ -15,6 +15,8 @@ import type {
   PluginIconResource,
 } from "./plugin-manager-contract.js";
 import {
+  checkPluginIconFile,
+  pluginIconMediaType,
   readPluginProject,
   resolveInside,
   type PluginPackageDescriptor,
@@ -48,7 +50,7 @@ export class PluginIconResources {
       catch { return snapshot; }
     }
     if (descriptor?.icon === undefined || projectRoot === undefined) return snapshot;
-    const mediaType = mediaTypeFor(descriptor.icon);
+    const mediaType = pluginIconMediaType(descriptor.icon);
     if (mediaType === undefined) return snapshot;
     const path = resolveInside(projectRoot, descriptor.icon);
     let token = this.#tokens.get(path);
@@ -65,25 +67,16 @@ export class PluginIconResources {
     const resource = this.#resources.get(token);
     if (resource === undefined) return undefined;
     try {
-      const metadata = await lstat(resource.path);
-      if (!metadata.isFile() || metadata.isSymbolicLink() || metadata.size <= 0 || metadata.size > 256 * 1024) return undefined;
+      await checkPluginIconFile(resource.path);
       return Object.freeze({ body: await readFile(resource.path), mediaType: resource.mediaType });
     } catch { return undefined; }
   }
 
   #removeOldest(): void {
-    const oldest = this.#resources.keys().next().value;
-    if (typeof oldest !== "string") return;
-    this.#resources.delete(oldest);
-    for (const [path, token] of this.#tokens) {
-      if (token === oldest) { this.#tokens.delete(path); break; }
-    }
+    const oldest = this.#resources.entries().next().value;
+    if (oldest === undefined) return;
+    const [token, { path }] = oldest;
+    this.#resources.delete(token);
+    this.#tokens.delete(path);
   }
-}
-
-function mediaTypeFor(path: string): PluginIconResource["mediaType"] | undefined {
-  const lower = path.toLowerCase();
-  if (lower.endsWith(".png")) return "image/png";
-  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
-  return lower.endsWith(".webp") ? "image/webp" : undefined;
 }

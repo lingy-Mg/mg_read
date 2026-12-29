@@ -11,11 +11,14 @@ import test from "node:test";
 
 import {
   createPluginSingleFile,
+  MAX_PLUGIN_ICON_BYTES,
   parsePluginSingleFile,
   PluginInstaller,
   PluginManager,
   PluginSingleFileError,
+  readPluginProject,
 } from "../dist/index.js";
+import { PluginIconResources } from "../dist/plugin-icon-resources.js";
 import {
   isPluginTransferArtifact,
   PluginArtifactTransferManager,
@@ -75,6 +78,35 @@ export function getContent() { throw new Error("unused"); }
   ]);
   return { code, packageJson };
 }
+
+test("icon tokens honor project size limits at read time and expire in issuance order", async (t) => {
+  const root = await temporaryDirectory(t, "mgread-icon-");
+  await createSingleFileProject(root);
+  const icons = new PluginIconResources(root);
+  const { descriptor } = await readPluginProject(root);
+  const issue = async (icon) => {
+    const result = await icons.project({ id: descriptor.id }, new Map(), "http://127.0.0.1", { ...descriptor, icon });
+    return new URL(result.iconUrl).pathname.split("/").at(-1);
+  };
+  const first = await issue(descriptor.icon);
+  const path = join(root, descriptor.icon);
+  await writeFile(path, Buffer.alloc(MAX_PLUGIN_ICON_BYTES));
+  assert.equal((await readPluginProject(root)).descriptor.id, descriptor.id);
+  assert.equal((await icons.consume(first)).body.byteLength, MAX_PLUGIN_ICON_BYTES);
+  for (const size of [MAX_PLUGIN_ICON_BYTES + 1, 0]) {
+    await writeFile(path, Buffer.alloc(size));
+    await assert.rejects(readPluginProject(root), { code: "plugin_package_invalid" });
+    assert.equal(await icons.consume(first), undefined);
+  }
+  await writeFile(path, Buffer.from("fixture"));
+  for (let i = 1; i < 1024; i++) await issue(`assets/icon-${i}.png`);
+  assert.equal(await issue(descriptor.icon), first);
+  await issue("assets/overflow.webp");
+  assert.equal(await icons.consume(first), undefined);
+  const replacement = await issue(descriptor.icon);
+  assert.notEqual(replacement, first);
+  assert.equal((await icons.consume(replacement)).mediaType, "image/png");
+});
 
 test("readable single-file v2 verifies code and icon and installs into the cold-activation tree", async (t) => {
   const root = await temporaryDirectory(t, "mgread-single-file-");

@@ -205,10 +205,25 @@ impl Catalog {
         Ok(c)
     }
     pub fn save(&self) -> Result<()> {
+        self.write_entries(&self.entries)
+    }
+    fn write_entries(&self, entries: &BTreeMap<String, Entry>) -> Result<()> {
         atomic_write(
             &self.root.join("catalog.json"),
-            &serde_json::to_vec(&self.entries)?,
+            &serde_json::to_vec(entries)?,
         )
+    }
+    /// The worker holds its catalog mutex across preparation and publication.
+    /// Failed user operations must never be published by a later unrelated save.
+    pub(crate) fn commit_change(
+        &mut self,
+        change: impl FnOnce(&mut BTreeMap<String, Entry>),
+    ) -> Result<()> {
+        let mut next = self.entries.clone();
+        change(&mut next);
+        self.write_entries(&next)?;
+        self.entries = next;
+        Ok(())
     }
     pub fn versions(&self, id: &str) -> PathBuf {
         self.root.join("plugins").join(id).join("versions")
@@ -360,7 +375,8 @@ impl Catalog {
             }
         }
         let version_dir = self.versions(&manifest.id).join(&manifest.version);
-        if version_dir.exists() {
+        let installed = version_dir.try_exists()?;
+        if installed {
             let stored: Manifest =
                 serde_json::from_slice(&fs::read(version_dir.join("manifest.json"))?)?;
             // A LAN transfer may carry just this platform's targets. Treat it
@@ -379,31 +395,43 @@ impl Catalog {
                 fs::remove_dir_all(&stage)?;
             }
             fs::create_dir_all(&stage)?;
-            atomic_write(&stage.join(&selected.path), &binary)?;
-            atomic_write(&stage.join("manifest.json"), &raw)?;
-            atomic_write(&stage.join("source.mgplugin"), bytes)?;
-            fs::rename(&stage, &version_dir)?;
+            let staged = (|| -> Result<()> {
+                atomic_write(&stage.join(&selected.path), &binary)?;
+                atomic_write(&stage.join("manifest.json"), &raw)?;
+                atomic_write(&stage.join("source.mgplugin"), bytes)?;
+                fs::rename(&stage, &version_dir)?;
+                Ok(())
+            })();
+            if let Err(error) = staged {
+                let _ = fs::remove_dir_all(&stage);
+                return Err(error);
+            }
         }
         // Installation validates bytes and metadata only. Disabled libraries
         // must never execute constructors or ABI entry points during import.
-        if let Some(e) = self.entries.get_mut(&manifest.id) {
-            if e.manifest.version != manifest.version {
-                e.pending = Some(manifest.clone());
-            }
-            e.removing = false;
-        } else {
-            self.entries.insert(
-                manifest.id.clone(),
-                Entry {
+        let result = self.commit_change(|entries| {
+            entries
+                .entry(manifest.id.clone())
+                .and_modify(|entry| {
+                    if entry.manifest.version != manifest.version {
+                        entry.pending = Some(manifest.clone());
+                    }
+                    entry.removing = false;
+                })
+                .or_insert_with(|| Entry {
                     manifest: manifest.clone(),
                     enabled: true,
                     pending: None,
                     removing: false,
                     loading: false,
-                },
-            );
+                });
+        });
+        if result.is_err() && !installed {
+            // Only this import's new version is disposable. Never touch an
+            // existing same-version archive or the source's private data.
+            let _ = fs::remove_dir_all(&version_dir);
         }
-        self.save()?;
+        result?;
         Ok(manifest)
     }
     pub fn projection(&self, e: &Entry) -> Value {

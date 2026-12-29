@@ -73,8 +73,7 @@ pub fn control(runtime: &Arc<Runtime>, method: &str, params: &Value) -> Result<V
                 .ok_or_else(|| invalid("Missing enabled flag"))?;
             let mut c = runtime.catalog.lock().unwrap();
             c.entry(id)?;
-            c.entries.get_mut(id).unwrap().enabled = enabled;
-            c.save()?;
+            c.commit_change(|entries| entries.get_mut(id).unwrap().enabled = enabled)?;
             Ok(c.projection(&c.entries[id]))
         }
         "plugins.uninstall.v1" | "plugins.uninstallAll.v1" => {
@@ -86,10 +85,11 @@ pub fn control(runtime: &Arc<Runtime>, method: &str, params: &Value) -> Result<V
             } else {
                 c.entries.keys().cloned().collect()
             };
-            for id in &ids {
-                c.entries.get_mut(id).unwrap().removing = true;
-            }
-            c.save()?;
+            c.commit_change(|entries| {
+                for id in &ids {
+                    entries.get_mut(id).unwrap().removing = true;
+                }
+            })?;
             Ok(if method == "plugins.uninstall.v1" {
                 json!({"pluginId":ids[0],"removed":true})
             } else {
@@ -315,5 +315,98 @@ fn rss() -> u64 {
     #[cfg(not(target_os = "android"))]
     {
         0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        fs,
+        io::{Cursor, Write},
+        time::SystemTime,
+    };
+
+    fn archive(version: &str) -> Vec<u8> {
+        let binary = b"test-only";
+        let manifest = json!({
+            "format":"mgread-native", "engine":"native", "abi":mgread_native_abi::ABI_VERSION,
+            "id":"org.test.catalog", "name":"Fixture", "version":version, "description":"",
+            "contentKinds":["novel"], "capabilities":["search"],
+            "targets":{catalog::target():{"path":"test/source.dll","sha256":catalog::hash(binary)}}
+        });
+        let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default();
+        zip.start_file("manifest.json", options).unwrap();
+        zip.write_all(manifest.to_string().as_bytes()).unwrap();
+        zip.start_file("test/source.dll", options).unwrap();
+        zip.write_all(binary).unwrap();
+        zip.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn failed_catalog_changes_do_not_survive_a_later_save_and_restart() {
+        let nonce = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root =
+            std::env::temp_dir().join(format!("mgread-catalog-{}-{nonce}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let runtime = Runtime::open(root.clone(), "x".repeat(32), true).unwrap();
+        let id = "org.test.catalog";
+        let source = root.join("plugins").join(id);
+        let import = |version| {
+            let bytes = base64::engine::general_purpose::STANDARD.encode(archive(version));
+            control(
+                &runtime,
+                "plugins.native.importBytes.v1",
+                &json!({"base64":bytes}),
+            )
+        };
+        let set_enabled = |enabled| {
+            control(
+                &runtime,
+                "plugins.setEnabled.v1",
+                &json!({"pluginId":id,"enabled":enabled}),
+            )
+        };
+        let list = || control(&runtime, "plugins.list.v1", &Value::Null).unwrap();
+        // A directory prevents opening the temporary catalog on Windows and Unix,
+        // independent of whether the account can bypass normal file permissions.
+        let blocker = root.join(format!("catalog.tmp-{}", std::process::id()));
+        fs::create_dir(&blocker).unwrap();
+        assert_eq!(import("1.0.0").unwrap_err().code, "file_unavailable");
+        assert_eq!(list(), json!([]));
+        assert!(!source.join("versions/1.0.0").exists());
+        fs::remove_dir(&blocker).unwrap();
+        import("1.0.0").unwrap();
+        let before = list();
+        let data = source.join("data");
+        fs::create_dir(&data).unwrap();
+        fs::write(data.join("keep"), b"keep").unwrap();
+        fs::create_dir(&blocker).unwrap();
+        assert!(import("2.0.0").is_err());
+        assert_eq!(list(), before);
+        assert!(!source.join("versions/2.0.0").exists());
+        assert!(import("1.0.0").is_err());
+        assert!(source.join("versions/1.0.0/source.mgplugin").is_file());
+        assert!(set_enabled(false).is_err());
+        assert_eq!(list(), before);
+        for method in ["plugins.uninstall.v1", "plugins.uninstallAll.v1"] {
+            assert!(control(&runtime, method, &json!({"pluginId":id})).is_err());
+            assert_eq!(list(), before);
+        }
+        fs::remove_dir(&blocker).unwrap();
+        set_enabled(false).unwrap();
+        drop(runtime);
+        let reopened = Runtime::open(root.clone(), "x".repeat(32), true).unwrap();
+        let final_list = control(&reopened, "plugins.list.v1", &Value::Null).unwrap();
+        assert_eq!(final_list[0]["enabled"], false);
+        assert_eq!(final_list[0]["activeVersion"], "1.0.0");
+        assert!(final_list[0]["pendingVersion"].is_null());
+        assert_eq!(fs::read(data.join("keep")).unwrap(), b"keep");
+        drop(reopened);
+        fs::remove_dir_all(root).unwrap();
     }
 }

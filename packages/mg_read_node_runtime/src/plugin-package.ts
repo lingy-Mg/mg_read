@@ -8,6 +8,7 @@
 import type { PluginSourceState, PluginWebsiteAccount, PluginFormAccount, PluginBottomItem } from "@mgread/source-api";
 import { access, lstat, readFile } from "node:fs/promises";
 import { isAbsolute, resolve, sep } from "node:path";
+import { MAX_PLUGIN_ICON_BYTES, type PluginIconMediaType } from "./plugin-single-file-layout.js";
 
 /** MgRead metadata schema supported by this Runtime release. */
 export const pluginPackageSchemaVersion = 1;
@@ -92,8 +93,7 @@ export async function readPluginProject(
   }
   if (descriptor.icon !== undefined) {
     try {
-      const icon = await lstat(resolveInside(normalizedRoot, descriptor.icon));
-      if (!icon.isFile() || icon.isSymbolicLink() || icon.size <= 0 || icon.size > 256 * 1024) throw new Error("invalid icon");
+      await checkPluginIconFile(resolveInside(normalizedRoot, descriptor.icon));
     } catch {
       throw new PluginPackageError("plugin_package_invalid");
     }
@@ -251,11 +251,26 @@ export function normalizePluginSourceUrl(value: unknown): string | undefined {
   }
 }
 
+/** A token may outlive the file it originally described. Recheck on every read. */
+export async function checkPluginIconFile(path: string): Promise<void> {
+  const file = await lstat(path);
+  if (!file.isFile() || file.isSymbolicLink() || file.size <= 0 || file.size > MAX_PLUGIN_ICON_BYTES) {
+    throw new PluginPackageError("plugin_package_invalid");
+  }
+}
+
+export function pluginIconMediaType(path: string): PluginIconMediaType | undefined {
+  const lower = path.toLowerCase();
+  if (lower.endsWith(".png")) return "image/png";
+  if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
+  return lower.endsWith(".webp") ? "image/webp" : undefined;
+}
+
 function isSupportedIconPath(value: unknown): value is string {
   if (typeof value !== "string") return false;
   try {
     const normalized = normalizePluginRelativePath(value);
-    return normalized.startsWith("assets/") && /\.(?:jpe?g|png|webp)$/i.test(normalized);
+    return normalized.startsWith("assets/") && pluginIconMediaType(normalized) !== undefined;
   } catch {
     return false;
   }

@@ -67,6 +67,8 @@
   Flutter `wire_connection.dart` 和协议 fixture 必须同步；目录、正文与漫画清单仍有各自专用预算。
 
 - 数据源执行输入始终是自包含的单个 JS。`@mgread-source-v1` 文件可直接安装，完整项目在构建时内联第三方包。
+  项目与回环图标共用 `plugin-package.ts` 的文件检查和类型映射，字节上限来自 `plugin-single-file-layout.ts`。
+  令牌读取时重新检查文件，容量淘汰同时移除令牌和路径索引。回归见 `test/plugin-artifact-v2.test.mjs`。
   archive 只是容器，不是 npm 项目分发机制。
   Runtime 不解析来源 lock、不恢复或缓存 npm 依赖，也不复制/链接开发项目依赖树。
   安装、导入、导出、同步和删除共用此约束，不新增依赖引用扫描或模块加载拦截。

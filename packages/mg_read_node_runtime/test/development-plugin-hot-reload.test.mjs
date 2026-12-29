@@ -28,9 +28,8 @@ async function waitFor(predicate, timeoutMs = 12_000) {
   }
 }
 
-function source(prefix, delayMs = 0, marker = null) {
+function source(prefix, searchGate = null) {
   return `
-${marker === null ? '' : 'import { writeFile } from "node:fs/promises";'}
 export function activate() {}
 const summary = (query) => ({
   id: "live:" + query, title: ${JSON.stringify(prefix)} + "：" + query,
@@ -41,8 +40,7 @@ const summary = (query) => ({
 });
 export function discover() { return { kind: "document", document: { components: [] } }; }
 export async function search(request) {
-  ${marker === null ? '' : `await writeFile(${JSON.stringify(marker)}, 'started');`}
-  ${delayMs > 0 ? `await new Promise((resolve) => setTimeout(resolve, ${delayMs}));` : ""}
+  ${searchGate === null ? "" : `await globalThis[${JSON.stringify(searchGate)}]?.();`}
   return { items: [summary(request.query)], nextCursor: null, totalCount: 1 };
 }
 export function getDetail(request) { return { ...summary(request.id), id: request.id, aliases: [], catalogUrl: null }; }
@@ -127,8 +125,8 @@ test(
   assert.equal(repeatedArtifact.developmentRevision, initialArtifact.developmentRevision);
 
   const reloadStartedAt = performance.now();
-  const searchMarker = join(root, 'second-search-started');
-  await writeFile(join(firstRoot, "src", "index.mjs"), source("第二版", 3_000, searchMarker));
+  const gateKey = `search:${root}`;
+  await writeFile(join(firstRoot, "src", "index.mjs"), source("第二版", gateKey));
   await waitFor(() => events.some((event) => event.code === "development_plugin_updated"));
   console.log(JSON.stringify({ developmentHotReloadMs: Math.round(performance.now() - reloadStartedAt) }));
   assert.equal((await search(manager, "org.example.watched")).items[0].title, "第二版：测试");
@@ -136,14 +134,24 @@ test(
   assert.notEqual(updatedArtifact.developmentFingerprint, initialArtifact.developmentFingerprint);
   assert.ok(updatedArtifact.developmentRevision > initialArtifact.developmentRevision);
 
-  await rm(searchMarker, {force:true});
+  // Keep the old request in flight until the actual swap, regardless of build speed.
+  const release = Promise.withResolvers();
+  let entered = false;
+  globalThis[gateKey] = () => {
+    entered = true;
+    return release.promise;
+  };
   const staleRequest = search(manager, "org.example.watched");
-  // Wait for the old source to enter the request before publishing a replacement.
-  await waitFor(() => readFile(searchMarker).then(() => true, () => false));
-  await writeFile(join(firstRoot, "src", "index.mjs"), source("第三版"));
-  await waitFor(
-    () => events.filter((event) => event.code === "development_plugin_updated").length === 2,
-  );
+  try {
+    await waitFor(() => entered);
+    await writeFile(join(firstRoot, "src", "index.mjs"), source("第三版"));
+    await waitFor(
+      () => events.filter((event) => event.code === "development_plugin_updated").length === 2,
+    );
+  } finally {
+    delete globalThis[gateKey];
+    release.resolve();
+  }
   await assert.rejects(staleRequest, (error) => error?.code === "plugin_execution_failed");
   assert.equal((await search(manager, "org.example.watched")).items[0].title, "第三版：测试");
 
