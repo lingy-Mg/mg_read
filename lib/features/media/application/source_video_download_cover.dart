@@ -4,7 +4,7 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import '../../../shared/presentation/widgets/async_book_cover_loader.dart';
 
 final sourceVideoDownloadCoverProvider = FutureProvider.autoDispose.family<List<int>?, ({String pluginId, String contentId})>((

@@ -13,13 +13,13 @@
 /// State and transport remain re-exported for existing app composition callers.
 library;
 
-import 'package:mg_read/core/content_limits.dart';
 import 'dart:typed_data';
 
 import 'package:novel_reader_ui/novel_reader_ui.dart';
 
 import 'package:mg_read/core/content_library/content_library.dart';
-import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/core/content_limits.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'package:mg_read/features/discovery/application/source_manga_projection.dart';
 import 'package:mg_read/features/reader/application/reader_launch_request.dart';
 import 'package:mg_read/features/reader/data/bounded_reader_session_cache.dart';
@@ -51,8 +51,6 @@ final class ContentLibraryComicReaderDataSource
        _externalFetcher = fetcher,
        _httpClientOwner = fetcher == null ? createComicImageHttpClientOwner(httpClientFactory) : null;
 
-  static const _maximumImageBytes = ContentLimits.imageBytes;
-
   final ContentLibrary library;
   final SourceContentGateway gateway;
   LibraryItem item;
@@ -63,8 +61,7 @@ final class ContentLibraryComicReaderDataSource
   );
   final ComicImageFetcher? _externalFetcher;
   final ComicImageHttpClientOwner? _httpClientOwner;
-  _CatalogSnapshot? _catalog;
-  Future<_CatalogSnapshot>? _catalogLoading;
+  Future<MangaReaderSession?>? _catalog;
   final BoundedReaderSessionCache<String, _ChapterManifest> _manifests = BoundedReaderSessionCache<String, _ChapterManifest>(maxEntries: 3);
   final Map<String, Future<_ChapterManifest>> _runtimeManifestLoads = <String, Future<_ChapterManifest>>{};
   final _imageLoads = ComicImageRequests();
@@ -80,7 +77,7 @@ final class ContentLibraryComicReaderDataSource
     _ensureActive();
     _usedNetwork = false;
     final stopwatch = Stopwatch()..start();
-    final session = (await _ensureCatalog()).session;
+    final session = await _ensureCatalog();
     var estimatedBytes = 0;
     if (session != null) {
       final chapterId = session.initialChapter.remoteIdentity;
@@ -102,7 +99,8 @@ final class ContentLibraryComicReaderDataSource
     _ensureActive();
     final session = await library.openMangaReaderSession(item.id);
     if (session == null) return null;
-    _catalog = _CatalogSnapshot(session, synchronized: false);
+    _ensureActive();
+    _catalog = Future.value(session);
     final entry = session.initialChapter;
     final stored = await session.readContent(entry);
     if (stored is! MangaChapterContent || stored.pages.isEmpty) return null;
@@ -149,7 +147,7 @@ final class ContentLibraryComicReaderDataSource
   @override
   Future<void> refreshCatalog(String bookId) async {
     _checkBook(bookId);
-    final active = _catalogLoading;
+    final active = _catalog;
     if (active != null) {
       try {
         await active;
@@ -157,16 +155,15 @@ final class ContentLibraryComicReaderDataSource
         // Reopen the durable catalog below even when the prior load failed.
       }
     }
-    _catalog = null;
-    _catalogLoading = null;
+    _ensureActive();
+    if (identical(_catalog, active)) _catalog = null;
     item = await library.getLibraryItem(item.id) ?? item;
   }
 
   @override
   Future<ComicChapterCatalogPage> loadChapterCatalog(String bookId, {String? cursor, int pageSize = 50}) async {
     _checkBook(bookId);
-    final catalog = await _ensureCatalog();
-    final session = catalog.session;
+    final session = await _ensureCatalog();
     if (session == null) {
       return ComicChapterCatalogPage(items: const <ComicChapterInfo>[], total: 0, hasMore: false);
     }
@@ -182,7 +179,7 @@ final class ContentLibraryComicReaderDataSource
   @override
   Future<ComicChapterInfo> loadChapterAtIndex(String bookId, int index) async {
     _checkBook(bookId);
-    final session = (await _ensureCatalog()).session;
+    final session = await _ensureCatalog();
     if (session == null) throw RangeError.index(index, 0);
     final entry = await session.itemAtIndex(index);
     if (entry == null) throw RangeError.index(index, session.catalogCount);
@@ -247,7 +244,6 @@ final class ContentLibraryComicReaderDataSource
     if (_disposed) return;
     _disposed = true;
     _catalog = null;
-    _catalogLoading = null;
     _manifests.clear();
     _runtimeManifestLoads.clear();
     _imageLoads.clear();
@@ -255,32 +251,27 @@ final class ContentLibraryComicReaderDataSource
     await _httpClientOwner?.dispose();
   }
 
-  Future<_CatalogSnapshot> _ensureCatalog({bool synchronize = false}) async {
-    final current = _catalog;
-    if (current != null && (!synchronize || current.synchronized)) return current;
-    final active = _catalogLoading;
-    if (active != null) {
-      final loaded = await active;
-      return synchronize && !loaded.synchronized ? _ensureCatalog(synchronize: true) : loaded;
-    }
-    final task = synchronize ? _syncCatalog() : _openOrSyncCatalog();
-    _catalogLoading = task;
+  // A completed null is an empty catalog. Only failures and explicit refresh
+  // release the shared read so a subsequent request can try again.
+  Future<MangaReaderSession?> _ensureCatalog() async {
+    _ensureActive();
+    final task = _catalog ??= _openOrSyncCatalog();
     try {
-      return _catalog = await task;
-    } finally {
-      if (identical(_catalogLoading, task)) _catalogLoading = null;
+      return await task;
+    } on Object {
+      if (identical(_catalog, task)) _catalog = null;
+      rethrow;
     }
   }
 
-  Future<_CatalogSnapshot> _openOrSyncCatalog() async {
+  Future<MangaReaderSession?> _openOrSyncCatalog() async {
     final session = await library.openMangaReaderSession(item.id);
-    return session == null ? _syncCatalog() : _CatalogSnapshot(session, synchronized: false);
-  }
-
-  Future<_CatalogSnapshot> _syncCatalog() async {
+    if (session != null) return session;
+    _ensureActive();
     _usedNetwork = true;
-    final source = _requireSource();
+    final source = item.source;
     final remote = await gateway.getChapters(pluginId: source.pluginId, id: source.remoteContentId);
+    _ensureActive();
     await library.syncMangaCatalog(
       itemId: item.id,
       chapters: [
@@ -293,10 +284,10 @@ final class ContentLibraryComicReaderDataSource
           ),
       ],
     );
-    if (remote.items.isEmpty) return const _CatalogSnapshot(null, synchronized: true);
-    final session = await library.openMangaReaderSession(item.id);
-    if (session == null) throw StateError('Content Library did not expose the synchronized manga catalog.');
-    return _CatalogSnapshot(session, synchronized: true);
+    if (remote.items.isEmpty) return null;
+    final synchronized = await library.openMangaReaderSession(item.id);
+    if (synchronized == null) throw StateError('Content Library did not expose the synchronized manga catalog.');
+    return synchronized;
   }
 
   Future<_ChapterManifest> _runtimeManifest(String chapterId, {bool forceRefresh = false}) async {
@@ -314,11 +305,11 @@ final class ContentLibraryComicReaderDataSource
   }
 
   Future<_ChapterManifest> _loadRuntimeManifest(String chapterId) async {
-    final session = (await _ensureCatalog()).session;
+    final session = await _ensureCatalog();
     if (session == null) throw ArgumentError.value(chapterId, 'chapterId', 'Unknown chapter.');
     final entry = await session.itemByRemoteIdentity(chapterId);
     if (entry == null) throw ArgumentError.value(chapterId, 'chapterId', 'Unknown chapter.');
-    final source = _requireSource();
+    final source = item.source;
     _usedNetwork = true;
     final remote = await gateway.getContent(pluginId: source.pluginId, id: source.remoteContentId, chapterId: chapterId);
     _ensureActive();
@@ -363,7 +354,7 @@ final class ContentLibraryComicReaderDataSource
   Future<_ChapterManifest?> _persistedManifest(String chapterId) async {
     final existing = _manifests[chapterId];
     if (existing != null) return existing;
-    final session = (await _ensureCatalog()).session;
+    final session = await _ensureCatalog();
     if (session == null) return null;
     final entry = await session.itemByRemoteIdentity(chapterId);
     if (entry == null) throw ArgumentError.value(chapterId, 'chapterId', 'Unknown chapter.');
@@ -428,9 +419,10 @@ final class ContentLibraryComicReaderDataSource
         throw _imageFailure(error);
       }
     }
+    _ensureActive();
     if (bytes.isEmpty) throw StateError('Comic image is empty.');
-    if (bytes.length > _maximumImageBytes) {
-      throw StateError('Comic image is ${bytes.length} bytes; the limit is $_maximumImageBytes bytes.');
+    if (bytes.length > ContentLimits.imageBytes) {
+      throw StateError('Comic image is ${bytes.length} bytes; the limit is ${ContentLimits.imageBytes} bytes.');
     }
     await _shelfImages.save(chapterId: chapterId, pageId: page.pageId, version: page.contentVersion, bytes: bytes, mimeType: page.mimeType);
     return bytes;
@@ -450,6 +442,7 @@ final class ContentLibraryComicReaderDataSource
 
   Future<Uint8List> _fetchImage(Uri uri) async {
     final current = await resolveSourceResource(gateway, uri);
+    _ensureActive();
     return _externalFetcher?.call(current) ?? _httpClientOwner!.fetch(current);
   }
 
@@ -487,7 +480,6 @@ final class ContentLibraryComicReaderDataSource
     ],
   );
 
-  LibraryItemSource _requireSource() => item.source;
   void _checkBook(String bookId) {
     _ensureActive();
     if (bookId != item.id.value) throw ArgumentError.value(bookId, 'bookId');
@@ -496,12 +488,6 @@ final class ContentLibraryComicReaderDataSource
   void _ensureActive() {
     if (_disposed) throw StateError('Comic reader data source is disposed.');
   }
-}
-
-final class _CatalogSnapshot {
-  const _CatalogSnapshot(this.session, {required this.synchronized});
-  final MangaReaderSession? session;
-  final bool synchronized;
 }
 
 final class _ChapterManifest {

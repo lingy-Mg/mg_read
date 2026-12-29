@@ -1,8 +1,5 @@
 /// 无动画滚动只响应真实输入；关闭松手惯性、越界回弹与滚动装饰，保留滚动控制器身份。
-library;
-
-import 'package:flutter/material.dart';
-import 'motion_policy.dart';
+part of 'motion_policy.dart';
 
 class MotionScrollScope extends StatelessWidget {
   const MotionScrollScope({required this.child, super.key});

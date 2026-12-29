@@ -19,7 +19,7 @@ import 'package:flutter/material.dart';
 import 'package:mg_read/shared/presentation/widgets/app_cover_image.dart';
 import 'package:flutter/services.dart';
 
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/media/application/source_media_system_ui_controller.dart';
 import 'package:mg_read/shared/presentation/widgets/default_content_cover_artwork.dart';
 

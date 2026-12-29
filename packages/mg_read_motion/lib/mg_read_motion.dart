@@ -9,7 +9,6 @@ export 'src/motion_control_tiles.dart'
     show MotionSwitchListTile, MotionCheckboxListTile;
 export 'src/motion_slider.dart';
 export 'src/motion_tooltip.dart';
-export 'src/motion_scroll.dart';
 export 'src/motion_dropdown.dart';
 export 'src/motion_surfaces.dart';
 export 'src/motion_text_field.dart';

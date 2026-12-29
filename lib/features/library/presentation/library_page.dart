@@ -13,15 +13,15 @@ library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'dart:async';
-import 'package:mg_read/app/app_navigation_activity.dart';
+import 'package:mg_read/shared/presentation/app_navigation_activity.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
-import 'package:mg_read/app/app_theme.dart';
-import 'package:mg_read/app/app_theme_mode_scope.dart';
-import 'package:mg_read/app/app_startup.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme_mode_scope.dart';
+import 'package:mg_read/core/lifecycle/app_startup.dart';
 import 'package:mg_read/core/diagnostics/diagnostics.dart';
 import 'package:mg_read/core/errors/app_error.dart';
 import 'package:mg_read/core/content_library/content_library.dart';
@@ -45,7 +45,7 @@ import 'package:mg_read/features/library/presentation/widgets/tv_library_shell.d
 import 'package:mg_read/features/library/presentation/widgets/library_first_frame.dart';
 import 'package:mg_read/features/library/presentation/widgets/library_reader_launch_error.dart';
 import 'package:mg_read/features/media/application/source_audio_playback_service.dart';
-import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'package:mg_read/features/discovery/presentation/source_content_detail_sheet.dart';
 import 'package:mg_read/features/reader/application/shelf_reader_launch_coordinator.dart';
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';

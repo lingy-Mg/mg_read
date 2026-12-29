@@ -5,16 +5,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
-import 'package:mg_read/app/app_theme.dart';
-import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'package:mg_read/features/discovery/presentation/source_content_detail_sheet.dart';
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  testWidgets('book detail reference surface renders in light mode', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('book detail reference surface renders in light mode', (WidgetTester tester) async {
     final gateway = _ReferenceDetailGateway();
     await tester.pumpWidget(
       MaterialApp(
@@ -24,23 +22,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(
-      find.byKey(const Key('source-content-detail-sheet')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const Key('source-content-detail-sheet')), findsOneWidget);
     expect(find.byKey(const Key('source-detail-cover')), findsOneWidget);
     expect(find.byKey(const Key('source-detail-source-url')), findsOneWidget);
-    expect(
-      find.byKey(
-        const Key('source-detail-latest-chapter-url'),
-        skipOffstage: false,
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const Key('source-detail-catalog-url'), skipOffstage: false),
-      findsOneWidget,
-    );
+    expect(find.byKey(const Key('source-detail-latest-chapter-url'), skipOffstage: false), findsOneWidget);
+    expect(find.byKey(const Key('source-detail-catalog-url'), skipOffstage: false), findsOneWidget);
 
     await binding.convertFlutterSurfaceToImage();
     await tester.pump();
@@ -83,16 +69,10 @@ final class _ReferenceDetailGateway implements SourceContentGateway {
   static const String pluginId = 'org.mgread.reference';
   static const String bookId = 'mystery-lord';
 
-  static final Uri _sourceUrl = Uri.parse(
-    'https://www.qidian.com/book/1010868264',
-  );
+  static final Uri _sourceUrl = Uri.parse('https://www.qidian.com/book/1010868264');
   static final Uri _coverUrl = Uri.parse('https://www.qidian.com');
-  static final Uri _catalogUrl = Uri.parse(
-    'https://www.qidian.com/book/1010868264#Catalog',
-  );
-  static final Uri _latestUrl = Uri.parse(
-    'https://www.qidian.com/chapter/1010868264/811552318/',
-  );
+  static final Uri _catalogUrl = Uri.parse('https://www.qidian.com/book/1010868264#Catalog');
+  static final Uri _latestUrl = Uri.parse('https://www.qidian.com/chapter/1010868264/811552318/');
 
   late final PluginContentSummary _summary = PluginContentSummary(
     id: bookId,
@@ -111,12 +91,7 @@ final class _ReferenceDetailGateway implements SourceContentGateway {
     chapterCount: 1268,
     publishedAt: null,
     updatedAt: DateTime(2026, 8, 21, 9),
-    latestChapter: PluginLatestChapter(
-      id: '1268',
-      title: '第1268章 不可名状的低语（大结局）',
-      url: _latestUrl,
-      updatedAt: DateTime(2026, 8, 21, 9),
-    ),
+    latestChapter: PluginLatestChapter(id: '1268', title: '第1268章 不可名状的低语（大结局）', url: _latestUrl, updatedAt: DateTime(2026, 8, 21, 9)),
     categories: const <String>['玄幻'],
     tags: const <String>['克苏鲁', '西幻'],
     attributes: const <PluginContentAttribute>[
@@ -128,22 +103,11 @@ final class _ReferenceDetailGateway implements SourceContentGateway {
   );
 
   @override
-  Future<PluginContentDetail> getDetail({
-    required String pluginId,
-    required String id,
-  }) async => PluginContentDetail(
-    pluginId: pluginId,
-    sourceName: '起点中文网',
-    summary: _summary,
-    aliases: const <String>[],
-    catalogUrl: _catalogUrl,
-  );
+  Future<PluginContentDetail> getDetail({required String pluginId, required String id}) async =>
+      PluginContentDetail(pluginId: pluginId, sourceName: '起点中文网', summary: _summary, aliases: const <String>[], catalogUrl: _catalogUrl);
 
   @override
-  Future<PluginChaptersResult> getChapters({
-    required String pluginId,
-    required String id,
-  }) async => PluginChaptersResult(
+  Future<PluginChaptersResult> getChapters({required String pluginId, required String id}) async => PluginChaptersResult(
     pluginId: pluginId,
     sourceName: '起点中文网',
     items: <PluginChapterSummary>[
@@ -162,23 +126,15 @@ final class _ReferenceDetailGateway implements SourceContentGateway {
   );
 
   @override
-  Future<List<PluginSourceDescriptor>> listSources() async =>
+  Future<List<PluginSourceDescriptor>> listSources() async => throw UnimplementedError();
+
+  @override
+  Future<PluginSearchResult> search({required String pluginId, required String query, String? cursor, int pageSize = 20}) async =>
       throw UnimplementedError();
 
   @override
-  Future<PluginSearchResult> search({
-    required String pluginId,
-    required String query,
-    String? cursor,
-    int pageSize = 20,
-  }) async => throw UnimplementedError();
-
-  @override
-  Future<PluginSearchSuggestionsResult> searchSuggestions({
-    required String pluginId,
-    String? cursor,
-    int pageSize = 20,
-  }) async => throw UnimplementedError();
+  Future<PluginSearchSuggestionsResult> searchSuggestions({required String pluginId, String? cursor, int pageSize = 20}) async =>
+      throw UnimplementedError();
 
   @override
   Future<PluginDiscoverResult> discover({
@@ -190,9 +146,6 @@ final class _ReferenceDetailGateway implements SourceContentGateway {
   }) async => throw UnimplementedError();
 
   @override
-  Future<PluginChapterContent> getContent({
-    required String pluginId,
-    required String id,
-    required String chapterId,
-  }) async => throw UnimplementedError();
+  Future<PluginChapterContent> getContent({required String pluginId, required String id, required String chapterId}) async =>
+      throw UnimplementedError();
 }

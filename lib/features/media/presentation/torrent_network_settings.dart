@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mg_read_motion/mg_read_motion.dart';
 
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/media/application/source_video_cache.dart';
 import 'package:mg_read/features/media/application/torrent_tracker_service.dart';
@@ -77,7 +77,7 @@ final class _TorrentNetworkSettingsState extends State<_TorrentNetworkSettings> 
       } on Object {
         setState(() => _invalid = key);
         final field = _fieldKeys[key]?.currentContext;
-        if (field != null) await Scrollable.ensureVisible(field, alignment: .35);
+        if (field != null) return Scrollable.ensureVisible(field, alignment: .35);
         return;
       }
     }

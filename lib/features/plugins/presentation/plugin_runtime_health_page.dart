@@ -7,7 +7,8 @@ import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/byte_size.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/plugins/application/plugin_runtime_connection.dart';
 import 'package:mg_read/shared/presentation/widgets/app_loading_state.dart';
 import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
@@ -202,14 +203,18 @@ class _RuntimeMemoryCard extends StatelessWidget {
       icon: Icons.data_usage_rounded,
       child: Column(
         children: <Widget>[
-          _StatusValue(label: runtimeKind == 'android-javet' ? '宿主进程 RSS' : '进程占用 RSS', value: _formatBytes(memory.rss)),
+          _StatusValue(
+            label: runtimeKind == 'android-javet' ? '宿主进程 RSS' : '进程占用 RSS',
+            value: formatStorageBytes(memory.rss, gigabyteDigits: 2),
+          ),
           if (runtimeKind != 'native-rust') ...<Widget>[
             _StatusValue(
               label: runtimeKind == 'desktop-bun' ? 'JS 堆已用 / 总量' : 'V8 堆已用 / 总量',
-              value: '${_formatBytes(memory.heapUsed)} / ${_formatBytes(memory.heapTotal)}',
+              value:
+                  '${formatStorageBytes(memory.heapUsed, gigabyteDigits: 2)} / ${formatStorageBytes(memory.heapTotal, gigabyteDigits: 2)}',
             ),
-            _StatusValue(label: '外部内存', value: _formatBytes(memory.external)),
-            _StatusValue(label: 'ArrayBuffer', value: _formatBytes(memory.arrayBuffers)),
+            _StatusValue(label: '外部内存', value: formatStorageBytes(memory.external, gigabyteDigits: 2)),
+            _StatusValue(label: 'ArrayBuffer', value: formatStorageBytes(memory.arrayBuffers, gigabyteDigits: 2)),
           ],
         ],
       ),
@@ -365,15 +370,6 @@ class _StatusValue extends StatelessWidget {
       ),
     );
   }
-}
-
-String _formatBytes(int bytes) {
-  if (bytes < 1024) return '$bytes B';
-  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-  if (bytes < 1024 * 1024 * 1024) {
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-  }
-  return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
 }
 
 String _formatDuration(Duration duration) {

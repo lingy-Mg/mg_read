@@ -45,24 +45,15 @@ final class _CatalogOperations {
     resultState: (result) => result.isEmpty ? 'empty' : 'content',
   );
 
-  /// Appends unseen chapters to the sole durable catalog for this item.
-  Future<int> ensureNovelCatalog({required LibraryItemId itemId, required Iterable<SourceNovelCatalogChapter> chapters}) {
-    final copied = List<SourceNovelCatalogChapter>.of(chapters);
-    return _library._trace(
-      operation: 'catalogEnsureNovel',
-      contentKind: ContentKind.novel.code,
-      itemCount: copied.length,
-      action: () => _library._withStorageMaintenance(() => _ensureNovelCatalog(itemId, copied)),
-      resultCount: (result) => result,
-      resultState: (result) => result == 0 ? 'empty' : 'content',
-    );
-  }
-
   /// Appends unseen chapters without rewriting or deleting existing rows.
-  Future<int> syncNovelCatalog({required LibraryItemId itemId, required Iterable<SourceNovelCatalogChapter> chapters}) {
+  Future<int> syncNovelCatalog({
+    required LibraryItemId itemId,
+    required Iterable<SourceNovelCatalogChapter> chapters,
+    required String operation,
+  }) {
     final copied = List<SourceNovelCatalogChapter>.of(chapters);
     return _library._trace(
-      operation: 'catalogSyncNovel',
+      operation: operation,
       contentKind: ContentKind.novel.code,
       itemCount: copied.length,
       action: () => _library._withStorageMaintenance(() => _syncNovelCatalog(itemId, copied)),
@@ -144,17 +135,7 @@ final class _CatalogOperations {
     return List<CatalogEntry>.unmodifiable(entries);
   }
 
-  Future<int> _ensureNovelCatalog(LibraryItemId itemId, List<SourceNovelCatalogChapter> chapters) async {
-    return _syncNovelCatalog(itemId, chapters);
-  }
-
   Future<int> _syncNovelCatalog(LibraryItemId itemId, List<SourceNovelCatalogChapter> chapters) async {
-    final seen = <String>{};
-    for (final chapter in chapters) {
-      if (chapter.remoteIdentity.isEmpty || chapter.title.isEmpty || !seen.add(chapter.remoteIdentity)) {
-        throw ArgumentError.value(chapter.remoteIdentity, 'chapters');
-      }
-    }
     final writes = <ContentLibraryCatalogWrite>[
       for (final chapter in chapters)
         ContentLibraryCatalogWrite(
@@ -235,6 +216,25 @@ DiagnosticObjectValue _libraryAttributes({
   'thresholdMicros': DiagnosticValue.int64(AppDiagnosticThresholds.libraryOperation.inMicroseconds),
 });
 
+LibraryItemSource _storedSource(Map<String, Object?> values, Map<String, Object?> details) {
+  if (values['origin_kind'] != 'local') {
+    return LibraryItemSource(
+      pluginId: values['source_plugin_id']! as String,
+      pluginVersion: values['source_plugin_version']! as String,
+      remoteContentId: values['remote_item_id']! as String,
+    );
+  }
+  final local = details['local'] as Map?;
+  return LibraryItemSource.local(
+    documentId: values['local_document_id']! as String,
+    rawSha256: values['raw_sha256'] as String?,
+    format: values['local_format']! as String,
+    generation: values['active_generation'] as String?,
+    coverHash: local?['coverHash'] as String?,
+    documentAliases: List<String>.from(local?['documentAliases'] as List? ?? const []),
+  );
+}
+
 LibraryItem _storedItem(StoredLibraryItem row) {
   final values = row.values;
   final rawDetails = jsonDecode(values['details_json']! as String);
@@ -271,19 +271,7 @@ LibraryItem _storedItem(StoredLibraryItem row) {
     attributes: _storedAttributes(details['attributes']),
     sourceDetail: _stringObjectMap(details['sourceDetail']),
     labels: _stringList(details['labels']),
-    source: values['origin_kind'] == 'local'
-        ? LibraryItemSource.local(
-            documentId: values['local_document_id']! as String,
-            format: values['local_format']! as String,
-            generation: values['active_generation'] as String?,
-            coverHash: (details['local'] as Map?)?['coverHash'] as String?,
-            documentAliases: List<String>.from((details['local'] as Map?)?['documentAliases'] as List? ?? const []),
-          )
-        : LibraryItemSource(
-            pluginId: values['source_plugin_id']! as String,
-            pluginVersion: values['source_plugin_version']! as String,
-            remoteContentId: values['remote_item_id']! as String,
-          ),
+    source: _storedSource(values, details),
   );
 }
 
@@ -304,19 +292,7 @@ LibraryShelfProjection _storedShelfProjection(StoredShelfItem row) {
     coverUrl: _uriFromValue(values['cover_url']),
     coverOrientation: _coverOrientationFromDetails(details, kind),
     sourceName: values['source_name'] as String?,
-    source: values['origin_kind'] == 'local'
-        ? LibraryItemSource.local(
-            documentId: values['local_document_id']! as String,
-            format: values['local_format']! as String,
-            generation: values['active_generation'] as String?,
-            coverHash: (details['local'] as Map?)?['coverHash'] as String?,
-            documentAliases: List<String>.from((details['local'] as Map?)?['documentAliases'] as List? ?? const []),
-          )
-        : LibraryItemSource(
-            pluginId: values['source_plugin_id']! as String,
-            pluginVersion: values['source_plugin_version']! as String,
-            remoteContentId: values['remote_item_id']! as String,
-          ),
+    source: _storedSource(values, details),
     sourceChapterCount: values['origin_kind'] == 'local'
         ? details['chapterCount'] as int? ?? values['source_chapter_count'] as int?
         : values['source_chapter_count'] as int?,

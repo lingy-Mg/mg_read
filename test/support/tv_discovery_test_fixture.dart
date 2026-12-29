@@ -3,7 +3,7 @@
 library;
 
 import 'dart:async';
-import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'package:mg_read/features/discovery/application/discovery_source_selection_store.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 

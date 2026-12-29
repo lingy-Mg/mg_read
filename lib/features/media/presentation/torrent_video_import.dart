@@ -285,7 +285,7 @@ final class _TorrentVideoImportState extends State<_TorrentVideoImport> {
                 autofocus: index == 0,
                 contentPadding: EdgeInsets.zero,
                 title: Text(file.name, maxLines: 3, overflow: TextOverflow.ellipsis),
-                subtitle: Text('${formatVideoBytes(file.size)}  $parent', maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text('${formatStorageBytes(file.size)}  $parent', maxLines: 1, overflow: TextOverflow.ellipsis),
                 trailing: const Icon(Icons.play_arrow_rounded),
                 onTap: () => Navigator.pop(context, (file: file, cacheOnly: false)),
               );
@@ -341,7 +341,7 @@ final class _TorrentVideoImportState extends State<_TorrentVideoImport> {
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.description_outlined),
                   title: Text(torrent.name, maxLines: 2, overflow: TextOverflow.ellipsis),
-                  subtitle: Text(formatVideoBytes(torrent.bytes.length)),
+                  subtitle: Text(formatStorageBytes(torrent.bytes.length)),
                   trailing: IconButton(
                     tooltip: '移除种子',
                     icon: const Icon(Icons.close_rounded),

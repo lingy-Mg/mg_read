@@ -8,7 +8,7 @@ import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/profile/presentation/widgets/profile_detail_list.dart';
 import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/profile/presentation/profile_settings_catalog.dart';

@@ -13,7 +13,7 @@ import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/app/app_startup.dart';
 import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read/core/diagnostics/diagnostics.dart';
-import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'package:mg_read/features/media/application/source_audio_playback_service.dart';
 
 import '../../../core/settings/settings_testkit.dart';

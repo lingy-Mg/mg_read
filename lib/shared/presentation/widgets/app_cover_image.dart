@@ -6,7 +6,7 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 
 part 'app_cover_loading_surface.dart';
 

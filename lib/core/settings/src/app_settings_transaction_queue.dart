@@ -25,6 +25,14 @@ extension _AppSettingsTransactionQueue on AppSettingsManager {
       final rawGroup = raw.putIfAbsent(kind, () => Map<String, Object?>.of(document.values));
       final decodedGroup = decoded.putIfAbsent(kind, () => Map<String, Object?>.of(document.decodedValues));
       final changed = changedByKind.putIfAbsent(kind, () => <String>{});
+      void reset(String id) {
+        // A stored null is distinct from an absent key. Clear both views before publishing.
+        if (!rawGroup.containsKey(id) && !decodedGroup.containsKey(id)) return;
+        rawGroup.remove(id);
+        decodedGroup.remove(id);
+        changed.add(id);
+      }
+
       switch (operation) {
         case _SetMutation(:final key, :final value, :final encoded):
           if (!rawGroup.containsKey(key.id) || !_jsonEquals(rawGroup[key.id], encoded)) {
@@ -33,16 +41,10 @@ extension _AppSettingsTransactionQueue on AppSettingsManager {
             changed.add(key.id);
           }
         case _ResetMutation(:final key):
-          if (rawGroup.remove(key.id) != null || decodedGroup.remove(key.id) != null || document.values.containsKey(key.id)) {
-            changed.add(key.id);
-          }
+          reset(key.id);
         case _ResetGroupMutation(:final documentKind):
           for (final key in _registry.keysForDocument(documentKind)) {
-            if (rawGroup.containsKey(key.id) || decodedGroup.containsKey(key.id)) {
-              rawGroup.remove(key.id);
-              decodedGroup.remove(key.id);
-              changed.add(key.id);
-            }
+            reset(key.id);
           }
       }
     }

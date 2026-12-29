@@ -30,10 +30,18 @@ extension LocalDocumentMetadata on ContentLibraryMetadataStore {
     return rows.isEmpty ? null : StoredLibraryItem(rows.single);
   });
 
-  Future<List<StoredLibraryItem>> localItems({bool includeRetained = true}) => _owner._withOperation(() async {
+  Future<StoredLibraryItem?> activeLocalItemByDocumentId(String documentId) => _owner._withOperation(() async {
+    final rows = await _select("SELECT * FROM library_items WHERE origin_kind='local' AND shelf_state='active' AND local_document_id=?", [
+      Variable.withString(documentId),
+    ]);
+    return rows.isEmpty ? null : StoredLibraryItem(rows.single);
+  });
+
+  // A transport batch limit must never truncate a full local conflict check.
+  Future<List<StoredLibraryItem>> localItems({bool includeRetained = true, int? limit}) => _owner._withOperation(() async {
     final rows = await _select(
-      "SELECT * FROM library_items WHERE origin_kind = 'local'${includeRetained ? '' : " AND shelf_state = 'active'"} ORDER BY updated_at_utc DESC LIMIT 1000",
-      const [],
+      "SELECT * FROM library_items WHERE origin_kind = 'local'${includeRetained ? '' : " AND shelf_state = 'active'"} ORDER BY updated_at_utc DESC LIMIT ?",
+      [Variable.withInt(limit ?? -1)],
     );
     return rows.map(StoredLibraryItem.new).toList(growable: false);
   });

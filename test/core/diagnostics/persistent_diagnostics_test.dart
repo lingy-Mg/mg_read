@@ -415,6 +415,63 @@ void main() {
       expect(sessions.items.any((item) => item.sessionId == capture.sessionId), isFalse);
     });
 
+    test('reserves the only capture slot before creating the persisted session', () async {
+      kit = await PersistentDiagnosticsTestkit.open();
+      final policy = DiagnosticCapturePolicy(
+        payloadKind: DiagnosticPayloadKind.contentPayload,
+        duration: const Duration(minutes: 5),
+        maxStoredBytes: 64 * 1024,
+        components: {'app.router'},
+      );
+      final first = kit.service.startCapture(policy);
+      await expectLater(kit.service.startCapture(policy), throwsStateError);
+      await kit.service.stopCapture((await first).sessionId);
+      final next = await kit.service.startCapture(policy);
+      await kit.service.stopCapture(next.sessionId);
+    });
+
+    test('a late memory-only attachment cannot outlive its session or displace its successor', () async {
+      kit = await PersistentDiagnosticsTestkit.open();
+      final policy = DiagnosticCapturePolicy(
+        payloadKind: DiagnosticPayloadKind.contentPayload,
+        detailStorage: DiagnosticDetailStorage.memoryOnly,
+        duration: const Duration(minutes: 5),
+        maxStoredBytes: 64 * 1024,
+        components: {'app.router'},
+      );
+      final service = kit.service;
+      String emit() => service.manager
+          .emit(AppDiagnosticEvents.routeChanged, attributes: () => DiagnosticObjectValue({'toRoute': DiagnosticValue.string('library')}))
+          .event!
+          .eventId;
+      final first = await service.startCapture(policy);
+      final reading = Completer<void>();
+      final release = Completer<List<int>>();
+      Stream<List<int>> delayed() async* {
+        reading.complete();
+        yield await release.future;
+      }
+
+      final pending = service.captureAttachment(
+        eventId: emit(),
+        kind: 'http.response.body',
+        mediaType: 'text/plain',
+        formatId: 'raw-bytes',
+        formatVersion: 1,
+        bytes: delayed(),
+      );
+      await reading.future;
+      await service.stopCapture(first.sessionId);
+      final next = await service.startCapture(policy);
+      release.complete([1, 2, 3]);
+      await pending;
+      expect((await service.getStatistics()).memoryDetailBytes, 0);
+      final nextId = emit();
+      await service.manager.flush(timeout: const Duration(seconds: 2));
+      expect((await service.getEvent(nextId))!.captureSessionId, next.sessionId);
+      await service.stopCapture(next.sessionId);
+    });
+
     test('caps explicit capture bytes and rejects oversized policies', () async {
       kit = await PersistentDiagnosticsTestkit.open(
         configuration: const PersistentDiagnosticsConfiguration(

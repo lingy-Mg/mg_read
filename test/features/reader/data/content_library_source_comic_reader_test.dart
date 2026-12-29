@@ -9,7 +9,7 @@ import 'package:novel_reader_ui/novel_reader_ui.dart';
 import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read/core/persistence/persistence.dart';
 import 'package:mg_read/core/settings/settings.dart';
-import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'package:mg_read/features/reader/data/content_library_source_comic_reader.dart';
 
 void main() {
@@ -107,6 +107,53 @@ void main() {
 
     final uri = Uri.parse('http://${server.address.address}:${server.port}/image');
     expect(await fetchComicImage(uri, client: client), <int>[0xff, 0xd8, 0xff, 0xd9]);
+  });
+
+  test('concurrent catalog reads share failures, retry and retain empty results until refresh', () async {
+    final fixture = await _LibraryFixture.open();
+    addTearDown(fixture.close);
+    final gateway = _Gateway(chapters: const [], failChapters: true);
+    final adapter = ContentLibraryComicReaderDataSource(library: fixture.library, gateway: gateway, item: fixture.manga);
+    addTearDown(adapter.dispose);
+    final id = fixture.manga.id.value;
+    await Future.wait([
+      expectLater(adapter.loadChapterCatalog(id), throwsStateError),
+      expectLater(adapter.loadChapterCatalog(id), throwsStateError),
+    ]);
+    expect(gateway.chapterCalls, 1);
+    gateway.failChapters = false;
+    expect((await adapter.loadChapterCatalog(id)).items, isEmpty);
+    expect((await adapter.loadChapterCatalog(id)).items, isEmpty);
+    expect(gateway.chapterCalls, 2);
+    await adapter.refreshCatalog(id);
+    expect((await adapter.loadChapterCatalog(id)).items, isEmpty);
+    expect(gateway.chapterCalls, 3);
+  });
+
+  test('disposing a reader discards the late bytes of an injected image fetcher', () async {
+    final fixture = await _LibraryFixture.open();
+    addTearDown(fixture.close);
+    final gateway = _Gateway(pages: [_page()]);
+    final started = Completer<void>();
+    final result = Completer<Uint8List>();
+    final adapter = ContentLibraryComicReaderDataSource(
+      library: fixture.library,
+      gateway: gateway,
+      item: fixture.manga,
+      fetcher: (_) {
+        started.complete();
+        return result.future;
+      },
+    );
+    final id = fixture.manga.id.value;
+    final pending = adapter.loadImageBytes(id, 'chapter-1', 'image-1');
+    await started.future;
+    await adapter.dispose();
+    result.complete(Uint8List.fromList([1, 2, 3]));
+    await expectLater(pending, throwsStateError);
+    final reopened = ContentLibraryComicReaderDataSource(library: fixture.library, gateway: gateway, item: fixture.manga);
+    addTearDown(reopened.dispose);
+    expect(await reopened.isImagePersistentlyCached(id, 'chapter-1', 'image-1'), isFalse);
   });
 
   test('syncs the full catalog and round-trips a session manifest', () async {
@@ -835,7 +882,7 @@ final class _Gateway implements SourceContentGateway {
   final List<PluginMangaPage> pages;
   final PluginContentKind contentKind;
   final bool varyUrlByCall;
-  final bool failChapters;
+  bool failChapters;
   final bool failContent;
   var chapterCalls = 0;
   var contentCalls = 0;

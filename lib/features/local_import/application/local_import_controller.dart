@@ -53,7 +53,11 @@ class LocalImportController extends ChangeNotifier {
   final Map<String, String> _lastErrors = <String, String>{};
   final Map<String, LocalDocumentParseOptions> _options = <String, LocalDocumentParseOptions>{};
   final Map<String, ({String title, String? author})> _metadata = <String, ({String title, String? author})>{};
-  final List<List<LocalImportInput>> _openRequests = <List<LocalImportInput>>[];
+  final Map<String, Future<void>> _pendingPreviews = {};
+  String? _requestedPreviewId;
+  int _pendingOpenCount = 0;
+  int _reloadGeneration = 0;
+  int _documentGeneration = 0;
   StreamSubscription<LocalImportSnapshot>? _eventsSubscription;
   StreamSubscription<List<LocalImportInput>>? _ingressSubscription;
   List<LocalImportSnapshot> _jobs = <LocalImportSnapshot>[];
@@ -74,6 +78,7 @@ class LocalImportController extends ChangeNotifier {
   List<LibraryItem> get documents => List.unmodifiable(_documents);
   Map<String, List<String>> get previews => Map.unmodifiable(_previews);
   Map<String, List<int>?> get covers => Map.unmodifiable(_covers);
+  bool previewLoading(String id) => _pendingPreviews.containsKey(id);
   Map<String, String> get errors => Map.unmodifiable(_lastErrors);
   Map<String, LocalDocumentParseOptions> get options => Map.unmodifiable(_options);
   int get readyCount => _jobs.where((job) => job.status == LocalImportStatus.awaitingConfirmation).length;
@@ -82,11 +87,11 @@ class LocalImportController extends ChangeNotifier {
   int get usageBytes => _usageBytes;
   int get batchCurrent => _batchCurrent;
   int get batchTotal => _batchTotal;
-  int get pendingOpenCount => _openRequests.length;
+  int get pendingOpenCount => _pendingOpenCount;
 
   bool takePendingOpenRequest() {
-    if (_openRequests.isEmpty) return false;
-    _openRequests.removeAt(0);
+    if (_pendingOpenCount == 0) return false;
+    _pendingOpenCount--;
     return true;
   }
 
@@ -101,8 +106,13 @@ class LocalImportController extends ChangeNotifier {
   }
 
   void acceptInputs(List<LocalImportInput> inputs, {bool openAsRequest = false}) {
-    final valid = inputs.where((input) => _supported(input.fileName)).toList();
-    if (openAsRequest && valid.isNotEmpty) _openRequests.add(valid);
+    if (_disposed) {
+      for (final input in inputs) {
+        unawaited(LocalImportIngress.instance.releaseInput(input));
+      }
+      return;
+    }
+    if (openAsRequest && inputs.any((input) => _supported(input.fileName))) _pendingOpenCount++;
     for (final input in inputs) {
       if (!_supported(input.fileName)) {
         _lastErrors[input.fileName] = '仅支持 TXT 和 EPUB 文件';
@@ -135,11 +145,17 @@ class LocalImportController extends ChangeNotifier {
   }
 
   Future<void> reload() async {
+    if (_disposed) return;
+    final generation = ++_reloadGeneration;
+    bool current() => !_disposed && generation == _reloadGeneration;
     _loading = true;
     _notify();
     try {
       final library = await _getLibrary();
-      await _eventsSubscription?.cancel();
+      if (!current()) return;
+      // Opening the library can finish after a newer reload or disposal.
+      // Cancellation stops events synchronously, even if cleanup is deferred.
+      unawaited(_eventsSubscription?.cancel());
       _eventsSubscription = library.localImportEvents.listen((snapshot) {
         if (_batchTotal > 0 && _batchPlanIds.contains(snapshot.id)) {
           if (const <LocalImportStatus>{
@@ -158,22 +174,25 @@ class LocalImportController extends ChangeNotifier {
           }
         }
         _upsertJob(snapshot);
-        if (snapshot.status == LocalImportStatus.awaitingConfirmation) unawaited(_loadPreview(library, snapshot.id));
+        if (snapshot.status == LocalImportStatus.awaitingConfirmation) unawaited(_loadPreview(snapshot.id, library));
         if (snapshot.isTerminal) unawaited(_refreshDocuments(library));
       });
-      _jobs = await library.localImportJobs();
-      _replaceDocuments(await library.listLocalDocuments(includeRetained: true));
-      _usageBytes = await library.localDocumentUsageBytes();
+      final jobs = await library.localImportJobs();
+      if (!current()) return;
+      _replaceJobs(jobs);
+      await _refreshDocuments(library);
     } on Object catch (error) {
-      _lastErrors['library'] = _friendlyError(error);
+      if (current()) _lastErrors['library'] = _friendlyError(error);
     } finally {
-      _loading = false;
-      _notify();
+      if (current()) {
+        _loading = false;
+        _notify();
+      }
     }
   }
 
   Future<void> importSelected({LocalDocumentParseOptions options = const LocalDocumentParseOptions()}) async {
-    if (_selected.isEmpty || _batchTotal > 0) return;
+    if (_disposed || _selected.isEmpty || _batchTotal > 0) return;
     final batch = List<LocalImportInput>.of(_selected);
     _selected.clear();
     _batchCurrent = 0;
@@ -189,22 +208,21 @@ class LocalImportController extends ChangeNotifier {
       library = await _getLibrary();
     } on Object catch (error) {
       _lastErrors['library'] = _friendlyError(error);
-      _selected.addAll(batch);
+      _restoreInputs(batch);
       _batchTotal = 0;
       _notify();
       return;
     }
-    final plans = <({LocalImportSnapshot snapshot, LocalImportInput input, int index})>[];
-    for (var index = 0; index < batch.length; index++) {
-      final input = batch[index];
+    final plans = <({LocalImportSnapshot snapshot, LocalImportInput input})>[];
+    for (final input in batch) {
       try {
         final job = await library.queueLocalImport(input, options: options);
-        plans.add((snapshot: job, input: input, index: index));
+        plans.add((snapshot: job, input: input));
         _batchPlanIds.add(job.id);
         _upsertJob(job);
       } on Object catch (error) {
         _lastErrors[input.fileName] = _friendlyError(error);
-        _selected.add(input);
+        _restoreInputs([input]);
       }
       _notify();
     }
@@ -214,7 +232,7 @@ class LocalImportController extends ChangeNotifier {
         for (final plan in remaining) {
           await _cancelQueuedJob(library, plan.snapshot.id);
         }
-        _selected.addAll(remaining.map((plan) => plan.input));
+        _restoreInputs(remaining.map((plan) => plan.input));
         break;
       }
       final plan = plans[planIndex];
@@ -225,29 +243,41 @@ class LocalImportController extends ChangeNotifier {
         final job = await library.prepareLocalImport(input, options: options, queuedJobId: plan.snapshot.id);
         _activeBatchJobId = null;
         _batchProcessedIds.add(job.id);
-        _retryInputs[job.id] = input;
         _options[job.id] = options;
         _upsertJob(job);
         if (job.status == LocalImportStatus.awaitingConfirmation) {
-          await _loadPreview(library, job.id);
-          _retryInputs.remove(job.id);
-          await LocalImportIngress.instance.releaseInput(input);
+          await _loadPreview(job.id, library);
         } else if (job.status == LocalImportStatus.failed) {
           _lastErrors[job.id] = _friendlyJobError(job);
-        } else if (job.status == LocalImportStatus.cancelled) {
-          _retryInputs.remove(job.id);
+        }
+        if (_disposed || job.status == LocalImportStatus.awaitingConfirmation || job.status == LocalImportStatus.cancelled) {
           await LocalImportIngress.instance.releaseInput(input);
+        } else {
+          _retryInputs[job.id] = input;
         }
       } on Object catch (error) {
         _activeBatchJobId = null;
         _batchProcessedIds.add(plan.snapshot.id);
         _lastErrors[input.fileName] = _friendlyError(error);
+        await LocalImportIngress.instance.releaseInput(input);
       }
       _notify();
     }
     _batchTotal = 0;
     _activeBatchJobId = null;
     await reload();
+  }
+
+  // A running batch owns its inputs until the read finishes. If the host has
+  // closed, there is no selection to return queued or failed entries to.
+  void _restoreInputs(Iterable<LocalImportInput> inputs) {
+    for (final input in inputs) {
+      if (_disposed) {
+        unawaited(LocalImportIngress.instance.releaseInput(input));
+      } else {
+        _selected.add(input);
+      }
+    }
   }
 
   Future<void> stopRemainingBatch() async {
@@ -278,7 +308,7 @@ class LocalImportController extends ChangeNotifier {
       _upsertJob(job);
       if (job.status == LocalImportStatus.awaitingConfirmation) {
         _lastErrors.remove(id);
-        await _loadPreview(library, id);
+        await _loadPreview(id, library);
       }
     } on Object catch (error) {
       _lastErrors[id] = _friendlyError(error);
@@ -300,6 +330,8 @@ class LocalImportController extends ChangeNotifier {
     }
     _notify();
   }
+
+  ({String title, String? author})? metadataFor(String id) => _metadata[id];
 
   void updateMetadata(String id, {required String title, required String? author}) {
     _metadata[id] = (title: title, author: author);
@@ -328,7 +360,7 @@ class LocalImportController extends ChangeNotifier {
       await library.cancelLocalImport(id);
       final input = _retryInputs.remove(id);
       if (input != null) await LocalImportIngress.instance.releaseInput(input);
-      _jobs = await library.localImportJobs();
+      _replaceJobs(await library.localImportJobs());
     } on Object catch (error) {
       _lastErrors[id] = _friendlyError(error);
     }
@@ -350,6 +382,7 @@ class LocalImportController extends ChangeNotifier {
         final options = _options[id] ?? current.options;
         result = await library.reparseLocalImport(id, options);
         if (result.errorCode == 'reselect_file' && input != null) {
+          _retryInputs.remove(id);
           acceptInputs(<LocalImportInput>[input]);
           await importSelected(options: options);
           return;
@@ -358,7 +391,7 @@ class LocalImportController extends ChangeNotifier {
       _upsertJob(result);
       if (result.status == LocalImportStatus.awaitingConfirmation) {
         _lastErrors.remove(id);
-        await _loadPreview(library, id);
+        await _loadPreview(id, library);
         final retainedInput = _retryInputs.remove(id);
         if (retainedInput != null) await LocalImportIngress.instance.releaseInput(retainedInput);
       } else if (result.status == LocalImportStatus.failed || result.status == LocalImportStatus.needsAction) {
@@ -371,24 +404,67 @@ class LocalImportController extends ChangeNotifier {
     }
   }
 
-  Future<void> _loadPreview(ContentLibrary library, String id) async {
-    try {
-      _previews[id] = await library.previewLocalImport(id);
-      _covers[id] = await library.previewLocalImportCover(id);
-    } on Object catch (error) {
-      _lastErrors[id] = _friendlyError(error);
+  // A cold reload restores the journal without reading every staged book.
+  // Keep one explicitly requested preview. Draft metadata outlives its cover.
+  Future<void> requestPreview(String id) {
+    if (_disposed ||
+        _previews.containsKey(id) ||
+        !_jobs.any((job) => job.id == id && job.status == LocalImportStatus.awaitingConfirmation)) {
+      return Future.value();
     }
+    final previous = _requestedPreviewId;
+    if (previous != null && previous != id) _clearPreview(previous);
+    _requestedPreviewId = id;
+    _lastErrors.remove(id);
+    final pending = _loadPreview(id);
     _notify();
+    return pending;
+  }
+
+  // An event and its initiating command can request the same staged preview.
+  // Invalidate the pending read as soon as this job leaves confirmation.
+  Future<void> _loadPreview(String id, [ContentLibrary? openedLibrary]) {
+    if (_disposed || _previews.containsKey(id)) return Future.value();
+    return _pendingPreviews.putIfAbsent(id, () {
+      late final Future<void> pending;
+      Future<void> read() async {
+        bool current() => !_disposed && identical(_pendingPreviews[id], pending);
+        try {
+          final library = openedLibrary ?? await Future<ContentLibrary>.sync(_getLibrary);
+          if (openedLibrary == null && !current()) return;
+          final preview = await library.previewLocalImport(id);
+          if (!current()) return;
+          final cover = await library.previewLocalImportCover(id);
+          if (!current()) return;
+          _previews[id] = preview;
+          _covers[id] = cover;
+        } on Object catch (error) {
+          if (current()) _lastErrors[id] = _friendlyError(error);
+        } finally {
+          if (current()) {
+            _pendingPreviews.remove(id);
+            _notify();
+          }
+        }
+      }
+
+      return pending = read();
+    });
   }
 
   Future<void> _refreshDocuments(ContentLibrary library) async {
+    final generation = ++_documentGeneration;
+    bool current() => !_disposed && generation == _documentGeneration;
     try {
-      _replaceDocuments(await library.listLocalDocuments(includeRetained: true));
-      _usageBytes = await library.localDocumentUsageBytes();
+      final documents = await library.listLocalDocuments(includeRetained: true);
+      if (!current()) return;
+      _replaceDocuments(documents);
+      final usage = await library.localDocumentUsageBytes();
+      if (current()) _usageBytes = usage;
     } on Object catch (error) {
-      _lastErrors['documents'] = _friendlyError(error);
+      if (current()) _lastErrors['documents'] = _friendlyError(error);
     }
-    _notify();
+    if (current()) _notify();
   }
 
   Future<int> collectGarbage() async {
@@ -410,7 +486,40 @@ class LocalImportController extends ChangeNotifier {
     if (changed) onLibraryChanged?.call();
   }
 
+  void _clearPreview(String id) {
+    if (_requestedPreviewId == id) _requestedPreviewId = null;
+    _pendingPreviews.remove(id);
+    _previews.remove(id);
+    _covers.remove(id);
+  }
+
+  void _replaceJobs(List<LocalImportSnapshot> jobs) {
+    final active = {for (final job in jobs) job.id};
+    for (final old in _jobs) {
+      if (active.contains(old.id)) continue;
+      _clearPreview(old.id);
+      _options.remove(old.id);
+      _metadata.remove(old.id);
+      _lastErrors.remove(old.id);
+      final input = _retryInputs.remove(old.id);
+      if (input != null) unawaited(LocalImportIngress.instance.releaseInput(input));
+    }
+    for (final job in jobs) {
+      _pruneJobState(job);
+    }
+    _jobs = jobs;
+  }
+
+  void _pruneJobState(LocalImportSnapshot job) {
+    if (job.status != LocalImportStatus.awaitingConfirmation) _clearPreview(job.id);
+    if (job.status == LocalImportStatus.succeeded || job.status == LocalImportStatus.cancelled) {
+      _options.remove(job.id);
+      _metadata.remove(job.id);
+    }
+  }
+
   void _upsertJob(LocalImportSnapshot job) {
+    _pruneJobState(job);
     final index = _jobs.indexWhere((item) => item.id == job.id);
     if (index < 0) {
       _jobs = <LocalImportSnapshot>[job, ..._jobs];
@@ -473,6 +582,14 @@ class LocalImportController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    for (final input in [..._selected, ..._retryInputs.values]) {
+      unawaited(LocalImportIngress.instance.releaseInput(input));
+    }
+    _selected.clear();
+    _retryInputs.clear();
+    _pendingPreviews.clear();
+    _previews.clear();
+    _covers.clear();
     unawaited(_eventsSubscription?.cancel());
     unawaited(_ingressSubscription?.cancel());
     super.dispose();

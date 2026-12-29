@@ -6,7 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
 import 'package:mg_read/app/app_startup.dart';
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/core/diagnostics/diagnostics.dart';
 import 'package:mg_read/core/errors/app_error.dart';
 import 'package:mg_read/features/network_proxy/application/flutter_network_proxy_manager.dart';
@@ -334,8 +334,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('数据源管理'), findsOneWidget);
-    expect(find.text('我的数据源'), findsOneWidget);
-    expect(find.textContaining('1 个数据源'), findsOneWidget);
+    expect(find.text('1 个数据源'), findsOneWidget);
+    expect(find.text('1 个已启用'), findsOneWidget);
     expect(find.text('示例插件'), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('data-source-org.example.fixture')), findsOneWidget);
     expect(find.byKey(const Key('data-source-add')), findsOneWidget);

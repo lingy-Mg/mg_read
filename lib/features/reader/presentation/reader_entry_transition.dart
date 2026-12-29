@@ -21,7 +21,7 @@ import 'package:mg_read/shared/presentation/widgets/app_cover_image.dart';
 import 'package:flutter/services.dart';
 import 'package:novel_reader_ui/novel_reader_ui.dart';
 
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/reader/application/reader_launch_request.dart';
 import 'package:mg_read/features/reader/presentation/reader_host_page.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';

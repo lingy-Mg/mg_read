@@ -11,15 +11,22 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mg_read/core/content_library/content_library.dart';
+import 'package:mg_read/core/persistence/export_file.dart';
 import 'package:mg_read/core/content_limits.dart';
 import 'package:mg_read/shared/presentation/widgets/local_document_image.dart';
 import '../application/local_import_controller.dart';
 import '../data/local_import_ingress.dart';
-import 'local_import_page.dart';
 
 class LocalDocumentDetailPage extends ConsumerStatefulWidget {
-  const LocalDocumentDetailPage({required this.itemId, this.onReaderRequested, this.onBackRequested, super.key});
+  const LocalDocumentDetailPage({
+    required this.itemId,
+    required this.importPageBuilder,
+    this.onReaderRequested,
+    this.onBackRequested,
+    super.key,
+  });
   final String itemId;
+  final WidgetBuilder importPageBuilder;
   final VoidCallback? onBackRequested;
   final ValueChanged<String>? onReaderRequested;
   @override
@@ -46,6 +53,7 @@ class _LocalDocumentDetailPageState extends ConsumerState<LocalDocumentDetailPag
     });
     try {
       final library = await ref.read(localContentLibraryProvider)();
+      if (!mounted) return;
       final id = LibraryItemId(widget.itemId);
       final details = await library.localDocumentDetails(id);
       if (details == null) throw const LocalDocumentException('item_missing');
@@ -186,18 +194,22 @@ class _LocalDocumentDetailPageState extends ConsumerState<LocalDocumentDetailPag
     }
   }
 
+  Future<void> _reviewImport() async {
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: widget.importPageBuilder));
+    if (mounted) await _load();
+  }
+
   Future<void> _reparse() async {
     try {
+      final controller = ref.read(localImportControllerProvider);
       final lib = await ref.read(localContentLibraryProvider)();
+      if (!mounted) return;
       final job = await lib.reparseLocalDocument(LibraryItemId(widget.itemId), _details!.options);
-      await ref.read(localImportControllerProvider).reload();
+      await controller.reload();
       if (!mounted) return;
       _show(job.status == LocalImportStatus.awaitingConfirmation ? '新解析已就绪，请预览并确认后应用。' : '重新解析未能完成。');
       if (job.status == LocalImportStatus.awaitingConfirmation) {
-        await Navigator.of(
-          context,
-        ).push(MaterialPageRoute<void>(builder: (_) => LocalImportPage(onReaderRequested: widget.onReaderRequested)));
-        if (mounted) await _load();
+        await _reviewImport();
       }
     } on Object catch (error) {
       _show(_documentError(error));
@@ -209,6 +221,7 @@ class _LocalDocumentDetailPageState extends ConsumerState<LocalDocumentDetailPag
     if (selected.isEmpty) return;
     final input = selected.first;
     try {
+      if (!mounted) return;
       final limit = ContentLimits.coverBytes;
       final tooLargeMessage = '封面最大支持 ${limit ~/ (1024 * 1024)} MiB';
       if ((input.bytes ?? 0) > limit) {
@@ -229,13 +242,18 @@ class _LocalDocumentDetailPageState extends ConsumerState<LocalDocumentDetailPag
           : input.fileName.toLowerCase().endsWith('.webp')
           ? 'image/webp'
           : 'image/jpeg';
-      await (await ref.read(
-        localContentLibraryProvider,
-      )()).updateLocalDocumentCover(LibraryItemId(widget.itemId), bytes: bytes, mimeType: mime);
+      if (!mounted) return;
+      final library = await ref.read(localContentLibraryProvider)();
+      if (!mounted) return;
+      await library.updateLocalDocumentCover(LibraryItemId(widget.itemId), bytes: bytes, mimeType: mime);
       await _load();
       if (mounted) await ref.read(localImportControllerProvider).reload();
     } on Object catch (error) {
       _show(_documentError(error));
+    } finally {
+      for (final file in selected) {
+        await LocalImportIngress.instance.releaseInput(file);
+      }
     }
   }
 
@@ -243,21 +261,24 @@ class _LocalDocumentDetailPageState extends ConsumerState<LocalDocumentDetailPag
     final selected = await LocalImportIngress.instance.pickDocuments();
     if (selected.isEmpty) return;
     try {
-      final job = await (await ref.read(
-        localContentLibraryProvider,
-      )()).prepareLocalImport(selected.first, replaceItemId: LibraryItemId(widget.itemId), options: _details!.options);
-      await ref.read(localImportControllerProvider).reload();
+      if (!mounted) return;
+      final controller = ref.read(localImportControllerProvider);
+      final library = await ref.read(localContentLibraryProvider)();
+      if (!mounted) return;
+      final job = await library.prepareLocalImport(selected.first, replaceItemId: LibraryItemId(widget.itemId), options: _details!.options);
+      await controller.reload();
       if (!mounted) return;
       if (job.status == LocalImportStatus.awaitingConfirmation) {
-        await Navigator.of(
-          context,
-        ).push(MaterialPageRoute<void>(builder: (_) => LocalImportPage(onReaderRequested: widget.onReaderRequested)));
-        if (mounted) await _load();
+        await _reviewImport();
       } else {
         _show(_documentErrorCode(job.errorCode));
       }
     } on Object catch (error) {
       _show(_documentError(error));
+    } finally {
+      for (final file in selected) {
+        await LocalImportIngress.instance.releaseInput(file);
+      }
     }
   }
 
@@ -281,8 +302,9 @@ class _LocalDocumentDetailPageState extends ConsumerState<LocalDocumentDetailPag
         if (token == null) return;
         var succeeded = false;
         try {
+          if (!mounted) return;
           final library = await ref.read(localContentLibraryProvider)();
-          await for (final chunk in library.openLocalDocumentOriginal(LibraryItemId(widget.itemId))) {
+          await for (final chunk in library.openLocalDocumentOriginal(detail.item.id)) {
             var offset = 0;
             while (offset < chunk.length) {
               final end = (offset + 256 * 1024).clamp(0, chunk.length);
@@ -298,16 +320,9 @@ class _LocalDocumentDetailPageState extends ConsumerState<LocalDocumentDetailPag
         return;
       }
       final destination = await getSaveLocation(suggestedName: '${detail.item.title}.${detail.format.name}');
-      if (destination == null) return;
-      final sink = File(destination.path).openWrite();
-      try {
-        await for (final chunk in (await ref.read(localContentLibraryProvider)()).openLocalDocumentOriginal(LibraryItemId(widget.itemId))) {
-          sink.add(chunk);
-        }
-        await sink.flush();
-      } finally {
-        await sink.close();
-      }
+      if (destination == null || !mounted) return;
+      final library = await ref.read(localContentLibraryProvider)();
+      await writeExportFile(destination.path, library.openLocalDocumentOriginal(detail.item.id));
       _show('原文件已导出。');
     } on Object catch (error) {
       _show(_documentError(error));

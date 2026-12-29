@@ -8,7 +8,7 @@ import 'dart:math';
 import 'package:mg_read_audio_player/mg_read_audio_player.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
-import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 
 final class SourceAudioUsage {
   SourceAudioUsage({

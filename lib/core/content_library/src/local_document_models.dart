@@ -20,7 +20,11 @@ enum LocalImportStatus {
   needsAction,
   failed,
   cancelled,
-  interrupted,
+  interrupted;
+
+  /// The journal checks raw status names without decoding each document.
+  /// Unknown states stay pending so retention never expires them as finished.
+  static bool isTerminalCode(Object? code) => code == succeeded.name || code == failed.name || code == cancelled.name;
 }
 
 final class LocalImportSnapshot {
@@ -60,7 +64,7 @@ final class LocalImportSnapshot {
   final List<String> warnings;
   final bool isDuplicate;
   final LocalDocumentParseOptions options;
-  bool get isTerminal => [LocalImportStatus.succeeded, LocalImportStatus.failed, LocalImportStatus.cancelled].contains(status);
+  bool get isTerminal => LocalImportStatus.isTerminalCode(status.name);
   Map<String, Object?> toJson() => {
     'id': id,
     'fileName': fileName,

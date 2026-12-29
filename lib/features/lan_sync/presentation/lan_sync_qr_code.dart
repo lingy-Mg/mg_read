@@ -9,7 +9,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 
 class LanSyncQrCode extends StatelessWidget {
   const LanSyncQrCode({required this.data, required this.semanticsLabel, required this.qrKey, super.key});

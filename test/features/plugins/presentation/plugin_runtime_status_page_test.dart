@@ -7,7 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/plugins/application/plugin_runtime_connection.dart';
 import 'package:mg_read/features/plugins/presentation/data_source_management_row.dart';
 import 'package:mg_read/features/plugins/presentation/plugin_runtime_status_page.dart';

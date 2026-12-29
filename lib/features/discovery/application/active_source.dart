@@ -3,7 +3,7 @@ library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'discovery_source_selection_store.dart';
-import 'source_content_gateway.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 
 final restoredSourceIdProvider = FutureProvider<String?>((ref) async {
   try {

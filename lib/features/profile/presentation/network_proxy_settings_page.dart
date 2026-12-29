@@ -13,7 +13,7 @@ import 'package:mg_read/shared/presentation/widgets/tv_text_input_navigation.dar
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/profile/presentation/widgets/profile_detail_list.dart';
 import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/network_proxy/application/network_proxy_settings.dart';

@@ -7,7 +7,7 @@ library;
 
 import 'package:flutter/material.dart';
 
-import 'app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 
 final class AppTopLevelTransition extends StatefulWidget {
   const AppTopLevelTransition({required this.animation, required this.child, super.key});

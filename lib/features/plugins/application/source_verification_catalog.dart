@@ -6,7 +6,7 @@ library;
 import 'source_verification_models.dart';
 
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
-import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 
 Future<PluginChaptersResult> loadVerificationCatalog(
   SourceContentGateway gateway,

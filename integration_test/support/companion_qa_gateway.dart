@@ -3,7 +3,7 @@
 library;
 
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
-import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 
 const companionQaPluginId = 'companion-qa';
 const companionQaContentId = 'sintel-native-acceptance';

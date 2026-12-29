@@ -17,8 +17,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import 'package:mg_read/app/app_theme.dart';
-import 'package:mg_read/app/app_theme_mode_scope.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme_mode_scope.dart';
 import 'package:mg_read/features/discovery/presentation/discovery_view_data.dart';
 import 'package:mg_read/features/discovery/presentation/widgets/discovery_book_cover.dart';
 import 'package:mg_read/features/discovery/presentation/widgets/discovery_drag_scroll_behavior.dart';

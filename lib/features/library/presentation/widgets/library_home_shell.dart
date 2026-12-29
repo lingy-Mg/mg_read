@@ -19,11 +19,11 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/library/presentation/library_book_list_view_data.dart';
 import 'package:mg_read/features/library/presentation/library_home_view_data.dart';
 import 'package:mg_read/features/library/presentation/widgets/library_book_grid.dart';
-import 'package:mg_read/features/library/presentation/widgets/bookshelf_removal_confirmation.dart';
+import 'package:mg_read/shared/presentation/widgets/bookshelf_removal_confirmation.dart';
 import 'package:mg_read/features/library/presentation/widgets/library_book_list.dart';
 import 'package:mg_read/features/library/presentation/widgets/library_book_list_action.dart';
 import 'package:mg_read/features/library/presentation/widgets/library_continue_reading_card.dart';

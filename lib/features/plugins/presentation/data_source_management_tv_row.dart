@@ -1,16 +1,9 @@
 /// TV 数据源管理条目：确认打开详情，菜单键展开内容操作。
 /// 卡片只持有菜单的临时选择，Runtime 状态和 IO 仍归调用方；处理中禁止重复操作。
-library;
+part of 'data_source_management_row.dart';
 
-import 'package:flutter/material.dart';
-import 'package:mg_read/app/app_theme.dart';
-import 'package:mg_read/shared/presentation/source_branding.dart';
-import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
-import 'data_source_management_row.dart';
-import 'source_management_tv.dart';
-
-class TvDataSourceManagementRow extends StatelessWidget {
-  const TvDataSourceManagementRow({
+class _TvDataSourceManagementRow extends StatelessWidget {
+  const _TvDataSourceManagementRow({
     required this.source,
     required this.pending,
     required this.writesLocked,
@@ -19,7 +12,6 @@ class TvDataSourceManagementRow extends StatelessWidget {
     this.onDiscover,
     this.onSearch,
     this.onOpenSourceUrl,
-    super.key,
   });
   final DataSourceManagementRowData source;
   final bool pending;

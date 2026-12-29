@@ -9,10 +9,10 @@ import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:mg_read/features/discovery/application/active_source.dart';
 import 'package:mg_read/features/discovery/application/discovery_page_controller.dart';
 import 'package:mg_read/features/discovery/application/discovery_page_state.dart';
-import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'package:mg_read/features/source_account/application/source_account.dart';
 import 'package:mg_read/features/source_account/presentation/account_header.dart';
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/discovery/presentation/widgets/discovery_form_dialog.dart';
 import '../../app/mg_read_app_test_support.dart';
 

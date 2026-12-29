@@ -15,7 +15,7 @@ import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
 import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read/features/discovery/application/persisted_source_detail.dart';
-import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'package:mg_read/features/library/application/library_book_refresher.dart';
 import 'package:mg_read/features/library/application/library_refresh_queue.dart';
 

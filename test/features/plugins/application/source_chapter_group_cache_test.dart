@@ -4,7 +4,7 @@ library;
 import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
-import 'package:mg_read/features/discovery/application/source_chapter_group_cache.dart';
+import 'package:mg_read/features/plugins/application/source_chapter_group_cache.dart';
 
 PluginChaptersResult result() => PluginChaptersResult(pluginId: 'source', sourceName: 'Source', items: []);
 void main() {

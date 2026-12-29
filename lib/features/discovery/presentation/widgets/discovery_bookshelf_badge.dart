@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 
 class DiscoveryBookshelfBadge extends StatelessWidget {
   const DiscoveryBookshelfBadge({super.key});
@@ -9,18 +9,10 @@ class DiscoveryBookshelfBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = AppThemeTokens.of(context);
     return DecoratedBox(
-      decoration: BoxDecoration(
-        color: tokens.accentSoft,
-        borderRadius: AppRadii.pill,
-      ),
+      decoration: BoxDecoration(color: tokens.accentSoft, borderRadius: AppRadii.pill),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        child: Text(
-          '已在书架',
-          style: Theme.of(
-            context,
-          ).textTheme.labelSmall?.copyWith(color: tokens.accent),
-        ),
+        child: Text('已在书架', style: Theme.of(context).textTheme.labelSmall?.copyWith(color: tokens.accent)),
       ),
     );
   }

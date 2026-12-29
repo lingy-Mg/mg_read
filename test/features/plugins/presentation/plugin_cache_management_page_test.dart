@@ -5,13 +5,35 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/plugins/application/plugin_cache_manager.dart';
 import 'package:mg_read/features/plugins/application/plugin_runtime_connection.dart';
 import 'package:mg_read/features/plugins/presentation/plugin_cache_management_page.dart';
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
 
 void main() {
+  test('a superseded cache listing cannot start another usage scan', () async {
+    final gateway = _CacheGateway();
+    final connection = Completer<PluginRuntimeConnection>();
+    final container = ProviderContainer(
+      overrides: [
+        pluginCacheGatewayProvider.overrideWithValue(gateway),
+        pluginRuntimeConnectionProvider.overrideWith((ref) => connection.future),
+      ],
+    );
+    addTearDown(container.dispose);
+    final listener = container.listen(pluginCacheManagementProvider, (_, _) {}, fireImmediately: true);
+    addTearDown(listener.close);
+    container.invalidate(pluginCacheManagementProvider);
+    final current = container.read(pluginCacheManagementProvider.future);
+    connection.complete(_connection([_plugin('source.first', '读物')]));
+    await current;
+    expect(gateway.usageRequests, 1);
+    gateway.completeNext(const PluginCacheUsage(pluginId: 'source.first', bytes: 512));
+    await container.pump();
+    expect(container.read(pluginCacheManagementProvider).requireValue.entries.single.bytes, 512);
+  });
+
   test('catalog change rebuilds the cache-management source list', () async {
     var connection = _connection(<PluginRuntimePlugin>[_plugin('source.first', '第一个数据源')]);
     final container = ProviderContainer(

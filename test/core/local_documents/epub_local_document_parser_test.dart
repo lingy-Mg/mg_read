@@ -226,6 +226,19 @@ void main() {
     expect(parsed.attributes['linearAuxiliaryContent'], 1);
   });
 
+  test('a scripted spine item uses the declared static fallback', () async {
+    final opf = _opf3
+        .replaceFirst('id="main" href=', 'id="main" fallback="static" href=')
+        .replaceFirst('</manifest>', '<item id="static" href="static.xhtml" media-type="application/xhtml+xml"/></manifest>');
+    final file = await _epub(temp, {
+      'OPS/main.xhtml': _xhtml('<script>document.write("x")</script>'),
+      'OPS/static.xhtml': _xhtml('<p>Static text</p>'),
+    }, opf: opf);
+    final parsed = await parser.parse(source: file, output: output);
+    expect(parsed.chapters.map((chapter) => chapter.href), contains('OPS/static.xhtml'));
+    expect(parsed.chapters.map((chapter) => chapter.href), isNot(contains('OPS/main.xhtml')));
+  });
+
   test('font obfuscation warns while fixed layout, essential encryption and script-only content fail explicitly', () async {
     final base = <String, String>{'OPS/main.xhtml': _xhtml('<p>Text</p>')};
     final fontEncrypted = await _epub(

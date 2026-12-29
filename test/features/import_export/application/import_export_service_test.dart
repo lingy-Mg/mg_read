@@ -13,6 +13,57 @@ import 'package:mg_read/features/lan_sync/application/lan_sync_gateway.dart';
 import 'package:mg_read/features/lan_sync/domain/lan_sync_models.dart';
 
 void main() {
+  test('an over-limit local selection is rejected before creating an unreadable backup', () async {
+    final directory = await Directory.systemTemp.createTemp('mgread-selection-limit-');
+    addTearDown(() => directory.delete(recursive: true));
+    final path = '${directory.path}/large.mgread';
+    final exporter = ImportExportService(_FakeGateway(_manifest), _FakeFilePicker(path));
+    final documents = List.generate(
+      lanSyncMaxLocalDocumentCount + 1,
+      (i) => LanSyncLocalDocumentDescriptor(
+        documentId: 'large-document-id-$i',
+        title: '书籍 $i',
+        format: 'txt',
+        rawSha256: '0' * 64,
+        originalBytes: 1,
+        options: const {},
+      ),
+    );
+    final plan = ImportExportExportPlan(LanSyncManifest(plugins: [], shelfItems: [], skippedShelfItems: 0, localDocuments: documents));
+    expect(plan.defaultLocalDocumentIds, hasLength(documents.length));
+    await expectLater(
+      exporter.exportSelection(plan, pluginIds: {}, shelfItemIds: {}, localDocumentIds: plan.defaultLocalDocumentIds),
+      throwsA(isA<ImportExportException>().having((error) => error.code, 'code', 'too_many_local_documents')),
+    );
+    expect(await directory.list().isEmpty, isTrue);
+  });
+
+  test('publishes only complete backups and leaves unrelated sidecar files alone', () async {
+    final directory = await Directory.systemTemp.createTemp('mgread-export-overwrite-');
+    addTearDown(() => directory.delete(recursive: true));
+    final target = File.fromUri(directory.uri.resolve('saved.mgread'));
+    final sibling = File('${target.path}.part');
+    await target.writeAsString('previous backup');
+    await sibling.writeAsString('unrelated data');
+    final picker = _FakeFilePicker(target.path);
+    Future<bool> exportBytes(List<int> bytes) async {
+      final service = ImportExportService(_FakeGateway(_manifest, artifactBytes: bytes), picker);
+      return service.exportSelection(await service.prepareExport(), pluginIds: {_plugin.id}, shelfItemIds: {});
+    }
+
+    await expectLater(
+      exportBytes([1]),
+      throwsA(isA<ImportExportException>().having((error) => error.code, 'code', 'invalid_artifact_length')),
+    );
+    expect(await target.readAsString(), 'previous backup');
+    expect(await sibling.readAsString(), 'unrelated data');
+    expect(await exportBytes([1, 2, 3, 4, 5]), isTrue);
+    final reader = ImportExportService(_FakeGateway(_manifest), picker);
+    expect((await reader.pickImport())!.manifest.plugins.single.id, _plugin.id);
+    expect(await sibling.readAsString(), 'unrelated data');
+    expect(await directory.list().map((entry) => entry.path).toList(), unorderedEquals([target.path, sibling.path]));
+  });
+
   test('round trips selected packaged artifact and shelf item without a source tree', () async {
     final directory = await Directory.systemTemp.createTemp('mgread-import-export-');
     addTearDown(() => directory.delete(recursive: true));

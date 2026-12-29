@@ -11,6 +11,48 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:mg_read/features/lan_sync/domain/lan_sync_models.dart';
 
 void main() {
+  test('a failed import after consuming a document preserves the gateway failure', () async {
+    final bytes = utf8.encode('第一章\n传输原书');
+    final document = LanSyncLocalDocumentDescriptor(
+      documentId: 'local-failed-import',
+      rawSha256: crypto.sha256.convert(bytes).toString(),
+      originalBytes: bytes.length,
+      format: 'txt',
+      title: '测试',
+      options: const {},
+    );
+    final sender = await LanSyncSenderService.start(
+      manifest: LanSyncManifest(plugins: [], shelfItems: [], skippedShelfItems: 0, localDocuments: [document]),
+      openPlugin: (_) async => const Stream.empty(),
+      openLocalDocument: (_, {required bool cover}) async => Stream.value(bytes),
+    );
+    addTearDown(sender.close);
+    final receiver = await LanSyncReceiverConnection.connect(
+      LanSyncPeer(
+        sessionId: sender.sessionId,
+        label: 'sender',
+        address: sender.addresses.first,
+        port: sender.port,
+        expiresAtUtc: DateTime.now().toUtc().add(const Duration(minutes: 1)),
+      ),
+    );
+    addTearDown(receiver.close);
+    await receiver.confirmAndReadManifest();
+    final failure = StateError('import failed');
+    await expectLater(
+      receiver.receivePlugins(
+        pluginIds: {},
+        localDocumentIds: {document.documentId},
+        importPlugin: (_, _) async {},
+        importLocalDocument: (_, stream, {coverBytes, coverMimeType}) async {
+          await stream.drain<void>();
+          throw failure;
+        },
+      ),
+      throwsA(same(failure)),
+    );
+  });
+
   test('temporary HTTP sync transfers TXT originals and custom covers with verified hashes', () async {
     final bytes = utf8.encode('第一章\n二维码传输原书');
     final coverExpected = <int>[137, 80, 78, 71, 13, 10, 26, 10, 2, 3];

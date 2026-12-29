@@ -13,7 +13,7 @@ library;
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
 
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/profile/presentation/widgets/profile_detail_list.dart';
 import 'package:mg_read/features/profile/presentation/widgets/profile_detail_chrome.dart';
 import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';

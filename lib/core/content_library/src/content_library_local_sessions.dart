@@ -16,6 +16,12 @@ final class LocalDocumentReadingSession {
   bool isChapterContinuation(String id) =>
       _document.attributes['logicalChapterStarts'] is List && !(_document.attributes['logicalChapterStarts']! as List).contains(id);
   LocalDocumentFormat get format => _document.format;
+
+  Future<int> originalLength() {
+    _ensureOpen();
+    return _library._localFiles.originalLength(rawSha256);
+  }
+
   List<LocalDocumentNavigation> get navigation => _document.navigation;
   List<String> get warnings => _document.warnings;
   LocalDocumentChapter? chapterAt(int index) => index < 0 || index >= chapterCount ? null : _document.chapters[index];
@@ -128,10 +134,16 @@ extension LocalDocumentSessions on ContentLibrary {
     }
   });
 
-  Future<List<LibraryItem>> listLocalDocuments({bool includeRetained = true}) async =>
+  Future<List<LibraryItem>> listLocalDocuments({bool includeRetained = true, int? limit}) async =>
       (await _persistence.metadataRecords.contentLibrary.localItems(
         includeRetained: includeRetained,
+        limit: limit,
       )).map(_storedItem).toList(growable: false);
+
+  Future<LibraryItem?> activeLocalDocument(String documentId) async {
+    final row = await _persistence.metadataRecords.contentLibrary.activeLocalItemByDocumentId(documentId);
+    return row == null ? null : _storedItem(row);
+  }
 
   Future<LocalDocumentDetails?> localDocumentDetails(LibraryItemId id) async {
     final session = await openLocalDocumentSession(id);
@@ -142,7 +154,7 @@ extension LocalDocumentSessions on ContentLibrary {
         documentId: session.item.source.documentId!,
         generation: session.generation,
         rawSha256: session.rawSha256,
-        originalBytes: await _localFiles.originalLength(session.rawSha256),
+        originalBytes: await session.originalLength(),
         format: session.format,
         options: session.options,
         navigation: session.navigation,

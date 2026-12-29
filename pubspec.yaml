@@ -1,7 +1,7 @@
 name: mg_read
 description: "Main Flutter application for MgRead."
 publish_to: 'none'
-version: 0.15.69+593
+version: 0.15.70+594
 
 environment:
   sdk: ^3.12.2

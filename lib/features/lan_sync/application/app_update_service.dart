@@ -6,12 +6,7 @@ library;
 
 import 'dart:io';
 
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
-import 'package:mg_read/features/lan_sync/data/platform_app_update_service.dart';
 import 'package:mg_read/features/lan_sync/domain/app_update_models.dart';
-
-final appUpdateServiceProvider = Provider<AppUpdateService>((ref) => PlatformAppUpdateService());
 
 abstract interface class AppUpdateService {
   Future<AppVersionInfo> currentVersion();

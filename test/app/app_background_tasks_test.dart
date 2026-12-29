@@ -11,7 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:mg_read/app/app_background_tasks.dart';
-import 'package:mg_read/app/app_navigation_activity.dart';
+import 'package:mg_read/shared/presentation/app_navigation_activity.dart';
 import 'package:mg_read/app/app_router.dart';
 import 'package:mg_read/app/app_startup.dart';
 import 'package:mg_read/core/settings/settings.dart';

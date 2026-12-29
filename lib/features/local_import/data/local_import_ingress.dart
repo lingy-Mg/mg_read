@@ -18,7 +18,6 @@ class LocalImportIngress {
   static final LocalImportIngress instance = LocalImportIngress._();
   static const MethodChannel _channel = MethodChannel('mg_read/local_import');
   final StreamController<List<LocalImportInput>> _pending = StreamController.broadcast();
-  final Map<String, int?> _tokenSizes = <String, int?>{};
   final Map<LocalImportInput, String> _inputTokens = <LocalImportInput, String>{};
   final List<List<LocalImportInput>> _buffered = <List<LocalImportInput>>[];
   final Set<String> _seenOpenedTokens = <String>{};
@@ -88,7 +87,6 @@ class LocalImportIngress {
   Future<void> releaseInput(LocalImportInput input) async {
     final token = _inputTokens.remove(input);
     if (token == null) return;
-    _tokenSizes.remove(token);
     try {
       await _channel.invokeMethod<void>('release', <String, Object?>{'token': token});
     } on Object {
@@ -158,7 +156,6 @@ class LocalImportIngress {
         if (securityToken != null) _inputTokens[input] = securityToken;
         inputs.add(input);
       } else if (token != null) {
-        _tokenSizes[token] = bytes;
         final input = LocalImportInput(fileName: name, bytes: bytes, openRead: () => _readToken(token));
         _inputTokens[input] = token;
         inputs.add(input);

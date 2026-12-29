@@ -25,6 +25,8 @@ import 'plugin_runtime_models.dart';
 const int sourceCollectionMaxArchiveBytes = 512 * 1024 * 1024;
 const int sourceCollectionMaxManifestBytes = 1024 * 1024;
 const int sourceCollectionMaxPlugins = 256;
+const int _mib = 1024 * 1024;
+const String _invalidArchiveSize = '合集压缩包为空或超过 ${sourceCollectionMaxArchiveBytes ~/ _mib} MiB。';
 
 final sourceCollectionImportServiceProvider = Provider<SourceCollectionImportService>(
   (Ref ref) => const SourceCollectionImportService(PlatformSourceCollectionFilePicker()),
@@ -69,7 +71,7 @@ final class SourceCollectionImportService {
       final file = File(path);
       final length = await file.length();
       if (length <= 0 || length > sourceCollectionMaxArchiveBytes) {
-        throw const SourceCollectionImportException('合集压缩包为空或超过 512 MiB。');
+        throw const SourceCollectionImportException(_invalidArchiveSize);
       }
       return parseSourceCollection(await file.readAsBytes());
     } on SourceCollectionImportException {
@@ -231,7 +233,7 @@ SourceCollection _parseOnlineCatalog(Uint8List bytes, Stream<List<int>> Function
     }
     totalBytes += size;
     if (totalBytes > maxPluginTransferBatchBytes) {
-      throw const SourceCollectionImportException('GitHub 插件仓库总大小超过 512 MiB。');
+      throw const SourceCollectionImportException('GitHub 插件仓库总大小超过 ${maxPluginTransferBatchBytes ~/ _mib} MiB。');
     }
     final entry = _OnlineCatalogEntry(url: url, bytes: size, crc32: crc32, sha256: sha);
     plugins.add(
@@ -333,7 +335,7 @@ bool? _collectionR18(Map<String, dynamic> row) {
 
 SourceCollection parseSourceCollection(List<int> input) {
   if (input.isEmpty || input.length > sourceCollectionMaxArchiveBytes) {
-    throw const SourceCollectionImportException('合集压缩包为空或超过 512 MiB。');
+    throw const SourceCollectionImportException(_invalidArchiveSize);
   }
 
   final directory = ZipDirectory();
@@ -369,13 +371,15 @@ SourceCollection parseSourceCollection(List<int> input) {
     totalUncompressedBytes += size;
     if (name == 'manifest.json') {
       if (size <= 0 || size > sourceCollectionMaxManifestBytes) {
-        throw const SourceCollectionImportException('合集清单超过 1 MiB。');
+        throw const SourceCollectionImportException('合集清单超过 ${sourceCollectionMaxManifestBytes ~/ _mib} MiB。');
       }
     } else if (size <= 0 || size > maxPluginTransferBytes) {
-      throw const SourceCollectionImportException('单个数据源文件必须大于 0 且不超过 32 MiB。');
+      throw const SourceCollectionImportException('单个数据源文件必须大于 0 且不超过 ${maxPluginTransferBytes ~/ _mib} MiB。');
     }
     if (totalUncompressedBytes > maxPluginTransferBatchBytes + sourceCollectionMaxManifestBytes) {
-      throw const SourceCollectionImportException('合集解压后超过 512 MiB。');
+      throw const SourceCollectionImportException(
+        '合集解压后超过 ${(maxPluginTransferBatchBytes + sourceCollectionMaxManifestBytes) ~/ _mib} MiB。',
+      );
     }
   }
   if (!names.contains('manifest.json')) {
@@ -487,7 +491,7 @@ SourceCollection parseSourceCollection(List<int> input) {
     }
     totalPluginBytes += bytes.length;
     if (totalPluginBytes > maxPluginTransferBatchBytes) {
-      throw const SourceCollectionImportException('合集中的数据源总大小超过 512 MiB。');
+      throw const SourceCollectionImportException('合集中的数据源总大小超过 ${maxPluginTransferBatchBytes ~/ _mib} MiB。');
     }
     final checksum = getCrc32(bytes).toRadixString(16).padLeft(8, '0');
     entry.clear();

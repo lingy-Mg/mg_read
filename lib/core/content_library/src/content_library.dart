@@ -195,9 +195,9 @@ final class ContentLibrary {
   Future<Page<CatalogEntry>> listCatalog(LibraryItemId itemId, CatalogQuery query) => _catalog.list(itemId, query);
   Future<List<CatalogEntry>> listAllCatalog(LibraryItemId itemId) => _catalog.listAll(itemId);
   Future<int> ensureNovelCatalog({required LibraryItemId itemId, required Iterable<SourceNovelCatalogChapter> chapters}) =>
-      _catalog.ensureNovelCatalog(itemId: itemId, chapters: chapters);
+      _catalog.syncNovelCatalog(itemId: itemId, chapters: chapters, operation: 'catalogEnsureNovel');
   Future<int> syncNovelCatalog({required LibraryItemId itemId, required Iterable<SourceNovelCatalogChapter> chapters}) =>
-      _catalog.syncNovelCatalog(itemId: itemId, chapters: chapters);
+      _catalog.syncNovelCatalog(itemId: itemId, chapters: chapters, operation: 'catalogSyncNovel');
   Future<int> syncMangaCatalog({required LibraryItemId itemId, required Iterable<MangaChapterDescriptor> chapters}) =>
       _catalog.syncMangaCatalog(itemId: itemId, chapters: chapters);
   Future<ReadableContent?> openContent(CatalogEntryId id) => _content.open(id);

@@ -8,7 +8,7 @@ import 'package:mg_read_video_player/mg_read_video_player.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
 import 'package:mg_read/core/errors/app_error.dart';
-import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'package:mg_read/features/media/application/source_video_data_source.dart';
 
 void main() {
@@ -46,6 +46,31 @@ void main() {
     expect((await source.load('video-1')).groups.first.episodes, hasLength(1));
   });
 
+  test('a rejected oversized group is not cached and can be retried', () async {
+    final gateway = _VideoGateway(failEpisodeResource: false, grouped: true, deferred: true);
+    final source = SourceVideoDataSource(gateway: gateway, pluginId: _pluginId, maximumEpisodes: 2);
+    await source.load('video-1');
+    await expectLater(source.loadGroup('video-1', 'diff'), throwsStateError);
+    gateway.deferredCount = 2;
+    expect((await source.loadGroup('video-1', 'diff')).episodes, hasLength(2));
+    expect(gateway.groupCalls, 2);
+  });
+
+  test('late metadata from the previous video cannot overwrite the current selection', () async {
+    final gate = Completer<void>();
+    final gateway = _VideoGateway(failEpisodeResource: false, detailGate: gate, catalogGate: gate);
+    final source = SourceVideoDataSource(gateway: gateway, pluginId: _pluginId);
+    final previous = source.load('video-1');
+    final current = await source.load('video-2');
+    gate.complete();
+    await previous;
+    final reloaded = await source.load('video-2');
+    expect(reloaded.title, current.title);
+    expect(reloaded.groups.single.episodes.single.id, 'other');
+    expect(gateway.detailCalls, 2);
+    expect(gateway.catalogCalls, 2);
+  });
+
   test('loads missing detail and catalog concurrently', () async {
     final detailGate = Completer<void>();
     final catalogGate = Completer<void>();
@@ -53,12 +78,14 @@ void main() {
     final source = SourceVideoDataSource(gateway: gateway, pluginId: _pluginId);
 
     final loading = source.load('video-1');
+    final concurrent = source.load('video-1');
     await Future<void>.delayed(Duration.zero);
     expect(gateway.detailCalls, 1);
     expect(gateway.catalogCalls, 1);
     detailGate.complete();
     catalogGate.complete();
     await loading;
+    await concurrent;
   });
 
   test('resolves selected resource while autoplay waits for its gate', () async {
@@ -208,6 +235,7 @@ final class _VideoGateway implements SourceContentGateway, SourceChapterGroupGat
   final bool grouped;
   final bool deferred;
   int groupCalls = 0;
+  int deferredCount = 3000;
   bool groupFailure = false;
   @override
   void invalidateChapterGroups(String pluginId, String id) {}
@@ -215,7 +243,7 @@ final class _VideoGateway implements SourceContentGateway, SourceChapterGroupGat
   Future<PluginChaptersResult> getChapterGroup({required String pluginId, required String id, required String groupId}) async {
     groupCalls++;
     if (groupFailure) throw StateError("unavailable");
-    final items = List.generate(3000, (i) => _episode(id: "diff-$i", title: "第 $i 集", order: i, group: "Diff"));
+    final items = List.generate(deferredCount, (i) => _episode(id: "diff-$i", title: "第 $i 集", order: i, group: "Diff"));
     return PluginChaptersResult(
       pluginId: pluginId,
       sourceName: "Source",
@@ -233,13 +261,13 @@ final class _VideoGateway implements SourceContentGateway, SourceChapterGroupGat
   @override
   Future<PluginContentDetail> getDetail({required String pluginId, required String id}) async {
     detailCalls++;
-    await detailGate?.future;
+    if (id == 'video-1') await detailGate?.future;
     return PluginContentDetail(
       pluginId: pluginId,
       sourceName: '示例视频源',
       summary: PluginContentSummary(
         id: id,
-        title: '测试视频',
+        title: '测试视频 $id',
         contentKind: PluginContentKind.video,
         author: null,
         url: null,
@@ -265,8 +293,8 @@ final class _VideoGateway implements SourceContentGateway, SourceChapterGroupGat
   @override
   Future<PluginChaptersResult> getChapters({required String pluginId, required String id}) async {
     catalogCalls++;
-    await catalogGate?.future;
-    final first = _episode(id: 'episode-1', title: '第 1 集', order: 0, group: grouped ? 'Laoz' : null);
+    if (id == 'video-1') await catalogGate?.future;
+    final first = _episode(id: id == 'video-1' ? 'episode-1' : 'other', title: '第 1 集', order: 0, group: grouped ? 'Laoz' : null);
     final second = _episode(id: 'episode-2', title: '第 2 集', order: 0, group: 'Diff');
     return PluginChaptersResult(
       pluginId: pluginId,

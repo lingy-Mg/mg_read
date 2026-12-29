@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read/core/content_library/content_library.dart';
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/tv_companion/application/companion_controller.dart';
 import 'package:mg_read/features/tv_companion/presentation/companion_history_page.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';

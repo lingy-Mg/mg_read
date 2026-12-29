@@ -677,6 +677,10 @@ final class LanSyncManifest {
   final int skippedShelfItems;
   final List<LanSyncLocalDocumentDescriptor> localDocuments;
 
+  int get payloadBytes =>
+      plugins.fold<int>(0, (sum, item) => sum + item.bytes) +
+      localDocuments.fold<int>(0, (sum, document) => sum + document.originalBytes + (document.coverBytes ?? 0));
+
   LanSyncManifest selectShelfItems(Set<String> selectedIdentities, {Set<String>? selectedLocalDocumentIds}) => LanSyncManifest(
     plugins: plugins,
     shelfItems: <LanSyncShelfItem>[
@@ -765,26 +769,22 @@ final class LanSyncManifest {
     if (plugins.map((plugin) => plugin.id).toSet().length != plugins.length) {
       throw const FormatException('duplicate_plugin');
     }
-    final totalBytes = plugins.fold<int>(0, (sum, item) => sum + item.bytes);
-    if (totalBytes > lanSyncMaxBatchBytes) {
-      throw const FormatException('manifest_limit_exceeded');
-    }
     final rawLocalDocuments = schemaVersion == 3 ? _requiredList(json['localDocuments']) : const <Object?>[];
     if (rawLocalDocuments.length > lanSyncMaxLocalDocumentCount) throw const FormatException('manifest_limit_exceeded');
     final localDocuments = <LanSyncLocalDocumentDescriptor>[
       for (final raw in rawLocalDocuments) LanSyncLocalDocumentDescriptor.fromJson(_requiredMap(raw)),
     ];
-    final totalLocalBytes = localDocuments.fold<int>(0, (sum, document) => sum + document.originalBytes + (document.coverBytes ?? 0));
-    if (totalLocalBytes + totalBytes > lanSyncMaxBatchBytes ||
-        localDocuments.map((document) => document.documentId).toSet().length != localDocuments.length) {
+    if (localDocuments.map((document) => document.documentId).toSet().length != localDocuments.length) {
       throw const FormatException('manifest_limit_exceeded');
     }
-    return LanSyncManifest(
+    final manifest = LanSyncManifest(
       plugins: List.unmodifiable(plugins),
       shelfItems: List.unmodifiable(<LanSyncShelfItem>[for (final raw in rawItems) LanSyncShelfItem.fromJson(_requiredMap(raw))]),
       skippedShelfItems: _requiredInt(json, 'skippedShelfItems', min: 0, max: lanSyncMaxShelfItemCount),
       localDocuments: List<LanSyncLocalDocumentDescriptor>.unmodifiable(localDocuments),
     );
+    if (manifest.payloadBytes > lanSyncMaxBatchBytes) throw const FormatException('manifest_limit_exceeded');
+    return manifest;
   }
 }
 

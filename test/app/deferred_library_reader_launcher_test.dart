@@ -8,7 +8,7 @@ import 'package:mg_read/app/app_startup.dart';
 import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read/core/diagnostics/diagnostics.dart';
 import 'package:mg_read/core/settings/settings.dart';
-import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'package:mg_read/features/reader/application/reader_launch_request.dart';
 
 import '../core/settings/settings_testkit.dart';
@@ -83,7 +83,13 @@ void main() {
     expect((mangaRequest as ComicReaderLaunchRequest).chapterPreloadCount, 4);
     expect(mangaRequest.entryCoverBytes, mangaCoverBytes);
     expect(await launcher.warmLocal(novel.id.value), isA<NovelReaderLaunchRequest>());
-    expect(await launcher.warmLocal(manga.id.value), isA<ComicReaderLaunchRequest>());
+    // Launch prepares the manifest. Only the reading page downloads the image.
+    addTearDown((mangaRequest.dataSource as DisposableReaderDataSource).dispose);
+    expect(await launcher.warmLocal(manga.id.value), isNull);
+    expect(await mangaRequest.dataSource.loadImageBytes(manga.id.value, 'chapter-1', 'image-1'), [9, 8, 7]);
+    final warm = await launcher.warmLocal(manga.id.value);
+    expect(warm, isA<ComicReaderLaunchRequest>());
+    addTearDown(((warm as ComicReaderLaunchRequest).dataSource as DisposableReaderDataSource).dispose);
   });
 }
 

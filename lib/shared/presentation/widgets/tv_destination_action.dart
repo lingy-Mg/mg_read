@@ -78,7 +78,7 @@ class _TvDestinationActionState extends State<TvDestinationAction> {
   }
 
   void _reveal() {
-    if (_node.hasFocus) requestTvFocus(_node);
+    if (_node.hasFocus) requestTvFocus(_node, navigationTab: true);
   }
 
   @override
@@ -104,7 +104,7 @@ class _TvDestinationActionState extends State<TvDestinationAction> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || ModalRoute.of(context)?.isCurrent == false || intent?.pending != _id) return;
       intent?.pending = null;
-      requestTvFocus(_node);
+      requestTvFocus(_node, navigationTab: true);
     });
   }
 

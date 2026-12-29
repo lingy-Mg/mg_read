@@ -15,7 +15,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 
 /// Reveals the private-library route from [globalOrigin].
 Future<void> showPrivateLibraryReveal({

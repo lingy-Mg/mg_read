@@ -45,6 +45,7 @@ void main() {
     final gateway = DeferredLanSyncGateway(() async => delegate);
 
     expect(await gateway.listLocalDocumentDescriptors(), <LanSyncLocalDocumentDescriptor>[document]);
+    expect(await gateway.listLocalDocumentDescriptors(maximumItems: 0), isEmpty);
     expect(await (await gateway.openLocalDocumentOriginal(document)).expand((chunk) => chunk).toList(), <int>[1, 2, 3]);
     expect(await (await gateway.openLocalDocumentCover(document))!.expand((chunk) => chunk).toList(), <int>[4, 5]);
     await gateway.importLocalDocument(
@@ -104,7 +105,8 @@ final class _FinishingGateway implements LanSyncGateway, LanSyncLocalDocumentGat
   Future<LanSyncImportPreview> previewImport(LanSyncManifest manifest, {bool force = false}) async => _unused();
 
   @override
-  Future<List<LanSyncLocalDocumentDescriptor>> listLocalDocumentDescriptors() async => localDocuments;
+  Future<List<LanSyncLocalDocumentDescriptor>> listLocalDocumentDescriptors({int maximumItems = lanSyncMaxLocalDocumentCount}) async =>
+      localDocuments.take(maximumItems).toList();
 
   @override
   Future<Stream<List<int>>> openLocalDocumentOriginal(LanSyncLocalDocumentDescriptor document) async =>

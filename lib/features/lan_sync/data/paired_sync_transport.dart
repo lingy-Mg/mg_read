@@ -21,7 +21,7 @@ import 'package:mg_read/features/lan_sync/application/paired_device_repository.d
 import 'package:mg_read/features/lan_sync/data/app_transfer_transport.dart';
 import 'package:mg_read/features/lan_sync/data/lan_sync_http_artifact.dart';
 import 'package:mg_read/features/lan_sync/data/lan_sync_http_client.dart';
-import 'package:mg_read/features/lan_sync/data/lan_sync_transport.dart';
+import 'package:mg_read/features/lan_sync/data/lan_sync_http_file.dart';
 import 'package:mg_read/features/lan_sync/data/native_platform_artifact.dart';
 import 'local_document_http_artifact.dart';
 import 'package:mg_read/features/lan_sync/domain/lan_endpoint_policy.dart';
@@ -788,14 +788,19 @@ final class PairedSyncClientSession {
           authenticate: (request, hash) =>
               LanSyncHttpAuthentication.sign(request, deviceId: _identity.deviceId, sharedSecret: _secret, contentChecksum: hash),
         );
-        await gateway.importPluginArchive(plugin, stream);
+        try {
+          await gateway.importPluginArchive(plugin, stream);
+        } finally {
+          await stream.dispose();
+        }
       });
       if (localDocuments.isNotEmpty) {
         final localGateway = gateway;
         if (localGateway is! LanSyncLocalDocumentGateway) throw const LanSyncTransportException('lan_sync_local_documents_unsupported');
         await _runBoundedPluginTasks(localDocuments.length, (index) async {
           final document = localDocuments[index];
-          Stream<List<int>>? coverStream;
+          LanSyncDownload? coverStream;
+          LanSyncDownload? original;
           if (document.coverSha256 != null) {
             final coverUri = _base.resolve('/v4/sessions/$sessionId/local-documents/${Uri.encodeComponent(document.documentId)}/cover');
             coverStream = await const LanSyncLocalDocumentHttpClient().download(
@@ -810,7 +815,7 @@ final class PairedSyncClientSession {
           }
           try {
             final uri = _base.resolve('/v4/sessions/$sessionId/local-documents/${Uri.encodeComponent(document.documentId)}');
-            final stream = await const LanSyncLocalDocumentHttpClient().download(
+            original = await const LanSyncLocalDocumentHttpClient().download(
               uri,
               document,
               client: _client,
@@ -819,13 +824,13 @@ final class PairedSyncClientSession {
             );
             await (localGateway as LanSyncLocalDocumentGateway).importLocalDocument(
               document,
-              stream,
+              original,
               useSenderMetadata: false,
               coverBytes: coverStream,
               coverMimeType: document.coverMimeType,
             );
           } finally {
-            await discardLocalDocumentStream(coverStream);
+            await discardLocalDocumentStream(original, cover: coverStream);
           }
           receivedLocalDocumentIds.add(document.documentId);
           onLocalDocumentCommitted?.call();

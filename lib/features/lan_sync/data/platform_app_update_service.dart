@@ -13,11 +13,14 @@ import 'dart:io';
 import 'package:archive/archive_io.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'package:mg_read/features/lan_sync/application/app_update_service.dart';
 import 'package:mg_read/features/lan_sync/data/lan_sync_checksum.dart';
 import 'package:mg_read/features/lan_sync/domain/app_update_models.dart';
+
+final appUpdateServiceProvider = Provider<AppUpdateService>((ref) => PlatformAppUpdateService());
 
 const MethodChannel _appUpdateChannel = MethodChannel('mgread/app_update');
 const String _windowsBundleManifestName = '.mgread-bundle.json';

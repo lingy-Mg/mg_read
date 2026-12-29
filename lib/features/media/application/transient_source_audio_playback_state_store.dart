@@ -38,7 +38,8 @@ final class TransientSourceAudioPlaybackStateStore implements AudioPlaybackState
       final stored = await library.loadProgress(itemId);
       final durable = stored is LibraryAudioPlaybackProgress ? stored : null;
       if (durable != null && _remembersPosition) {
-        return _progress = AudioPlaybackProgress(
+        // Playback may have advanced while the shelf read was in flight.
+        return _progress ??= AudioPlaybackProgress(
           collectionId: collectionId,
           trackId: durable.chapterId,
           position: durable.position,

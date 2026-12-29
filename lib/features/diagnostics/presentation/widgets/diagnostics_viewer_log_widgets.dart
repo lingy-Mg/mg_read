@@ -45,7 +45,7 @@ class _LogFilePicker extends StatelessWidget {
                           child: Text(
                             file.isLive
                                 ? '本次运行'
-                                : '${_formatFileDate(file.startedAtUtcMicros)} · ${_formatBytes(file.storedBytes)}${file.isCurrent ? ' · 当前' : ''}',
+                                : '${_formatFileDate(file.startedAtUtcMicros)} · ${formatTransferBytes(file.storedBytes)}${file.isCurrent ? ' · 当前' : ''}',
                           ),
                         ),
                       )
@@ -260,7 +260,7 @@ class _EventDetails extends StatelessWidget {
                         children: <Widget>[
                           Expanded(child: Text('${attachment.kind} · ${attachment.mediaType}', style: theme.textTheme.labelLarge)),
                           Text(
-                            _formatBytes(attachment.storedByteLength),
+                            formatTransferBytes(attachment.storedByteLength),
                             style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText),
                           ),
                         ],
@@ -410,12 +410,6 @@ String _formatTimestamp(int micros) {
   String three(int number) => number.toString().padLeft(3, '0');
   return '${two(value.hour)}:${two(value.minute)}:${two(value.second)}.'
       '${three(value.millisecond)}';
-}
-
-String _formatBytes(int bytes) {
-  if (bytes < 1024) return '$bytes B';
-  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KiB';
-  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB';
 }
 
 String _viewerErrorCode(Object error) {

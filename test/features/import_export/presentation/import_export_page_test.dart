@@ -9,7 +9,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read/features/import_export/application/import_export_service.dart';
 import 'package:mg_read/features/import_export/presentation/import_export_page.dart';
@@ -17,6 +17,13 @@ import 'package:mg_read/features/lan_sync/application/lan_sync_gateway.dart';
 import 'package:mg_read/features/lan_sync/domain/lan_sync_models.dart';
 
 void main() {
+  test('backup selection errors explain how to stay within the readable bundle limits', () {
+    final count = importExportFailureMessage(const ImportExportException('too_many_local_documents'), fallback: '导出失败');
+    expect(count, contains('$lanSyncMaxLocalDocumentCount'));
+    expect(count, contains('分批'));
+    expect(importExportFailureMessage(const ImportExportException('bundle_too_large'), fallback: '导出失败'), contains('分批'));
+  });
+
   testWidgets('discloses packaged-only development export and selects individual projects', (tester) async {
     final coordinator = _FakeCoordinator();
     await tester.pumpWidget(

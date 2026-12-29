@@ -64,7 +64,6 @@ final class TransientSourceVideoPlaybackStateStore implements VideoPlaybackState
   Future<void> _saveTail = Future<void>.value();
   Future<VideoHistoryEntry?>? _historyEntryFuture;
   int _historyRevision = 0;
-  int? _sessionLocalGeneration;
   Future<int>? _sessionLocalGenerationFuture;
   int _sequence = 0;
   bool _saveFailure = false;
@@ -78,15 +77,16 @@ final class TransientSourceVideoPlaybackStateStore implements VideoPlaybackState
     if (requestedContentId != contentId) return null;
     if (_active) await prepareActivation();
     final existing = _progress;
-    if (initialPosition != null) return existing;
     if (existing != null) return existing;
+    // A prepared player can publish progress while the library is opening.
+    // Restore only if the current session still has no newer position.
     final library = await libraryFuture;
     final itemId = libraryItemId;
     if (library != null && itemId != null) {
       final stored = await library.loadProgress(itemId);
       final durable = stored is LibraryVideoPlaybackProgress ? stored : null;
       if (durable != null) {
-        return _progress = VideoPlaybackProgress(
+        return _progress ??= VideoPlaybackProgress(
           contentId: contentId,
           groupId: durable.groupId,
           episodeId: durable.episodeId,
@@ -98,7 +98,7 @@ final class TransientSourceVideoPlaybackStateStore implements VideoPlaybackState
     final history = await _loadHistory(library);
     if (history != null) {
       final checkpoint = history.checkpoint;
-      return _progress = VideoPlaybackProgress(
+      return _progress ??= VideoPlaybackProgress(
         contentId: contentId,
         groupId: checkpoint.groupId,
         episodeId: checkpoint.episodeId,
@@ -106,8 +106,7 @@ final class TransientSourceVideoPlaybackStateStore implements VideoPlaybackState
         duration: checkpoint.duration,
       );
     }
-    if (existing != null) return existing;
-    return _progress = VideoPlaybackProgress(
+    return _progress ??= VideoPlaybackProgress(
       contentId: contentId,
       groupId: initialGroupId,
       episodeId: initialEpisodeId,
@@ -239,14 +238,8 @@ final class TransientSourceVideoPlaybackStateStore implements VideoPlaybackState
   bool get _hasHistoryMetadata =>
       !privateContent && pluginId != null && pluginVersion != null && title != null && playbackSessionId != null;
 
-  Future<int> _sessionGeneration(ContentLibrary library, String deviceId) {
-    final existing = _sessionLocalGeneration;
-    if (existing != null) return Future<int>.value(existing);
-    return _sessionLocalGenerationFuture ??= library.allocateVideoHistoryGeneration(deviceId).then((generation) {
-      _sessionLocalGeneration = generation;
-      return generation;
-    });
-  }
+  Future<int> _sessionGeneration(ContentLibrary library, String deviceId) =>
+      _sessionLocalGenerationFuture ??= library.allocateVideoHistoryGeneration(deviceId);
 
   Future<VideoHistoryEntry?> _loadHistory(ContentLibrary? library) {
     if (library == null || !_hasHistoryMetadata) return Future.value(null);

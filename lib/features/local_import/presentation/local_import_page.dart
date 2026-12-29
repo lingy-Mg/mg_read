@@ -121,7 +121,7 @@ class LocalImportPage extends ConsumerWidget {
               if (controller.jobs.isEmpty && !controller.loading)
                 const Padding(padding: EdgeInsets.symmetric(vertical: 20), child: Text('还没有导入任务。')),
               for (final job in controller.jobs.take(100))
-                _ImportJobCard(controller: controller, job: job, onReaderRequested: onReaderRequested),
+                _ImportJobCard(key: ValueKey(job.id), controller: controller, job: job, onReaderRequested: onReaderRequested),
               const Divider(height: 36),
               Row(
                 children: <Widget>[
@@ -165,7 +165,11 @@ class LocalImportPage extends ConsumerWidget {
                   onTap: () async {
                     await Navigator.of(context).push(
                       MaterialPageRoute<void>(
-                        builder: (_) => LocalDocumentDetailPage(itemId: item.id.value, onReaderRequested: onReaderRequested),
+                        builder: (_) => LocalDocumentDetailPage(
+                          itemId: item.id.value,
+                          onReaderRequested: onReaderRequested,
+                          importPageBuilder: (_) => LocalImportPage(onReaderRequested: onReaderRequested),
+                        ),
                       ),
                     );
                     if (context.mounted) await controller.reload();
@@ -180,7 +184,7 @@ class LocalImportPage extends ConsumerWidget {
 }
 
 class _ImportJobCard extends StatefulWidget {
-  const _ImportJobCard({required this.controller, required this.job, this.onReaderRequested});
+  const _ImportJobCard({required this.controller, required this.job, this.onReaderRequested, super.key});
   final LocalImportController controller;
   final LocalImportSnapshot job;
   final ValueChanged<String>? onReaderRequested;
@@ -189,8 +193,10 @@ class _ImportJobCard extends StatefulWidget {
 }
 
 class _ImportJobCardState extends State<_ImportJobCard> {
-  late final TextEditingController _title = TextEditingController(text: widget.job.title ?? _titleFromName(widget.job.fileName));
-  late final TextEditingController _author = TextEditingController(text: widget.job.author ?? '');
+  // A scrolled-out card can be recreated. A cleared author is also a draft.
+  late final _draft = widget.controller.metadataFor(widget.job.id);
+  late final _title = TextEditingController(text: _draft?.title ?? widget.job.title ?? _titleFromName(widget.job.fileName));
+  late final _author = TextEditingController(text: _draft == null ? widget.job.author : _draft.author);
   @override
   void dispose() {
     _title.dispose();
@@ -202,6 +208,8 @@ class _ImportJobCardState extends State<_ImportJobCard> {
   Widget build(BuildContext context) {
     final job = widget.job;
     final controller = widget.controller;
+    final preview = controller.previews[job.id];
+    final cover = controller.covers[job.id];
     final status = switch (job.status) {
       LocalImportStatus.queued ||
       LocalImportStatus.acquiring ||
@@ -321,18 +329,22 @@ class _ImportJobCardState extends State<_ImportJobCard> {
                 },
               ),
             if (job.status == LocalImportStatus.awaitingConfirmation) ...<Widget>[
-              if ((controller.covers[job.id]?.isNotEmpty ?? false)) ...<Widget>[
+              if (preview == null)
+                TextButton.icon(
+                  onPressed: controller.previewLoading(job.id) ? null : () => controller.requestPreview(job.id),
+                  icon: const Icon(Icons.preview_outlined),
+                  label: Text(controller.previewLoading(job.id) ? '正在加载预览…' : '加载预览'),
+                ),
+              if (cover != null && cover.isNotEmpty) ...<Widget>[
                 const SizedBox(height: 10),
                 Center(
-                  child: LocalDocumentImage(controller.covers[job.id]!, height: 160, fit: BoxFit.contain, fallback: const Text('封面无法预览')),
+                  child: LocalDocumentImage(cover, height: 160, fit: BoxFit.contain, fallback: const Text('封面无法预览')),
                 ),
               ],
-              for (var i = 0; i < (controller.previews[job.id]?.length ?? 0); i++)
+              for (final (i, sample) in (preview ?? const <String>[]).indexed)
                 ExpansionTile(
                   title: Text('正文预览 ${i + 1}'),
-                  children: <Widget>[
-                    Padding(padding: const EdgeInsets.all(12), child: SelectableText(controller.previews[job.id]![i], maxLines: 14)),
-                  ],
+                  children: <Widget>[Padding(padding: const EdgeInsets.all(12), child: SelectableText(sample, maxLines: 14))],
                 ),
               Wrap(
                 spacing: 8,

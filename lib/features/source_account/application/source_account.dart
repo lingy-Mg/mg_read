@@ -7,7 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:mg_read/features/discovery/application/active_source.dart';
 import 'package:mg_read/features/discovery/application/discovery_page_controller.dart';
-import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'package:mg_read/features/plugins/application/plugin_runtime_connection.dart';
 
 typedef AccountInvoke = Future<PluginAccountResult> Function(SourceAccountInvocation, PluginInvocationCancellation);

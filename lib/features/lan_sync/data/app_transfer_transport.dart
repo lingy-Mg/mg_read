@@ -21,6 +21,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:mg_read/features/lan_sync/application/app_update_service.dart';
 import 'package:mg_read/features/lan_sync/data/lan_sync_checksum.dart';
 import 'package:mg_read/features/lan_sync/data/lan_sync_http_client.dart';
+import 'package:mg_read/features/lan_sync/data/lan_sync_http_file.dart';
 import 'package:mg_read/features/lan_sync/data/lan_sync_transport.dart';
 import 'package:mg_read/features/lan_sync/domain/app_transfer_qr_payload.dart';
 import 'package:mg_read/features/lan_sync/domain/app_update_models.dart';
@@ -295,40 +296,8 @@ final class AppTransferReceiverConnection {
   }
 }
 
-Future<void> serveAppPackage(HttpRequest request, File file, AppPackageDescriptor descriptor) async {
-  if (request.method != 'GET' && request.method != 'HEAD') {
-    request.response.statusCode = HttpStatus.methodNotAllowed;
-    await request.response.close();
-    return;
-  }
-  final etag = '"crc32-${descriptor.checksum}"';
-  final rangeHeader = request.headers.value(HttpHeaders.rangeHeader);
-  final ifRange = request.headers.value(HttpHeaders.ifRangeHeader);
-  final range = rangeHeader == null || (ifRange != null && ifRange != etag) ? null : _range(rangeHeader, descriptor.bytes);
-  final response = request.response;
-  response.headers
-    ..set(HttpHeaders.acceptRangesHeader, 'bytes')
-    ..set(HttpHeaders.etagHeader, etag)
-    ..contentType = ContentType.binary;
-  if (rangeHeader != null && ifRange != null && ifRange != etag) {
-    response.statusCode = HttpStatus.ok;
-    response.contentLength = descriptor.bytes;
-  } else if (rangeHeader != null && range == null) {
-    response.statusCode = HttpStatus.requestedRangeNotSatisfiable;
-    response.headers.set(HttpHeaders.contentRangeHeader, 'bytes */${descriptor.bytes}');
-    response.contentLength = 0;
-    return response.close();
-  } else if (range != null) {
-    response.statusCode = HttpStatus.partialContent;
-    response.headers.set(HttpHeaders.contentRangeHeader, 'bytes ${range.$1}-${range.$2}/${descriptor.bytes}');
-    response.contentLength = range.$2 - range.$1 + 1;
-  } else {
-    response.statusCode = HttpStatus.ok;
-    response.contentLength = descriptor.bytes;
-  }
-  if (request.method == 'GET') await response.addStream(file.openRead(range?.$1 ?? 0, (range?.$2 ?? descriptor.bytes - 1) + 1));
-  await response.close();
-}
+Future<void> serveAppPackage(HttpRequest request, File file, AppPackageDescriptor descriptor) =>
+    serveLanSyncFile(request, file, bytes: descriptor.bytes, etag: '"crc32-${descriptor.checksum}"', advertiseMethods: false);
 
 Future<File> downloadAppPackage(
   Uri uri,
@@ -385,9 +354,9 @@ Future<File> downloadAppPackage(
         final sink = file.openWrite(mode: offset == 0 ? FileMode.write : FileMode.append);
         try {
           await for (final chunk in response.timeout(idleTimeout)) {
-            sink.add(chunk);
             offset += chunk.length;
             if (offset > descriptor.bytes) throw const LanSyncTransportException('app_update_size_mismatch');
+            sink.add(chunk);
             onProgress?.call(offset, descriptor.bytes);
           }
           await sink.close();
@@ -432,22 +401,6 @@ void _verifyPreparedOffer(AppPackageDescriptor descriptor, AppPackageOffer offer
       descriptor.version.buildNumber != offer.version.buildNumber) {
     throw const LanSyncTransportException('app_update_package_changed');
   }
-}
-
-(int, int)? _range(String value, int length) {
-  final match = RegExp(r'^bytes=(\d*)-(\d*)$').firstMatch(value);
-  if (length <= 0 || match == null || value.contains(',')) return null;
-  final first = match.group(1)!;
-  final second = match.group(2)!;
-  if (first.isEmpty) {
-    final suffix = int.tryParse(second);
-    if (suffix == null || suffix <= 0) return null;
-    return (length - suffix.clamp(1, length), length - 1);
-  }
-  final start = int.tryParse(first);
-  final end = second.isEmpty ? length - 1 : int.tryParse(second);
-  if (start == null || end == null || start >= length || end < start) return null;
-  return (start, end.clamp(start, length - 1));
 }
 
 Future<Map<String, Object?>> _request(

@@ -17,7 +17,7 @@ import 'package:mg_read/features/lan_sync/application/paired_device_repository.d
 import 'package:mg_read/features/lan_sync/application/lan_peer_service.dart';
 import 'package:mg_read/features/lan_sync/domain/paired_device_models.dart';
 import 'package:mg_read/features/lan_sync/domain/lan_endpoint_policy.dart';
-import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'package:mg_read/features/discovery/application/batch_search.dart';
 import '../data/companion_repository.dart';
 import '../data/companion_network.dart';

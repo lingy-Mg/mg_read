@@ -7,10 +7,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
-import 'package:mg_read/app/app_theme.dart';
-import 'package:mg_read/app/app_tv_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_tv_theme.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
-import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'package:mg_read/features/plugins/application/source_verification.dart';
 import 'package:mg_read/features/plugins/presentation/source_verification_page.dart';
 

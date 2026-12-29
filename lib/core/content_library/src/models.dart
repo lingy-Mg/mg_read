@@ -180,6 +180,7 @@ final class LibraryItemSource {
       assert(pluginVersion != ''),
       assert(remoteContentId != ''),
       documentId = null,
+      rawSha256 = null,
       localFormat = null,
       generation = null,
       documentAliases = const [],
@@ -189,6 +190,7 @@ final class LibraryItemSource {
     required String documentId,
     required String format,
     this.generation,
+    this.rawSha256,
     this.coverHash,
     this.documentAliases = const [],
   }) : documentId = documentId,
@@ -198,6 +200,9 @@ final class LibraryItemSource {
        remoteContentId = documentId;
 
   final String? documentId;
+
+  /// The committed original's digest. Conflict checks do not need to open it.
+  final String? rawSha256;
   final String? localFormat;
   final String? generation;
   final String? coverHash;

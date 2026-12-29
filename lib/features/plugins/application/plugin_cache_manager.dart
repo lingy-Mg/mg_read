@@ -72,9 +72,9 @@ final class PluginCacheManagementController extends AsyncNotifier<PluginCacheMan
   Future<PluginCacheManagementState> build() async {
     ref.watch(pluginRuntimeCatalogChangeProvider);
     ref.onDispose(() => _generation++);
-    final result = await _loadInitial();
     final generation = ++_generation;
-    unawaited(_scanUsage(result.entries, generation));
+    final result = await _loadInitial();
+    if (generation == _generation) unawaited(_scanUsage(result.entries, generation));
     return result;
   }
 
@@ -185,6 +185,7 @@ final class PluginCacheManagementController extends AsyncNotifier<PluginCacheMan
           'resultState': DiagnosticValue.string(failed == 0 ? 'success' : 'partialFailure'),
         }),
       );
+      if (generation != _generation) return;
       final reloaded = await _loadInitial();
       if (generation == _generation) {
         state = AsyncData(

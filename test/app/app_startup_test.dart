@@ -34,6 +34,49 @@ void main() {
     expect(calls, 1);
   });
 
+  test('late callbacks cannot reopen resources or park a frame waiter after close', () async {
+    var opens = 0;
+    final startup = AppStartupController(
+      diagnostics: DiagnosticsManager(
+        sink: const NoopDiagnosticEventSink(),
+        registry: AppDiagnosticEvents.registry,
+        source: DiagnosticSource.app,
+      ),
+      openResources: () async {
+        opens++;
+        return const AppStartupResources();
+      },
+      diagnosticsServiceLoader: () async {
+        opens++;
+        return null;
+      },
+    );
+    await startup.close();
+    await startup.start();
+    await startup.ensureDiagnosticsReady();
+    expect(opens, 0);
+    await startup.retry();
+    startup.signalLibraryTerminalFrame();
+    expect(startup.hasLibraryTerminalFrame, isFalse);
+    await startup.waitForLibraryTerminalFrame().timeout(const Duration(seconds: 1));
+    await expectLater(startup.contentLibrary, throwsStateError);
+    expect(opens, 0);
+  });
+
+  test('late warmup does not run retention on the closed diagnostics store', () async {
+    final root = await Directory.systemTemp.createTemp('mgread-late-maintenance-');
+    addTearDown(() => root.delete(recursive: true));
+    final service = await AppDiagnosticsService.open(dataRoot: root, deferStartupMaintenance: true);
+    final startup = AppStartupController(
+      diagnostics: service.manager,
+      openResources: () async => const AppStartupResources(),
+      diagnosticsServiceLoader: () async => service,
+    );
+    expect(await startup.ensureDiagnosticsReady(), same(service));
+    await startup.close();
+    expect(await startup.runDeferredDiagnosticsMaintenance(), 'skipped');
+  });
+
   test('startup retries are coalesced and failure is safe', () async {
     var calls = 0;
     final controller = AppStartupController(
@@ -60,6 +103,10 @@ void main() {
     await Future.wait(<Future<void>>[controller.retry(), controller.retry()]);
     expect(calls, 2);
     expect(controller.state.status, AppStartupStatus.ready);
+    controller.signalLibraryTerminalFrame();
+    await controller.retry();
+    await controller.waitForLibraryTerminalFrame().timeout(const Duration(seconds: 1));
+    expect(calls, 2, reason: 'A stale retry must not replace live resources.');
   });
 
   testWidgets('delayed startup exposes one loading animation', (tester) async {

@@ -7,7 +7,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read/features/local_import/application/local_import_controller.dart';
 import 'package:mg_read/features/local_import/presentation/local_document_detail_page.dart';
@@ -33,7 +33,7 @@ void main() {
         overrides: [localContentLibraryProvider.overrideWithValue(() async => library)],
         child: MaterialApp(
           theme: AppTheme.light(),
-          home: LocalDocumentDetailPage(itemId: id.value),
+          home: LocalDocumentDetailPage(itemId: id.value, importPageBuilder: (_) => const SizedBox.shrink()),
         ),
       ),
     );

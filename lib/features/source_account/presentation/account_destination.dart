@@ -7,13 +7,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
-import 'package:mg_read/app/app_source_launch_callbacks.dart';
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/discovery/application/active_source.dart';
 import 'package:mg_read/features/discovery/application/bookshelf_membership.dart';
 import 'package:mg_read/features/discovery/application/discovery_bookshelf_saver.dart';
 import 'package:mg_read/features/discovery/application/discovery_bookshelf_remover.dart';
-import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'package:mg_read/features/discovery/presentation/runtime_discovery_page.dart';
 import 'package:mg_read/features/discovery/presentation/source_content_detail_sheet.dart';
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
@@ -28,11 +27,23 @@ final _accountScrollProvider = Provider.family<PageStorageBucket, (String, Strin
 });
 
 class AccountDestination extends ConsumerWidget {
-  const AccountDestination({required this.sourceId, required this.itemId, required this.onNavigate, required this.callbacks, super.key});
+  const AccountDestination({
+    required this.sourceId,
+    required this.itemId,
+    required this.onNavigate,
+    required this.onTextChapterRequested,
+    required this.onComicChapterRequested,
+    required this.onVideoEpisodeRequested,
+    required this.onAudioChapterRequested,
+    super.key,
+  });
   final String sourceId;
   final String itemId;
   final ValueChanged<AppNavigationDestination> onNavigate;
-  final AppSourceLaunchCallbacks callbacks;
+  final SourceTextChapterRequested onTextChapterRequested;
+  final SourceComicChapterRequested onComicChapterRequested;
+  final SourceVideoEpisodeRequested onVideoEpisodeRequested;
+  final SourceAudioChapterRequested onAudioChapterRequested;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -101,10 +112,10 @@ class AccountDestination extends ConsumerWidget {
         id: content.id,
         initialContent: content,
         initialSourceName: source.displayName,
-        onTextChapterRequested: callbacks.textChapter,
-        onComicChapterRequested: callbacks.comicChapter,
-        onVideoEpisodeRequested: callbacks.videoEpisode,
-        onAudioChapterRequested: callbacks.audioChapter,
+        onTextChapterRequested: onTextChapterRequested,
+        onComicChapterRequested: onComicChapterRequested,
+        onVideoEpisodeRequested: onVideoEpisodeRequested,
+        onAudioChapterRequested: onAudioChapterRequested,
         shelfState: membership.contains(pluginId: sourceId, title: content.title)
             ? SourceDetailShelfState.alreadyAdded
             : SourceDetailShelfState.canAdd,

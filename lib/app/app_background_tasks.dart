@@ -13,7 +13,7 @@ import 'dart:async';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'app_navigation_activity.dart';
+import 'package:mg_read/shared/presentation/app_navigation_activity.dart';
 import 'app_router.dart';
 import 'app_startup.dart';
 import 'package:mg_read/features/app_update/application/github_apk_update.dart';

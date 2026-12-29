@@ -2,7 +2,8 @@
 library;
 
 import 'package:flutter/material.dart';
-import 'motion_scroll.dart';
+
+part 'motion_scroll.dart';
 
 bool motionDisabled(BuildContext context) =>
     MediaQuery.maybeDisableAnimationsOf(context) ?? false;

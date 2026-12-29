@@ -312,8 +312,16 @@ final class DiagnosticsPersistence {
     _ensureOpen();
     return _exclusive(() async {
       final event = _events[descriptor.eventId];
-      if (event == null) throw StateError('Attachment event does not exist.');
+      if (event == null) {
+        if (objectKey != null) await detailStore.delete(objectKey);
+        throw StateError('Attachment event does not exist.');
+      }
       final session = _sessions[event.captureSessionId!];
+      // A stream can finish after stop has already swept the session. Check
+      // under the same write queue so neither ordering retains private bytes.
+      if (!persisted && objectKey != null && session?.state != DiagnosticSessionState.active) {
+        await detailStore.clearMemoryDetails([objectKey]);
+      }
       final record = _AttachmentRecord(descriptor: descriptor, detailKey: objectKey, persisted: objectKey != null && persisted);
       await _appendRecords(event.sourceRunId, <Map<String, Object?>>[_attachmentRecord(record)]);
       _attachments[descriptor.attachmentId] = record;

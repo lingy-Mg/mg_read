@@ -12,7 +12,7 @@ import 'package:crypto/crypto.dart';
 
 import 'package:mg_read/features/lan_sync/application/lan_sync_gateway.dart';
 import 'package:mg_read/features/lan_sync/data/lan_sync_checksum.dart';
-import 'package:mg_read/features/lan_sync/data/lan_sync_transport.dart';
+import 'package:mg_read/features/lan_sync/data/lan_sync_http_client.dart';
 import 'package:mg_read/features/lan_sync/domain/lan_sync_models.dart';
 
 Future<LanSyncMaterializedPlugin> nativeArtifactForPlatform(LanSyncMaterializedPlugin source, String platform) async {

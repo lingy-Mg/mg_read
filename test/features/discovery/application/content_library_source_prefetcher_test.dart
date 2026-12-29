@@ -10,7 +10,7 @@ import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read/core/diagnostics/diagnostics.dart';
 import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/discovery/application/content_library_source_prefetcher.dart';
-import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'package:mg_read/features/reader/data/content_library_source_manga_prewarmer.dart';
 
 import '../../../core/diagnostics/diagnostics_testkit.dart';

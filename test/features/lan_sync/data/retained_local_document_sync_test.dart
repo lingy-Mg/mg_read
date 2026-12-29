@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:drift/drift.dart' show GeneratedDatabase, TableInfo, Table;
+import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
@@ -11,7 +13,8 @@ import 'package:mg_read/features/lan_sync/domain/lan_sync_models.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('backup conflict includes retained local copies; keepLocal preserves them and useSender restores their state', () async {
+  late PluginRuntime runtime;
+  setUp(() {
     const runtimeChannel = MethodChannel('mgread_plugin_runtime/android');
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(runtimeChannel, (call) async {
@@ -19,11 +22,49 @@ void main() {
       expect(call.method, 'invoke');
       return jsonEncode(<String, Object?>{'ok': true, 'result': <Object?>[]});
     });
-    final runtime = PluginRuntime.androidForTesting();
+    runtime = PluginRuntime.androidForTesting();
     addTearDown(() async {
       await runtime.debugDispose();
       messenger.setMockMethodCallHandler(runtimeChannel, null);
     });
+  });
+
+  test('preview finds an older local book beyond one LAN batch without opening unrelated files', () async {
+    final root = await Directory.systemTemp.createTemp('mgread-large-local-conflict-');
+    addTearDown(() => root.delete(recursive: true));
+    final seed = await ContentLibrary.open(dataRoot: root);
+    final id = await _addBook(seed, title: '最早的书', progressSeconds: 42, bookmarkExcerpt: '书签', coverMarker: 1);
+    final descriptor = (await MgReadLanSyncGateway(seed, runtime).listLocalDocumentDescriptors()).single;
+    await seed.close();
+
+    // These metadata-only rows have no generation on disk. Preview and
+    // opening the selected original must never read their missing files.
+    final db = _SeedDatabase(NativeDatabase(File('${root.path}/app_metadata.sqlite')));
+    try {
+      await db.customStatement('''
+        WITH RECURSIVE items(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM items WHERE n < $lanSyncMaxLocalDocumentCount)
+        INSERT INTO library_items(item_id,sort_order,content_kind,title,origin_kind,local_document_id,local_format,
+          raw_sha256,active_generation,created_at_utc,updated_at_utc)
+        SELECT 'item-'||n,n,'novel','新书 '||n,'local','other-document-id-'||n,'txt',printf('%064x',n),
+          'missing-generation-'||n,0,4000000000000+n FROM items
+      ''');
+    } finally {
+      await db.close();
+    }
+    final library = await ContentLibrary.open(dataRoot: root);
+    addTearDown(library.close);
+    final gateway = MgReadLanSyncGateway(library, runtime);
+    expect((await library.listLocalDocuments(includeRetained: false)).last.id.value, id.value);
+    final manifest = LanSyncManifest(plugins: [], shelfItems: [], skippedShelfItems: 0, localDocuments: [descriptor]);
+    library.resetBusinessQueryCountForTest();
+    final preview = await gateway.previewImport(manifest);
+    expect(preview.localDocumentConflicts.single.localTitle, '最早的书');
+    expect(library.businessQueryCountForTest, lessThan(10));
+    final original = await gateway.openLocalDocumentOriginal(descriptor);
+    expect(await original.expand((chunk) => chunk).length, descriptor.originalBytes);
+  });
+
+  test('backup conflict includes retained local copies; keepLocal preserves them and useSender restores their state', () async {
     final root = await Directory.systemTemp.createTemp('mgread-retained-local-conflict-');
     final senderRoot = Directory('${root.path}${Platform.pathSeparator}sender');
     final receiverRoot = Directory('${root.path}${Platform.pathSeparator}receiver');
@@ -79,6 +120,16 @@ void main() {
     expect((await receiverLibrary.loadBookmarks(receiverItem, ContentKind.novel)).whereType<LibraryBookmark>().single.excerpt, '备份书签');
     expect(await receiverLibrary.readLocalDocumentCover(receiverItem), <int>[137, 80, 78, 71, 13, 10, 26, 10, 8]);
   });
+}
+
+final class _SeedDatabase extends GeneratedDatabase {
+  _SeedDatabase(super.executor);
+
+  @override
+  int get schemaVersion => 1;
+
+  @override
+  Iterable<TableInfo<Table, dynamic>> get allTables => const [];
 }
 
 Future<LibraryItemId> _addBook(

@@ -159,9 +159,9 @@ final class _LocalBooksGateway implements LanSyncGateway, LanSyncLocalDocumentGa
       LanSyncManifest(plugins: const <LanSyncPluginDescriptor>[], shelfItems: const <LanSyncShelfItem>[], skippedShelfItems: 0);
 
   @override
-  Future<List<LanSyncLocalDocumentDescriptor>> listLocalDocumentDescriptors() async {
+  Future<List<LanSyncLocalDocumentDescriptor>> listLocalDocumentDescriptors({int maximumItems = lanSyncMaxLocalDocumentCount}) async {
     final result = <LanSyncLocalDocumentDescriptor>[];
-    for (final item in await library.listLocalDocuments()) {
+    for (final item in await library.listLocalDocuments(limit: maximumItems)) {
       final details = (await library.localDocumentDetails(item.id))!;
       final progress = await library.loadProgress(item.id);
       final bookmarks = await library.loadBookmarks(item.id, ContentKind.novel);

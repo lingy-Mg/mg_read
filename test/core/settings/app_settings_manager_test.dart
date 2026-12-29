@@ -111,6 +111,34 @@ void main() {
     expect(store.documents[behaviorDocument.kind]!.values[pageStepKey.id], 9);
   });
 
+  test('single-key reset publishes the same default it persists', () async {
+    await manager.initialize();
+    await manager.set(themeKey, 'dark');
+    await manager.flush();
+    final snapshots = <SettingsSnapshot>[];
+    final subscription = manager.changes.listen(snapshots.add);
+    addTearDown(subscription.cancel);
+
+    await manager.reset(themeKey);
+    await manager.reset(themeKey);
+    expect(snapshots.single.contains(themeKey), isFalse);
+    expect(manager.get(themeKey), 'system');
+    await manager.flush();
+    expect(store.documents[appearanceDocument.kind]!.values, isNot(contains(themeKey.id)));
+  });
+
+  test('reset in a transaction clears a value set in the same transaction', () async {
+    await manager.initialize();
+    await manager.transaction((editor) {
+      editor.set(themeKey, 'dark');
+      editor.reset(themeKey);
+    });
+    expect(manager.snapshot.contains(themeKey), isFalse);
+    expect(manager.get(themeKey), 'system');
+    await manager.flush();
+    expect(store.writeCalls, 0);
+  });
+
   test('nullable null remains distinct from a missing field', () async {
     store.documents[appearanceDocument.kind] = SettingsDocument(
       id: appearanceDocument.id,

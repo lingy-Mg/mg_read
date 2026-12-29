@@ -28,7 +28,7 @@ void main() {
           document: LocalImportSnapshot(
             id: id,
             fileName: 'done.txt',
-            status: LocalImportStatus.succeeded,
+            status: const [LocalImportStatus.succeeded, LocalImportStatus.failed, LocalImportStatus.cancelled][i % 3],
             updatedAt: i < 10 ? now.subtract(const Duration(days: 8)) : now.subtract(Duration(minutes: i)),
           ).toJson(),
         ),

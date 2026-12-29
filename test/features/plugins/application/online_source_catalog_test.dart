@@ -6,8 +6,36 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read/features/plugins/application/source_collection_import.dart';
+import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
 void main() {
+  test('online catalog reports the Runtime batch limit independently of the ZIP cap', () async {
+    final rows = [
+      for (var i = 0; i < maxPluginTransferBatchBytes ~/ maxPluginTransferBytes; i++)
+        _row('plugin$i', {
+          'bytes': maxPluginTransferBytes,
+          'contentKinds': ['audio'],
+        }),
+    ];
+    expect((await _load(rows)).plugins, hasLength(rows.length));
+    rows.add(
+      _row('extra', {
+        'bytes': 1,
+        'contentKinds': ['audio'],
+      }),
+    );
+    await expectLater(
+      _load(rows),
+      throwsA(
+        isA<SourceCollectionImportException>().having(
+          (e) => e.message,
+          'message',
+          contains('${maxPluginTransferBatchBytes ~/ (1024 * 1024)} MiB'),
+        ),
+      ),
+    );
+  });
+
   test('online catalog preserves kinds and explicit R18 flags without opening payloads', () async {
     final collection = await _load([
       _row('mixed', {

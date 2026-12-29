@@ -199,6 +199,7 @@ final class DefaultDiagnosticsViewerGateway implements DiagnosticsViewerGateway 
   final _captureChanges = StreamController<void>.broadcast();
   Timer? _captureTimer;
   DiagnosticsViewerCapture? _activeCapture;
+  bool _startingCapture = false;
   bool _disposed = false;
 
   @override
@@ -419,7 +420,7 @@ final class DefaultDiagnosticsViewerGateway implements DiagnosticsViewerGateway 
 
   @override
   Future<DiagnosticsViewerCapture> startCapture({required DiagnosticsDetailMode mode, required DiagnosticsViewerSource source}) async {
-    if (_disposed || _activeCapture != null) throw StateError('capture_unavailable');
+    if (_disposed || _startingCapture || _activeCapture != null) throw StateError('capture_unavailable');
     if (mode == DiagnosticsDetailMode.off) {
       throw ArgumentError.value(mode, 'mode', 'Capture mode cannot be off.');
     }
@@ -442,6 +443,7 @@ final class DefaultDiagnosticsViewerGateway implements DiagnosticsViewerGateway 
         if (capture == null) {
           throw const DiagnosticsViewerException('app_diagnostics_unavailable');
         }
+        _startingCapture = true;
         try {
           final session = await capture.startCapture(
             DiagnosticCapturePolicy(
@@ -462,6 +464,8 @@ final class DefaultDiagnosticsViewerGateway implements DiagnosticsViewerGateway 
           );
         } on Object catch (error, stackTrace) {
           Error.throwWithStackTrace(DiagnosticsViewerException(_stableErrorCode(error)), stackTrace);
+        } finally {
+          _startingCapture = false;
         }
     }
   }

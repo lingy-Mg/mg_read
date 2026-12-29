@@ -10,7 +10,8 @@ library;
 
 import 'package:flutter/material.dart';
 
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/byte_size.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/cache/application/cover_cache_manager.dart';
 
 final class MangaImageCacheBreakdownCard extends StatelessWidget {
@@ -69,17 +70,8 @@ final class _UsageRow extends StatelessWidget {
           child: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodyLarge),
         ),
         const SizedBox(width: AppSpacing.regular),
-        Text(_formatBytes(bytes), style: Theme.of(context).textTheme.labelLarge),
+        Text(formatStorageBytes(bytes, gigabyteDigits: 2), style: Theme.of(context).textTheme.labelLarge),
       ],
     ),
   );
-}
-
-String _formatBytes(int bytes) {
-  if (bytes < 1024) return '$bytes B';
-  final kb = bytes / 1024;
-  if (kb < 1024) return '${kb.toStringAsFixed(1)} KB';
-  final mb = kb / 1024;
-  if (mb < 1024) return '${mb.toStringAsFixed(1)} MB';
-  return '${(mb / 1024).toStringAsFixed(2)} GB';
 }

@@ -19,6 +19,7 @@ final class AppDiagnosticsService implements DiagnosticsQuery, DiagnosticsCaptur
   final DiagnosticIdGenerator _idGenerator;
   final DiagnosticSpanHandle _runSpan;
   DiagnosticStoredCaptureSession? _activeCapture;
+  Completer<void>? _startingCapture;
   DiagnosticSpanHandle? _captureSpan;
   Timer? _captureExpiryTimer;
   Future<void> _attachmentWriteTail = Future<void>.value();
@@ -166,11 +167,14 @@ final class AppDiagnosticsService implements DiagnosticsQuery, DiagnosticsCaptur
   @override
   Future<DiagnosticSession> startCapture(DiagnosticCapturePolicy policy) async {
     _ensureOpen();
+    if (_startingCapture != null || _activeCapture != null) {
+      throw StateError('Only one explicit app capture session may be active.');
+    }
     final span = manager.startSpan(AppDiagnosticEvents.capture, attributes: () => _captureAttributes(policy, sessionState: 'starting'));
+    // Reserve admission before the first write. Close waits for this owner
+    // even if the caller stops watching the returned session.
+    final opening = _startingCapture = Completer<void>();
     try {
-      if (_activeCapture != null) {
-        throw StateError('Only one explicit app capture session may be active.');
-      }
       final sessionId = _idGenerator.nextId('capture');
       if (policy.maxStoredBytes > configuration.retentionPolicy.captureBytes) {
         throw RangeError.range(policy.maxStoredBytes, 1, configuration.retentionPolicy.captureBytes, 'policy.maxStoredBytes');
@@ -187,16 +191,18 @@ final class AppDiagnosticsService implements DiagnosticsQuery, DiagnosticsCaptur
         attributes: _captureAttributes(policy, sessionState: 'failed', errorCode: _captureErrorCode(error)),
       );
       Error.throwWithStackTrace(error, stackTrace);
+    } finally {
+      _startingCapture = null;
+      opening.complete();
     }
   }
 
   @override
   Future<void> stopCapture(String sessionId) async {
     _ensureOpen();
-    final active = _activeCapture;
     try {
       await _persistence.stopCaptureSession(sessionId);
-      if (active?.session.sessionId == sessionId) {
+      if (_activeCapture?.session.sessionId == sessionId) {
         _captureExpiryTimer?.cancel();
         _captureExpiryTimer = null;
         _activeCapture = null;
@@ -206,7 +212,7 @@ final class AppDiagnosticsService implements DiagnosticsQuery, DiagnosticsCaptur
         _captureSpan = null;
       }
     } catch (error, stackTrace) {
-      if (active?.session.sessionId == sessionId) {
+      if (_activeCapture?.session.sessionId == sessionId) {
         final span = _captureSpan;
         if (span != null && !span.isEnded) {
           span.fail(
@@ -397,7 +403,8 @@ final class AppDiagnosticsService implements DiagnosticsQuery, DiagnosticsCaptur
         objectKey: commit.detailKey.isEmpty ? null : commit.detailKey,
         persisted: commit.persisted,
       );
-      _activeCapture = await _persistence.getCaptureSession(session.session.sessionId);
+      final updated = await _persistence.getCaptureSession(session.session.sessionId);
+      if (_activeCapture?.session.sessionId == session.session.sessionId) _activeCapture = updated;
       return stored;
     } catch (_) {
       final descriptor = _descriptor(
@@ -493,6 +500,7 @@ final class AppDiagnosticsService implements DiagnosticsQuery, DiagnosticsCaptur
   Future<void> _close() async {
     if (_closed) return;
     _closing = true;
+    if (_startingCapture case final opening?) await opening.future;
     _captureExpiryTimer?.cancel();
     if (_activeCapture case final capture?) {
       await _persistence.stopCaptureSession(capture.session.sessionId);

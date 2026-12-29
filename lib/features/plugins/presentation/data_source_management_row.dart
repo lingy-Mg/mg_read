@@ -13,11 +13,14 @@ library;
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
 
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/shared/presentation/source_branding.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
-import 'data_source_management_tv_row.dart';
+import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
+import 'source_management_tv.dart';
 import 'plugin_content_kind_labels.dart';
+
+part 'data_source_management_tv_row.dart';
 
 enum DataSourceBrand { qidian, tomato, qimao, zongheng, jinjiang, seventeenK, generic }
 
@@ -97,7 +100,7 @@ class DataSourceManagementRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (TvModeScope.isEnabled(context)) {
-      return TvDataSourceManagementRow(
+      return _TvDataSourceManagementRow(
         source: source,
         pending: isPending,
         writesLocked: writesLocked,

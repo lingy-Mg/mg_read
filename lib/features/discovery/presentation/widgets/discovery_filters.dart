@@ -8,7 +8,7 @@ import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:mg_read/shared/presentation/motion/app_motion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:mg_read/app/app_tv_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_tv_theme.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import '../../application/discovery_page_controller.dart';
 import '../../application/discovery_page_state.dart';

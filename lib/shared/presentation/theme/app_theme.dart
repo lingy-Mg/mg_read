@@ -7,16 +7,14 @@
 /// 注意：
 /// - 页面不得建立平行的视觉或动效规格。
 /// - 动效 token 不表示网络或持久化任务的真实进度。
-///
-/// - 无。
 library;
 
 import 'package:flutter/material.dart';
 
-import '../shared/presentation/motion/app_motion.dart';
+import '../motion/app_motion.dart';
 import 'app_page_transitions.dart';
 
-export '../shared/presentation/motion/app_motion.dart';
+export '../motion/app_motion.dart';
 
 part 'app_component_theme.dart';
 
@@ -566,8 +564,6 @@ abstract final class AppSpacing {
   static const double bookListVerticalPadding = unit + unit / 4;
   static const double metadataTagHeight = unit * 4;
   static const double bookListTrailingWidth = unit * 22;
-  static const double sourceManagerHeight = unit * 10;
-  static const double sourceManagerGap = unit + unit / 2;
   static const double bottomNavigationHeight = unit * 18;
   static const double bottomNavigationMaxWidth = 560;
   static const double bottomNavigationContentBottomPadding = bottomNavigationHeight + page;

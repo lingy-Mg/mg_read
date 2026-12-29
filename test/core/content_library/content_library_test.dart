@@ -133,6 +133,8 @@ void main() {
 
   test('catalog rejects duplicate response identities before writing', () async {
     final item = await addItem();
+    await expectLater(library.ensureNovelCatalog(itemId: item.id, chapters: chapters(['same', 'same'])), throwsArgumentError);
+    expect(await library.catalogStateForTest(item.id), (count: 0, revision: 0));
     await expectLater(
       library.syncNovelCatalog(
         itemId: item.id,

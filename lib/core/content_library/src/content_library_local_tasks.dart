@@ -39,9 +39,7 @@ extension LocalImportTasks on ContentLibrary {
     final page = await _persistence.metadataRecords.list(const RecordQuery(recordKind: 'local_import_job', scope: _scope, limit: 1000));
     final jobs = page.records.map((row) => LocalImportSnapshot.fromJson(row.document)).toList()
       ..sort((a, b) {
-        final aPending = !['succeeded', 'cancelled', 'failed'].contains(a.status.name);
-        final bPending = !['succeeded', 'cancelled', 'failed'].contains(b.status.name);
-        if (aPending != bPending) return aPending ? -1 : 1;
+        if (a.isTerminal != b.isTerminal) return a.isTerminal ? 1 : -1;
         return b.updatedAt.compareTo(a.updatedAt);
       });
     return jobs.take(100).toList(growable: false);
@@ -56,7 +54,7 @@ extension LocalImportTasks on ContentLibrary {
     await _pruneLocalImportJournal();
     final id = _id();
     final existing = await _persistence.metadataRecords.list(const RecordQuery(recordKind: 'local_import_job', scope: _scope, limit: 1000));
-    if (existing.records.where((row) => !['succeeded', 'cancelled', 'failed'].contains(row.document['status'])).length >= 100) {
+    if (existing.records.where((row) => !LocalImportStatus.isTerminalCode(row.document['status'])).length >= 100) {
       throw const LocalDocumentException('import_queue_full');
     }
     final name = input.fileName.replaceAll('\\', '/').split('/').last;
@@ -329,12 +327,11 @@ extension LocalImportTasks on ContentLibrary {
 
   Future<void> _recoverLocalImports() async {
     final rows = await _persistence.metadataRecords.list(const RecordQuery(recordKind: 'local_import_job', scope: _scope, limit: 1000));
-    final items = await _persistence.metadataRecords.contentLibrary.localItems();
     for (final row in rows.records) {
       final record = Map<String, Object?>.from(row.document);
       if (_localImports.containsKey(row.id)) continue;
       if (['queued', 'acquiring', 'inspecting', 'parsing', 'validating', 'committing'].contains(record['status'])) {
-        final committed = items.where((item) => item.values['active_generation'] == row.id).firstOrNull;
+        final committed = await _persistence.metadataRecords.contentLibrary.localItemByGeneration(row.id);
         record.addAll(
           committed == null
               ? {'status': 'interrupted', 'errorCode': 'interrupted'}

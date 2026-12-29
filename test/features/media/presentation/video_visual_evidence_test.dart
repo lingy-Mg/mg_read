@@ -5,7 +5,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:mg_read/features/tv_companion/presentation/video_tv_picker_sheet.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read_video_player/mg_read_video_player.dart';
 
 import '../../../support/visual_evidence.dart';

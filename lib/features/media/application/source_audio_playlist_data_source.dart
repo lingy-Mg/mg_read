@@ -18,8 +18,9 @@ import 'package:mg_read_audio_player/mg_read_audio_player.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
 import 'package:mg_read/core/errors/app_error.dart';
-import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'source_audio_usage.dart';
+import 'source_media_metadata.dart';
 
 /// Converts one audio source collection into the audio player's host port.
 final class SourceAudioPlaylistDataSource implements AudioPlaylistQueueDataSource, AudioPlayerCancellationDataSource {
@@ -38,40 +39,47 @@ final class SourceAudioPlaylistDataSource implements AudioPlaylistQueueDataSourc
   final PluginContentDetail? initialDetail;
   final PluginChaptersResult? initialCatalog;
   final SourceAudioUsage? usage;
-  String? _cachedCollectionId;
-  Future<PluginContentDetail>? _detailFuture;
-  Future<PluginChaptersResult>? _catalogFuture;
+  SourceMediaMetadata? _metadata;
+  int _generation = 0;
   PluginInvocationCancellation? _resourceCancellation;
-  int _resourceRequestId = 0;
 
   @override
   void cancelPendingLoads() {
-    _resourceRequestId++;
+    _generation++;
     _resourceCancellation?.cancel();
     _resourceCancellation = null;
   }
 
+  // Metadata is shared across readers and can outlive a cancelled request.
+  // A late result must never start playback or cancel the new work's resource.
+  void _checkGeneration(int generation) {
+    if (generation != _generation) {
+      throw const AudioPlayerLoadException(code: 'audio_load_cancelled', location: '音频加载', message: '本次音频加载已取消。');
+    }
+  }
+
   @override
   Future<AudioPlaylist> loadPlaylist(String collectionId) async {
-    final detail = await _loadDetail(collectionId);
+    final metadata = _metadataFor(collectionId);
+    final generation = _generation;
+    final detail = await _loadDetail(metadata);
+    _checkGeneration(generation);
     if (detail.summary.contentKind != PluginContentKind.audio) {
       throw const AudioPlayerLoadException(code: 'audio_source_kind_invalid', location: '音频详情', message: '当前内容不是可播放音频，请返回详情页后重试。');
     }
     if (detail.summary.id != collectionId) {
       throw const AudioPlayerLoadException(code: 'audio_detail_outdated', location: '音频详情', message: '当前详情已更新，请返回详情页后重新打开。');
     }
-    final catalog = await _loadCatalog(collectionId);
-    final available = _availableChapters(catalog.items);
-    final candidates = _selectCandidates(available);
-    if (available.isEmpty || candidates.isEmpty) {
+    final catalog = await _loadCatalog(metadata);
+    _checkGeneration(generation);
+    final chapter = _initialChapter(catalog);
+    if (chapter == null) {
       throw const AudioPlayerLoadException(code: 'audio_catalog_no_playable_chapter', location: '音频目录', message: '目录中没有可播放的免费章节。');
     }
-    final tracks = <AudioTrack>[];
+    final AudioTrack track;
     try {
-      tracks.add(
-        await _runResourceRequest(
-          (cancellation) => _loadTrack(detail: detail, collectionId: collectionId, chapter: candidates.first, cancellation: cancellation),
-        ),
+      track = await _runResourceRequest(
+        (cancellation) => _loadTrack(detail: detail, collectionId: collectionId, chapter: chapter, cancellation: cancellation),
       );
     } on AudioPlayerLoadException {
       rethrow;
@@ -87,7 +95,7 @@ final class SourceAudioPlaylistDataSource implements AudioPlaylistQueueDataSourc
       collectionId: collectionId,
       title: detail.summary.title,
       creator: detail.summary.author,
-      tracks: tracks,
+      tracks: [track],
       queueEntries: <AudioQueueEntry>[
         for (final chapter in catalog.items)
           AudioQueueEntry(
@@ -101,54 +109,56 @@ final class SourceAudioPlaylistDataSource implements AudioPlaylistQueueDataSourc
     );
   }
 
-  List<PluginChapterSummary> _selectCandidates(List<PluginChapterSummary> catalog) {
-    final available = _availableChapters(catalog);
-    if (available.isEmpty) return const <PluginChapterSummary>[];
-    final requestedIndex = initialTrackId == null ? 0 : available.indexWhere((chapter) => chapter.id == initialTrackId);
-    // A removed or newly locked remembered chapter must not make the shelf
-    // item unusable. Resume the saved chapter when it still exists; otherwise
-    // start at the first currently playable chapter.
-    return <PluginChapterSummary>[available[requestedIndex < 0 ? 0 : requestedIndex]];
+  PluginChapterSummary? _initialChapter(PluginChaptersResult catalog) {
+    // A removed or locked remembered chapter falls back to the first playable one.
+    PluginChapterSummary? first;
+    for (final chapter in _availableChapters(catalog)) {
+      first ??= chapter;
+      if (initialTrackId == null || chapter.id == initialTrackId) return chapter;
+    }
+    return first;
   }
 
-  List<PluginChapterSummary> _availableChapters(List<PluginChapterSummary> catalog) =>
-      catalog.where((chapter) => chapter.isLocked != true).toList(growable: false);
+  Iterable<PluginChapterSummary> _availableChapters(PluginChaptersResult catalog) =>
+      catalog.items.where((chapter) => chapter.isLocked != true);
 
   @override
   Future<AudioTrack> loadTrackById(String collectionId, {required String trackId}) async {
-    final detail = await _loadDetail(collectionId);
-    final catalog = await _loadCatalog(collectionId);
-    PluginChapterSummary? chapter;
-    for (final item in _availableChapters(catalog.items)) {
-      if (item.id == trackId) {
-        chapter = item;
-        break;
-      }
-    }
+    final metadata = _metadataFor(collectionId);
+    final generation = _generation;
+    final detail = await _loadDetail(metadata);
+    _checkGeneration(generation);
+    final catalog = await _loadCatalog(metadata);
+    _checkGeneration(generation);
+    final chapter = _availableChapters(catalog).where((item) => item.id == trackId).firstOrNull;
     if (detail.summary.id != collectionId || detail.summary.contentKind != PluginContentKind.audio || chapter == null) {
       throw const AudioPlayerLoadException(code: 'audio_selected_chapter_unavailable', location: '所选章节', message: '所选章节已下架、锁定或不在当前目录中。');
     }
     return _runResourceRequest(
-      (cancellation) => _loadTrack(detail: detail, collectionId: collectionId, chapter: chapter!, cancellation: cancellation),
+      (cancellation) => _loadTrack(detail: detail, collectionId: collectionId, chapter: chapter, cancellation: cancellation),
     );
   }
 
   @override
   Future<List<AudioTrack>> loadFollowingTracks(String collectionId, {required String afterTrackId, required int limit}) async {
     if (limit <= 0) return const <AudioTrack>[];
-    final detail = await _loadDetail(collectionId);
+    final metadata = _metadataFor(collectionId);
+    final generation = _generation;
+    final detail = await _loadDetail(metadata);
+    _checkGeneration(generation);
     if (detail.summary.id != collectionId || detail.summary.contentKind != PluginContentKind.audio) {
       return const <AudioTrack>[];
     }
-    final catalog = await _loadCatalog(collectionId);
-    final available = _availableChapters(catalog.items);
-    final currentIndex = available.indexWhere((chapter) => chapter.id == afterTrackId);
-    if (currentIndex < 0) return const <AudioTrack>[];
-    final following = available.skip(currentIndex + 1).take(limit).toList(growable: false);
+    final catalog = await _loadCatalog(metadata);
+    _checkGeneration(generation);
+    final following = _availableChapters(
+      catalog,
+    ).skipWhile((chapter) => chapter.id != afterTrackId).skip(1).take(limit).toList(growable: false);
     if (following.isEmpty) return const <AudioTrack>[];
     return _runResourceRequest((cancellation) async {
       final tracks = <AudioTrack>[];
       for (final chapter in following) {
+        _checkGeneration(generation);
         try {
           tracks.add(
             await _loadTrack(detail: detail, collectionId: collectionId, chapter: chapter, cancellation: cancellation, following: true),
@@ -183,29 +193,33 @@ final class SourceAudioPlaylistDataSource implements AudioPlaylistQueueDataSourc
   Future<T> _runResourceRequest<T>(Future<T> Function(PluginInvocationCancellation cancellation) operation) async {
     _resourceCancellation?.cancel();
     final cancellation = PluginInvocationCancellation();
-    final requestId = ++_resourceRequestId;
     _resourceCancellation = cancellation;
     try {
       return await operation(cancellation);
     } finally {
-      if (_resourceRequestId == requestId && identical(_resourceCancellation, cancellation)) {
+      if (identical(_resourceCancellation, cancellation)) {
         _resourceCancellation = null;
       }
     }
   }
 
-  Future<PluginContentDetail> _loadDetail(String collectionId) async {
-    _bindCache(collectionId);
-    final cached = _detailFuture;
-    if (cached != null) return cached;
-    final request = initialDetail?.summary.id == collectionId
-        ? Future<PluginContentDetail>.value(initialDetail)
-        : gateway.getDetail(pluginId: pluginId, id: collectionId);
-    _detailFuture = request;
+  SourceMediaMetadata _metadataFor(String collectionId) {
+    final current = _metadata;
+    if (current != null && current.contentId == collectionId) return current;
+    if (current != null) cancelPendingLoads();
+    return _metadata = SourceMediaMetadata(
+      contentId: collectionId,
+      gateway: gateway,
+      pluginId: pluginId,
+      initialDetail: initialDetail,
+      initialCatalog: initialCatalog,
+    );
+  }
+
+  Future<PluginContentDetail> _loadDetail(SourceMediaMetadata metadata) async {
     try {
-      return await request;
+      return await metadata.detail;
     } on Object catch (error) {
-      if (identical(_detailFuture, request)) _detailFuture = null;
       if (error is AudioPlayerLoadException) rethrow;
       throw AudioPlayerLoadException(
         code: 'audio_detail_load_failed',
@@ -216,18 +230,10 @@ final class SourceAudioPlaylistDataSource implements AudioPlaylistQueueDataSourc
     }
   }
 
-  Future<PluginChaptersResult> _loadCatalog(String collectionId) async {
-    _bindCache(collectionId);
-    final cached = _catalogFuture;
-    if (cached != null) return cached;
-    final request = initialDetail?.summary.id == collectionId && initialCatalog != null
-        ? Future<PluginChaptersResult>.value(initialCatalog)
-        : gateway.getChapters(pluginId: pluginId, id: collectionId);
-    _catalogFuture = request;
+  Future<PluginChaptersResult> _loadCatalog(SourceMediaMetadata metadata) async {
     try {
-      return await request;
+      return await metadata.catalog;
     } on Object catch (error) {
-      if (identical(_catalogFuture, request)) _catalogFuture = null;
       if (error is AudioPlayerLoadException) rethrow;
       throw AudioPlayerLoadException(
         code: 'audio_catalog_load_failed',
@@ -236,13 +242,6 @@ final class SourceAudioPlaylistDataSource implements AudioPlaylistQueueDataSourc
         debugDetail: _sourceFailureDetail(error),
       );
     }
-  }
-
-  void _bindCache(String collectionId) {
-    if (_cachedCollectionId == collectionId) return;
-    _cachedCollectionId = collectionId;
-    _detailFuture = null;
-    _catalogFuture = null;
   }
 
   Future<AudioTrack> _loadTrack({

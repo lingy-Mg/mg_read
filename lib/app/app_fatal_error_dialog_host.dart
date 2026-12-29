@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 
 import 'package:mg_read/app/app_fatal_error_reporter.dart';
 import 'package:mg_read/app/app_router.dart';
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 
 typedef FatalDiagnosticCopy = Future<void> Function(String payload);
 

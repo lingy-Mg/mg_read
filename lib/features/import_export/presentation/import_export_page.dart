@@ -14,7 +14,8 @@ import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/byte_size.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read/features/import_export/application/import_export_service.dart';
 import 'package:mg_read/features/lan_sync/application/lan_sync_gateway.dart';
@@ -117,7 +118,7 @@ class _ImportExportPageState extends ConsumerState<ImportExportPage> {
             title: Text(plugin.displayName ?? plugin.id),
             subtitle: Text(
               plugin.transferable
-                  ? '${plugin.version} · ${_artifactLabel(plugin.artifactFormat)} · ${_formatBytes(plugin.bytes)}'
+                  ? '${plugin.version} · ${_artifactLabel(plugin.artifactFormat)} · ${formatTransferBytes(plugin.bytes)}'
                   : '当前数据源无法生成可导出的 artifact',
             ),
           ),
@@ -391,8 +392,12 @@ class _ImportExportPageState extends ConsumerState<ImportExportPage> {
 }
 
 /// Converts stable import boundary failures into user-facing copy.
-String importExportFailureMessage(Object error, {required String fallback}) =>
-    error is LanSyncGatewayException && error.code == bookshelfCapacityExceededCode ? '书架已满，请先清理书籍。' : fallback;
+String importExportFailureMessage(Object error, {required String fallback}) => switch (error) {
+  LanSyncGatewayException(code: bookshelfCapacityExceededCode) => '书架已满，请先清理书籍。',
+  ImportExportException(code: 'too_many_local_documents') => '每份备份最多包含 $lanSyncMaxLocalDocumentCount 本本地书籍，请分批选择导出。',
+  ImportExportException(code: 'bundle_too_large') => '备份内容或清单过大，请减少所选项目后分批导出。',
+  _ => fallback,
+};
 
 class _ScopeNotice extends StatelessWidget {
   const _ScopeNotice();
@@ -707,16 +712,10 @@ String _artifactLabel(LanSyncPluginArtifactFormat format) => switch (format) {
   LanSyncPluginArtifactFormat.archive => '.mgplugin',
 };
 
-String _formatBytes(int bytes) {
-  if (bytes < 1024) return '$bytes B';
-  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KiB';
-  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MiB';
-}
-
 String _localDocumentSubtitle(LanSyncLocalDocumentDescriptor document) {
   final isComic = document.readingKind == LanSyncLocalReadingKind.comic;
   final bookmarkCount = isComic ? document.mangaBookmarks.length : document.bookmarks.length;
   final hasProgress = isComic ? document.mangaProgress != null : document.progress != null;
-  return '${document.format.toUpperCase()} 原文件 · ${_formatBytes(document.originalBytes)}'
+  return '${document.format.toUpperCase()} 原文件 · ${formatTransferBytes(document.originalBytes)}'
       '${hasProgress ? ' · 含阅读进度' : ''} · $bookmarkCount 个书签';
 }

@@ -5,7 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read_motion/mg_read_motion.dart';
 
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/core/diagnostics/diagnostics.dart';
 import 'package:mg_read/features/diagnostics/application/diagnostics_capture_preference_store.dart';
 import 'package:mg_read/features/diagnostics/application/diagnostics_viewer_gateway.dart';
@@ -194,6 +194,20 @@ void main() {
     expect(buffer.minimumSeverity, DiagnosticSeverity.debug);
     await tester.pump(const Duration(minutes: 15));
     expect(gateway.activeCapture, isNull);
+    expect(buffer.minimumSeverity, DiagnosticSeverity.warn);
+  });
+
+  test('a pending text session excludes a concurrent in-memory capture', () async {
+    final kit = await PersistentDiagnosticsTestkit.open();
+    addTearDown(kit.dispose);
+    final buffer = LiveDiagnosticsBuffer();
+    final gateway = DefaultDiagnosticsViewerGateway(kit.service, kit.service, kit.service.manager, null, buffer);
+    addTearDown(gateway.dispose);
+    final opening = gateway.startCapture(mode: DiagnosticsDetailMode.persistToText, source: DiagnosticsViewerSource.app);
+    await expectLater(gateway.startCapture(mode: DiagnosticsDetailMode.memoryOnly, source: DiagnosticsViewerSource.app), throwsStateError);
+    final session = await opening;
+    expect(gateway.activeCapture, same(session));
+    await gateway.stopCapture(session);
     expect(buffer.minimumSeverity, DiagnosticSeverity.warn);
   });
 

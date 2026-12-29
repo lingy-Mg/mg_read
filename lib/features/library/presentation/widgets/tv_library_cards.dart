@@ -5,8 +5,8 @@ library;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
-import 'package:mg_read/app/app_theme.dart';
-import 'package:mg_read/app/app_tv_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_tv_theme.dart';
 import 'package:mg_read/features/library/presentation/tv_library_data.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 import 'library_book_cover.dart';

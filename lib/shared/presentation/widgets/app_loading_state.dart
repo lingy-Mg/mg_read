@@ -4,7 +4,7 @@ library;
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
 
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 
 /// Shared centered loading presentation used by feature pages.
 class AppLoadingState extends StatelessWidget {

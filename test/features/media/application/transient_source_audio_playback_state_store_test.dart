@@ -92,6 +92,18 @@ void main() {
     );
     await store().saveProgress(progress('chapter-7', 754));
 
+    // A shelf read that started first must not overwrite a newer in-session
+    // selection. Temporarily disable recording to keep the old shelf data.
+    final concurrent = store();
+    final loading = concurrent.loadProgress('audio-1');
+    final selected = progress('chapter-5', 12);
+    remember = false;
+    final saving = concurrent.saveProgress(selected);
+    remember = true;
+    await saving;
+    expect(await loading, same(selected));
+    expect(await concurrent.loadProgress('audio-1'), same(selected));
+
     remember = false;
     final disabled = store();
     final start = await disabled.loadProgress('audio-1');

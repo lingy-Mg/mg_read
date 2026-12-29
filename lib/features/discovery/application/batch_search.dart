@@ -10,7 +10,7 @@ import 'dart:async';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
 import 'package:mg_read/core/errors/app_error.dart';
-import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 
 const int batchSearchPageSize = 20;
 const int batchSearchMaximumConcurrency = 6;

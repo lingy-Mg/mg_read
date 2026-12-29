@@ -132,17 +132,14 @@ final class EpubLocalDocumentParser implements LocalDocumentParser {
       final encryption = byName['META-INF/encryption.xml'];
       if (encryption != null) {
         final encXml = _xmlBytes(_bytes(encryption, _maxMetadata, 'encryption'), _maxMetadata, 'encryption');
+        var hasObfuscatedFont = false;
         for (final encrypted in encXml.findAllElements('EncryptedData')) {
           final uri = encrypted.findAllElements('CipherReference').firstOrNull?.getAttribute('URI') ?? '';
           final isFont = ['.otf', '.ttf', '.woff', '.woff2'].any(uri.toLowerCase().endsWith);
           if (!isFont) throw LocalDocumentException('epub_drm_unsupported', uri);
+          hasObfuscatedFont = true;
         }
-        if (encXml.findAllElements('EncryptedData').any((e) {
-          final uri = e.findAllElements('CipherReference').firstOrNull?.getAttribute('URI') ?? '';
-          return ['.otf', '.ttf', '.woff', '.woff2'].any(uri.toLowerCase().endsWith);
-        })) {
-          warnings.add('字体使用了 EPUB 字体混淆，已忽略并使用阅读器字体。');
-        }
+        if (hasObfuscatedFont) warnings.add('字体使用了 EPUB 字体混淆，已忽略并使用阅读器字体。');
       }
       final rendition = _metaProperty(package, 'rendition:layout');
       var hasFixedLayout =
@@ -173,7 +170,7 @@ final class EpubLocalDocumentParser implements LocalDocumentParser {
         final auxiliary = ref.getAttribute('linear')?.toLowerCase() == 'no';
         var selected = item;
         if (!_isXhtml(item)) {
-          final fallbackId = _manifestAttribute(item, 'fallback');
+          final fallbackId = item.fallback;
           final fallback = fallbackId == null ? null : manifest[fallbackId];
           if (fallback == null || !_isXhtml(fallback)) throw LocalDocumentException('epub_spine_unsupported', item.href);
           selected = fallback;
@@ -187,7 +184,7 @@ final class EpubLocalDocumentParser implements LocalDocumentParser {
           final scripted =
               selected.properties.split(RegExp(r'\s+')).contains('scripted') || selectedDoc.findAllElements('script').isNotEmpty;
           if (scripted && !_hasStaticEpubContent(selectedDoc)) {
-            final fallbackId = _manifestAttribute(selected, 'fallback');
+            final fallbackId = selected.fallback;
             final fallback = fallbackId == null ? null : manifest[fallbackId];
             if (fallback == null ||
                 !_isXhtml(fallback) ||
@@ -401,8 +398,8 @@ final class EpubLocalDocumentParser implements LocalDocumentParser {
 }
 
 final class _ZipRecord {
-  const _ZipRecord(this.size, this.crc, this.mode);
-  final int size, crc, mode;
+  const _ZipRecord(this.size, this.crc);
+  final int size, crc;
 }
 
 Future<Map<String, _ZipRecord>> _preflightZip(File file, int fileSize, LocalDocumentCancellation cancel) async {
@@ -504,7 +501,7 @@ Future<Map<String, _ZipRecord>> _preflightZip(File file, int fileSize, LocalDocu
       final fileType = (madeBy >> 8) == 3 ? (attrs >> 16) & 0xf000 : 0;
       if (fileType == 0xa000) throw LocalDocumentException('epub_zip_symlink', rawName);
       if (records.containsKey(name)) throw LocalDocumentException('epub_zip_duplicate', rawName);
-      records[name] = _ZipRecord(size, crc, attrs >> 16);
+      records[name] = _ZipRecord(size, crc);
       p = end;
     }
     if (p != data.length) throw const LocalDocumentException('epub_zip_directory_trailing');
@@ -569,7 +566,6 @@ String? _mediaType(String path) => switch (path.toLowerCase().split('.').last) {
   _ => null,
 };
 bool _isXhtml(_ManifestItem i) => i.mediaType == 'application/xhtml+xml' || i.mediaType == 'text/html' || _isXhtmlName(i.path);
-String? _manifestAttribute(_ManifestItem i, String key) => i.fallback;
 
 Uint8List _bytes(ArchiveFile file, int max, String kind) {
   if (file.size > max) throw LocalDocumentException('epub_${kind}_size', file.name);

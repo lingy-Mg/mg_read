@@ -38,7 +38,7 @@ class _StatusDetail extends StatelessWidget {
         : state.message.startsWith('正在写入')
         ? '已写入'
         : '已接收';
-    final transferred = state.transferredBytes > 0 ? '${_formatBytes(state.transferredBytes)} $progressLabel' : null;
+    final transferred = state.transferredBytes > 0 ? '${formatTransferBytes(state.transferredBytes)} $progressLabel' : null;
     final detail = state.message.startsWith('正在校验')
         ? '正在校验文件完整性，校验通过后才会交给数据源 Runtime。'
         : state.message.startsWith('正在写入')

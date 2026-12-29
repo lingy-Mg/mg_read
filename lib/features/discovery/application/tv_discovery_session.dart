@@ -10,7 +10,7 @@ library;
 
 import 'dart:async';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
-import 'source_content_gateway.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 
 class TvDiscoveryTab {
   const TvDiscoveryTab({required this.label, required this.target});

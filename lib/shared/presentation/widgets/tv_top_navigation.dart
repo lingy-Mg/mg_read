@@ -5,7 +5,7 @@ library;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:mg_read/app/app_tv_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_tv_theme.dart';
 import '../app_navigation_destination.dart';
 import '../tv_source_navigation_scope.dart';
 import 'tv_destination_action.dart';

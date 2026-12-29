@@ -9,6 +9,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
+import 'tv_destination_action.dart';
 import 'tv_focus_traversal.dart';
 import 'tv_focusable.dart';
 export 'tv_focus_traversal.dart';
@@ -64,7 +65,7 @@ class _TvFocusRegionState extends State<TvFocusRegion> {
     for (final position in positions) {
       position.jumpTo(position.minScrollExtent);
     }
-    requestTvFocus(selected);
+    requestTvFocus(selected, navigationTab: true);
     return true;
   }
 
@@ -96,7 +97,8 @@ class _TvFocusRegionState extends State<TvFocusRegion> {
       if (nodes.isNotEmpty) {
         final ordered = _policy.sortDescendants(nodes, _scope);
         final selected = ordered.where((node) => node.context?.findAncestorWidgetOfExactType<TvFocusable>()?.selected ?? false);
-        requestTvFocus(selected.firstOrNull ?? ordered.first);
+        final target = selected.firstOrNull ?? ordered.first;
+        requestTvFocus(target, navigationTab: _destination(target) != null);
       }
     });
     WidgetsBinding.instance.ensureVisualUpdate();
@@ -134,5 +136,40 @@ class _TvFocusRegionState extends State<TvFocusRegion> {
         return page;
       },
     );
+  }
+}
+
+TvDestinationAction? _destination(FocusNode node) => node.context?.findAncestorWidgetOfExactType<TvDestinationAction>();
+
+FocusNode? selectedTvNavigationNode(FocusScopeNode scope) =>
+    scope.traversalDescendants.where((node) => _destination(node)?.selected == true).firstOrNull;
+
+/// Crossing upward from content lands on the active outer tab.
+class TvPageTraversalPolicy extends ReadingOrderTraversalPolicy {
+  TvPageTraversalPolicy() : this._(_TvTraversalRequest());
+  TvPageTraversalPolicy._(this._request) : super(requestFocusCallback: _request.call);
+  final _TvTraversalRequest _request;
+
+  @override
+  bool inDirection(FocusNode currentNode, TraversalDirection direction) {
+    _request.fromContentUp = direction == TraversalDirection.up && _destination(currentNode) == null;
+    try {
+      return super.inDirection(currentNode, direction);
+    } finally {
+      _request.fromContentUp = false;
+    }
+  }
+}
+
+class _TvTraversalRequest {
+  bool fromContentUp = false;
+
+  void call(FocusNode node, {ScrollPositionAlignmentPolicy? alignmentPolicy, double? alignment, Duration? duration, Curve? curve}) {
+    final scope = node.nearestScope;
+    final navigationTab = _destination(node) != null;
+    if (fromContentUp && scope != null && navigationTab) {
+      node = selectedTvNavigationNode(scope) ?? node;
+    }
+    requestTvFocus(node, alignmentPolicy: alignmentPolicy, alignment: alignment, navigationTab: navigationTab);
   }
 }

@@ -5,7 +5,7 @@ library;
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import '../application/companion_controller.dart';
 import '../domain/companion_models.dart';
 import '../domain/companion_command.dart';

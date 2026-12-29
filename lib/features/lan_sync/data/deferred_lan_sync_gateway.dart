@@ -74,10 +74,10 @@ final class DeferredLanSyncGateway implements LanSyncGateway, LanSyncPairedGatew
   }
 
   @override
-  Future<List<LanSyncLocalDocumentDescriptor>> listLocalDocumentDescriptors() async {
+  Future<List<LanSyncLocalDocumentDescriptor>> listLocalDocumentDescriptors({int maximumItems = lanSyncMaxLocalDocumentCount}) async {
     final delegate = await _delegate();
     if (delegate is! LanSyncLocalDocumentGateway) return const <LanSyncLocalDocumentDescriptor>[];
-    return (delegate as LanSyncLocalDocumentGateway).listLocalDocumentDescriptors();
+    return (delegate as LanSyncLocalDocumentGateway).listLocalDocumentDescriptors(maximumItems: maximumItems);
   }
 
   @override

@@ -14,7 +14,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/cache/application/cover_cache_manager.dart';
 import 'package:mg_read/features/cache/application/database_cache_manager.dart';
 import 'package:mg_read/features/cache/presentation/cache_management_page.dart';

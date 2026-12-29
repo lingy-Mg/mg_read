@@ -5,7 +5,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import '../discovery_semantic_icons.dart';
 import 'discovery_form_dialog.dart';
 

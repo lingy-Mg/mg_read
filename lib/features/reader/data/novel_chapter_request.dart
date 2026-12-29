@@ -13,7 +13,7 @@ import 'package:novel_reader_ui/novel_reader_ui.dart';
 
 import 'package:mg_read/core/content_limits.dart';
 import 'package:mg_read/core/errors/app_error.dart';
-import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 
 /// A shared reader Future changes priority in place when a prefetch becomes
 /// the active chapter. Only this subscriber is released when the view leaves.

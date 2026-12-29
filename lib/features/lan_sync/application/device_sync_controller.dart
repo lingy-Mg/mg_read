@@ -19,8 +19,8 @@ import 'dart:io';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:mg_read/core/diagnostics/diagnostics.dart';
-import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
-import 'package:mg_read/features/lan_sync/application/app_update_service.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
+import 'package:mg_read/features/lan_sync/data/platform_app_update_service.dart';
 import 'package:mg_read/features/lan_sync/application/device_identity_store.dart';
 import 'package:mg_read/features/lan_sync/application/lan_peer_service.dart';
 import 'package:mg_read/features/lan_sync/application/lan_sync_gateway.dart';

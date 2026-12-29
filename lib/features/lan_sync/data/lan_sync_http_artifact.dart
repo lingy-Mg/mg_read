@@ -15,7 +15,7 @@ import 'package:crypto/crypto.dart';
 
 import 'package:mg_read/features/lan_sync/data/lan_sync_checksum.dart';
 import 'package:mg_read/features/lan_sync/data/lan_sync_http_client.dart';
-import 'package:mg_read/features/lan_sync/data/lan_sync_transport.dart';
+import 'package:mg_read/features/lan_sync/data/lan_sync_http_file.dart';
 import 'package:mg_read/features/lan_sync/domain/lan_sync_models.dart';
 
 const String lanSyncHttpProtocol = 'mgread-http/1';
@@ -141,8 +141,7 @@ final class LanSyncHttpArtifact {
     Stream<List<int>> bytes, {
     Directory? temporaryDirectory,
   }) async {
-    final directory = temporaryDirectory ?? await Directory.systemTemp.createTemp('mgread-lan-http-');
-    final ownsDirectory = temporaryDirectory == null;
+    final directory = await (temporaryDirectory ?? Directory.systemTemp).createTemp('mgread-lan-http-');
     final file = File('${directory.path}${Platform.pathSeparator}artifact.bin');
     final sink = file.openWrite();
     final hashSink = LanSyncChecksumSink();
@@ -165,12 +164,12 @@ final class LanSyncHttpArtifact {
     } on Object {
       await sink.close().catchError((_) {});
       if (await file.exists()) await file.delete();
-      if (ownsDirectory && await directory.exists()) await directory.delete();
+      if (await directory.exists()) await directory.delete();
       rethrow;
     }
   }
 
-  String get etag => '"crc32-${descriptor.checksum}"';
+  String get etag => LanSyncFileKind.plugin.etag(descriptor.checksum);
 
   Stream<List<int>> openRead() {
     if (_closed) throw const LanSyncTransportException('lan_sync_connection_closed');
@@ -183,43 +182,7 @@ final class LanSyncHttpArtifact {
       await request.response.close();
       return;
     }
-    if (request.method != 'GET' && request.method != 'HEAD') {
-      request.response.statusCode = HttpStatus.methodNotAllowed;
-      request.response.headers.set(HttpHeaders.allowHeader, 'GET, HEAD');
-      await request.response.close();
-      return;
-    }
-    final response = request.response;
-    response.headers
-      ..set(HttpHeaders.acceptRangesHeader, 'bytes')
-      ..set(HttpHeaders.etagHeader, etag)
-      ..contentType = ContentType.binary;
-    final rangeHeader = request.headers.value(HttpHeaders.rangeHeader);
-    final ifRange = request.headers.value(HttpHeaders.ifRangeHeader);
-    final range = rangeHeader == null || (ifRange != null && ifRange != etag) ? null : _parseSingleRange(rangeHeader, descriptor.bytes);
-    if (rangeHeader != null && ifRange != null && ifRange != etag) {
-      response.statusCode = HttpStatus.ok;
-      response.contentLength = descriptor.bytes;
-    } else if (rangeHeader != null && range == null) {
-      response.statusCode = HttpStatus.requestedRangeNotSatisfiable;
-      response.headers.set(HttpHeaders.contentRangeHeader, 'bytes */${descriptor.bytes}');
-      response.contentLength = 0;
-      await response.close();
-      return;
-    } else if (range != null) {
-      response.statusCode = HttpStatus.partialContent;
-      response.headers.set(HttpHeaders.contentRangeHeader, 'bytes ${range.start}-${range.end}/${descriptor.bytes}');
-      response.contentLength = range.length;
-    } else {
-      response.statusCode = HttpStatus.ok;
-      response.contentLength = descriptor.bytes;
-    }
-    if (request.method == 'GET') {
-      final start = range?.start ?? 0;
-      final end = range?.end ?? descriptor.bytes - 1;
-      await response.addStream(_file.openRead(start, end + 1));
-    }
-    await response.close();
+    await serveLanSyncFile(request, _file, bytes: descriptor.bytes, etag: etag);
   }
 
   Future<void> close() async {
@@ -227,9 +190,7 @@ final class LanSyncHttpArtifact {
     _closed = true;
     final directory = _file.parent;
     if (await _file.exists()) await _file.delete();
-    if (await directory.exists() && directory.path.contains('mgread-lan-http-')) {
-      await directory.delete();
-    }
+    if (await directory.exists()) await directory.delete();
   }
 }
 
@@ -238,199 +199,20 @@ final class LanSyncHttpArtifactClient {
 
   final int maximumAttempts;
 
-  Future<Stream<List<int>>> download(
+  Future<LanSyncDownload> download(
     Uri uri,
     LanSyncPluginDescriptor descriptor, {
     HttpClient? client,
     void Function(HttpClientRequest request, String contentChecksum)? authenticate,
     LanSyncArtifactVerificationProgress? onVerificationProgress,
-  }) async {
-    final ownedClient = client == null;
-    final http = client ?? createLanSyncHttpClient();
-    final directory = await Directory.systemTemp.createTemp('mgread-lan-http-receive-');
-    final file = File('${directory.path}${Platform.pathSeparator}artifact.part');
-    var offset = 0;
-    String? etag;
-    var verifiedDuringWrite = false;
-    try {
-      for (var attempt = 0; attempt < maximumAttempts && offset < descriptor.bytes; attempt++) {
-        try {
-          final request = await http.getUrl(uri);
-          authenticate?.call(request, LanSyncHttpAuthentication.bodyHash(const <int>[]));
-          if (offset > 0) {
-            request.headers
-              ..set(HttpHeaders.rangeHeader, 'bytes=$offset-')
-              ..set(HttpHeaders.ifRangeHeader, etag!);
-          }
-          final response = await request.close();
-          if (response.statusCode == HttpStatus.requestedRangeNotSatisfiable) {
-            offset = 0;
-            etag = null;
-            await file.writeAsBytes(const <int>[]);
-            continue;
-          }
-          if (response.statusCode != HttpStatus.ok && response.statusCode != HttpStatus.partialContent) {
-            throw LanSyncTransportException('lan_sync_http_failed', reason: 'status_${response.statusCode}');
-          }
-          final responseEtag = response.headers.value(HttpHeaders.etagHeader);
-          if (responseEtag == null || responseEtag != '"crc32-${descriptor.checksum}"') {
-            throw const LanSyncTransportException('lan_sync_plugin_version_changed');
-          }
-          if (offset > 0 && response.statusCode == HttpStatus.ok) {
-            offset = 0;
-            await file.writeAsBytes(const <int>[]);
-          }
-          etag = responseEtag;
-          final startingOffset = offset;
-          final hashSink = LanSyncChecksumSink();
-          var responseBytes = 0;
-          final sink = file.openWrite(mode: startingOffset == 0 ? FileMode.write : FileMode.append);
-          try {
-            await for (final chunk in response) {
-              sink.add(chunk);
-              hashSink.add(chunk);
-              responseBytes += chunk.length;
-              if (startingOffset == 0 && response.statusCode == HttpStatus.ok) {
-                onVerificationProgress?.call(responseBytes, descriptor.bytes);
-              }
-            }
-            await sink.close();
-          } on Object {
-            await sink.close().catchError((_) {});
-            offset = await file.length();
-            if (offset > descriptor.bytes) {
-              throw const LanSyncTransportException('lan_sync_plugin_size_mismatch');
-            }
-            rethrow;
-          }
-          offset = startingOffset + responseBytes;
-          if (offset > descriptor.bytes) {
-            throw const LanSyncTransportException('lan_sync_plugin_size_mismatch');
-          }
-          final responseDigest = hashSink.close();
-          if (startingOffset == 0 &&
-              response.statusCode == HttpStatus.ok &&
-              offset == descriptor.bytes &&
-              responseDigest != descriptor.checksum) {
-            throw const LanSyncTransportException('lan_sync_plugin_hash_mismatch');
-          }
-          verifiedDuringWrite = startingOffset == 0 && response.statusCode == HttpStatus.ok && offset == descriptor.bytes;
-        } on LanSyncTransportException {
-          rethrow;
-        } on Object {
-          if (attempt + 1 >= maximumAttempts) rethrow;
-        }
-      }
-      if (offset != descriptor.bytes) throw const LanSyncTransportException('lan_sync_transfer_incomplete');
-      // A normal one-shot response is checksummed while it is written. Resumed
-      // responses must checksum the assembled file once because the prefix was
-      // received by an earlier request.
-      if (!verifiedDuringWrite) {
-        final digest = await _checksumFile(file, onProgress: onVerificationProgress, totalBytes: descriptor.bytes);
-        if (digest != descriptor.checksum) throw const LanSyncTransportException('lan_sync_plugin_hash_mismatch');
-      }
-      return _DeletingFileStream(file, directory);
-    } on Object {
-      if (await file.exists()) await file.delete();
-      if (await directory.exists()) await directory.delete();
-      rethrow;
-    } finally {
-      if (ownedClient) http.close(force: true);
-    }
-  }
-}
-
-final class _ByteRange {
-  const _ByteRange(this.start, this.end);
-  final int start;
-  final int end;
-  int get length => end - start + 1;
-}
-
-_ByteRange? _parseSingleRange(String value, int length) {
-  if (length <= 0 || !value.startsWith('bytes=') || value.substring(6).contains(',')) return null;
-  final match = RegExp(r'^(\d*)-(\d*)$').firstMatch(value.substring(6));
-  if (match == null) return null;
-  final first = match.group(1)!;
-  final second = match.group(2)!;
-  if (first.isEmpty) {
-    final suffix = int.tryParse(second);
-    if (suffix == null || suffix <= 0) return null;
-    return _ByteRange(length - suffix.clamp(1, length), length - 1);
-  }
-  final start = int.tryParse(first);
-  if (start == null || start >= length) return null;
-  final requestedEnd = second.isEmpty ? length - 1 : int.tryParse(second);
-  if (requestedEnd == null || requestedEnd < start) return null;
-  return _ByteRange(start, requestedEnd.clamp(start, length - 1));
-}
-
-Future<String> _checksumFile(File file, {LanSyncArtifactVerificationProgress? onProgress, required int totalBytes}) async {
-  final sink = LanSyncChecksumSink();
-  var completedBytes = 0;
-  await for (final chunk in file.openRead()) {
-    sink.add(chunk);
-    completedBytes += chunk.length;
-    onProgress?.call(completedBytes, totalBytes);
-  }
-  return sink.close();
-}
-
-final class _DeletingFileStream extends Stream<List<int>> {
-  _DeletingFileStream(this._file, this._directory);
-  final File _file;
-  final Directory _directory;
-
-  @override
-  StreamSubscription<List<int>> listen(
-    void Function(List<int>)? onData, {
-    Function? onError,
-    void Function()? onDone,
-    bool? cancelOnError,
-  }) {
-    late StreamSubscription<List<int>> subscription;
-    Future<void> cleanup() async {
-      if (await _file.exists()) await _file.delete();
-      if (await _directory.exists()) await _directory.delete();
-    }
-
-    subscription = _file.openRead().listen(
-      onData,
-      onError: (Object error, StackTrace stackTrace) {
-        unawaited(cleanup());
-        if (onError != null) Function.apply(onError, <Object?>[error, stackTrace]);
-      },
-      onDone: () {
-        unawaited(cleanup().whenComplete(() => onDone?.call()));
-      },
-      cancelOnError: cancelOnError,
-    );
-    return _CleanupSubscription(subscription, cleanup);
-  }
-}
-
-final class _CleanupSubscription<T> implements StreamSubscription<T> {
-  _CleanupSubscription(this._delegate, this._cleanup);
-  final StreamSubscription<T> _delegate;
-  final Future<void> Function() _cleanup;
-  @override
-  Future<void> cancel() async {
-    await _delegate.cancel();
-    await _cleanup();
-  }
-
-  @override
-  void onData(void Function(T data)? handleData) => _delegate.onData(handleData);
-  @override
-  void onError(Function? handleError) => _delegate.onError(handleError);
-  @override
-  void onDone(void Function()? handleDone) => _delegate.onDone(handleDone);
-  @override
-  void pause([Future<void>? resumeSignal]) => _delegate.pause(resumeSignal);
-  @override
-  void resume() => _delegate.resume();
-  @override
-  bool get isPaused => _delegate.isPaused;
-  @override
-  Future<E> asFuture<E>([E? futureValue]) => _delegate.asFuture(futureValue);
+  }) => downloadLanSyncFile(
+    uri,
+    kind: LanSyncFileKind.plugin,
+    bytes: descriptor.bytes,
+    digest: descriptor.checksum,
+    maximumAttempts: maximumAttempts,
+    client: client,
+    authenticate: authenticate,
+    onVerificationProgress: onVerificationProgress,
+  );
 }

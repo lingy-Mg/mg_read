@@ -12,8 +12,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:mg_read/app/app_restart.dart';
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/core/lifecycle/app_restart.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/media/application/android_rendering_settings.dart';
 import 'package:mg_read/features/media/application/source_video_preferences.dart';

@@ -126,7 +126,7 @@ Future<Uint8List> _fetchComicImageAttempt(Uri uri, {HttpClient? client}) async {
         throw _ComicImageValidationException('Generic binary response is not an image.');
       }
       activeRequest = null;
-      return Uint8List.fromList(bytes);
+      return bytes;
     }
   } finally {
     // Once headers arrive, HttpClientRequest.abort no longer closes the

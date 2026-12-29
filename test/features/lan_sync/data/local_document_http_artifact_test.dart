@@ -113,16 +113,18 @@ void main() {
     });
 
     final stream = await const LanSyncLocalDocumentHttpClient().download(_uri(server), descriptor);
-    final leaseDirectory = (stream as dynamic).directory as Directory;
+    final leaseDirectory = stream.directory;
     expect(await leaseDirectory.exists(), isTrue);
     final subscription = stream.listen((_) {});
     await subscription.cancel();
-    await (stream as dynamic).dispose();
+    await stream.dispose();
     expect(await leaseDirectory.exists(), isFalse);
     final unconsumed = await const LanSyncLocalDocumentHttpClient().download(_uri(server), descriptor);
-    final unusedDirectory = (unconsumed as dynamic).directory as Directory;
-    await discardLocalDocumentStream(unconsumed).timeout(const Duration(seconds: 3));
+    final unusedDirectory = unconsumed.directory;
+    final unusedCover = await const LanSyncLocalDocumentHttpClient().download(_uri(server), descriptor);
+    await discardLocalDocumentStream(unconsumed, cover: unusedCover).timeout(const Duration(seconds: 3));
     expect(await unusedDirectory.exists(), isFalse);
+    expect(await unusedCover.directory.exists(), isFalse);
   });
 }
 

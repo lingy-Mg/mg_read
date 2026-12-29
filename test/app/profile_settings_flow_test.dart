@@ -99,20 +99,28 @@ void main() {
       await press(left, 'tv-settings-section-0');
       await press(down, 'tv-settings-section-1');
       await press(right, 'tv-setting-display-settings');
-      await press(down, 'tv-setting-theme-colors');
+      final wide = tv.width == 1280;
+      if (wide) {
+        await press(down, 'tv-setting-bookshelf-settings');
+        await press(LogicalKeyboardKey.arrowUp, 'tv-setting-display-settings');
+      }
+      await press(wide ? right : down, 'tv-setting-theme-colors');
       await press(select);
       expect(find.byKey(const Key('profile-general-setting-theme-colors')), findsOneWidget);
       await press(back, 'tv-setting-theme-colors');
+      if (wide) await press(left, 'tv-setting-display-settings');
       await press(left, 'tv-settings-section-1');
       await press(down, 'tv-settings-section-2');
       await press(right, 'tv-setting-source-management');
-      await press(down, 'source-auto-update-check');
+      await press(wide ? right : down, 'source-auto-update-check');
       await press(select, 'source-auto-update-check');
       expect(settings.get(AppSettingKeys.sourceAutoUpdateCheckEnabled), isTrue);
+      if (wide) await press(left, 'tv-setting-source-management');
       await press(left, 'tv-settings-section-2');
       await press(down, 'tv-settings-section-3');
       await press(right, 'tv-setting-data-backup');
-      await press(down, 'tv-setting-tv-companion');
+      await press(wide ? right : down, 'tv-setting-tv-companion');
+      if (wide) await press(left, 'tv-setting-data-backup');
       await press(left, 'tv-settings-section-3');
       await press(down, 'tv-settings-section-4');
       await press(right, 'tv-setting-network-proxy');

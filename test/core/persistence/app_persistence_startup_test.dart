@@ -30,7 +30,7 @@ void main() {
 
     await expectLater(
       AppPersistence.open(dataRoot: root, registry: defaultRegistry),
-      throwsA(predicate<Object>((error) => error.toString().contains('no such column: visibility'))),
+      throwsA(predicate<Object>((error) => error.toString().contains('no such table: catalog_chapters'))),
     );
     // Windows rejects this rename if the failed background executor still
     // holds SQLite's file handle. The original SQL exception remains intact.

@@ -9,7 +9,7 @@ import 'package:mg_read/shared/presentation/widgets/horizontal_edge_fade.dart';
 import 'package:mg_read/shared/presentation/motion/app_content_transition.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/core/errors/app_error.dart';
 import 'package:mg_read/features/discovery/application/batch_search.dart';
 import 'package:mg_read/features/discovery/application/search_page_state.dart';

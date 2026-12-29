@@ -38,7 +38,9 @@ abstract interface class LanSyncPairedGateway {
 /// Optional transfer boundary for app-owned TXT/EPUB originals. Kept separate
 /// from plugin artifacts because local books have larger, distinct limits.
 abstract interface class LanSyncLocalDocumentGateway {
-  Future<List<LanSyncLocalDocumentDescriptor>> listLocalDocumentDescriptors();
+  /// LAN sessions offer one protocol batch. A backup can show the full shelf
+  /// for selection and validate the chosen subset before publishing.
+  Future<List<LanSyncLocalDocumentDescriptor>> listLocalDocumentDescriptors({int maximumItems = lanSyncMaxLocalDocumentCount});
 
   Future<Stream<List<int>>> openLocalDocumentOriginal(LanSyncLocalDocumentDescriptor document);
 

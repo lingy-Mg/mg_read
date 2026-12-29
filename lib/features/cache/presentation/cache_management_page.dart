@@ -14,7 +14,8 @@ import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/byte_size.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/cache/application/cover_cache_manager.dart';
 import 'package:mg_read/features/cache/application/database_cache_manager.dart';
 import 'package:mg_read/features/cache/presentation/database_cache_card.dart';
@@ -291,8 +292,8 @@ class _SourceCacheSection extends StatelessWidget {
           _CacheSummaryCard(
             title: '数据源网页与文件缓存',
             description: isScanning
-                ? '正在统计，当前已读取 ${_formatBytes(value.totalBytes)}。包含数据源保存的网页响应和临时文件。'
-                : '共 ${_formatBytes(value.totalBytes)}。包含数据源保存的网页响应和临时文件。',
+                ? '正在统计，当前已读取 ${formatStorageBytes(value.totalBytes)}。包含数据源保存的网页响应和临时文件。'
+                : '共 ${formatStorageBytes(value.totalBytes)}。包含数据源保存的网页响应和临时文件。',
             trailing: value.isRefreshing || isScanning
                 ? const SizedBox(width: 18, height: 18, child: MotionCircularProgressIndicator(strokeWidth: 2))
                 : null,
@@ -349,7 +350,7 @@ class _CoverCacheSection extends StatelessWidget {
       children: <Widget>[
         _CacheSummaryCard(
           title: '封面缓存',
-          description: '${_formatBytes(value.bytes)}。封面可按需重新下载，清理不会删除书架数据。',
+          description: '${formatStorageBytes(value.bytes)}。封面可按需重新下载，清理不会删除书架数据。',
           trailing: value.isRefreshing
               ? const SizedBox(width: 18, height: 18, child: MotionCircularProgressIndicator(strokeWidth: 2))
               : null,
@@ -394,7 +395,7 @@ class _MangaImageCacheSection extends StatelessWidget {
       children: <Widget>[
         _CacheSummaryCard(
           title: '漫画正文图片缓存',
-          description: '总计 ${_formatBytes(value.usage.totalBytes)}。图片可按需重新下载，清理不影响书架、章节清单（manifest）、阅读进度和书签。',
+          description: '总计 ${formatStorageBytes(value.usage.totalBytes)}。图片可按需重新下载，清理不影响书架、章节清单（manifest）、阅读进度和书签。',
           trailing: value.isRefreshing
               ? const SizedBox(width: 18, height: 18, child: MotionCircularProgressIndicator(strokeWidth: 2))
               : null,
@@ -493,7 +494,7 @@ class _PluginCacheEntryCard extends StatelessWidget {
           subtitle: Text(switch (entry.status) {
             PluginCacheEntryStatus.scanning => '正在读取缓存用量…',
             PluginCacheEntryStatus.failed => '暂时无法读取缓存用量',
-            PluginCacheEntryStatus.loaded => _formatBytes(entry.bytes),
+            PluginCacheEntryStatus.loaded => formatStorageBytes(entry.bytes),
           }),
           trailing: TextButton(
             key: ValueKey<String>('plugin-cache-clear-${entry.pluginId}'),
@@ -585,10 +586,3 @@ String _mangaImageFeedbackText(MangaImageCacheFeedback feedback) => switch (feed
   MangaImageCacheFeedback.alreadyEmpty => '漫画正文图片缓存已经为空。',
   MangaImageCacheFeedback.failure => '漫画正文图片缓存清理失败，请稍后重试。',
 };
-
-String _formatBytes(int bytes) {
-  if (bytes < 1024) return '$bytes B';
-  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-  if (bytes < 1024 * 1024 * 1024) return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-  return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
-}

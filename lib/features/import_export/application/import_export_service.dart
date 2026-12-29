@@ -18,6 +18,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'package:mg_read/core/persistence/export_file.dart';
 import 'package:mg_read/features/import_export/data/android_backup_file_exporter.dart';
 import 'package:mg_read/features/import_export/data/android_backup_file_importer.dart';
 import 'package:mg_read/features/lan_sync/application/lan_sync_gateway.dart';
@@ -132,7 +133,7 @@ final class ImportExportService implements ImportExportCoordinator {
     // Windows desktop development source. Only the resulting bytes reach here.
     final manifest = await _gateway.createManifest();
     final localDocuments = _gateway is LanSyncLocalDocumentGateway
-        ? await (_gateway as LanSyncLocalDocumentGateway).listLocalDocumentDescriptors()
+        ? await (_gateway as LanSyncLocalDocumentGateway).listLocalDocumentDescriptors(maximumItems: lanSyncMaxShelfItemCount)
         : const <LanSyncLocalDocumentDescriptor>[];
     return ImportExportExportPlan(
       LanSyncManifest(
@@ -164,12 +165,15 @@ final class ImportExportService implements ImportExportCoordinator {
         if (localDocumentIds.contains(document.documentId)) document,
     ];
     if (plugins.isEmpty && shelfItems.isEmpty && localDocuments.isEmpty) throw const ImportExportException('empty_selection');
+    if (localDocuments.length > lanSyncMaxLocalDocumentCount) throw const ImportExportException('too_many_local_documents');
     final manifest = LanSyncManifest(
       plugins: List<LanSyncPluginDescriptor>.unmodifiable(plugins),
       shelfItems: List<LanSyncShelfItem>.unmodifiable(shelfItems),
       skippedShelfItems: plan.manifest.skippedShelfItems,
       localDocuments: List<LanSyncLocalDocumentDescriptor>.unmodifiable(localDocuments),
     );
+    // Match the existing import limits before writing any bytes.
+    if (manifest.payloadBytes > lanSyncMaxBatchBytes) throw const ImportExportException('bundle_too_large');
     final path = await _filePicker.chooseExportPath(_suggestedFileName(DateTime.now()));
     if (path == null || path.isEmpty) return false;
     final writtenPath = await _writeBundle(path, manifest);
@@ -273,67 +277,38 @@ final class ImportExportService implements ImportExportCoordinator {
     final path = selectedPath.toLowerCase().endsWith('.mgread') ? selectedPath : '$selectedPath.mgread';
     final header = utf8.encode(jsonEncode(<String, Object?>{'schemaVersion': 2, 'manifest': manifest.toJson()}));
     if (header.length > _bundleHeaderLimit) throw const ImportExportException('bundle_too_large');
+    await writeExportFile(path, _bundleBytes(header, manifest));
+    return path;
+  }
+
+  Stream<List<int>> _bundleBytes(List<int> header, LanSyncManifest manifest) async* {
     final headerSize = ByteData(4)..setUint32(0, header.length, Endian.big);
-    final temporary = File('$path.part');
-    final target = File(path);
-    final backup = File('$path.previous-${DateTime.now().microsecondsSinceEpoch}');
-    IOSink? sink;
-    var targetMoved = false;
-    try {
-      if (await temporary.exists()) await temporary.delete();
-      sink = temporary.openWrite(mode: FileMode.writeOnly);
-      sink.add(_bundleMagic);
-      sink.add(headerSize.buffer.asUint8List());
-      sink.add(header);
-      for (final plugin in manifest.plugins) {
-        var written = 0;
-        final stream = await _gateway.openPluginArchive(plugin);
-        await sink.addStream(
-          stream.map((chunk) {
-            written += chunk.length;
-            if (written > plugin.bytes) throw const ImportExportException('invalid_artifact_length');
-            return chunk;
-          }),
-        );
-        if (written != plugin.bytes) throw const ImportExportException('invalid_artifact_length');
-      }
-      if (manifest.localDocuments.isNotEmpty) {
-        final localGateway = _gateway;
-        if (localGateway is! LanSyncLocalDocumentGateway) throw const ImportExportException('local_documents_unavailable');
-        final documentsGateway = localGateway as LanSyncLocalDocumentGateway;
-        for (final document in manifest.localDocuments) {
-          final stream = await documentsGateway.openLocalDocumentOriginal(document);
-          await sink.addStream(_checkedLocalDocumentBytes(stream, document));
-          if (document.coverSha256 != null) {
-            final coverStream = await documentsGateway.openLocalDocumentCover(document);
-            if (coverStream == null) throw const ImportExportException('invalid_local_document_cover');
-            await sink.addStream(_checkedLocalCoverBytes(coverStream, document));
-          }
+    yield _bundleMagic;
+    yield headerSize.buffer.asUint8List();
+    yield header;
+    for (final plugin in manifest.plugins) {
+      var written = 0;
+      final stream = await _gateway.openPluginArchive(plugin);
+      yield* stream.map((chunk) {
+        written += chunk.length;
+        if (written > plugin.bytes) throw const ImportExportException('invalid_artifact_length');
+        return chunk;
+      });
+      if (written != plugin.bytes) throw const ImportExportException('invalid_artifact_length');
+    }
+    if (manifest.localDocuments.isNotEmpty) {
+      final localGateway = _gateway;
+      if (localGateway is! LanSyncLocalDocumentGateway) throw const ImportExportException('local_documents_unavailable');
+      final documentsGateway = localGateway as LanSyncLocalDocumentGateway;
+      for (final document in manifest.localDocuments) {
+        final stream = await documentsGateway.openLocalDocumentOriginal(document);
+        yield* _checkedLocalDocumentBytes(stream, document);
+        if (document.coverSha256 != null) {
+          final coverStream = await documentsGateway.openLocalDocumentCover(document);
+          if (coverStream == null) throw const ImportExportException('invalid_local_document_cover');
+          yield* _checkedLocalDocumentBytes(coverStream, document, cover: true);
         }
       }
-      await sink.flush();
-      await sink.close();
-      sink = null;
-      if (await target.exists()) {
-        await target.rename(backup.path);
-        targetMoved = true;
-      }
-      await temporary.rename(path);
-      if (targetMoved && await backup.exists()) {
-        try {
-          await backup.delete();
-        } on FileSystemException {
-          // A stale recovery copy is safer than failing an already-complete export.
-        }
-      }
-      return path;
-    } on Object {
-      await sink?.close();
-      if (await temporary.exists()) await temporary.delete();
-      if (targetMoved && await backup.exists() && !await target.exists()) {
-        await backup.rename(path);
-      }
-      rethrow;
     }
   }
 }
@@ -386,7 +361,15 @@ Future<_ParsedBundle> _readBundle(String path) async {
   }
 }
 
-Stream<List<int>> _checkedLocalDocumentBytes(Stream<List<int>> source, LanSyncLocalDocumentDescriptor document) async* {
+Stream<List<int>> _checkedLocalDocumentBytes(
+  Stream<List<int>> source,
+  LanSyncLocalDocumentDescriptor document, {
+  bool cover = false,
+}) async* {
+  final expectedBytes = cover ? document.coverBytes : document.originalBytes;
+  final expectedHash = cover ? document.coverSha256 : document.rawSha256;
+  if (expectedBytes == null || expectedHash == null) throw const ImportExportException('invalid_local_document_cover');
+  final lengthError = ImportExportException(cover ? 'invalid_local_cover_length' : 'invalid_local_document_length');
   var bytes = 0;
   final digestSink = _DigestSink();
   var hasherClosed = false;
@@ -394,14 +377,16 @@ Stream<List<int>> _checkedLocalDocumentBytes(Stream<List<int>> source, LanSyncLo
   try {
     await for (final chunk in source) {
       bytes += chunk.length;
-      if (bytes > document.originalBytes) throw const ImportExportException('invalid_local_document_length');
+      if (bytes > expectedBytes || (cover && bytes > lanSyncMaxLocalCoverBytes)) throw lengthError;
       hasher.add(chunk);
       yield chunk;
     }
     hasher.close();
     hasherClosed = true;
-    if (bytes != document.originalBytes) throw const ImportExportException('invalid_local_document_length');
-    if (digestSink.value?.toString() != document.rawSha256) throw const ImportExportException('invalid_local_document_hash');
+    if (bytes != expectedBytes) throw lengthError;
+    if (digestSink.value?.toString() != expectedHash) {
+      throw ImportExportException(cover ? 'invalid_local_cover_hash' : 'invalid_local_document_hash');
+    }
   } finally {
     if (!hasherClosed) hasher.close();
   }
@@ -418,32 +403,8 @@ final class _DigestSink implements Sink<crypto.Digest> {
 Stream<List<int>> _verifiedLocalSegment(String path, _BundleSegment segment, LanSyncLocalDocumentDescriptor document) =>
     _checkedLocalDocumentBytes(File(path).openRead(segment.start, segment.end), document);
 
-Stream<List<int>> _checkedLocalCoverBytes(Stream<List<int>> source, LanSyncLocalDocumentDescriptor document) async* {
-  final expectedBytes = document.coverBytes;
-  final expectedHash = document.coverSha256;
-  if (expectedBytes == null || expectedHash == null) throw const ImportExportException('invalid_local_document_cover');
-  var bytes = 0;
-  final digestSink = _DigestSink();
-  var hasherClosed = false;
-  final hasher = crypto.sha256.startChunkedConversion(digestSink);
-  try {
-    await for (final chunk in source) {
-      bytes += chunk.length;
-      if (bytes > expectedBytes || bytes > lanSyncMaxLocalCoverBytes) throw const ImportExportException('invalid_local_cover_length');
-      hasher.add(chunk);
-      yield chunk;
-    }
-    hasher.close();
-    hasherClosed = true;
-    if (bytes != expectedBytes) throw const ImportExportException('invalid_local_cover_length');
-    if (digestSink.value?.toString() != expectedHash) throw const ImportExportException('invalid_local_cover_hash');
-  } finally {
-    if (!hasherClosed) hasher.close();
-  }
-}
-
 Stream<List<int>> _verifiedLocalCoverSegment(String path, _BundleSegment segment, LanSyncLocalDocumentDescriptor document) =>
-    _checkedLocalCoverBytes(File(path).openRead(segment.start, segment.end), document);
+    _checkedLocalDocumentBytes(File(path).openRead(segment.start, segment.end), document, cover: true);
 
 Future<List<int>> _readExactly(RandomAccessFile file, int length) async {
   final bytes = <int>[];

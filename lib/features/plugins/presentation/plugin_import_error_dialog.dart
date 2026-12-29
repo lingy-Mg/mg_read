@@ -9,9 +9,10 @@
 library;
 
 import 'package:flutter/material.dart';
-import 'source_management_tv.dart';
+import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart' show maxPluginTransferBytes;
 
 import 'package:mg_read/core/errors/app_error.dart';
+import 'source_management_tv.dart';
 
 Future<void> showPluginImportErrorDialog(BuildContext context, Object error) {
   final appError = AppError.fromUnknown(error);
@@ -33,7 +34,7 @@ String pluginImportErrorMessage(AppErrorCode code) => switch (code) {
   AppErrorCode.fileNameInvalid => '选择的文件名称不是 .mgplugin.js 或 .mgplugin。请重新选择 MgRead 数据源插件文件。',
   AppErrorCode.fileUnavailable => '手机找不到选择的文件。请把文件复制到手机本地存储后重新选择。',
   AppErrorCode.fileUnreadable || AppErrorCode.fileReadFailed => '手机无法读取选择的文件。请检查文件权限，并把文件复制到手机本地存储后重试。',
-  AppErrorCode.fileTooLarge => '数据源插件文件超过 32 MB，无法导入。',
+  AppErrorCode.fileTooLarge => '数据源插件文件超过 ${maxPluginTransferBytes ~/ (1024 * 1024)} MiB，无法导入。',
   AppErrorCode.pluginInstallFailed => '文件已经读取，但数据源插件安装失败。请确认这是标准 MgRead .mgplugin.js 或 .mgplugin 文件，并重新导出后再试。',
   AppErrorCode.diskFull => '手机存储空间不足，清理空间后再试。',
   AppErrorCode.runtimeStartFailed ||

@@ -3,12 +3,13 @@ library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
+import 'package:mg_read/shared/presentation/byte_size.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 import 'source_management_tv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/plugins/application/plugin_cache_manager.dart';
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
 import 'package:mg_read/shared/presentation/widgets/app_loading_state.dart';
@@ -131,7 +132,7 @@ class _CacheContent extends StatelessWidget {
           padding: const EdgeInsets.all(4),
           children: [
             TvSourcePanel(
-              title: _formatBytes(state.totalBytes),
+              title: formatStorageBytes(state.totalBytes),
               icon: Icons.storage_rounded,
               child: Text(state.isRefreshing ? '正在刷新缓存用量' : '${state.entries.length} 个数据源'),
             ),
@@ -171,7 +172,7 @@ class _CacheContent extends StatelessWidget {
                                   ? '正在读取缓存用量…'
                                   : entry.status == PluginCacheEntryStatus.failed
                                   ? '暂时无法读取缓存用量'
-                                  : _formatBytes(entry.bytes),
+                                  : formatStorageBytes(entry.bytes),
                             ),
                           ],
                         ),
@@ -212,7 +213,7 @@ class _CacheContent extends StatelessWidget {
                 ),
                 const SizedBox(height: AppSpacing.compact),
                 Text(
-                  '共 ${_formatBytes(state.totalBytes)}。缓存由数据源运行环境单独管理，清理不会删除书架内容。',
+                  '共 ${formatStorageBytes(state.totalBytes)}。缓存由数据源运行环境单独管理，清理不会删除书架内容。',
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
                 ),
                 const SizedBox(height: AppSpacing.regular),
@@ -270,7 +271,7 @@ class _CacheEntryCard extends StatelessWidget {
           subtitle: Text(switch (entry.status) {
             PluginCacheEntryStatus.scanning => '正在读取缓存用量…',
             PluginCacheEntryStatus.failed => '暂时无法读取缓存用量',
-            PluginCacheEntryStatus.loaded => _formatBytes(entry.bytes),
+            PluginCacheEntryStatus.loaded => formatStorageBytes(entry.bytes),
           }),
           trailing: TvModeScope.isEnabled(context)
               ? TvFocusable(
@@ -325,13 +326,4 @@ class _FeedbackCard extends StatelessWidget {
       ),
     );
   }
-}
-
-String _formatBytes(int bytes) {
-  if (bytes < 1024) return '$bytes B';
-  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-  if (bytes < 1024 * 1024 * 1024) {
-    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-  }
-  return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
 }

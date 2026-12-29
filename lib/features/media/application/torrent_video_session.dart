@@ -121,7 +121,7 @@ final class _IdlePages with WidgetsBindingObserver {
 
 final class _Session with WidgetsBindingObserver implements TorrentVideoSession {
   _Session() : _trackers = null, _loopback = false;
-  _Session.withPublicTrackers({String trackers = ''}) : _trackers = trackers, _loopback = false;
+  _Session.withPublicTrackers({this._trackers = ''}) : _loopback = false;
   _Session.loopback() : _trackers = null, _loopback = true;
   // null disables public discovery, an empty string selects the native fallback.
   final String? _trackers;

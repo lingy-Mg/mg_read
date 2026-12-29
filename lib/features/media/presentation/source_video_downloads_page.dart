@@ -12,10 +12,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:mg_read_video_player/mg_read_video_player.dart';
 
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/byte_size.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read/core/settings/settings.dart';
-import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'package:mg_read/features/local_import/data/local_import_ingress.dart';
 import 'package:mg_read/features/media/application/source_video_cache.dart';
 import 'package:mg_read/features/media/application/source_video_data_source.dart';
@@ -365,7 +366,7 @@ final class _DownloadSummary extends StatelessWidget {
           Text('$completed 集已下载', style: theme.textTheme.labelLarge),
           if (completed > 0)
             Text(
-              '占用 ${formatVideoBytes(totalBytes)}',
+              '占用 ${formatStorageBytes(totalBytes)}',
               style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
             ),
         ],
@@ -539,9 +540,9 @@ final class _DownloadStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final progress = entry.progress;
-    final received = formatVideoBytes(entry.receivedBytes);
+    final received = formatStorageBytes(entry.receivedBytes);
     final total = entry.totalBytes;
-    final size = entry.key.pluginId == torrentVideoDownloadSource && total != null ? '$received / ${formatVideoBytes(total)}' : received;
+    final size = entry.key.pluginId == torrentVideoDownloadSource && total != null ? '$received / ${formatStorageBytes(total)}' : received;
     final status = switch (entry.status) {
       SourceVideoCacheStatus.queued when entry.paused => '已暂停 · $size',
       SourceVideoCacheStatus.queued when entry.receivedBytes > 0 => '等待续传 · $size',
@@ -563,9 +564,9 @@ final class _DownloadStatus extends StatelessWidget {
         if (stats case final transfer?) ...[
           const SizedBox(height: AppSpacing.unit),
           Tooltip(
-            message: '已上传 ${formatVideoBytes(transfer.uploadedBytes)}',
+            message: '已上传 ${formatStorageBytes(transfer.uploadedBytes)}',
             child: Text(
-              '↓ ${formatVideoBytes(transfer.bytesPerSecond)}/s   ↑ ${formatVideoBytes(transfer.uploadBytesPerSecond)}/s   ${transfer.peers} 个节点',
+              '↓ ${formatStorageBytes(transfer.bytesPerSecond)}/s   ↑ ${formatStorageBytes(transfer.uploadBytesPerSecond)}/s   ${transfer.peers} 个节点',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
             ),
           ),
@@ -620,14 +621,4 @@ WidgetBuilder _downloadDialogBuilder(BuildContext origin, WidgetBuilder builder)
       child: Builder(builder: builder),
     ),
   );
-}
-
-String formatVideoBytes(int bytes) {
-  const kib = 1024;
-  const mib = kib * 1024;
-  const gib = mib * 1024;
-  if (bytes >= gib) return '${(bytes / gib).toStringAsFixed(1)} GB';
-  if (bytes >= mib) return '${(bytes / mib).toStringAsFixed(1)} MB';
-  if (bytes >= kib) return '${(bytes / kib).toStringAsFixed(1)} KB';
-  return '$bytes B';
 }

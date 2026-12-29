@@ -12,7 +12,7 @@ library;
 
 import 'package:flutter/material.dart';
 
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 
 /// 反馈页顶部的静态感谢横幅。
 class FeedbackThanksBanner extends StatelessWidget {

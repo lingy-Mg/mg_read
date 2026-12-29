@@ -72,6 +72,90 @@ void main() {
     await rejected.drain<void>();
   });
 
+  test('HEAD supports suffix ranges and rejects multi-range requests', () async {
+    final client = HttpClient();
+    addTearDown(() => client.close(force: true));
+    final request = await client.headUrl(uri);
+    request.headers.set(HttpHeaders.rangeHeader, 'bytes=-3');
+    final response = await request.close();
+    expect(response.statusCode, HttpStatus.partialContent);
+    expect(response.headers.value(HttpHeaders.contentRangeHeader), 'bytes 7-9/10');
+    expect(response.contentLength, 3);
+    expect(await response.toList(), isEmpty);
+
+    final invalid = await client.getUrl(uri);
+    invalid.headers.set(HttpHeaders.rangeHeader, 'bytes=1-2,4-5');
+    final rejected = await invalid.close();
+    expect(rejected.statusCode, HttpStatus.requestedRangeNotSatisfiable);
+    await rejected.drain<void>();
+  });
+
+  test('artifact cleanup never removes a caller-owned temporary directory or file', () async {
+    final directory = await Directory.systemTemp.createTemp('mgread-lan-http-user-');
+    addTearDown(() => directory.delete(recursive: true));
+    final existing = File.fromUri(directory.uri.resolve('artifact.bin'));
+    await existing.writeAsString('untouched');
+    final owned = await LanSyncHttpArtifact.materialize(_descriptor(bytes), Stream.value(bytes), temporaryDirectory: directory);
+    await owned.close();
+    expect(await existing.readAsString(), 'untouched');
+    expect(await directory.list().map((entry) => entry.path).toList(), [existing.path]);
+  });
+
+  test('oversized chunked replies never report verified progress beyond the descriptor', () async {
+    final oversized = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => oversized.close(force: true));
+    oversized.listen((request) async {
+      request.response.headers.set(HttpHeaders.etagHeader, artifact.etag);
+      request.response.add([...bytes, 42]);
+      await request.response.close();
+    });
+    final progress = <int>[];
+    await expectLater(
+      const LanSyncHttpArtifactClient().download(
+        uri.replace(port: oversized.port),
+        _descriptor(bytes),
+        onVerificationProgress: (count, _) => progress.add(count),
+      ),
+      throwsA(isA<LanSyncTransportException>().having((error) => error.code, 'code', 'lan_sync_plugin_size_mismatch')),
+    );
+    expect(progress, everyElement(lessThanOrEqualTo(bytes.length)));
+  });
+
+  test('asFuture completion releases downloaded plugin files', () async {
+    final root = await Directory.systemTemp.createTemp('mgread-test-plugin-');
+    addTearDown(() => root.delete(recursive: true));
+    await IOOverrides.runZoned(() async {
+      final stream = await const LanSyncHttpArtifactClient().download(uri, _descriptor(bytes));
+      final received = <int>[];
+      await stream.listen(received.addAll).asFuture<void>();
+      expect(received, bytes);
+      expect(await root.list().isEmpty, isTrue);
+    }, getSystemTempDirectory: () => root);
+  });
+
+  test('an unsatisfiable resume discards its prefix and restarts from byte zero', () async {
+    final retry = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => retry.close(force: true));
+    final ranges = <String?>[];
+    retry.listen((request) async {
+      ranges.add(request.headers.value(HttpHeaders.rangeHeader));
+      final response = request.response;
+      response.headers.set(HttpHeaders.etagHeader, artifact.etag);
+      switch (ranges.length) {
+        case 1:
+          response.add([1, 2, 3]);
+        case 2:
+          response.statusCode = HttpStatus.requestedRangeNotSatisfiable;
+        default:
+          response.add(bytes);
+      }
+      await response.close();
+    });
+    final stream = await const LanSyncHttpArtifactClient().download(uri.replace(port: retry.port), _descriptor(bytes));
+    expect(await stream.expand((chunk) => chunk).toList(), bytes);
+    expect(ranges, [null, 'bytes=3-', null]);
+  });
+
   test('client verifies length and hash before exposing install stream', () async {
     final progress = <List<int>>[];
     final stream = await const LanSyncHttpArtifactClient().download(

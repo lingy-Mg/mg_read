@@ -7,6 +7,7 @@
 /// - 只使用临时 Content Library，不启动媒体后端或访问网络。
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +16,29 @@ import 'package:mg_read/features/media/application/transient_source_video_playba
 import 'package:mg_read_video_player/mg_read_video_player.dart';
 
 void main() {
+  test('late resume reads cannot rewind progress buffered by a prepared player', () async {
+    final opening = Completer<ContentLibrary?>();
+    final store = TransientSourceVideoPlaybackStateStore(
+      contentId: 'video',
+      initialGroupId: 'line',
+      initialEpisodeId: 'old',
+      initiallyActive: false,
+      libraryFuture: opening.future,
+    );
+    const selected = VideoPlaybackProgress(
+      contentId: 'video',
+      groupId: 'new-line',
+      episodeId: 'new',
+      position: Duration(seconds: 35),
+      duration: Duration(minutes: 1),
+    );
+    final loading = store.load('video');
+    await store.save(selected);
+    opening.complete(null);
+    expect(await loading, same(selected));
+    expect(await store.load('video'), same(selected));
+  });
+
   test('persists shelf video progress and restores it in a new player session', () async {
     final root = await Directory.systemTemp.createTemp('mg-read-video-progress-store-');
     final library = await ContentLibrary.open(dataRoot: root);

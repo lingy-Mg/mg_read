@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:io';
-import 'package:mg_read/app/desktop_restart.dart';
+import 'package:mg_read/core/lifecycle/desktop_restart.dart';
 import 'package:mg_read/features/local_import/data/local_import_ingress.dart';
 
 import 'package:flutter/widgets.dart';

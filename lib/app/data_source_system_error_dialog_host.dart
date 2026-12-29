@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:mg_read/app/app_router.dart';
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/app/data_source_system_error_reporter.dart';
 
 typedef DataSourceDiagnosticCopy = Future<void> Function(String payload);

@@ -12,7 +12,7 @@ library;
 
 import 'package:flutter/material.dart';
 
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 
 /// 在保持父 Sliver 身份的条件下过渡一个书架条目。
 class LibraryBookRemovalTransition extends StatelessWidget {

@@ -24,12 +24,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mg_read_video_player/mg_read_video_player.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
-import 'package:mg_read/app/app_startup.dart';
-import 'package:mg_read/app/app_navigation_activity.dart';
+import 'package:mg_read/shared/presentation/byte_size.dart';
+import 'package:mg_read/core/lifecycle/app_startup.dart';
+import 'package:mg_read/shared/presentation/app_navigation_activity.dart';
 import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read/core/diagnostics/diagnostics.dart';
 import 'package:mg_read/core/settings/settings.dart';
-import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'package:mg_read/features/media/application/source_audio_playback_service.dart';
 import 'package:mg_read/features/media/application/source_video_cache.dart';
 import 'package:mg_read/features/media/application/source_video_data_source.dart';
@@ -487,7 +488,7 @@ final class SourceVideoPlayerDestinationState extends State<SourceVideoPlayerDes
             ? const SizedBox.shrink()
             : Padding(
                 padding: const EdgeInsets.only(top: 6),
-                child: Text('下载 ${formatVideoBytes(speed)}/s', style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                child: Text('下载 ${formatStorageBytes(speed)}/s', style: const TextStyle(fontSize: 12, color: Colors.white70)),
               ),
       ),
       onExit: _exit,
@@ -769,7 +770,7 @@ String _torrentDownloadStatus(VideoDataSource source, String? episodeId) {
     SourceVideoCacheStatus.downloading =>
       progress == null
           ? '下载中'
-          : '${(progress * 100).floor()}%  ${formatVideoBytes(entry.receivedBytes)} / ${formatVideoBytes(entry.totalBytes!)}',
+          : '${(progress * 100).floor()}%  ${formatStorageBytes(entry.receivedBytes)} / ${formatStorageBytes(entry.totalBytes!)}',
     SourceVideoCacheStatus.completed => '已保存到「视频下载」',
     SourceVideoCacheStatus.failed => entry.error ?? '下载失败',
   };
@@ -791,7 +792,7 @@ class TorrentNetworkStats extends StatelessWidget {
       return ValueListenableBuilder<TorrentVideoStats>(
         valueListenable: session.stats,
         builder: (_, value, _) {
-          final speed = '下载 ${formatVideoBytes(value.bytesPerSecond)}/s';
+          final speed = '下载 ${formatStorageBytes(value.bytesPerSecond)}/s';
           final peers = value.knownPeers == null
               ? (value.peers == 0 ? '等待节点' : '${value.peers} 个节点')
               : '已连接 ${value.peers}/${value.knownPeers} · 做种 ${value.connectedSeeds}';
@@ -810,7 +811,7 @@ class TorrentNetworkStats extends StatelessWidget {
           return Container(
             decoration: BoxDecoration(color: const Color(0x99000000), borderRadius: BorderRadius.circular(6)),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            child: Text('BT  $speed · $peers\n连续预取 ${formatVideoBytes(value.bufferedBytes)} · 请求节点 ${value.requestingPeers}'),
+            child: Text('BT  $speed · $peers\n连续预取 ${formatStorageBytes(value.bufferedBytes)} · 请求节点 ${value.requestingPeers}'),
           );
         },
       );
@@ -839,18 +840,18 @@ Future<void> _showTorrentStats(BuildContext context, TorrentVideoDataSource sour
           valueListenable: stats,
           builder: (_, value, _) => Text(
             '${_torrentDownloadStatus(source, controller.snapshot.activeEpisodeId)}'
-            '连续预取  ${formatVideoBytes(value.bufferedBytes)}'
-            '${value.targetBytes > 0 ? ' / 目标 ${formatVideoBytes(value.targetBytes)}' : ''}\n'
+            '连续预取  ${formatStorageBytes(value.bufferedBytes)}'
+            '${value.targetBytes > 0 ? ' / 目标 ${formatStorageBytes(value.targetBytes)}' : ''}\n'
             '仅统计当前读取位置之后的连续数据\n\n'
-            '下载速度  ${formatVideoBytes(value.bytesPerSecond)}/s\n'
-            '上传速度  ${formatVideoBytes(value.uploadBytesPerSecond)}/s\n'
-            '已上传  ${formatVideoBytes(value.uploadedBytes)}\n'
+            '下载速度  ${formatStorageBytes(value.bytesPerSecond)}/s\n'
+            '上传速度  ${formatStorageBytes(value.uploadBytesPerSecond)}/s\n'
+            '已上传  ${formatStorageBytes(value.uploadedBytes)}\n'
             '已连接节点  ${value.peers}\n'
             '${value.knownPeers == null ? '' : '已知节点  ${value.knownPeers}（含未连通）\n已连接做种者  ${value.connectedSeeds}\n'}'
             '并发请求节点  ${value.requestingPeers}\n'
-            '已校验数据  ${formatVideoBytes(value.downloadedBytes)}\n'
-            '内存缓存  ${formatVideoBytes(value.memoryBytes)}\n'
-            '累计写入磁盘  ${formatVideoBytes(value.writtenBytes)}',
+            '已校验数据  ${formatStorageBytes(value.downloadedBytes)}\n'
+            '内存缓存  ${formatStorageBytes(value.memoryBytes)}\n'
+            '累计写入磁盘  ${formatStorageBytes(value.writtenBytes)}',
           ),
         );
       },

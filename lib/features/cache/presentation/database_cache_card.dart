@@ -7,7 +7,8 @@ import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/byte_size.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/cache/application/database_cache_manager.dart';
 
 final class DatabaseCacheSection extends StatelessWidget {
@@ -40,14 +41,14 @@ final class DatabaseCacheSection extends StatelessWidget {
       return Column(
         children: <Widget>[
           _DatabaseCard(
-            description: usage.isEmpty ? '未发现可清理的无引用正文对象。' : '预计可清理 ${_formatBytes(usage.estimatedReclaimableBytes)}；清理后空间会先供数据库复用。',
+            description: usage.isEmpty ? '未发现可清理的无引用正文对象。' : '预计可清理 ${formatStorageBytes(usage.estimatedReclaimableBytes)}；清理后空间会先供数据库复用。',
             trailing: value.isRefreshing
                 ? const SizedBox(width: 18, height: 18, child: MotionCircularProgressIndicator(strokeWidth: 2))
                 : null,
             details: <Widget>[
               _Metric(label: '无引用正文对象', value: '${usage.orphanContentObjects} 个'),
-              _Metric(label: '无引用正文大小', value: _formatBytes(usage.reclaimableContentBytes)),
-              _Metric(label: '可压缩数据库空间', value: _formatBytes(usage.compactableDatabaseBytes)),
+              _Metric(label: '无引用正文大小', value: formatStorageBytes(usage.reclaimableContentBytes)),
+              _Metric(label: '可压缩数据库空间', value: formatStorageBytes(usage.compactableDatabaseBytes)),
             ],
             actions: <Widget>[
               FilledButton.tonalIcon(
@@ -172,19 +173,12 @@ final class _Feedback extends StatelessWidget {
 }
 
 String _feedbackText(DatabaseCacheFeedback feedback, int bytes) => switch (feedback) {
-  DatabaseCacheFeedback.cleared => '数据库缓存已清理，释放了约 ${_formatBytes(bytes)} 的逻辑空间。',
+  DatabaseCacheFeedback.cleared => '数据库缓存已清理，释放了约 ${formatStorageBytes(bytes)} 的逻辑空间。',
   DatabaseCacheFeedback.alreadyEmpty => '数据库缓存已经为空。',
   DatabaseCacheFeedback.partiallyCleared => '部分数据库缓存已清理，其余内容可重新扫描后重试。',
-  DatabaseCacheFeedback.compacted => '数据库压缩完成，磁盘文件减少了 ${_formatBytes(bytes)}。',
+  DatabaseCacheFeedback.compacted => '数据库压缩完成，磁盘文件减少了 ${formatStorageBytes(bytes)}。',
   DatabaseCacheFeedback.alreadyCompact => '数据库当前无需进一步压缩。',
   DatabaseCacheFeedback.scanFailed => '重新扫描失败，仍保留上一次统计结果。',
   DatabaseCacheFeedback.clearFailed => '数据库缓存清理失败，请重新扫描后重试。',
   DatabaseCacheFeedback.compactFailed => '数据库压缩失败，现有数据不受影响。',
 };
-
-String _formatBytes(int bytes) {
-  if (bytes < 1024) return '$bytes B';
-  if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
-  if (bytes < 1024 * 1024 * 1024) return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-  return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
-}

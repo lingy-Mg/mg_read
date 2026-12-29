@@ -8,6 +8,9 @@ analyzer:
     - packages/**
     - templates/**
     - build/**
+    # Local QA captures and generated probes live outside the tracked source tree.
+    - artifacts/**
+    - tmp/**
     - android/**
     - ios/**
     - web/**

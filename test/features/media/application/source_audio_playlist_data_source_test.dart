@@ -5,11 +5,33 @@ import 'package:mg_read_audio_player/mg_read_audio_player.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
 import 'package:mg_read/core/errors/app_error.dart';
-import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'package:mg_read/features/media/application/source_audio_playlist_data_source.dart';
 import 'package:mg_read/features/media/application/source_audio_usage.dart';
 
 void main() {
+  test('a locked remembered selection falls back to the first playable track', () async {
+    final gateway = _AudioGateway();
+    final source = SourceAudioPlaylistDataSource(gateway: gateway, pluginId: _pluginId, initialTrackId: 'chapter:locked');
+    final playlist = await source.loadPlaylist('audio:book-1');
+    expect(playlist.tracks.single.id, 'chapter:free-1');
+    expect(gateway.contentCalls, ['chapter:free-1']);
+  });
+
+  test('concurrent detail failures are translated for every caller and retryable', () async {
+    final gateway = _AudioGateway(failDetail: true);
+    final source = SourceAudioPlaylistDataSource(gateway: gateway, pluginId: _pluginId);
+    final failure = throwsA(isA<AudioPlayerLoadException>().having((error) => error.code, 'code', 'audio_detail_load_failed'));
+    await Future.wait([
+      expectLater(source.loadPlaylist('audio:book-1'), failure),
+      expectLater(source.loadTrackById('audio:book-1', trackId: 'chapter:free-1'), failure),
+    ]);
+    expect(gateway.detailCalls, 1);
+    gateway.failDetail = false;
+    expect((await source.loadPlaylist('audio:book-1')).tracks.single.id, 'chapter:free-1');
+    expect(gateway.detailCalls, 2);
+  });
+
   test('loads only the selected URL while exposing the complete catalog', () async {
     final gateway = _AudioGateway();
     final source = SourceAudioPlaylistDataSource(
@@ -230,6 +252,21 @@ void main() {
     expect(gateway.catalogCalls, 1);
   });
 
+  test('cancelling a pending catalog prevents resource requests without poisoning retries', () async {
+    final gate = Completer<void>();
+    final gateway = _AudioGateway(catalogGate: gate);
+    final source = SourceAudioPlaylistDataSource(gateway: gateway, pluginId: _pluginId);
+    final pending = source.loadPlaylist('audio:book-1');
+    await Future<void>.delayed(Duration.zero);
+    expect(gateway.catalogCalls, 1);
+    source.cancelPendingLoads();
+    gate.complete();
+    await expectLater(pending, throwsA(isA<AudioPlayerLoadException>().having((e) => e.code, 'code', 'audio_load_cancelled')));
+    expect(gateway.contentCalls, isEmpty);
+    expect((await source.loadPlaylist('audio:book-1')).tracks.single.id, 'chapter:free-1');
+    expect(gateway.catalogCalls, 1);
+  });
+
   test('preserves refreshable resource lifetime metadata', () async {
     final expiresAt = DateTime.utc(2030, 1, 2);
     final source = SourceAudioPlaylistDataSource(
@@ -341,7 +378,7 @@ final class _AudioGateway implements SourceContentGateway, CancellableSourceCont
   final AppError? blocked;
   final Completer<void>? catalogGate;
   final Completer<void>? contentGate;
-  final bool failDetail;
+  bool failDetail;
   final bool failCatalog;
   final PluginMediaResourcePolicy resourcePolicy;
   final DateTime? expiresAt;

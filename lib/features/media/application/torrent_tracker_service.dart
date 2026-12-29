@@ -48,11 +48,10 @@ class TorrentTrackerService extends ChangeNotifier {
     Future<Directory> Function()? supportDirectory,
     TorrentTrackerNetwork Function()? createNetwork,
     DateTime Function()? clock,
-    bool Function()? videoProxyEnabled,
+    this._videoProxyEnabled,
   }) : _supportDirectory = supportDirectory ?? getApplicationSupportDirectory,
        _createNetwork = createNetwork ?? TorrentTrackerNetwork.new,
-       _clock = clock ?? DateTime.now,
-       _videoProxyEnabled = videoProxyEnabled;
+       _clock = clock ?? DateTime.now;
 
   final Future<Directory> Function() _supportDirectory;
   final TorrentTrackerNetwork Function() _createNetwork;
@@ -210,8 +209,9 @@ class TorrentTrackerService extends ChangeNotifier {
           _file == null ||
           recent(_lastStart, const Duration(seconds: 45)) ||
           recent(_lastSuccess, const Duration(days: 1)) ||
-          recent(_lastFailure, const Duration(hours: 1)))
+          recent(_lastFailure, const Duration(hours: 1))) {
         return;
+      }
     }
     if (_videoProxyEnabled?.call() == true) {
       if (!automatic) stopForProxy();

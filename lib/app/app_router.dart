@@ -16,17 +16,17 @@ import 'package:mg_read/features/local_import/presentation/local_import_page.dar
 import 'package:mg_read/features/local_import/presentation/local_document_detail_page.dart';
 import 'dart:async';
 import 'dart:io';
-import 'app_navigation_activity.dart';
+import 'package:mg_read/shared/presentation/app_navigation_activity.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:path_provider/path_provider.dart';
 
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/app/app_source_launch_callbacks.dart';
 import 'package:mg_read/app/app_top_level_transition.dart';
-import 'package:mg_read/app/app_theme_mode_scope.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme_mode_scope.dart';
 import 'package:mg_read/core/diagnostics/diagnostics.dart';
 
 import 'package:mg_read/features/cache/presentation/cache_management_page.dart';
@@ -100,16 +100,22 @@ final appRouterProvider = Provider<GoRouter>((Ref ref) {
       ...$appRoutes,
       GoRoute(
         path: '/source-account/:source/:item',
-        pageBuilder: (context, state) => _topLevelDestinationPage(
-          context: context,
-          state: state,
-          child: AccountDestination(
-            sourceId: state.pathParameters['source']!,
-            itemId: state.pathParameters['item']!,
-            callbacks: _sourceLaunchCallbacks(context),
-            onNavigate: (destination) => _goToDestination(context, destination),
-          ),
-        ),
+        pageBuilder: (context, state) {
+          final callbacks = _sourceLaunchCallbacks(context);
+          return _topLevelDestinationPage(
+            context: context,
+            state: state,
+            child: AccountDestination(
+              sourceId: state.pathParameters['source']!,
+              itemId: state.pathParameters['item']!,
+              onTextChapterRequested: callbacks.textChapter,
+              onComicChapterRequested: callbacks.comicChapter,
+              onAudioChapterRequested: callbacks.audioChapter,
+              onVideoEpisodeRequested: callbacks.videoEpisode,
+              onNavigate: (destination) => _goToDestination(context, destination),
+            ),
+          );
+        },
       ),
       // Old links should also build Discovery underneath Search.
       GoRoute(
@@ -779,6 +785,7 @@ class LocalDocumentDetailRoute extends GoRouteData with $LocalDocumentDetailRout
   @override
   Widget build(BuildContext context, GoRouterState state) => LocalDocumentDetailPage(
     itemId: itemId,
+    importPageBuilder: (_) => LocalImportPage(onReaderRequested: (id) => ReaderRoute(bookId: id).push(context)),
     onBackRequested: () => _returnToLibrary(context),
     onReaderRequested: (id) => ReaderRoute(bookId: id).push(context),
   );

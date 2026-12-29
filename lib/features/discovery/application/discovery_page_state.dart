@@ -15,7 +15,7 @@ import 'package:flutter/foundation.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
 import 'package:mg_read/core/errors/app_error.dart';
-import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 
 enum DiscoveryPageStatus { loadingSources, loadingContent, loaded, empty, noSources, failure }
 

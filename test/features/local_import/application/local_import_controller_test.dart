@@ -24,6 +24,89 @@ void main() {
     await root.delete(recursive: true);
   });
 
+  test('late initialization cannot subscribe again after disposal', () async {
+    final source = Completer<ContentLibrary>();
+    final oldController = LocalImportController(() => source.future);
+    oldController.dispose();
+    source.complete(library);
+    await Future<void>.delayed(Duration.zero);
+    await library.queueLocalImport(LocalImportInput(fileName: 'late.txt', openRead: () => const Stream.empty()));
+    await Future<void>.delayed(Duration.zero);
+    expect(oldController.jobs, isEmpty);
+  });
+
+  test('a disposed batch does not keep inputs when the library fails to open', () async {
+    final source = Completer<ContentLibrary>();
+    final closing = LocalImportController(() => source.future);
+    closing.acceptInputs([LocalImportInput(fileName: 'late.txt', openRead: () => const Stream.empty())]);
+    final import = closing.importSelected();
+    closing.dispose();
+    source.completeError(StateError('startup failed'));
+    await import;
+    expect(closing.selected, isEmpty);
+  });
+
+  test('a slower initial load cannot replace the latest library or its subscription', () async {
+    final oldLibrary = await ContentLibrary.open(dataRoot: Directory('${root.path}/old'));
+    addTearDown(oldLibrary.close);
+    final source = Completer<ContentLibrary>();
+    var first = true;
+    controller.dispose();
+    controller = LocalImportController(() {
+      if (!first) return Future.value(library);
+      first = false;
+      return source.future;
+    });
+    await controller.reload();
+    source.complete(oldLibrary);
+    await Future<void>.delayed(Duration.zero);
+    await oldLibrary.queueLocalImport(LocalImportInput(fileName: 'old.txt', openRead: () => const Stream.empty()));
+    await library.queueLocalImport(LocalImportInput(fileName: 'new.txt', openRead: () => const Stream.empty()));
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.jobs.map((job) => job.fileName), ['new.txt']);
+  });
+
+  test('restored jobs load only the requested preview and retain edits when switching jobs', () async {
+    for (final name in ['甲', '乙']) {
+      final bytes = utf8.encode('第一章\n\n$name 的正文');
+      controller.acceptInputs([LocalImportInput(fileName: '$name.txt', bytes: bytes.length, openRead: () => Stream.value(bytes))]);
+    }
+    await controller.importSelected();
+    controller.dispose();
+    await library.close();
+    library = await ContentLibrary.open(dataRoot: root);
+    controller = LocalImportController(() async => library);
+    await controller.reload();
+    expect(controller.readyCount, 2);
+    expect(controller.previews, isEmpty);
+    expect(controller.covers, isEmpty);
+    final first = controller.jobs.singleWhere((job) => job.fileName == '甲.txt').id;
+    final second = controller.jobs.singleWhere((job) => job.fileName == '乙.txt').id;
+    controller.updateMetadata(first, title: '书名草稿', author: '修改过的作者');
+    await controller.requestPreview(first);
+    expect(controller.previews[first]!.join(), contains('甲 的正文'));
+    await controller.requestPreview(second);
+    expect(controller.previews.keys, [second]);
+    expect(controller.previews[second]!.join(), contains('乙 的正文'));
+    expect(controller.covers.containsKey(first), isFalse);
+    expect(controller.metadataFor(first), (title: '书名草稿', author: '修改过的作者'));
+    await controller.cancel(second);
+    await controller.requestPreview(second);
+    expect(controller.previews, isEmpty);
+  });
+
+  test('cancel releases preview and cover data from a staged import', () async {
+    final bytes = utf8.encode('第一章\n\n预览正文');
+    controller.acceptInputs([LocalImportInput(fileName: 'cancel.txt', bytes: bytes.length, openRead: () => Stream.value(bytes))]);
+    await controller.importSelected();
+    final id = controller.jobs.single.id;
+    expect(controller.previews.containsKey(id), isTrue);
+    await controller.cancel(id);
+    expect(controller.jobs.single.status, LocalImportStatus.cancelled);
+    expect(controller.previews.containsKey(id), isFalse);
+    expect(controller.covers.containsKey(id), isFalse);
+  });
+
   test('document mutations invalidate host projections once per changed snapshot', () async {
     controller.dispose();
     var changes = 0;
@@ -68,6 +151,8 @@ void main() {
 
     expect(controller.jobs.single.status, LocalImportStatus.succeeded);
     expect(controller.jobs.single.title, '确认后的书名');
+    expect(controller.previews.containsKey(job.id), isFalse);
+    expect(controller.covers.containsKey(job.id), isFalse);
     expect(controller.documents.single.title, '确认后的书名');
     final session = await library.openLocalDocumentSession(controller.documents.single.id);
     expect(session, isNotNull);

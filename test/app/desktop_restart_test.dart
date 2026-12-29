@@ -3,7 +3,7 @@ library;
 
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mg_read/app/desktop_restart.dart';
+import 'package:mg_read/core/lifecycle/desktop_restart.dart';
 
 void main() {
   test('ordinary startup keeps arguments and invalid restart parents fail', () async {

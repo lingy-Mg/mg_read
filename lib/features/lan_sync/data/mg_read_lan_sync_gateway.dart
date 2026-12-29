@@ -103,15 +103,16 @@ final class MgReadLanSyncGateway implements LanSyncGateway, LanSyncPairedGateway
   }
 
   @override
-  Future<List<LanSyncLocalDocumentDescriptor>> listLocalDocumentDescriptors() async {
-    final items = await _library.listLocalDocuments(includeRetained: false);
+  Future<List<LanSyncLocalDocumentDescriptor>> listLocalDocumentDescriptors({int maximumItems = lanSyncMaxLocalDocumentCount}) async {
+    final items = await _library.listLocalDocuments(includeRetained: false, limit: maximumItems);
     final documents = <LanSyncLocalDocumentDescriptor>[];
-    for (final item in items) {
-      final details = await _library.localDocumentDetails(item.id);
-      if (details == null || details.originalBytes <= 0 || details.originalBytes > lanSyncMaxLocalDocumentBytes) continue;
-      final session = await _library.openLocalDocumentSession(item.id);
+    for (final candidate in items) {
+      final session = await _library.openLocalDocumentSession(candidate.id);
       if (session == null) continue;
       try {
+        final item = session.item;
+        final originalBytes = await session.originalLength();
+        if (originalBytes <= 0 || originalBytes > lanSyncMaxLocalDocumentBytes) continue;
         final readingKind = switch (session.readingKind?.name) {
           'text' => LanSyncLocalReadingKind.text,
           'comic' => LanSyncLocalReadingKind.comic,
@@ -120,7 +121,7 @@ final class MgReadLanSyncGateway implements LanSyncGateway, LanSyncPairedGateway
         final contentKind = readingKind == LanSyncLocalReadingKind.comic ? ContentKind.manga : ContentKind.novel;
         final progress = await _library.loadProgress(item.id);
         final bookmarks = await _library.loadBookmarks(item.id, contentKind);
-        final coverBytes = item.source.coverHash == null ? null : await _library.readLocalDocumentCover(item.id);
+        final coverBytes = item.source.coverHash == null ? null : await session.readCover();
         if (item.source.coverHash != null && coverBytes == null) throw const LanSyncGatewayException('lan_sync_local_cover_missing');
         if (coverBytes != null && coverBytes.length > lanSyncMaxLocalCoverBytes) {
           throw const LanSyncGatewayException('lan_sync_local_cover_too_large');
@@ -130,13 +131,13 @@ final class MgReadLanSyncGateway implements LanSyncGateway, LanSyncPairedGateway
         final mangaProgress = readingKind == LanSyncLocalReadingKind.comic && progress is LibraryMangaReadingProgress ? progress : null;
         documents.add(
           LanSyncLocalDocumentDescriptor(
-            documentId: details.documentId,
-            rawSha256: details.rawSha256,
-            originalBytes: details.originalBytes,
-            format: details.format.name,
+            documentId: item.source.documentId!,
+            rawSha256: session.rawSha256,
+            originalBytes: originalBytes,
+            format: session.format.name,
             title: item.title,
             author: item.author,
-            options: details.options.toJson(),
+            options: session.options.toJson(),
             readingKind: readingKind,
             coverSha256: coverBytes == null ? null : crypto.sha256.convert(coverBytes).toString(),
             coverBytes: coverBytes?.length,
@@ -176,8 +177,8 @@ final class MgReadLanSyncGateway implements LanSyncGateway, LanSyncPairedGateway
 
   @override
   Future<Stream<List<int>>> openLocalDocumentOriginal(LanSyncLocalDocumentDescriptor document) async {
-    final items = await _library.listLocalDocuments(includeRetained: false);
-    for (final item in items) {
+    final item = await _library.activeLocalDocument(document.documentId);
+    if (item != null && item.source.rawSha256 == document.rawSha256) {
       final details = await _library.localDocumentDetails(item.id);
       if (details?.documentId == document.documentId &&
           details!.rawSha256 == document.rawSha256 &&
@@ -191,9 +192,8 @@ final class MgReadLanSyncGateway implements LanSyncGateway, LanSyncPairedGateway
   @override
   Future<Stream<List<int>>?> openLocalDocumentCover(LanSyncLocalDocumentDescriptor document) async {
     if (document.coverSha256 == null || document.coverBytes == null) return null;
-    final items = await _library.listLocalDocuments(includeRetained: false);
-    for (final item in items) {
-      if (item.source.documentId != document.documentId || item.source.coverHash == null) continue;
+    final item = await _library.activeLocalDocument(document.documentId);
+    if (item != null && item.source.coverHash != null) {
       final bytes = await _library.readLocalDocumentCover(item.id);
       if (bytes == null || bytes.length != document.coverBytes || crypto.sha256.convert(bytes).toString() != document.coverSha256) {
         throw const LanSyncGatewayException('lan_sync_local_cover_changed');
@@ -213,8 +213,7 @@ final class MgReadLanSyncGateway implements LanSyncGateway, LanSyncPairedGateway
   }) async {
     if (!useSenderMetadata) {
       for (final item in await _library.listLocalDocuments()) {
-        final details = await _library.localDocumentDetails(item.id);
-        if (item.source.matchesLocalDocument(document.documentId) || details?.rawSha256 == document.rawSha256) return;
+        if (item.source.matchesLocalDocument(document.documentId) || item.source.rawSha256 == document.rawSha256) return;
       }
     }
     List<int>? validatedCover;
@@ -237,8 +236,7 @@ final class MgReadLanSyncGateway implements LanSyncGateway, LanSyncPairedGateway
     if (useSenderMetadata) {
       for (final item in await _library.listLocalDocuments()) {
         if (item.source.matchesLocalDocument(document.documentId)) {
-          final details = await _library.localDocumentDetails(item.id);
-          if (details?.rawSha256 != document.rawSha256) replaceItemId = item.id;
+          if (item.source.rawSha256 != document.rawSha256) replaceItemId = item.id;
           break;
         }
       }
@@ -396,24 +394,9 @@ final class MgReadLanSyncGateway implements LanSyncGateway, LanSyncPairedGateway
     }
     final snapshot = _toLibrarySnapshot(manifest);
     final preview = await _library.previewSyncSnapshot(snapshot, availablePluginIds: availableAfterTransfer);
-    final localItems = await _library.listLocalDocuments();
-    final visibleLocalItemIds = (await _library.listLocalDocuments(includeRetained: false)).map((item) => item.id).toSet();
-    final localDocumentConflicts = <LanSyncLocalDocumentConflict>[];
-    for (final document in manifest.localDocuments) {
-      for (final localItem in localItems) {
-        final localDetails = await _library.localDocumentDetails(localItem.id);
-        if (localDetails?.rawSha256 == document.rawSha256 || localItem.source.matchesLocalDocument(document.documentId)) {
-          localDocumentConflicts.add(
-            LanSyncLocalDocumentConflict(
-              documentId: document.documentId,
-              senderTitle: document.title,
-              localTitle: visibleLocalItemIds.contains(localItem.id) ? localItem.title : '${localItem.title}（内容保留中）',
-            ),
-          );
-          break;
-        }
-      }
-    }
+    final localDocumentConflicts = manifest.localDocuments.isEmpty
+        ? const <LanSyncLocalDocumentConflict>[]
+        : _localConflicts(manifest.localDocuments, await _library.listLocalDocuments());
     _pendingManifest = manifest;
     _pendingSnapshot = snapshot;
     _pendingPreview = preview;
@@ -439,6 +422,37 @@ final class MgReadLanSyncGateway implements LanSyncGateway, LanSyncPairedGateway
       selectedLocalDocumentIds: <String>{for (final item in manifest.localDocuments) item.documentId},
       forceUpgradePluginIds: forceUpgradePluginIds,
     );
+  }
+
+  // Preserve the most recently updated match when an alias and an original
+  // hash point to different items. No content files are needed for preview.
+  List<LanSyncLocalDocumentConflict> _localConflicts(List<LanSyncLocalDocumentDescriptor> documents, List<LibraryItem> localItems) {
+    final byHash = <String, int>{};
+    final byId = <String, int>{};
+    for (final (index, item) in localItems.indexed) {
+      final source = item.source;
+      if (source.rawSha256 case final hash?) byHash[hash] ??= index;
+      byId[source.documentId!] ??= index;
+      for (final alias in source.documentAliases) {
+        byId[alias] ??= index;
+      }
+    }
+    final conflicts = <LanSyncLocalDocumentConflict>[];
+    for (final document in documents) {
+      final identity = byId[document.documentId] ?? localItems.length;
+      final hash = byHash[document.rawSha256] ?? localItems.length;
+      final index = identity < hash ? identity : hash;
+      if (index == localItems.length) continue;
+      final item = localItems[index];
+      conflicts.add(
+        LanSyncLocalDocumentConflict(
+          documentId: document.documentId,
+          senderTitle: document.title,
+          localTitle: item.state == 'active' ? item.title : '${item.title}（内容保留中）',
+        ),
+      );
+    }
+    return conflicts;
   }
 
   @override

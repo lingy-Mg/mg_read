@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../../support/visual_evidence.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/discovery/presentation/runtime_discovery_page.dart';
 
 void main() {

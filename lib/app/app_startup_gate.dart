@@ -12,7 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:mg_read/app/app_router.dart';
 import 'package:mg_read/app/app_startup.dart';
-import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/library/application/library_page_controller.dart';
 
 class AppStartupGate extends ConsumerStatefulWidget {
