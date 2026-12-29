@@ -52,6 +52,8 @@ final class VideoPlayerStage extends StatelessWidget {
     required this.focusNode,
     this.tvMode = false,
     this.topRightAction,
+    this.networkStats,
+    this.showNetworkStats = false,
     this.tvAction,
     this.tvPlayFocus,
     required this.exitAuthorized,
@@ -89,6 +91,8 @@ final class VideoPlayerStage extends StatelessWidget {
   final FocusNode focusNode;
   final bool tvMode;
   final Widget? topRightAction;
+  final Widget? Function(bool preparing)? networkStats;
+  final bool showNetworkStats;
   final VideoPlayerTvAction? tvAction;
   final FocusNode? tvPlayFocus;
   final bool exitAuthorized;
@@ -117,9 +121,66 @@ final class VideoPlayerStage extends StatelessWidget {
   final Future<double?> Function() onReadBrightness;
   final Future<void> Function(double) onBrightness;
 
+  Widget? _networkPanel(bool preparing) {
+    final custom = networkStats;
+    final speed = controller.downloadBytesPerSecond.value;
+    final child = custom != null
+        ? custom(preparing)
+        : speed == null
+        ? null
+        : _httpPanel(speed, preparing);
+    if (child == null) return null;
+    return IgnorePointer(
+      child: DefaultTextStyle(
+        style: TextStyle(
+          color: preparing ? videoPlayerSecondary : Colors.white,
+          fontSize: 12,
+          height: 1.4,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+        child: child,
+      ),
+    );
+  }
+
+  Widget _httpPanel(int speed, bool preparing) {
+    final rate = switch (speed) {
+      >= 1048576 => '${(speed / 1048576).toStringAsFixed(2)} MB/s',
+      >= 1024 => '${(speed / 1024).toStringAsFixed(1)} KB/s',
+      _ => '$speed B/s',
+    };
+    final label = '下载速度  $rate';
+    if (preparing) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(label),
+      );
+    }
+    final ahead = snapshot.bufferedPosition - snapshot.position;
+    final seconds = ahead.isNegative ? 0 : ahead.inSeconds;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: const Color(0x99000000),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        child: Text('$label\n已缓冲  $seconds 秒'),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final preparing =
+        !snapshot.firstFrameReady || snapshot.status != VideoPlayerStatus.ready;
+    final panel =
+        (snapshot.status == VideoPlayerStatus.loading ||
+                snapshot.status == VideoPlayerStatus.ready) &&
+            (preparing || showNetworkStats && !snapshot.completed)
+        ? _networkPanel(preparing)
+        : null;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: _videoPlayerSystemUiStyle,
       child: MotionTheme(
@@ -156,13 +217,28 @@ final class VideoPlayerStage extends StatelessWidget {
                           ),
                         ],
                       ),
-                      if (!snapshot.firstFrameReady ||
-                          snapshot.status != VideoPlayerStatus.ready)
+                      if (preparing)
                         VideoSessionStatusLayer(
                           snapshot: snapshot,
+                          networkStats: panel,
                           onRetry: onRetry,
                           onExit: onExit,
                           onEpisodes: onEpisodes,
+                        ),
+                      if (!preparing && panel != null)
+                        SafeArea(
+                          child: Align(
+                            alignment: Alignment.topLeft,
+                            child: Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                12,
+                                !tvMode && snapshot.controlsVisible ? 72 : 12,
+                                12,
+                                0,
+                              ),
+                              child: panel,
+                            ),
+                          ),
                         ),
                       if (snapshot.status == VideoPlayerStatus.ready && tvMode)
                         VideoPlayerTvChrome(

@@ -24,6 +24,7 @@ import 'video_player_visuals.dart';
 final class VideoSessionStatusLayer extends StatelessWidget {
   const VideoSessionStatusLayer({
     required this.snapshot,
+    this.networkStats,
     required this.onRetry,
     required this.onExit,
     required this.onEpisodes,
@@ -31,6 +32,7 @@ final class VideoSessionStatusLayer extends StatelessWidget {
   });
 
   final VideoPlayerSnapshot snapshot;
+  final Widget? networkStats;
   final Future<void> Function() onRetry;
   final Future<void> Function() onExit;
   final Future<void> Function() onEpisodes;
@@ -104,6 +106,7 @@ final class VideoSessionStatusLayer extends StatelessWidget {
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: videoPlayerForeground),
                   ),
+                  if (!failure && !empty) ?networkStats,
                   if (failure && failureLocation != null) ...<Widget>[
                     const SizedBox(height: 8),
                     Text(

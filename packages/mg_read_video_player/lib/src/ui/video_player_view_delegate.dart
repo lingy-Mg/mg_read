@@ -20,6 +20,8 @@ mixin _VideoPlayerViewDelegate on State<VideoPlayerView>
     activeEpisode: _player._episode,
     tvMode: widget.tvMode,
     topRightAction: widget.topRightAction,
+    networkStats: widget.networkStats,
+    showNetworkStats: widget.showNetworkStats,
     tvAction: widget.tvAction,
     tvPlayFocus: _player._tvPlayFocus,
     focusNode: _player._focusNode,

@@ -49,6 +49,8 @@ final class VideoPlayerView extends StatefulWidget {
     this.controlsAutoHideDelay = const Duration(seconds: 3),
     this.firstFrameTimeout = const Duration(seconds: 25),
     this.topRightAction,
+    this.networkStats,
+    this.showNetworkStats = false,
     this.tvAction,
     super.key,
   });
@@ -110,6 +112,13 @@ final class VideoPlayerView extends StatefulWidget {
   /// is omitted in TV mode.
   final Widget? topRightAction;
 
+  /// Overrides direct HTTP statistics for host-managed transports.
+  /// Builds a loading line when preparing, otherwise a compact watermark.
+  final Widget? Function(bool preparing)? networkStats;
+
+  /// Keep network diagnostics visible after the first frame.
+  final bool showNetworkStats;
+
   /// Optional host action presented in the TV playback control band.
   final VideoPlayerTvAction? tvAction;
 
@@ -160,6 +169,7 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
   double _volumeBeforeMute = 100;
   int _loadGeneration = 0;
   int _episodeGeneration = 0;
+  int _networkGeneration = 0;
   int _reloadGeneration = 0;
   int _completionGeneration = 0;
   String? _reportedFirstFrameSelection;
@@ -442,6 +452,7 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
         state: VideoStartupState.started,
         resourceRole: VideoStartupResourceRole.backend,
       );
+      _networkGeneration = generation;
       await backend.open(
         playableEpisode,
         initialPosition: _clampPosition(
@@ -703,7 +714,16 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
     _publish();
   }
 
-  void _publish() => _controller.publish(this, _snapshot);
+  void _publish() => _controller.publish(
+    this,
+    _snapshot,
+    downloadBytesPerSecond:
+        _episodeGeneration == _networkGeneration &&
+            _status != VideoPlayerStatus.failure &&
+            _status != VideoPlayerStatus.empty
+        ? _backendState.downloadBytesPerSecond
+        : null,
+  );
 
   @override
   void dispose() {

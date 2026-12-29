@@ -23,6 +23,80 @@ void main() {
   _registerTvTests();
   _registerTvPointerTests();
 
+  testWidgets(
+    'network stats follow first frame, preference and hidden chrome',
+    (tester) async {
+      final backend = _FakeVideoBackend();
+      final controller = VideoPlayerController();
+      final source = _ControlledDataSource();
+      final store = _RecordingStore();
+      Widget app(bool enabled) => MaterialApp(
+        home: VideoPlayerView(
+          contentId: 'show',
+          dataSource: source,
+          stateStore: store,
+          controller: controller,
+          backendFactory: () => backend,
+          networkStats: (preparing) =>
+              Text(preparing ? 'BT loading' : 'BT playing'),
+          showNetworkStats: enabled,
+        ),
+      );
+      await tester.pumpWidget(app(false));
+      await tester.pump();
+      expect(find.text('BT loading'), findsOneWidget);
+      source.complete('show');
+      await tester.pumpAndSettle();
+      expect(find.text('BT loading'), findsNothing);
+      expect(find.text('BT playing'), findsNothing);
+      await tester.pumpWidget(app(true));
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.controlsVisible, isFalse);
+      expect(find.text('BT playing'), findsOneWidget);
+      expect(find.text('BT playing').hitTestable(), findsNothing);
+      expect(backend.openCalls, hasLength(1));
+      await tester.pumpWidget(const SizedBox.shrink());
+      controller.dispose();
+    },
+  );
+
+  testWidgets('HTTP rate distinguishes missing samples, idle and downloading', (
+    tester,
+  ) async {
+    final backend = _FakeVideoBackend();
+    final controller = VideoPlayerController();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: VideoPlayerView(
+          contentId: 'show',
+          dataSource: const _ImmediateDataSource(),
+          stateStore: _RecordingStore(),
+          controller: controller,
+          backendFactory: () => backend,
+          showNetworkStats: true,
+          tvMode: true,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('下载速度'), findsNothing);
+    backend.state.value = backend.state.value.copyWith(
+      downloadBytesPerSecond: 0,
+    );
+    await tester.pump();
+    expect(find.textContaining('0 B/s'), findsOneWidget);
+    backend.state.value = backend.state.value.copyWith(
+      downloadBytesPerSecond: 1572864,
+    );
+    await tester.pump();
+    expect(controller.downloadBytesPerSecond.value, 1572864);
+    expect(find.textContaining('1.50 MB/s'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(controller.downloadBytesPerSecond.value, isNull);
+    controller.dispose();
+  });
+
   testWidgets('owns transparent system bars while the video session loads', (
     WidgetTester tester,
   ) async {

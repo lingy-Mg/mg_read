@@ -201,6 +201,28 @@ final class MediaKitVideoPlaybackBackend implements VideoPlaybackBackend {
       await session.applyProxy(resource);
       final native = session.player.platform;
       if (native is NativePlayer) {
+        // mpv reports a one-second moving rate. A loopback stream only
+        // measures the local proxy, so let its owner report upstream traffic.
+        if ((resource.scheme == 'https' || resource.scheme == 'http') &&
+            resource.host != 'localhost' &&
+            InternetAddress.tryParse(resource.host)?.isLoopback != true) {
+          try {
+            // The observation belongs to this single-use native player and
+            // dies with it. Reject late events while replacing an episode.
+            await native.observeProperty('cache-speed', (value) async {
+              final speed = int.tryParse(value);
+              if (!_isCurrent(session, generation) ||
+                  speed == null ||
+                  speed < 0 ||
+                  speed == _value.downloadBytesPerSecond) {
+                return;
+              }
+              _emit(_value.copyWith(downloadBytesPerSecond: speed));
+            });
+          } on Object {
+            // Missing telemetry must not abort playback.
+          }
+        }
         for (final entry in mediaKitLoopbackOptions(
           resource,
           loopbackReadTimeout,
