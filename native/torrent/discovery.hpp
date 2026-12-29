@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <chrono>
 #include <deque>
+#include <iterator>
 #include <memory>
 #include <mutex>
 #include <vector>
@@ -20,6 +21,26 @@ namespace discovery {
 using Clock = std::chrono::steady_clock;
 constexpr auto lifetime = std::chrono::minutes(10);
 constexpr int max_info = 512 * 1024;
+
+// The HTTP handoff waits for a whole verified piece. A trickle from one peer
+// (or a verified tail) must not exhaust discovery 24s into a 90s startup.
+struct StartupDiscovery {
+  Clock::time_point last;
+  int attempts = 0;
+
+  static bool slow_header(bool priming, int rate) {
+    return priming && rate < 256 * 1024;
+  }
+
+  bool due(Clock::time_point now, bool initial, bool slow) {
+    constexpr int delays[] = {2, 8, 14, 20, 24};
+    if ((!slow && (!initial || attempts >= 3)) || attempts >= int(std::size(delays)) ||
+        now - last < std::chrono::seconds(delays[attempts])) return false;
+    last = now;
+    ++attempts;
+    return true;
+  }
+};
 
 struct Entry {
   Clock::time_point expires;

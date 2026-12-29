@@ -649,6 +649,22 @@ void bootstrap_policy() {
   using mg::discovery::Bootstrap;
   using Clock = mg::discovery::Clock;
   auto const start = Clock::now();
+  {
+    using mg::discovery::StartupDiscovery;
+    StartupDiscovery search{start};
+    auto at = [&](int seconds) { return start + std::chrono::seconds(seconds); };
+    check(!search.due(at(1), true, false), "retried before routers could respond");
+    for (int seconds : {2, 10, 24})
+      check(search.due(at(seconds), true, false), "missing initial discovery");
+    check(!search.due(at(44), true, false), "metadata lookup exceeded its retry budget");
+    check(!StartupDiscovery::slow_header(false, 0), "idle player triggered startup discovery");
+    check(!StartupDiscovery::slow_header(true, 512 * 1024), "healthy transfer still searching");
+    bool const slow = StartupDiscovery::slow_header(true, 16 * 1024);
+    check(!search.due(at(43), false, slow) && search.due(at(44), false, slow),
+          "slow header with a cached tail needs a bounded retry");
+    check(!search.due(at(68), false, false), "discovery continued after first byte");
+    check(search.due(at(68), false, slow) && !search.due(at(100), false, slow), "startup retry budget");
+  }
   auto const early = start + std::chrono::seconds(2);
   auto const late = start + std::chrono::seconds(4);
   Bootstrap policy;

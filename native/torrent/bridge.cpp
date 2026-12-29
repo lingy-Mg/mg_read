@@ -119,9 +119,8 @@ struct Session {
   int down_limit = 0, up_limit = 0, peer_limit = 0;
   std::int64_t uploaded = 0;
   int upload_rate = 0;
-  int lookups = 0;
+  mg::discovery::StartupDiscovery discovery;
   mg::discovery::Bootstrap bootstrap;
-  std::chrono::steady_clock::time_point last_lookup;
   std::chrono::steady_clock::time_point next_tracker_batch;
   lt::add_torrent_params params;
   std::unique_ptr<lt::session> network;
@@ -293,8 +292,8 @@ struct Session {
       network->set_peer_class_filter(classes);
     }
     handle = network->add_torrent(params);
-    last_lookup = std::chrono::steady_clock::now();
-    next_tracker_batch = last_lookup + std::chrono::seconds(5);
+    discovery.last = std::chrono::steady_clock::now();
+    next_tracker_batch = discovery.last + std::chrono::seconds(5);
     params = {};
   }
 
@@ -644,7 +643,12 @@ static int poll_session(Session* s, std::int64_t* stats, bool extended) noexcept
     s->update_downloads(state);
     s->counters(stats);
     auto const now = std::chrono::steady_clock::now();
-    if (!s->local && allow_dht && !s->readers.empty() && state.total_payload_download == 0 &&
+    // Only the worker's priming reader has ID 0. Once its first verified
+    // byte is available, leave subsequent probes and seeks to the player.
+    auto const prime = s->readers.find(0);
+    bool const slow = mg::discovery::StartupDiscovery::slow_header(
+        prime != s->readers.end() && prime->second.verified < 0, state.download_payload_rate);
+    if (!s->local && allow_dht && !s->readers.empty() && (state.total_payload_download == 0 || slow) &&
         s->public_trackers.has_standby() && now >= s->next_tracker_batch) {
       s->next_tracker_batch = now + std::chrono::seconds(5);
       // Target only the unused backup URLs. Keep normal minimum intervals.
@@ -662,13 +666,9 @@ static int poll_session(Session* s, std::int64_t* stats, bool extended) noexcept
     }
     // Early lookups can race DHT bootstrap. A few connected but stalled
     // peers should not suppress discovery before the first piece arrives.
-    constexpr int retry_after[] = {2, 8, 14};
-    if (allow_dht && s->lookups < 3 && stats[8] > 0 &&
-        (state.total_done == 0 || (!s->downloads.empty() && state.total_payload_download == 0)) &&
-        (state.num_peers < 4 || state.download_payload_rate < 256 * 1024) &&
-        now - s->last_lookup > std::chrono::seconds(retry_after[s->lookups])) {
-      s->last_lookup = now;
-      ++s->lookups;
+    bool const initial = (state.total_done == 0 || (!s->downloads.empty() && state.total_payload_download == 0)) &&
+                         (state.num_peers < 4 || state.download_payload_rate < 256 * 1024);
+    if (allow_dht && stats[8] > 0 && s->discovery.due(now, initial, slow)) {
       s->handle.force_dht_announce();
     }
   }
