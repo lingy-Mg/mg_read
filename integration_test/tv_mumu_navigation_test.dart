@@ -184,13 +184,35 @@ void main() {
     expect(find.widgetWithText(FilledButton, '手机连接'), findsNothing);
     expect(_focusedKey(), const Key('tv-open-filters'));
 
-    _focus(tester, find.byKey(const Key('app-nav-discover'))).requestFocus();
+    // Walk the real source tabs rather than jumping directly to Discovery.
+    // A narrow window should make the following two labels readable at the
+    // edge without activating either of them.
+    final outer = find.byKey(const Key('tv-outer-navigation'));
+    final tabs = [
+      for (final id in ['library', 'today', 'hot', 'week', 'new']) find.byKey(ValueKey<Object>(('tv-source-tab', 'sakura', id))),
+      find.byKey(const Key('app-nav-discover')),
+      find.byKey(const Key('app-nav-profile')),
+    ];
+    _focus(tester, tabs.first).requestFocus();
     await _settle(tester);
+    for (var i = 1; i < tabs.length - 2; i++) {
+      final viewport = tester.getRect(outer);
+      final needsRoom = tester.getRect(tabs[i + 1]).right > viewport.right + .5;
+      final fits = tester.getRect(tabs[i + 2]).right - tester.getRect(tabs[i]).left <= viewport.width;
+      if (needsRoom && fits) await _capture(binding, capture, 'mumu-tv-tabs-before');
+      await _press(tester, LogicalKeyboardKey.arrowRight);
+      expect(FocusManager.instance.primaryFocus, _focus(tester, tabs[i]));
+      if (needsRoom && fits) {
+        expect(tester.getRect(tabs[i]).left, greaterThanOrEqualTo(viewport.left - .5));
+        expect(tester.getRect(tabs[i + 2]).right, lessThanOrEqualTo(viewport.right + .5));
+        await _capture(binding, capture, 'mumu-tv-tabs-after');
+      }
+    }
+    await _press(tester, LogicalKeyboardKey.arrowRight);
     expect(find.byKey(const Key('tv-discovery-sources')), findsOneWidget);
     _focus(tester, find.byKey(const ValueKey('tv-source-choice-other'))).requestFocus();
     await _settle(tester);
     await _press(tester, LogicalKeyboardKey.select);
-    final outer = find.byKey(const Key('tv-outer-navigation'));
     expect(find.descendant(of: outer, matching: find.text('备用动漫')), findsOneWidget);
     expect(find.descendant(of: outer, matching: find.text('其他栏目')), findsOneWidget);
     expect(find.descendant(of: outer, matching: find.text('动漫库')), findsNothing);

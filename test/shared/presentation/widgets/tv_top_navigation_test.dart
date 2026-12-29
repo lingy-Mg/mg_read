@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
@@ -40,7 +41,6 @@ void main() {
     );
     await tester.pumpAndSettle();
     final tabs = find.byKey(const Key('tv-outer-navigation'));
-    expect(find.byKey(const Key('tv-tabs-next')), findsNothing);
     await tester.drag(tabs, const Offset(-140, 0));
     await tester.pumpAndSettle();
     final pad = await tester.createGesture(kind: PointerDeviceKind.trackpad);
@@ -95,7 +95,7 @@ void main() {
     });
   }
 
-  testWidgets('overflow controls and two-finger browsing leave the current TV tab alone', (tester) async {
+  testWidgets('two-finger browsing leaves the current TV tab alone without arrow controls', (tester) async {
     final selections = <Object?>[];
     await tester.pumpWidget(
       host(
@@ -119,15 +119,8 @@ void main() {
     final focus = FocusManager.instance.primaryFocus;
     final tabs = find.byKey(const Key('tv-outer-navigation'));
     final controller = tester.widget<SingleChildScrollView>(tabs).controller!;
-    final next = find.byKey(const Key('tv-tabs-next'));
-    final previous = find.byKey(const Key('tv-tabs-previous'));
-    expect(tester.widget<IconButton>(previous).onPressed, isNull);
-    await tester.tap(next, kind: PointerDeviceKind.mouse);
-    await tester.pumpAndSettle();
-    expect(controller.offset, greaterThan(200));
-    await tester.tap(previous);
-    await tester.pumpAndSettle();
-    expect(controller.offset, 0);
+    expect(find.byIcon(Icons.chevron_left_rounded), findsNothing);
+    expect(find.byIcon(Icons.chevron_right_rounded), findsNothing);
     final pointer = tester.getCenter(tabs);
     final pad = await tester.createGesture(kind: PointerDeviceKind.trackpad);
     await pad.panZoomStart(pointer);
@@ -141,10 +134,89 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(3200, 640));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpAndSettle();
-    expect(next, findsNothing);
-    expect(previous, findsNothing);
+    expect(controller.offset, 0);
     expect(FocusManager.instance.primaryFocus, same(focus));
   });
+
+  for (final disabled in [false, true]) {
+    testWidgets('activating the rightmost visible tab reveals two more, motion disabled=$disabled', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(640, 360));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final selections = <Object?>[];
+      final entries = [for (int i = 0; i < 14; i++) TvSourceNavigationEntry(label: i.isEven ? '栏目 $i' : '每周更新 $i', target: 'tab-$i')];
+      await tester.pumpWidget(
+        host(
+          AppMotionScope(
+            disabled: disabled,
+            child: TvRemoteShortcuts(
+              child: TvSourceNavigationScope(
+                sourceId: 'video',
+                target: null,
+                showContent: false,
+                entries: entries,
+                onSelected: selections.add,
+                child: Scaffold(
+                  appBar: AppBottomNavigation(selected: AppNavigationDestination.home, onSelected: selections.add),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final strip = find.byKey(const Key('tv-outer-navigation'));
+      final viewport = tester.getRect(strip);
+      final scroll = tester.widget<SingleChildScrollView>(strip).controller!;
+      Finder tab(int index) => find.byKey(ValueKey<Object>(('tv-source-tab', 'video', 'tab-$index')));
+      bool fullyVisible(Finder item) {
+        final rect = tester.getRect(item);
+        return rect.left >= viewport.left - .5 && rect.right <= viewport.right + .5;
+      }
+
+      Future<void> press(LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
+
+      var edge = 0;
+      while (fullyVisible(tab(edge + 1))) {
+        await press(LogicalKeyboardKey.arrowRight);
+        expect(scroll.offset, 0, reason: 'A complete next tab is still visible.');
+        edge++;
+      }
+      expect(edge, greaterThan(0));
+      await press(LogicalKeyboardKey.arrowRight);
+      expect(selections, [for (var i = 0; i <= edge; i++) 'tab-$i']);
+      for (var i = edge; i <= edge + 2; i++) {
+        expect(fullyVisible(tab(i)), isTrue, reason: 'Tab $i at the right edge');
+      }
+      expect(tester.getRect(tab(edge + 2)).right, closeTo(viewport.right, .5));
+      final after = scroll.offset;
+      await press(LogicalKeyboardKey.arrowRight);
+      expect(scroll.offset, closeTo(after, .5));
+      for (var i = edge + 2; i < entries.length; i++) {
+        await press(LogicalKeyboardKey.arrowRight);
+        expect(selections.last, 'tab-$i');
+        expect(fullyVisible(tab(i)), isTrue);
+      }
+      final discover = find.byKey(const Key('app-nav-discover'));
+      final settings = find.byKey(const Key('app-nav-profile'));
+      expect(fullyVisible(discover), isTrue);
+      await press(LogicalKeyboardKey.arrowRight);
+      expect(fullyVisible(settings), isTrue);
+      await press(LogicalKeyboardKey.arrowRight);
+      final atEnd = scroll.offset;
+      expect(atEnd, closeTo(scroll.position.maxScrollExtent, .5));
+      await press(LogicalKeyboardKey.arrowRight);
+      expect(scroll.offset, closeTo(atEnd, .5));
+      expect(selections.last, AppNavigationDestination.profile);
+      for (var i = entries.length - 1; i >= 0; i--) {
+        if (i == entries.length - 1) await press(LogicalKeyboardKey.arrowLeft);
+        await press(LogicalKeyboardKey.arrowLeft);
+        expect(fullyVisible(tab(i)), isTrue);
+      }
+    });
+  }
 
   testWidgets('desktop hover and wheel browse tabs without navigation even with motion disabled', (tester) async {
     final selections = <Object?>[];

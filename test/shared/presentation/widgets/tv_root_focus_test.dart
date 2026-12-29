@@ -38,7 +38,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     final focus = FocusManager.instance.primaryFocus;
-    await tester.tap(find.byKey(const Key('tv-tabs-next')));
+    await tester.drag(find.byKey(const Key('tv-outer-navigation')), const Offset(-360, 0));
     await tester.pumpAndSettle();
     expect(find.text('首页').hitTestable(), findsNothing);
     expect(TvFocusRegion.returnToNavigation(), isTrue);

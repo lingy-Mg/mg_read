@@ -72,6 +72,7 @@ void requestTvFocus(FocusNode node, {ScrollPositionAlignmentPolicy? alignmentPol
     if (target == null || !target.mounted || !node.hasFocus) return;
     final box = target.findRenderObject();
     if (box is! RenderBox || !box.attached || !box.hasSize) return;
+    if (_destination(node) != null && _revealTab(target, box)) return;
     Scrollable.ensureVisible(
       target,
       alignmentPolicy: alignmentPolicy ?? ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
@@ -81,4 +82,43 @@ void requestTvFocus(FocusNode node, {ScrollPositionAlignmentPolicy? alignmentPol
     );
   });
   WidgetsBinding.instance.ensureVisualUpdate();
+}
+
+/// The top row uses real, variably sized tabs. When the following tab is
+/// clipped, reveal it and one more without moving focus or selecting either.
+/// This also runs on the incoming route after a navigation handoff.
+bool _revealTab(BuildContext context, RenderBox box) {
+  final position = Scrollable.maybeOf(context, axis: Axis.horizontal)?.position;
+  final viewport = RenderAbstractViewport.maybeOf(box);
+  if (position == null || !position.hasContentDimensions || viewport == null) return false;
+  RenderObject tab = box;
+  while (tab.parent is RenderBox && tab.parent is! RenderFlex && tab.parent != viewport) {
+    tab = tab.parent!;
+  }
+  final row = tab.parent;
+  if (row is! RenderFlex || row.direction != Axis.horizontal || tab is! RenderBox) return false;
+
+  final start = viewport.getOffsetToReveal(tab, 0).offset;
+  final next = row.childAfter(tab);
+  final current = position.pixels;
+  double endOffset(RenderBox item) => viewport.getOffsetToReveal(item, 1).offset;
+  // Keep the row still until the last fully visible tab is reached. A
+  // backwards move to a hidden tab only needs to reveal its leading edge.
+  double target = start;
+  if (start >= current - .5) {
+    if (endOffset(next ?? tab) <= current + .5) return true;
+    final last = next == null ? tab : row.childAfter(next) ?? next;
+    // When three labels cannot fit together, keep the active one visible.
+    final needed = endOffset(last);
+    if (needed < start) target = needed;
+  }
+  target = target.clamp(position.minScrollExtent, position.maxScrollExtent);
+  if ((current - target).abs() <= .5) return true;
+  final duration = AppMotion.effectiveDuration(context, AppMotion.short);
+  if (duration == Duration.zero) {
+    position.jumpTo(target);
+  } else {
+    position.animateTo(target, duration: duration, curve: AppMotion.navigationCurve);
+  }
+  return true;
 }
