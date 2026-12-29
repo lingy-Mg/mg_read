@@ -4,6 +4,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import '../motion/app_motion.dart';
 import 'tv_destination_action.dart';
 
@@ -11,6 +12,29 @@ TvDestinationAction? _destination(FocusNode node) => node.context?.findAncestorW
 
 FocusNode? selectedTvNavigationNode(FocusScopeNode scope) =>
     scope.traversalDescendants.where((node) => _destination(node)?.selected == true).firstOrNull;
+
+/// A pointer can scroll a focused card out of any enclosing viewport without
+/// moving keyboard focus. Reveal it before acting, without selecting a new tab.
+bool revealClippedTvFocus(FocusNode node, {bool fullyHiddenOnly = false}) {
+  final context = node.context;
+  if (context == null || !context.mounted || !node.hasFocus) return false;
+  final box = context.findRenderObject();
+  if (box is! RenderBox || !box.attached || !box.hasSize) return false;
+  var viewport = RenderAbstractViewport.maybeOf(box);
+  while (viewport != null) {
+    final bounds = MatrixUtils.transformRect(box.getTransformTo(viewport), box.paintBounds);
+    final visible = viewport.paintBounds.intersect(bounds);
+    // A kept-alive lazy item has a zero paint transform until visible again.
+    if (!bounds.isFinite ||
+        visible.isEmpty ||
+        (!fullyHiddenOnly && (visible.width < bounds.width - 1 || visible.height < bounds.height - 1))) {
+      Scrollable.ensureVisible(context, alignment: .5);
+      return true;
+    }
+    viewport = RenderAbstractViewport.maybeOf(viewport.parent);
+  }
+  return false;
+}
 
 class TvPageTraversalPolicy extends ReadingOrderTraversalPolicy {
   TvPageTraversalPolicy() : this._(_TvTraversalRequest());

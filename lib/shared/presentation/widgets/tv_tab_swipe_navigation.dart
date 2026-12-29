@@ -1,4 +1,4 @@
-/// Route-local touch navigation for the top-level TV destinations.
+/// Route-local touch, trackpad and keyboard navigation for TV destinations.
 /// Owns only a pending horizontal drag; selection, source loading and routing
 /// remain caller-owned. Uses the same order as TvTopNavigation, without wrapping.
 /// Nested horizontal controls and vertical scrollables win their gesture arenas.
@@ -7,6 +7,7 @@ library;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../app_navigation_destination.dart';
 import '../tv_mode_scope.dart';
 import '../tv_source_navigation_scope.dart';
@@ -24,28 +25,40 @@ class TvTabSwipeNavigation extends StatefulWidget {
 }
 
 class _TvTabSwipeNavigationState extends State<TvTabSwipeNavigation> {
-  double _distance = 0;
+  Offset _pan = Offset.zero;
+  final _contacts = <int>{};
+  bool _cancelled = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _distance = 0;
+    _cancelled = true;
   }
 
   @override
   void didUpdateWidget(TvTabSwipeNavigation oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _distance = 0;
+    if (oldWidget.selected != widget.selected) _cancelled = true;
+  }
+
+  void _start() {
+    _cancelled = false;
+    _pan = Offset.zero;
   }
 
   void _finish(DragEndDetails details, TvSourceNavigationScope? source) {
-    final distance = _distance;
-    _distance = 0;
-    if (ModalRoute.of(context)?.isCurrent == false) return;
+    // A slow vertical scroll with some horizontal drift, a pinch and a
+    // two-finger touchscreen gesture must never change the selected source.
+    final distance = _pan.dx;
+    if (_cancelled || distance.abs() < _pan.dy.abs() * 1.5) return;
     final velocity = details.primaryVelocity ?? 0;
     final isFling = distance.abs() >= 24 && velocity.abs() >= 600 && distance.sign == velocity.sign;
     if (distance.abs() < 64 && !isFling) return;
+    _move(distance < 0 ? 1 : -1, source);
+  }
 
+  void _move(int step, TvSourceNavigationScope? source) {
+    if (ModalRoute.of(context)?.isCurrent == false) return;
     final entries = source?.entries ?? const <TvSourceNavigationEntry>[];
     final destinations = [
       AppNavigationDestination.home,
@@ -61,7 +74,7 @@ class _TvTabSwipeNavigationState extends State<TvTabSwipeNavigation> {
     } else {
       current = destinations.lastIndexOf(widget.selected);
     }
-    final next = current + (distance < 0 ? 1 : -1);
+    final next = current + step;
     if (next < 0 || next >= destinations.length) return;
     if (next > 0 && next <= entries.length) {
       source!.onSelected(entries[next - 1].target);
@@ -76,16 +89,45 @@ class _TvTabSwipeNavigationState extends State<TvTabSwipeNavigation> {
   Widget build(BuildContext context) {
     final enabled = TvModeScope.isEnabled(context);
     final source = TvSourceNavigationScope.maybeOf(context);
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      supportedDevices: const {PointerDeviceKind.touch, PointerDeviceKind.stylus, PointerDeviceKind.invertedStylus},
-      onHorizontalDragStart: enabled ? (_) => _distance = 0 : null,
-      onHorizontalDragUpdate: enabled ? (details) => _distance += details.delta.dx : null,
-      onHorizontalDragCancel: enabled ? () => _distance = 0 : null,
-      onHorizontalDragEnd: enabled ? (details) => _finish(details, source) : null,
-      // An accepted Flutter drag may end when its pointer is cancelled. Clear
-      // intent in the child listener before the ancestor recognizer sees it.
-      child: Listener(onPointerCancel: (_) => _distance = 0, child: widget.child),
+    return CallbackShortcuts(
+      bindings: {
+        if (enabled) ...{
+          const SingleActivator(LogicalKeyboardKey.tab, control: true, includeRepeats: false): () => _move(1, source),
+          const SingleActivator(LogicalKeyboardKey.tab, control: true, shift: true, includeRepeats: false): () => _move(-1, source),
+        },
+      },
+      child: GestureDetector(
+        behavior: HitTestBehavior.translucent,
+        supportedDevices: const {
+          PointerDeviceKind.touch,
+          PointerDeviceKind.stylus,
+          PointerDeviceKind.invertedStylus,
+          PointerDeviceKind.trackpad,
+        },
+        onHorizontalDragEnd: enabled ? (details) => _finish(details, source) : null,
+        // Only act when the horizontal recognizer wins. Raw events retain
+        // both axes and the trackpad scale, which drag callbacks discard.
+        child: Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: (event) {
+            if (_contacts.isEmpty) _start();
+            _contacts.add(event.pointer);
+            if (_contacts.length > 1) _cancelled = true;
+          },
+          onPointerMove: (event) => _pan += event.delta,
+          onPointerUp: (event) => _contacts.remove(event.pointer),
+          onPointerCancel: (event) {
+            _contacts.remove(event.pointer);
+            _cancelled = true;
+          },
+          onPointerPanZoomStart: (_) => _start(),
+          onPointerPanZoomUpdate: (event) {
+            _pan = event.pan;
+            if (event.scale != 1 || event.rotation != 0) _cancelled = true;
+          },
+          child: widget.child,
+        ),
+      ),
     );
   }
 }

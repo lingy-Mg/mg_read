@@ -92,6 +92,7 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
     _completionGeneration = 0;
     _reportedFirstFrameSelection = null;
     _reportedBackendError = null;
+    if (widget.tvMode) _pointerOverControls = false;
     _update(() {
       _status = VideoPlayerStatus.loading;
       _failure = null;

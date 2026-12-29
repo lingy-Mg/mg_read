@@ -16,6 +16,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mg_read/app/app_theme.dart';
+import 'tv_focus_traversal.dart';
 
 class TvFocusable extends StatefulWidget {
   const TvFocusable({
@@ -130,6 +131,12 @@ class _TvFocusableState extends State<TvFocusable> with AutomaticKeepAliveClient
     if (!activate && !more) return KeyEventResult.ignored;
     if (more && widget.onMore == null) return KeyEventResult.ignored;
     if (widget.onPressed == null) return KeyEventResult.handled;
+    // After browsing with the wheel or touch, the first remote confirmation
+    // exposes an off-screen item. Only a new press can activate that item.
+    if (event is KeyDownEvent && revealClippedTvFocus(_node, fullyHiddenOnly: true)) {
+      _cancelHold();
+      return KeyEventResult.handled;
+    }
     if (more) {
       if (event is KeyDownEvent) {
         _cancelHold();
@@ -140,11 +147,13 @@ class _TvFocusableState extends State<TvFocusable> with AutomaticKeepAliveClient
         _heldKey = key;
         _holdTimer = Timer(const Duration(milliseconds: 600), () {
           _cancelHold();
-          if (mounted && _node.hasFocus && widget.onPressed != null) widget.onMore?.call();
+          if (mounted && _node.hasFocus && widget.onPressed != null && !revealClippedTvFocus(_node, fullyHiddenOnly: true)) {
+            widget.onMore?.call();
+          }
         });
       } else if (event is KeyUpEvent && _heldKey == key) {
         _cancelHold();
-        _confirm();
+        if (!revealClippedTvFocus(_node, fullyHiddenOnly: true)) _confirm();
       }
     } else if (event is KeyDownEvent) {
       _confirm();
@@ -164,7 +173,7 @@ class _TvFocusableState extends State<TvFocusable> with AutomaticKeepAliveClient
       actions: <Type, Action<Intent>>{
         ActivateIntent: CallbackAction<ActivateIntent>(
           onInvoke: (_) {
-            _confirm();
+            if (!revealClippedTvFocus(_node, fullyHiddenOnly: true)) _confirm();
             return null;
           },
         ),
@@ -187,6 +196,14 @@ class _TvFocusableState extends State<TvFocusable> with AutomaticKeepAliveClient
             updateKeepAlive();
             if (value) {
               if (widget.activateOnFocus) _activate();
+              // Direct focus requests (for instance restoring a setting) can
+              // bypass the traversal policy. Let any scheduled scroll run first.
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (!mounted || !_node.hasPrimaryFocus || (Scrollable.maybeOf(context)?.position.isScrollingNotifier.value ?? false)) {
+                  return;
+                }
+                revealClippedTvFocus(_node, fullyHiddenOnly: true);
+              });
             }
           },
           onKeyEvent: _onKeyEvent,

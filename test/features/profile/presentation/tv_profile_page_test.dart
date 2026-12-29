@@ -102,6 +102,27 @@ void main() {
     expect(opened, isEmpty);
   });
 
+  testWidgets('TV remote confirms the same setting after a mouse click and tablet rotation', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final opened = <String>[];
+    await tester.pumpWidget(host(onSetting: opened.add));
+    await tester.pumpAndSettle();
+    final audio = find.byKey(const Key('tv-setting-audio-settings'));
+    final novel = find.byKey(const Key('tv-setting-novel-settings'));
+    expect(tester.getTopLeft(audio).dy, tester.getTopLeft(novel).dy);
+    await tester.tap(audio, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(opened, ['audio-settings']);
+    await tester.binding.setSurfaceSize(const Size(720, 1280));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(audio).dy, greaterThan(tester.getTopLeft(novel).dy));
+    expect(_focus(tester, 'tv-setting-audio-settings').hasFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(opened, ['audio-settings', 'audio-settings']);
+  });
+
   testWidgets('wide TV settings accept mouse clicks and keep vertical focus in the same column', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1920, 1080));
     addTearDown(() => tester.binding.setSurfaceSize(null));

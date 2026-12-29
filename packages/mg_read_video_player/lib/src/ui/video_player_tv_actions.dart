@@ -20,6 +20,8 @@ extension _VideoPlayerTvActions on _VideoPlayerViewState {
 
   void _tvHideControls() {
     _controlsTimer?.cancel();
+    // A removed MouseRegion does not emit onExit.
+    _pointerOverControls = false;
     _focusNode.requestFocus();
     _update(() => _controlsVisible = false);
   }
@@ -61,6 +63,9 @@ extension _VideoPlayerTvActions on _VideoPlayerViewState {
     }
     if (videoShortcutModified) return KeyEventResult.ignored;
     if (_exitRequested) return KeyEventResult.handled;
+    // A stationary cursor left over the band must not pin it after the user
+    // switches to a remote. The next real hover resumes pointer ownership.
+    _pointerOverControls = false;
     if (!seekKey) _tvSeekGesture.cancel();
     final repeated = event is KeyRepeatEvent;
     if (videoTvBackKeys.contains(key)) {

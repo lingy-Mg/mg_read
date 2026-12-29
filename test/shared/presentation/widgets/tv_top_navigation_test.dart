@@ -63,6 +63,57 @@ void main() {
     });
   }
 
+  testWidgets('overflow controls and two-finger browsing leave the current TV tab alone', (tester) async {
+    final selections = <Object?>[];
+    await tester.pumpWidget(
+      host(
+        TvSourceNavigationScope(
+          sourceId: 'audio',
+          target: null,
+          showContent: false,
+          entries: [for (var i = 0; i < 16; i++) TvSourceNavigationEntry(label: '分类 $i', target: 'tab-$i')],
+          onSelected: selections.add,
+          child: TvTabSwipeNavigation(
+            selected: AppNavigationDestination.home,
+            onSelected: selections.add,
+            child: Scaffold(
+              appBar: AppBottomNavigation(selected: AppNavigationDestination.home, onSelected: selections.add),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final focus = FocusManager.instance.primaryFocus;
+    final tabs = find.byKey(const Key('tv-outer-navigation'));
+    final controller = tester.widget<SingleChildScrollView>(tabs).controller!;
+    final next = find.byKey(const Key('tv-tabs-next'));
+    final previous = find.byKey(const Key('tv-tabs-previous'));
+    expect(tester.widget<IconButton>(previous).onPressed, isNull);
+    await tester.tap(next, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(controller.offset, greaterThan(200));
+    await tester.tap(previous);
+    await tester.pumpAndSettle();
+    expect(controller.offset, 0);
+    final pointer = tester.getCenter(tabs);
+    final pad = await tester.createGesture(kind: PointerDeviceKind.trackpad);
+    await pad.panZoomStart(pointer);
+    await pad.panZoomUpdate(pointer, pan: const Offset(-40, 0));
+    await pad.panZoomUpdate(pointer, pan: const Offset(-180, 0));
+    await pad.up();
+    await tester.pumpAndSettle();
+    expect(controller.offset, greaterThan(80));
+    expect(FocusManager.instance.primaryFocus, same(focus));
+    expect(selections, isEmpty);
+    await tester.binding.setSurfaceSize(const Size(3200, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpAndSettle();
+    expect(next, findsNothing);
+    expect(previous, findsNothing);
+    expect(FocusManager.instance.primaryFocus, same(focus));
+  });
+
   testWidgets('desktop hover and wheel browse tabs without navigation even with motion disabled', (tester) async {
     final selections = <Object?>[];
     await tester.pumpWidget(

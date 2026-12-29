@@ -13,6 +13,81 @@ import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_top_navigation.dart';
 
 void main() {
+  testWidgets('back after browsing the tab strip returns to the current tab before offering exit', (tester) async {
+    var changed = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: TvModeScope(
+          enabled: true,
+          onChanged: (_) {},
+          child: TvSourceNavigationScope(
+            sourceId: 'show',
+            target: null,
+            showContent: false,
+            entries: [for (var i = 0; i < 20; i++) TvSourceNavigationEntry(label: '分类 $i', target: 'tab-$i')],
+            onSelected: (_) => changed++,
+            child: TvFocusRegion(
+              child: Scaffold(
+                body: TvTopNavigation(selected: AppNavigationDestination.home, onSelected: (_) => changed++),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final focus = FocusManager.instance.primaryFocus;
+    await tester.tap(find.byKey(const Key('tv-tabs-next')));
+    await tester.pumpAndSettle();
+    expect(find.text('首页').hitTestable(), findsNothing);
+    expect(TvFocusRegion.returnToNavigation(), isTrue);
+    await tester.pumpAndSettle();
+    expect(find.text('首页').hitTestable(), findsOneWidget);
+    expect(FocusManager.instance.primaryFocus, same(focus));
+    expect(changed, 0);
+    expect(TvFocusRegion.returnToNavigation(), isFalse);
+  });
+
+  testWidgets('rotating or resizing the page reveals a clipped control without activating another', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(600, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final target = FocusNode();
+    addTearDown(target.dispose);
+    var opened = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: TvModeScope(
+          enabled: true,
+          onChanged: (_) {},
+          child: TvFocusRegion(
+            child: Scaffold(
+              body: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    const SizedBox(height: 650),
+                    TvFocusable(autofocus: true, focusNode: target, onPressed: () => opened++, child: const Text('当前节目')),
+                    const SizedBox(height: 160),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(target.hasFocus, isTrue);
+    await tester.binding.setSurfaceSize(const Size(900, 360));
+    await tester.pumpAndSettle();
+    expect(target.hasFocus, isTrue);
+    expect(find.text('当前节目').hitTestable(), findsOneWidget);
+    expect(opened, 0);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    expect(opened, 1);
+  });
+
   testWidgets('Up from the right side returns only to Home and back resets the full scroll', (tester) async {
     final scroll = ScrollController();
     final home = FocusNode();

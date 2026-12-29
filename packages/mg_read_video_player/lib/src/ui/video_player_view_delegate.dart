@@ -125,6 +125,7 @@ mixin _VideoPlayerViewDelegate on State<VideoPlayerView>
   @override
   Future<void> handleRemoteKey(VideoRemoteKey key) async {
     if (!_player.widget.tvMode || _player._exitRequested) return;
+    _player._pointerOverControls = false;
     if (ModalRoute.of(_player.context)?.isCurrent == false) {
       switch (key) {
         case VideoRemoteKey.back:

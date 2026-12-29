@@ -8,7 +8,9 @@ library;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/features/library/presentation/library_book_list_view_data.dart';
 import 'package:mg_read/features/library/presentation/library_home_view_data.dart';
@@ -42,18 +44,74 @@ class TvLibraryShell extends StatefulWidget {
   State<TvLibraryShell> createState() => _TvLibraryShellState();
 }
 
+enum _ShelfInput { remote, keyboard, mouse, touch, trackpad }
+
 class _TvLibraryShellState extends State<TvLibraryShell> {
   TvLibraryFilter _filter = TvLibraryFilter.all;
   bool _busy = false;
   bool _dialogOpen = false;
   final ScrollController _scroll = ScrollController();
   final FocusNode _homeFocus = FocusNode();
+  final _input = ValueNotifier<_ShelfInput?>(null);
+
+  @override
+  void initState() {
+    super.initState();
+    FocusManager.instance.addEarlyKeyEventHandler(_observeKey);
+  }
 
   @override
   void dispose() {
+    FocusManager.instance.removeEarlyKeyEventHandler(_observeKey);
+    _input.dispose();
     _scroll.dispose();
     _homeFocus.dispose();
     super.dispose();
+  }
+
+  // Cards handle OK before it can bubble up. Observe only this shelf's
+  // focused descendants, without claiming keys from them or from dialogs.
+  KeyEventResult _observeKey(KeyEvent event) {
+    if (event is KeyDownEvent && FocusManager.instance.primaryFocus?.context?.findAncestorStateOfType<_TvLibraryShellState>() == this) {
+      _input.value = switch (event.logicalKey) {
+        LogicalKeyboardKey.tab ||
+        LogicalKeyboardKey.enter ||
+        LogicalKeyboardKey.numpadEnter ||
+        LogicalKeyboardKey.escape ||
+        LogicalKeyboardKey.f5 ||
+        LogicalKeyboardKey.keyF => _ShelfInput.keyboard,
+        _ => _ShelfInput.remote,
+      };
+    }
+    return KeyEventResult.ignored;
+  }
+
+  void _observePointer(PointerEvent event) {
+    _input.value = switch (event.kind) {
+      PointerDeviceKind.mouse => _ShelfInput.mouse,
+      PointerDeviceKind.trackpad => _ShelfInput.trackpad,
+      _ => _ShelfInput.touch,
+    };
+  }
+
+  String _hint(_ShelfInput? input, double width) {
+    final desktop = switch (defaultTargetPlatform) {
+      TargetPlatform.windows || TargetPlatform.macOS || TargetPlatform.linux => true,
+      _ => false,
+    };
+    final searchKey = defaultTargetPlatform == TargetPlatform.macOS ? '⌘F' : 'Ctrl+F';
+    final source = input ?? (desktop ? _ShelfInput.keyboard : _ShelfInput.remote);
+    final compact = width < 560;
+    return switch (source) {
+      _ShelfInput.touch => compact ? '轻触打开    长按更多' : '轻触打开    长按更多    左右滑动切换栏目',
+      _ShelfInput.trackpad => compact ? '双指横滑切换栏目' : '点按打开    双指上下滚动    双指横滑切换栏目',
+      _ShelfInput.mouse => compact ? '单击打开    右键更多' : '单击打开    右键更多    滚轮浏览    拖动顶部分类栏',
+      _ShelfInput.keyboard when width >= 1100 =>
+        '单击 / Enter 打开    右键 / 菜单键 更多    方向键 移动    '
+            '${widget.callbacks.onSearch == null ? '' : '$searchKey 搜索    '}F5 刷新    Esc 返回',
+      _ShelfInput.keyboard => compact ? 'Enter 打开    Esc 返回' : 'Enter 打开    Ctrl+Tab 切换栏目    F5 刷新    Esc 返回',
+      _ShelfInput.remote => compact ? 'OK 打开    长按 OK 更多' : '方向键 移动    OK 打开    长按 OK / 菜单键 更多    返回键 返回',
+    };
   }
 
   Future<void> _run(Future<void> Function() action) async {
@@ -170,11 +228,7 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
               builder: (context, constraints) {
                 final short = constraints.maxHeight < 450;
                 final margin = constraints.maxWidth >= 900 ? 40.0 : 16.0;
-                final desktop = switch (defaultTargetPlatform) {
-                  TargetPlatform.windows || TargetPlatform.macOS || TargetPlatform.linux => true,
-                  _ => false,
-                };
-                final searchKey = defaultTargetPlatform == TargetPlatform.macOS ? '⌘F' : 'Ctrl+F';
+                final hintWidth = constraints.maxWidth * 16 / MediaQuery.textScalerOf(context).scale(16);
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -302,13 +356,13 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
                     ),
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                      child: Text(
-                        desktop && constraints.maxWidth >= 1100
-                            ? '单击 / Enter 打开    右键 / 菜单键 更多    方向键 移动    '
-                                  '${widget.callbacks.onSearch == null ? '' : '$searchKey 搜索    '}F5 刷新    Esc 返回'
-                            : '方向键 移动    OK 打开    长按 OK / 菜单键 更多    返回键 返回',
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.bodyLarge?.copyWith(color: tokens.mutedText),
+                      child: ValueListenableBuilder<_ShelfInput?>(
+                        valueListenable: _input,
+                        builder: (_, input, _) => Text(
+                          _hint(input, hintWidth),
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodyLarge?.copyWith(color: tokens.mutedText),
+                        ),
                       ),
                     ),
                   ],
@@ -319,7 +373,13 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
         ),
       ),
     );
-    return TvSearchShortcuts(onSearch: widget.callbacks.onSearch, onRefresh: () => _run(widget.onRefresh), child: page);
+    return Listener(
+      onPointerDown: _observePointer,
+      onPointerHover: _observePointer,
+      onPointerSignal: _observePointer,
+      onPointerPanZoomStart: _observePointer,
+      child: TvSearchShortcuts(onSearch: widget.callbacks.onSearch, onRefresh: () => _run(widget.onRefresh), child: page),
+    );
   }
 
   Widget _transitionContent(Widget child) => TweenAnimationBuilder<double>(

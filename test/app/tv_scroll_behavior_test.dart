@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/shared/presentation/motion/app_motion_scope.dart';
@@ -10,6 +11,46 @@ import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 
 void main() {
+  for (final lazy in [false, true]) {
+    testWidgets('a remote reveals the scrolled-away focus before opening it, lazy=$lazy', (tester) async {
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      var opened = 0;
+      var menus = 0;
+      Widget card(int index) => SizedBox(
+        height: 72,
+        child: TvFocusable(autofocus: index == 0, onPressed: () => opened++, onMore: () => menus++, child: Text('节目 $index')),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.dark(),
+          builder: (_, child) => TvRemoteShortcuts(child: child!),
+          home: Scaffold(
+            body: lazy
+                ? ListView.builder(controller: controller, itemCount: 50, itemBuilder: (_, i) => card(i))
+                : SingleChildScrollView(
+                    controller: controller,
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: List.generate(50, card)),
+                  ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final first = FocusManager.instance.primaryFocus;
+      await tester.sendEventToBinding(const PointerScrollEvent(position: Offset(200, 250), scrollDelta: Offset(0, 1200)));
+      await tester.pumpAndSettle();
+      expect(controller.offset, greaterThan(800));
+      expect(FocusManager.instance.primaryFocus, same(first));
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(opened, 0);
+      expect(menus, 0);
+      expect(find.text('节目 0').hitTestable(), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      expect(opened, 1);
+    });
+  }
+
   testWidgets('mouse drags inside a scrollable search field still select text', (tester) async {
     final controller = TextEditingController(text: 'search for a long programme title in the library');
     addTearDown(controller.dispose);

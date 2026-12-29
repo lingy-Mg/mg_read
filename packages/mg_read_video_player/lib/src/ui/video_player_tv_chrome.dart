@@ -7,17 +7,25 @@ library;
 // Internal package composition, not part of the public import surface.
 // ignore_for_file: public_member_api_docs
 
-import 'package:mg_read_motion/mg_read_motion.dart';
 import 'dart:async';
+
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:mg_read_motion/mg_read_motion.dart';
+
 import '../api/contracts.dart';
+import '../api/controller.dart';
 import '../api/models.dart';
 import 'video_tv_shortcuts.dart';
 import 'video_player_visuals.dart';
 
+part 'video_player_tv_input.dart';
+
 class VideoPlayerTvChrome extends StatelessWidget {
   const VideoPlayerTvChrome({
+    required this.controller,
     required this.snapshot,
+    required this.stageFocus,
     required this.playFocus,
     required this.onPlay,
     required this.onSeek,
@@ -30,10 +38,13 @@ class VideoPlayerTvChrome extends StatelessWidget {
     required this.onReveal,
     required this.onInteractionStart,
     required this.onInteractionEnd,
+    required this.onControlsHoverChanged,
     this.hostAction,
     super.key,
   });
+  final VideoPlayerController controller;
   final VideoPlayerSnapshot snapshot;
+  final FocusNode stageFocus;
   final FocusNode playFocus;
   final Future<void> Function() onPlay;
   final Future<void> Function(Duration) onSeek;
@@ -46,6 +57,7 @@ class VideoPlayerTvChrome extends StatelessWidget {
   final Future<void> Function() onReveal;
   final VoidCallback onInteractionStart;
   final VoidCallback onInteractionEnd;
+  final ValueChanged<bool> onControlsHoverChanged;
   final VideoPlayerTvAction? hostAction;
 
   @override
@@ -53,123 +65,119 @@ class VideoPlayerTvChrome extends StatelessWidget {
     child: Stack(
       children: [
         Positioned.fill(
-          child: GestureDetector(
-            onTap: () => unawaited(onReveal()),
-            behavior: HitTestBehavior.translucent,
+          child: _TvStageInput(
+            controller: controller,
+            stageFocus: stageFocus,
+            onReveal: onReveal,
           ),
         ),
         if (snapshot.controlsVisible)
           Align(
             alignment: Alignment.bottomCenter,
-            child: Container(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(context).height * .8,
-              ),
-              key: const Key('tv-video-bottom-band'),
-              decoration: const BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [Colors.transparent, Color(0xE6000000)],
+            child: _TvControlsPointerRegion(
+              onChanged: onControlsHoverChanged,
+              child: Container(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(context).height * .8,
                 ),
-              ),
-              padding: const EdgeInsets.fromLTRB(28, 44, 28, 20),
-              child: SafeArea(
-                top: false,
-                child: SingleChildScrollView(
-                  key: const Key('tv-video-controls-scroll'),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              snapshot.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 22,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.white,
+                key: const Key('tv-video-bottom-band'),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Colors.transparent, Color(0xE6000000)],
+                  ),
+                ),
+                padding: MediaQuery.sizeOf(context).height < 500
+                    ? const EdgeInsets.fromLTRB(16, 24, 16, 12)
+                    : const EdgeInsets.fromLTRB(28, 44, 28, 20),
+                child: SafeArea(
+                  top: false,
+                  child: SingleChildScrollView(
+                    key: const Key('tv-video-controls-scroll'),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _TvTimeline(snapshot: snapshot, onSeek: onSeek),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            _button(
+                              'tv-video-play',
+                              snapshot.playing ? '暂停' : '播放',
+                              onPlay,
+                              focus: playFocus,
+                            ),
+                            _button(
+                              'tv-video-backward',
+                              '后退 10 秒',
+                              () => onSeek(
+                                snapshot.position - const Duration(seconds: 10),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 16),
-                          Text(
-                            '${videoPlayerTime(snapshot.position)} / ${videoPlayerTime(snapshot.duration)}',
-                            style: const TextStyle(
-                              fontSize: 16,
-                              color: Colors.white70,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      MotionLinearProgressIndicator(
-                        key: const Key('tv-video-progress'),
-                        color: videoPlayerAccent,
-                        backgroundColor: Colors.white24,
-                        minHeight: 3,
-                        value: snapshot.duration.inMilliseconds > 0
-                            ? (snapshot.position.inMilliseconds /
-                                      snapshot.duration.inMilliseconds)
-                                  .clamp(0, 1)
-                            : 0,
-                      ),
-                      const SizedBox(height: 12),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          _button(
-                            'tv-video-play',
-                            snapshot.playing ? '暂停' : '播放',
-                            onPlay,
-                            focus: playFocus,
-                          ),
-                          _button(
-                            'tv-video-backward',
-                            '后退 10 秒',
-                            () => onSeek(
-                              snapshot.position - const Duration(seconds: 10),
-                            ),
-                          ),
-                          _button(
-                            'tv-video-forward',
-                            '前进 10 秒',
-                            () => onSeek(
-                              snapshot.position + const Duration(seconds: 10),
-                            ),
-                          ),
-                          _button('tv-video-episodes', '选集 / 线路', onEpisodes),
-                          if (snapshot.hasPreviousEpisode)
-                            _button('tv-video-previous', '上一集', onPrevious),
-                          if (snapshot.hasNextEpisode)
-                            _button('tv-video-next', '下一集', onNext),
-                          _button(
-                            'tv-video-rate',
-                            '${snapshot.rate}× 倍速',
-                            () => _chooseRate(context),
-                          ),
-                          _button('tv-video-fit', '画面比例', onFit),
-                          if (hostAction case final action?)
                             _button(
-                              'tv-video-host-action',
-                              action.label,
-                              action.onPressed,
-                              icon: action.icon,
+                              'tv-video-forward',
+                              '前进 10 秒',
+                              () => onSeek(
+                                snapshot.position + const Duration(seconds: 10),
+                              ),
                             ),
-                          _button('tv-video-exit', '退出播放', onExit),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      const Text(
-                        '方向键选择 · OK 确认 · 返回收起',
-                        style: TextStyle(fontSize: 14, color: Colors.white70),
-                      ),
-                    ],
+                            _button('tv-video-episodes', '选集 / 线路', onEpisodes),
+                            if (snapshot.hasPreviousEpisode)
+                              _button('tv-video-previous', '上一集', onPrevious),
+                            if (snapshot.hasNextEpisode)
+                              _button('tv-video-next', '下一集', onNext),
+                            _button(
+                              'tv-video-rate',
+                              '${snapshot.rate}× 倍速',
+                              () => _chooseRate(context),
+                            ),
+                            _button('tv-video-fit', '画面比例', onFit),
+                            _button(
+                              'tv-video-volume',
+                              snapshot.volume == 0
+                                  ? '取消静音'
+                                  : '音量 ${snapshot.volume.round()}%',
+                              controller.toggleMute,
+                              icon: snapshot.volume == 0
+                                  ? Icons.volume_off_rounded
+                                  : Icons.volume_up_rounded,
+                            ),
+                            if (videoPlayerUsesPointerControls(context))
+                              _button(
+                                'tv-video-fullscreen',
+                                snapshot.fullscreenRequested ? '退出全屏' : '全屏',
+                                () => controller.requestFullscreen(
+                                  !snapshot.fullscreenRequested,
+                                ),
+                                icon: snapshot.fullscreenRequested
+                                    ? Icons.fullscreen_exit_rounded
+                                    : Icons.fullscreen_rounded,
+                              ),
+                            if (hostAction case final action?)
+                              _button(
+                                'tv-video-host-action',
+                                action.label,
+                                action.onPressed,
+                                icon: action.icon,
+                              ),
+                            _button('tv-video-exit', '退出播放', onExit),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          videoPlayerUsesPointerControls(context)
+                              ? '单击播放或暂停 · 双击全屏 · 滚轮调音量 · Esc 返回'
+                              : '方向键选择 · OK 确认 · 返回收起',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            color: Colors.white70,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -211,6 +219,8 @@ class VideoPlayerTvChrome extends StatelessWidget {
       backgroundColor: WidgetStateProperty.resolveWith(
         (states) => states.contains(WidgetState.focused)
             ? videoPlayerAccent
+            : states.contains(WidgetState.hovered)
+            ? const Color(0x50FFFFFF)
             : const Color(0x20FFFFFF),
       ),
       foregroundColor: const WidgetStatePropertyAll(Colors.white),

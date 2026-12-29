@@ -18,6 +18,36 @@ import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 
 void main() {
+  testWidgets('shelf hints follow local input without moving focus or consuming remote actions', (tester) async {
+    final played = <String>[];
+    await _mount(tester, onPlay: (book) async => played.add(book.id));
+    final focus = FocusManager.instance.primaryFocus;
+    const corner = Offset(6, 6);
+    await tester.tapAt(corner);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('轻触打开'), findsOneWidget);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: corner);
+    await mouse.moveTo(const Offset(12, 6));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('右键更多'), findsOneWidget);
+    final pad = await tester.createGesture(kind: PointerDeviceKind.trackpad);
+    await pad.panZoomStart(corner);
+    await pad.up();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('双指横滑'), findsOneWidget);
+    expect(FocusManager.instance.primaryFocus, focus);
+    expect(played, isEmpty);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('长按 OK'), findsOneWidget);
+    expect(played, ['series']);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Esc 返回'), findsOneWidget);
+    await mouse.removePointer();
+  });
+
   testWidgets('TV shelf accepts search and refresh keys without repeating or bypassing the menu', (tester) async {
     var searches = 0;
     var refreshes = 0;

@@ -1,5 +1,5 @@
 /// 数据源 TV 子页面布局。仅持有分区选择、滚动和焦点，不执行业务 IO。
-/// 左侧导航/操作与右侧内容分别滚动；短屏保留可达性，长正文支持方向键逐屏阅读。
+/// 导航/操作与内容分别滚动，窄窗上下排列。长正文支持方向键逐屏阅读。
 library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
@@ -16,18 +16,18 @@ class TvSourceWorkspace extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
+      final stacked = constraints.maxWidth < 520;
+      final railWidth = constraints.maxWidth <= 1280
+          ? (constraints.maxWidth * .28).clamp(180.0, 320.0)
+          : (constraints.maxWidth * .25).clamp(320.0, 448.0);
       return Padding(
         padding: const EdgeInsets.fromLTRB(4, 8, 4, 12),
-        child: Row(
+        child: Flex(
+          direction: stacked ? Axis.vertical : Axis.horizontal,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(
-              width: constraints.maxWidth <= 1280
-                  ? (constraints.maxWidth * .28).clamp(180.0, 320.0)
-                  : (constraints.maxWidth * .25).clamp(320.0, 448.0),
-              child: sidebar,
-            ),
-            const SizedBox(width: 20),
+            SizedBox(width: stacked ? null : railWidth, height: stacked ? constraints.maxHeight * .35 : null, child: sidebar),
+            const SizedBox(width: 20, height: 8),
             Expanded(child: child),
           ],
         ),

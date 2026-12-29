@@ -166,7 +166,9 @@ final class VideoPlayerStage extends StatelessWidget {
                         ),
                       if (snapshot.status == VideoPlayerStatus.ready && tvMode)
                         VideoPlayerTvChrome(
+                          controller: controller,
                           snapshot: snapshot,
+                          stageFocus: focusNode,
                           playFocus: tvPlayFocus!,
                           onPlay: onPlayOrPause,
                           onSeek: onSeek,
@@ -179,6 +181,7 @@ final class VideoPlayerStage extends StatelessWidget {
                           onReveal: onToggleControls,
                           onInteractionStart: onInteractionStart,
                           onInteractionEnd: onInteractionEnd,
+                          onControlsHoverChanged: onControlsHoverChanged,
                           hostAction: tvAction,
                         ),
                       if (snapshot.status == VideoPlayerStatus.ready && !tvMode)

@@ -1,4 +1,4 @@
-/// TV 数据源双栏视图：固定工具栏、独立滚动分类与列表、单一任务进度。
+/// TV 数据源视图：固定工具栏、独立滚动分类与列表、单一任务进度。窄窗分类横向排在列表上方。
 /// 业务状态和 IO 由管理页持有；搜索弹窗持有临时输入，确认后才应用查询。
 /// 空库隐藏筛选；短屏保留可滚动内容，不把导入日志展开成焦点障碍。
 part of 'plugin_runtime_status_page.dart';
@@ -63,6 +63,10 @@ class _TvDataSourceContent extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final showHint = constraints.maxHeight >= 360;
+        final narrow = constraints.maxWidth < 520;
+        final railWidth = constraints.maxWidth <= 1200
+            ? (constraints.maxWidth * .23).clamp(156.0, 224.0)
+            : (constraints.maxWidth * .18).clamp(224.0, 320.0);
         return Padding(
           key: const Key('data-source-management-content'),
           padding: const EdgeInsets.fromLTRB(4, 8, 4, 16),
@@ -97,6 +101,7 @@ class _TvDataSourceContent extends StatelessWidget {
                   ],
                   TvFocusable(
                     key: const Key('data-source-add'),
+                    label: narrow ? '添加数据源' : null,
                     focusNode: addFocus,
                     autofocus: sources.isEmpty,
                     onPressed: onAdd,
@@ -105,8 +110,10 @@ class _TvDataSourceContent extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(Icons.add_rounded, color: onAdd == null ? tokens.mutedText : null),
-                        const SizedBox(width: 8),
-                        Text('添加数据源', style: theme.textTheme.titleMedium?.copyWith(color: onAdd == null ? tokens.mutedText : null)),
+                        if (!narrow) ...[
+                          const SizedBox(width: 8),
+                          Text('添加数据源', style: theme.textTheme.titleMedium?.copyWith(color: onAdd == null ? tokens.mutedText : null)),
+                        ],
                       ],
                     ),
                   ),
@@ -132,16 +139,15 @@ class _TvDataSourceContent extends StatelessWidget {
               Expanded(
                 child: sources.isEmpty
                     ? _TvSourceEmpty(busy: busy)
-                    : Row(
+                    : Flex(
+                        direction: narrow ? Axis.vertical : Axis.horizontal,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           SizedBox(
-                            width: constraints.maxWidth <= 1200
-                                ? (constraints.maxWidth * .23).clamp(156.0, 224.0)
-                                : (constraints.maxWidth * .18).clamp(224.0, 320.0),
-                            child: _categories(context),
+                            width: narrow ? null : railWidth,
+                            child: _categories(horizontal: narrow),
                           ),
-                          const SizedBox(width: 20),
+                          const SizedBox(width: 20, height: 8),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -188,25 +194,20 @@ class _TvDataSourceContent extends StatelessWidget {
     final scaler = MediaQuery.textScalerOf(context);
     final titleSize = scaler.scale(text.titleLarge?.fontSize ?? AppTypography.sectionTitle);
     final columns = (bounds.maxWidth / (24 * titleSize)).floor().clamp(1, 3);
-    if (columns == 1) {
-      return ListView.builder(
-        controller: listScroll,
-        padding: const EdgeInsets.all(4),
-        itemCount: visibleCount,
-        itemBuilder: sourceBuilder,
-        findChildIndexCallback: sourceIndex,
-      );
-    }
-    // Keep both lines inside the focus ring as system text scaling changes.
+    // A single grid keeps the same focused source mounted across column changes.
+    // The one-column row fits a 48dp icon or two lines with a 6dp gap, plus both paddings.
     final titleHeight = titleSize * (text.titleLarge?.height ?? 1.25);
     final statusHeight = scaler.scale(text.bodyMedium?.fontSize ?? AppTypography.secondary) * (text.bodyMedium?.height ?? 1.45);
+    final rowHeight = columns == 1
+        ? (titleHeight.ceilToDouble() + statusHeight.ceilToDouble() + 6).clamp(48.0, double.infinity) + 2 * (12 + 4)
+        : (titleHeight + statusHeight + 48).clamp(96.0, double.infinity);
     return GridView.builder(
       controller: listScroll,
       padding: const EdgeInsets.all(4),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: columns,
         crossAxisSpacing: AppSpacing.regular,
-        mainAxisExtent: (titleHeight + statusHeight + 48).clamp(96.0, double.infinity),
+        mainAxisExtent: rowHeight,
       ),
       itemCount: visibleCount,
       itemBuilder: sourceBuilder,
@@ -214,7 +215,9 @@ class _TvDataSourceContent extends StatelessWidget {
     );
   }
 
-  Widget _categories(BuildContext context) {
+  Widget _categories({required bool horizontal}) {
+    final axis = horizontal ? Axis.horizontal : Axis.vertical;
+    final gap = horizontal ? const EdgeInsets.only(right: 8) : const EdgeInsets.only(bottom: 8);
     const categories = [
       (_DataSourceFilter.all, Icons.apps_rounded),
       (_DataSourceFilter.video, Icons.movie_outlined),
@@ -225,31 +228,34 @@ class _TvDataSourceContent extends StatelessWidget {
     return SingleChildScrollView(
       key: const Key('data-source-filters'),
       controller: categoryScroll,
+      scrollDirection: axis,
       padding: const EdgeInsets.all(4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Flex(
+        direction: axis,
+        crossAxisAlignment: horizontal ? CrossAxisAlignment.center : CrossAxisAlignment.stretch,
         children: [
           for (final (value, icon) in categories)
             Padding(
-              padding: const EdgeInsets.only(bottom: 8),
+              padding: gap,
               child: TvFocusable(
                 key: Key('data-source-filter-${value.name}'),
                 focusNode: value == _DataSourceFilter.all ? categoryFocus : null,
                 selected: filter == value,
                 onPressed: () => onFilter(value),
                 child: Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(icon, size: 24),
                     const SizedBox(width: 10),
-                    Expanded(child: Text(value.label, maxLines: 1)),
+                    Flexible(flex: horizontal ? 0 : 1, child: Text(value.label, maxLines: 1)),
                   ],
                 ),
               ),
             ),
-          const Divider(),
+          if (horizontal) const SizedBox(height: 32, child: VerticalDivider()) else const Divider(),
           for (final value in _DataSourceStatusFilter.values)
             Padding(
-              padding: const EdgeInsets.only(bottom: 8),
+              padding: gap,
               child: TvFocusable(
                 key: Key('data-source-status-${value.name}'),
                 selected: value == statusFilter,

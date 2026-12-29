@@ -284,7 +284,7 @@ void main() {
     expect(tester.widget<IconButton>(find.byKey(const Key('companion-refresh'))).onPressed, isNotNull);
   });
 
-  testWidgets('TV receiver tools work with directions, remote OK and keyboard Enter on a short screen', (tester) async {
+  testWidgets('TV receiver tools keep the remote target from a short screen to a wide window', (tester) async {
     await tester.binding.setSurfaceSize(const Size(640, 360));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     final actions = <String>[];
@@ -318,6 +318,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pumpAndSettle();
+    expect(find.text('设备同步与来源传输').hitTestable(), findsOneWidget);
+    final syncFocus = FocusManager.instance.primaryFocus;
+    await tester.binding.setSurfaceSize(const Size(1024, 768));
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus, same(syncFocus));
     expect(find.text('设备同步与来源传输').hitTestable(), findsOneWidget);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();

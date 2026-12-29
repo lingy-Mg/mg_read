@@ -51,7 +51,10 @@ class _TvDiscoverySourcesPageState extends State<TvDiscoverySourcesPage> {
     final loading = state.status == DiscoveryPageStatus.loadingSources || state.status == DiscoveryPageStatus.loadingContent;
     final theme = Theme.of(context);
     final tokens = AppThemeTokens.of(context);
-    final singleRow = MediaQuery.sizeOf(context).width >= MediaQuery.textScalerOf(context).scale(1140);
+    final width = MediaQuery.sizeOf(context).width;
+    final scaler = MediaQuery.textScalerOf(context);
+    final singleRow = width >= scaler.scale(1140);
+    final title = Text('选择数据源', style: theme.textTheme.titleLarge);
     final filters = TvSourceFilters(sources: state.sources, selected: kind, onChanged: (value) => setState(() => _kind = value));
     final page = TvFocusRegion(
       child: MotionScaffold(
@@ -69,13 +72,11 @@ class _TvDiscoverySourcesPageState extends State<TvDiscoverySourcesPage> {
                       const SizedBox(height: 8),
                       Row(
                         children: [
-                          Text('选择数据源', style: theme.textTheme.titleLarge),
-                          const SizedBox(width: 24),
-                          if (singleRow) Expanded(child: filters) else const Spacer(),
+                          if (singleRow) ...[title, const SizedBox(width: 24), Expanded(child: filters)] else Expanded(child: title),
                           if (widget.onManage != null) ...[
                             TvFocusable(
                               onPressed: widget.onManage,
-                              child: MediaQuery.sizeOf(context).width >= 800
+                              child: width >= 800
                                   ? const Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [Icon(Icons.tune_rounded), SizedBox(width: 8), Text('管理数据源')],
@@ -84,7 +85,8 @@ class _TvDiscoverySourcesPageState extends State<TvDiscoverySourcesPage> {
                             ),
                             const SizedBox(width: 12),
                           ],
-                          if (widget.onSearch != null) TvDiscoverySearchAction(onPressed: widget.onSearch!),
+                          if (widget.onSearch != null)
+                            TvDiscoverySearchAction(onPressed: widget.onSearch!, compact: width < scaler.scale(400)),
                         ],
                       ),
                       if (!singleRow) ...[const SizedBox(height: 6), filters],
@@ -152,14 +154,17 @@ class _TvDiscoverySourcesPageState extends State<TvDiscoverySourcesPage> {
 
 /// Search remains available even while the TV source list is empty or loading.
 class TvDiscoverySearchAction extends StatelessWidget {
-  const TvDiscoverySearchAction({required this.onPressed, super.key});
+  const TvDiscoverySearchAction({required this.onPressed, this.compact = false, super.key});
 
   final VoidCallback onPressed;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) => TvFocusable(
     key: const Key('discovery-search-action'),
     onPressed: onPressed,
-    child: const Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.search_rounded), SizedBox(width: 8), Text('全局搜索')]),
+    child: compact
+        ? const Icon(Icons.search_rounded, semanticLabel: '全局搜索')
+        : const Row(mainAxisSize: MainAxisSize.min, children: [Icon(Icons.search_rounded), SizedBox(width: 8), Text('全局搜索')]),
   );
 }

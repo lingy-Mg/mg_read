@@ -11,12 +11,15 @@ import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/app/app_tv_theme.dart';
 import 'package:mg_read/features/discovery/application/batch_search.dart';
+import 'package:mg_read/features/discovery/application/discovery_page_state.dart';
 import 'package:mg_read/features/discovery/application/search_history_store.dart';
 import 'package:mg_read/features/discovery/application/search_page_state.dart';
 import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
 import 'package:mg_read/features/discovery/presentation/search_page.dart';
 import 'package:mg_read/features/discovery/presentation/source_content_detail_sheet.dart';
 import 'package:mg_read/features/discovery/presentation/source_content_detail_variant_picker.dart';
+import 'package:mg_read/features/discovery/presentation/source_picker_sheet.dart';
+import 'package:mg_read/features/discovery/presentation/tv_discovery_sources_page.dart';
 import 'package:mg_read/features/discovery/presentation/widgets/discovery_book_cover.dart';
 import 'package:mg_read/features/discovery/presentation/widgets/search_page_sections.dart';
 import 'package:mg_read/features/discovery/presentation/widgets/tv_discovery_workspace.dart';
@@ -66,6 +69,71 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('narrow TV source header keeps both actions reachable with large text', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 800);
+    addTearDown(tester.view.reset);
+    final actions = <String>[];
+    await tester.pumpWidget(
+      _app(
+        TvDiscoverySourcesPage(
+          state: DiscoveryPageState.noSources(),
+          onSelected: (_) {},
+          onDestinationRequested: (_) {},
+          onRefresh: () {},
+          onManage: () => actions.add('manage'),
+          onSearch: () => actions.add('search'),
+        ),
+        scale: 1.6,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.tune_rounded));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('discovery-search-action')), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(actions, ['manage', 'search']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('TV picker keeps focus on rotation and scrolls sources independently by touch in a narrow window', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(900, 540);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_app(const Scaffold()));
+    final result = showDiscoverySourcePicker(
+      tester.element(find.byType(Scaffold)),
+      sources: [
+        for (var i = 0; i < 10; i++) PluginSourceDescriptor(id: 's$i', displayName: '来源$i', contentKinds: const [PluginContentKind.audio]),
+      ],
+      selectedSourceId: 's0',
+    );
+    await tester.pumpAndSettle();
+    final first = find.byKey(const ValueKey('discovery-source-picker-s0'));
+    await _focus(tester, first);
+    final focus = FocusManager.instance.primaryFocus;
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus, same(focus));
+    final filter = find.byKey(const Key('discovery-source-picker-search-toggle'));
+    final filterRect = tester.getRect(filter);
+    final list = find.byKey(const Key('tv-source-picker-scroll'));
+    expect(tester.getRect(list).top, greaterThan(filterRect.bottom));
+    expect(find.byKey(const ValueKey('discovery-source-picker-pin-s0')).hitTestable(), findsOneWidget);
+    expect(find.byKey(const ValueKey('discovery-source-picker-actions-s0')).hitTestable(), findsOneWidget);
+    final third = find.byKey(const ValueKey('discovery-source-picker-s2'));
+    final before = tester.getTopLeft(third);
+    await tester.drag(list, const Offset(0, -140));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(third).dy, lessThan(before.dy));
+    expect(tester.getRect(filter), filterRect);
+    expect(third.hitTestable(), findsOneWidget);
+    await tester.tap(third, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(await result, isA<DiscoverySourceSelected>().having((s) => s.sourceId, 'source', 's2'));
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('TV search key returns to the query without clearing or submitting it', (tester) async {
     await tester.pumpWidget(
@@ -346,12 +414,16 @@ void main() {
     expect(play.hitTestable(), findsOneWidget);
     final focus = FocusManager.instance.primaryFocus;
 
-    for (final size in [const Size(1280, 720), const Size(640, 360), const Size(1920, 1080)]) {
+    for (final size in [const Size(1280, 720), const Size(390, 844), const Size(640, 360), const Size(1920, 1080)]) {
       tester.view.physicalSize = size;
       await tester.pumpWidget(ProviderScope(child: _app(const Scaffold(), scale: size.width == 640 ? 1.6 : 1)));
       await tester.pumpAndSettle();
       expect(play.hitTestable(), findsOneWidget);
       expect(FocusManager.instance.primaryFocus, same(focus));
+      if (size.width == 390) {
+        expect(tester.getRect(catalog).top, greaterThan(tester.getRect(summary).bottom));
+        expect(episode.hitTestable(), findsOneWidget);
+      }
       expect(tester.takeException(), isNull);
     }
 

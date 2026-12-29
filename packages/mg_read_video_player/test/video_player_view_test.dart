@@ -10,15 +10,18 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read_video_player/mg_read_video_player.dart';
 
 part 'video_player_tv_test_cases.dart';
+part 'video_player_tv_pointer_test_cases.dart';
 
 void main() {
   _registerTvTests();
+  _registerTvPointerTests();
 
   testWidgets('owns transparent system bars while the video session loads', (
     WidgetTester tester,

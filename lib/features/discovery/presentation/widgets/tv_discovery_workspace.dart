@@ -1,5 +1,5 @@
 /// TV 发现子页面布局与阅读弹窗；只持有滚动、焦点，不访问内容或持久化服务。
-/// 两栏分别滚动，短屏不挤压操作；长正文通过方向键逐屏阅读，边界交还焦点遍历。
+/// 两区分别滚动，窄窗上下排列；长正文通过方向键逐屏阅读，边界交还焦点遍历。
 library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
@@ -23,22 +23,34 @@ class TvDiscoveryWorkspace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, constraints) => Padding(
-      padding: const EdgeInsets.fromLTRB(24, 12, 24, 16),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(width: ((constraints.maxWidth - 68) * sidebarFraction).clamp(200.0, maxSidebarWidth), child: sidebar),
-          const SizedBox(width: 20),
-          Expanded(
-            child: DecoratedBox(
-              decoration: BoxDecoration(color: AppThemeTokens.of(context).surface, borderRadius: AppRadii.detailCard),
-              child: child,
+    builder: (context, constraints) {
+      // 固定侧栏至少占 200，分屏后给来源卡和目录保留足够的操作宽度。
+      // 旋转时只切换 Flex 主轴，保留两区的滚动位置和当前焦点。
+      final stacked = constraints.maxWidth < 600;
+      final padding = stacked ? const EdgeInsets.all(12) : const EdgeInsets.fromLTRB(24, 12, 24, 16);
+      final content = padding.deflateSize(constraints.biggest);
+      return Padding(
+        padding: padding,
+        child: Flex(
+          direction: stacked ? Axis.vertical : Axis.horizontal,
+          spacing: stacked ? (content.height * .04).clamp(0.0, 12.0) : 20,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: stacked ? null : ((content.width - 20) * sidebarFraction).clamp(200.0, maxSidebarWidth),
+              height: stacked ? (content.height * .4).clamp(0.0, 320.0) : null,
+              child: sidebar,
             ),
-          ),
-        ],
-      ),
-    ),
+            Expanded(
+              child: DecoratedBox(
+                decoration: BoxDecoration(color: AppThemeTokens.of(context).surface, borderRadius: AppRadii.detailCard),
+                child: child,
+              ),
+            ),
+          ],
+        ),
+      );
+    },
   );
 }
 

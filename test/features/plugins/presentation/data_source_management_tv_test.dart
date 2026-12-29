@@ -49,6 +49,30 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('TV sources keep the touched item and remote menu when the grid stacks in portrait', (tester) async {
+    _viewport(tester, const Size(1920, 1080));
+    final opened = <String>[];
+    await tester.pumpWidget(_host(onDetail: opened.add));
+    await tester.pumpAndSettle();
+    final second = find.byKey(const Key('data-source-open-org.mgread.fanqie'));
+    await tester.tap(second);
+    await tester.pumpAndSettle();
+    expect(opened, ['org.mgread.fanqie']);
+    tester.view.physicalSize = const Size(360, 800);
+    await tester.pumpAndSettle();
+    final first = find.byKey(const Key('data-source-open-org.mgread.qidian'));
+    final filters = find.byKey(const Key('data-source-filters'));
+    expect(tester.getBottomLeft(filters).dy, lessThan(tester.getTopLeft(first).dy));
+    expect(tester.getTopLeft(second).dy, greaterThan(tester.getTopLeft(first).dy));
+    expect(second.hitTestable(), findsOneWidget);
+    expect(_focus(tester, 'data-source-open-org.mgread.fanqie').hasFocus, isTrue);
+    await _key(tester, LogicalKeyboardKey.contextMenu);
+    expect(find.byKey(const Key('data-source-detail-org.mgread.fanqie')), findsOneWidget);
+    await _key(tester, LogicalKeyboardKey.escape);
+    expect(opened, ['org.mgread.fanqie']);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('empty TV library focuses add and hides irrelevant filters', (tester) async {
     _viewport(tester);
     await tester.pumpWidget(_host(connection: _empty));

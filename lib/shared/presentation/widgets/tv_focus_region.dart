@@ -30,6 +30,20 @@ class _TvFocusRegionState extends State<TvFocusRegion> {
   bool _scheduled = false;
   bool _active = false;
 
+  BoxConstraints? _lastBounds;
+
+  void _resize(BoxConstraints bounds) {
+    // The usable pane can resize independently of the window and MediaQuery.
+    if (_lastBounds != null && bounds != _lastBounds && _scope.hasFocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !_active || !_scope.hasFocus || _scope.hasPrimaryFocus) return;
+        final node = FocusManager.instance.primaryFocus;
+        if (node != null) revealClippedTvFocus(node);
+      });
+    }
+    _lastBounds = bounds;
+  }
+
   bool _returnToNavigation() {
     if (!_active) return false;
     final selected = selectedTvNavigationNode(_scope);
@@ -46,7 +60,7 @@ class _TvFocusRegionState extends State<TvFocusRegion> {
     }
 
     context.visitChildElements(visit);
-    if (selected.hasFocus && positions.isEmpty) return false;
+    if (selected.hasFocus && positions.isEmpty) return revealClippedTvFocus(selected, fullyHiddenOnly: true);
     for (final position in positions) {
       position.jumpTo(position.minScrollExtent);
     }
@@ -104,7 +118,7 @@ class _TvFocusRegionState extends State<TvFocusRegion> {
     }
     _active = active;
     _repairFocus();
-    return FocusScope(
+    final page = FocusScope(
       node: _scope,
       autofocus: active,
       canRequestFocus: active,
@@ -113,6 +127,12 @@ class _TvFocusRegionState extends State<TvFocusRegion> {
       child: TvRemoteShortcuts(
         child: FocusTraversalGroup(policy: _policy, child: widget.child),
       ),
+    );
+    return LayoutBuilder(
+      builder: (_, bounds) {
+        _resize(bounds);
+        return page;
+      },
     );
   }
 }

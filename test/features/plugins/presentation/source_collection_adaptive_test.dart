@@ -89,6 +89,25 @@ void main() {
       });
     }
   }
+  testWidgets('narrow TV import keeps the tapped source active across rotation', (tester) async {
+    const scene = (name: 'tv-portrait', size: Size(320, 640), scale: 1.0, tv: true);
+    await _open(tester, scene, true, (_) {}, candidates: _catalog(4));
+    _expectFooter(tester);
+    const key = 'source-collection-source-0';
+    final first = find.byKey(const Key(key));
+    expect(first.hitTestable(), findsOneWidget);
+    await tester.tap(first);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TvFocusable>(first).selected, isFalse);
+    tester.view.physicalSize = const Size(640, 320);
+    await tester.pumpAndSettle();
+    _expectFooter(tester);
+    expect(_focusedKey(), key);
+    await _key(tester, LogicalKeyboardKey.select);
+    expect(tester.widget<TvFocusable>(first).selected, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('phone double text keeps a three-digit import count on one line', (tester) async {
     await _open(tester, _cases[2], true, (_) {}, candidates: _catalog(256));
     _expectFooter(tester);

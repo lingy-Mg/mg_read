@@ -174,10 +174,13 @@ class _TvProfilePageState extends State<TvProfilePage> {
       return [
         LayoutBuilder(
           builder: (context, constraints) {
-            if (constraints.maxWidth >= MediaQuery.textScalerOf(context).scale(720)) {
-              return Row(children: [for (final link in links) Expanded(child: link)]);
-            }
-            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: links);
+            // Reflow the same tiles so rotating a tablet keeps the current remote target.
+            final wide = constraints.maxWidth >= MediaQuery.textScalerOf(context).scale(720);
+            final width = wide ? constraints.maxWidth / links.length : constraints.maxWidth;
+            return Wrap(
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [for (final link in links) SizedBox(width: width, child: link)],
+            );
           },
         ),
         const ProfileVideoSettings(),
