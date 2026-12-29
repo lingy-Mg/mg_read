@@ -9,10 +9,17 @@ import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 
 class TvDiscoveryWorkspace extends StatelessWidget {
-  const TvDiscoveryWorkspace({required this.sidebar, required this.child, this.sidebarFraction = .32, super.key});
+  const TvDiscoveryWorkspace({
+    required this.sidebar,
+    required this.child,
+    this.sidebarFraction = .32,
+    this.maxSidebarWidth = 400,
+    super.key,
+  });
   final Widget sidebar;
   final Widget child;
   final double sidebarFraction;
+  final double maxSidebarWidth;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -21,7 +28,7 @@ class TvDiscoveryWorkspace extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SizedBox(width: ((constraints.maxWidth - 68) * sidebarFraction).clamp(200.0, 400.0), child: sidebar),
+          SizedBox(width: ((constraints.maxWidth - 68) * sidebarFraction).clamp(200.0, maxSidebarWidth), child: sidebar),
           const SizedBox(width: 20),
           Expanded(
             child: DecoratedBox(

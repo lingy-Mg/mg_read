@@ -423,7 +423,10 @@ class _SourceDetailScreenState extends State<_SourceDetailScreen> {
                 _loadedChapters ?? widget.initialCatalog ?? _emptyChapters(pluginId: widget.pluginId, sourceName: widget.initialSourceName),
           );
     final bool readerOwnedTheme = previewDetail != null && _usesReaderOwnedTheme(previewDetail.summary.contentKind);
-    final tvVideo = TvModeScope.isEnabled(context) && previewDetail?.summary.contentKind == PluginContentKind.video;
+    final tv = TvModeScope.isEnabled(context);
+    final tvVideo = tv && previewDetail?.summary.contentKind == PluginContentKind.video;
+    // Only the non-video shelf action sheet keeps the narrower TV layout.
+    final fullWidthTv = tv && (tvVideo || widget.onShelfAction == null);
     final Widget detailScreen = BookCoverSourceScope(
       pluginId: widget.pluginId,
       pluginVersion: widget.pluginVersion,
@@ -432,9 +435,9 @@ class _SourceDetailScreenState extends State<_SourceDetailScreen> {
           child: Center(
             child: ConstrainedBox(
               constraints: BoxConstraints(
-                maxWidth: tvVideo
+                maxWidth: fullWidthTv
                     ? double.infinity
-                    : TvModeScope.isEnabled(context)
+                    : tv
                     ? 1200
                     : AppSpacing.detailContentMaxWidth,
               ),
@@ -463,7 +466,7 @@ class _SourceDetailScreenState extends State<_SourceDetailScreen> {
                         AppSpacing.pageHeaderTopPadding,
                       ),
                       child: Align(
-                        alignment: TvModeScope.isEnabled(context) ? Alignment.centerLeft : Alignment.center,
+                        alignment: tv ? Alignment.centerLeft : Alignment.center,
                         child: _DetailHeader(isModalSheet: widget.isModalSheet, readerOwnedTheme: readerOwnedTheme),
                       ),
                     ),
@@ -554,7 +557,7 @@ class _SourceDetailScreenState extends State<_SourceDetailScreen> {
         ),
       ),
     );
-    if (TvModeScope.isEnabled(context)) return FocusTraversalGroup(policy: TvPageTraversalPolicy(), child: detailScreen);
+    if (tv) return FocusTraversalGroup(policy: TvPageTraversalPolicy(), child: detailScreen);
     return readerOwnedTheme ? Theme(data: AppTheme.novelReader(), child: detailScreen) : detailScreen;
   }
 }

@@ -2,6 +2,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,6 +16,7 @@ import 'package:mg_read/features/discovery/application/source_content_gateway.da
 import 'package:mg_read/features/discovery/presentation/search_page.dart';
 import 'package:mg_read/features/discovery/presentation/source_content_detail_sheet.dart';
 import 'package:mg_read/features/discovery/presentation/source_content_detail_variant_picker.dart';
+import 'package:mg_read/features/discovery/presentation/widgets/discovery_book_cover.dart';
 import 'package:mg_read/features/discovery/presentation/widgets/search_page_sections.dart';
 import 'package:mg_read/features/discovery/presentation/widgets/tv_discovery_workspace.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
@@ -197,6 +199,86 @@ void main() {
     expect(selected?.pluginId, _otherSource.id);
   });
 
+  testWidgets('TV audio detail uses the wide screen and keeps long episode names readable', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1752, 1068);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final detail = PluginContentDetail(
+      pluginId: _source.id,
+      sourceName: '声音剧场',
+      summary: _content(0, kind: PluginContentKind.audio, title: '民间故事与城市传说｜深夜广播故事精选'),
+      aliases: const [],
+      catalogUrl: Uri.https('example.com', '/album'),
+    );
+    const stories = ['雨夜的末班车', '山路', '一封没有寄出的信', '车站的钟声'];
+    final episodes = [
+      for (var i = 1; i <= 32; i++)
+        PluginChapterSummary(
+          id: 'track-$i',
+          title: '${i.toString().padLeft(3, '0')} 夜间故事｜${stories[i % stories.length]}（专辑《城市的另一面》）',
+          order: i,
+          url: null,
+          volumeTitle: null,
+          wordCount: null,
+          updatedAt: null,
+          isLocked: false,
+          attributes: const [],
+        ),
+    ];
+    PluginChapterSummary? opened;
+    await tester.pumpWidget(ProviderScope(child: _app(const Scaffold())));
+    await tester.pumpAndSettle();
+    showSourceContentDetailSheet(
+      tester.element(find.byType(Scaffold)),
+      gateway: _Gateway(),
+      pluginId: detail.pluginId,
+      id: detail.summary.id,
+      initialDetail: detail,
+      initialCatalog: PluginChaptersResult(
+        pluginId: detail.pluginId,
+        sourceName: detail.sourceName,
+        items: episodes,
+        groups: [PluginMediaGroup(id: 'album', title: '节目', order: 0, episodes: episodes)],
+      ),
+      refreshInitialContent: false,
+      relatedContents: [for (var i = 1; i < 6; i++) _content(i, kind: PluginContentKind.audio)],
+      onRecommendationRequested: (_) async {},
+      onAddToShelf: (_, _) async {},
+      onAudioChapterRequested: ({required detail, required firstCatalogPage, required chapter, required pluginVersion}) async =>
+          opened = chapter,
+    );
+    await tester.pumpAndSettle();
+    final summary = find.byKey(const Key('tv-video-detail-summary'));
+    final catalog = find.byKey(const Key('tv-detail-catalog-scroll'));
+    expect(tester.getRect(summary).left, lessThan(80));
+    expect(tester.view.physicalSize.width - tester.getRect(catalog).right, lessThan(80));
+    final cover = tester.getSize(find.descendant(of: summary, matching: find.byType(DiscoveryBookCover)));
+    expect(cover.width, greaterThan(200));
+    expect(cover.aspectRatio, closeTo(1, .01));
+    final episode = find.text(episodes[1].title);
+    expect(tester.renderObject<RenderParagraph>(episode).didExceedMaxLines, isFalse);
+    final play = find.byKey(const Key('source-detail-start-reading'));
+    expect(play.hitTestable(), findsOneWidget);
+    final focus = FocusManager.instance.primaryFocus;
+
+    for (final size in [const Size(1280, 720), const Size(640, 360), const Size(1920, 1080)]) {
+      tester.view.physicalSize = size;
+      await tester.pumpWidget(ProviderScope(child: _app(const Scaffold(), scale: size.width == 640 ? 1.6 : 1)));
+      await tester.pumpAndSettle();
+      expect(play.hitTestable(), findsOneWidget);
+      expect(FocusManager.instance.primaryFocus, same(focus));
+      expect(tester.takeException(), isNull);
+    }
+
+    await _activate(tester, find.byKey(const Key('source-detail-load-more-group-episodes')));
+    expect(find.text(episodes[24].title).hitTestable(), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(opened, same(episodes[24]));
+    expect(tester.takeException(), isNull);
+  });
+
   for (final kind in [PluginContentKind.novel, PluginContentKind.manga, PluginContentKind.audio, PluginContentKind.video]) {
     testWidgets('TV $kind detail keeps its reader callback and catalog', (tester) async {
       String? opened;
@@ -281,9 +363,10 @@ Future<void> _activate(WidgetTester tester, Finder finder) async {
 
 final _source = PluginSourceDescriptor(id: 'tv-fixture', displayName: '影视测试源', contentKinds: const [PluginContentKind.video]);
 final _otherSource = PluginSourceDescriptor(id: 'other', displayName: '另一来源', contentKinds: const [PluginContentKind.video]);
-PluginContentSummary _content(int index, {PluginContentKind kind = PluginContentKind.video}) => PluginContentSummary(
+PluginContentSummary _content(int index, {PluginContentKind kind = PluginContentKind.video, String? title}) => PluginContentSummary(
   id: 'show-$index',
-  title: ['山海之间', '穿越星河', '漫长的旅途', '城市里的故事', '夏日回声', '远方的灯火'][index],
+  title: title ?? ['山海之间', '穿越星河', '漫长的旅途', '城市里的故事', '夏日回声', '远方的灯火'][index],
+  coverOrientation: kind == PluginContentKind.audio ? PluginCoverOrientation.square : PluginCoverOrientation.portrait,
   contentKind: kind,
   author: null,
   url: null,
