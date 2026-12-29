@@ -120,7 +120,8 @@ class _TvSourcePickerRow extends StatelessWidget {
         autofocus: owner.selected,
         onPressed: owner.onPressed,
         onMore: () => _more(context),
-        child: TvSourceSummary(source: owner.source, selected: owner.selected, compact: true),
+        padding: EdgeInsets.zero,
+        child: TvSourceSummary(source: owner.source, selected: owner.selected),
       ),
       const SizedBox(height: 8),
       Row(

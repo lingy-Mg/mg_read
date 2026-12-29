@@ -21,6 +21,51 @@ import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import '../../../support/tv_discovery_test_fixture.dart';
 
 void main() {
+  testWidgets('Full HD shows at least 60 complete source cards with ratings clear of names', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1920, 1080));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: appTvTheme(AppTheme.dark()),
+        builder: (_, child) => TvModeScope(enabled: true, onChanged: (_) {}, child: child!),
+        home: TvDiscoverySourcesPage(
+          state: DiscoveryPageState.resolved(
+            result: tvDiscoveryDocument(pluginId: 's0'),
+            isEmpty: false,
+            sources: [
+              for (var i = 0; i < 96; i++)
+                PluginSourceDescriptor(
+                  id: 's$i',
+                  displayName: '长名称测试数据源$i',
+                  description: '数据源介绍',
+                  r18: i.isEven,
+                  contentKinds: const [PluginContentKind.novel],
+                ),
+            ],
+            selectedSourceId: 's0',
+            canNavigateBack: false,
+            navigationDepth: 0,
+            target: null,
+          ),
+          onSearch: () {},
+          onManage: () {},
+          onSelected: (_) {},
+          onDestinationRequested: (_) {},
+          onRefresh: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final last = find.byKey(const ValueKey('tv-source-choice-s59'));
+    expect(last.hitTestable(), findsOneWidget);
+    expect(tester.getRect(last).bottom, lessThanOrEqualTo(1080));
+    final first = find.byKey(const ValueKey('tv-source-choice-s0'));
+    final badge = tester.getRect(find.descendant(of: first, matching: find.text('R18')));
+    expect(badge.left, greaterThan(tester.getRect(find.text('长名称测试数据源0')).right));
+    expect(badge.bottom, lessThan(tester.getRect(first).center.dy));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('TV source grid shows the declared icon, kinds and rating even with a long title', (tester) async {
     const iconUrl = 'https://icons.example/mixed.png';
     final requests = <BookCoverRequest>[];
