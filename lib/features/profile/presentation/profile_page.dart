@@ -81,7 +81,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
   @override
   Widget build(BuildContext context) {
-    final data = ProfileViewData(widget.profileIdentity, widget.readingStats, hasSourceAccount: widget.accountHeader != null);
+    final data = ProfileViewData(widget.profileIdentity, widget.readingStats);
     final mode = TvModeScope.maybeOf(context);
     if (mode?.enabled ?? false) {
       return TvProfilePage(
@@ -95,7 +95,7 @@ class _ProfilePageState extends State<ProfilePage> {
       );
     }
     final overview = ProfileOverviewCard(
-      showIdentity: widget.accountHeader == null,
+      showLocalProfile: widget.accountHeader == null,
       data: data,
       onEdit: widget.onEditRequested ?? _showUnavailableMessage,
       actions: [
@@ -127,7 +127,7 @@ class _ProfilePageState extends State<ProfilePage> {
             children: [
               widget.accountHeader!,
               const SizedBox(height: AppSpacing.comfortable),
-              const _ProfileSectionTitle(title: '本机阅读'),
+              const _ProfileSectionTitle(title: '常用功能'),
               const SizedBox(height: AppSpacing.comfortable / 2),
               overview,
             ],

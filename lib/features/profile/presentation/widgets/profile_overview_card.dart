@@ -8,12 +8,12 @@ import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/features/profile/presentation/profile_view_data.dart';
 
 class ProfileOverviewCard extends StatelessWidget {
-  const ProfileOverviewCard({required this.data, required this.onEdit, required this.actions, this.showIdentity = true, super.key});
+  const ProfileOverviewCard({required this.data, required this.onEdit, required this.actions, this.showLocalProfile = true, super.key});
 
   final ProfileViewData data;
   final VoidCallback onEdit;
   final List<Widget> actions;
-  final bool showIdentity;
+  final bool showLocalProfile;
 
   @override
   Widget build(BuildContext context) {
@@ -29,20 +29,18 @@ class ProfileOverviewCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: Column(
         children: [
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.regular, vertical: AppSpacing.regular),
-            decoration: !showIdentity
-                ? null
-                : BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [tokens.accentSoft.withValues(alpha: .52), tokens.surface],
-                    ),
-                  ),
-            child: Column(
-              children: [
-                if (showIdentity) ...[
+          if (showLocalProfile) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.regular, vertical: AppSpacing.regular),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [tokens.accentSoft.withValues(alpha: .52), tokens.surface],
+                ),
+              ),
+              child: Column(
+                children: [
                   Row(
                     children: [
                       const _ProfileAvatar(),
@@ -69,12 +67,12 @@ class ProfileOverviewCard extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: AppSpacing.regular),
+                  _ProfileStats(data: data, theme: theme, tokens: tokens),
                 ],
-                _ProfileStats(data: data, theme: theme, tokens: tokens),
-              ],
+              ),
             ),
-          ),
-          Divider(height: 1, color: tokens.divider),
+            if (actions.isNotEmpty) Divider(height: 1, color: tokens.divider),
+          ],
           if (actions.isNotEmpty)
             LayoutBuilder(
               builder: (context, constraints) {

@@ -377,11 +377,12 @@ class ProfileRoute extends GoRouteData with $ProfileRoute {
       state: state,
       child: Consumer(
         builder: (BuildContext context, WidgetRef ref, Widget? child) {
-          final stats = ref.watch(profileReadingStatsProvider).asData?.value;
+          final hasSourceAccount = ref.watch(sourceAccountProvider) != null;
+          final stats = hasSourceAccount ? null : ref.watch(profileReadingStatsProvider).asData?.value;
           final identity = ref.watch(profileIdentityProvider).asData?.value ?? ProfileIdentity.defaults;
           final appVersion = ref.watch(appVersionProvider).asData?.value ?? unavailableAppVersion;
           return ProfilePage(
-            accountHeader: ref.watch(sourceAccountProvider) == null ? null : const SourceAccountHeader(),
+            accountHeader: hasSourceAccount ? const SourceAccountHeader() : null,
             readingStats: stats,
             profileIdentity: identity,
             appVersion: appVersion,
