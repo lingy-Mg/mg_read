@@ -36,6 +36,11 @@ final class SourceAccountState {
   final bool waiting;
   final String? message;
   bool get signedIn => status == PluginAccountStatus.signedIn;
+
+  /// The first check runs in a microtask. A signed-in tab must survive the
+  /// frame before busy becomes true, including after switching form accounts.
+  bool get checkingIdentity => busy || (status == PluginAccountStatus.unknown && message == null);
+
   Iterable<PluginDiscoveryComponent> get components => document?.document.components ?? const [];
   PluginDiscoveryProfileCardComponent? get profile => components.whereType<PluginDiscoveryProfileCardComponent>().firstOrNull;
   Iterable<PluginAccountDestination> get destinations => source.account!.bottom.where((item) => !item.requiresSignIn || signedIn);
@@ -88,10 +93,47 @@ class SourceAccountController extends Notifier<SourceAccountState?> {
   DateTime? _expires;
   bool _open = false;
   _ForegroundAccountTask? _foreground;
+  int _settingsRevision = 0;
 
   void _stopForeground() {
     _foreground?.dispose();
     _foreground = null;
+  }
+
+  void _setForeground(PluginSourceDescriptor source, PluginAccountResult result) {
+    final interval = source.account!.usesForm && result.status == PluginAccountStatus.signedIn ? result.foregroundInterval : null;
+    if (interval == _foreground?.interval) return;
+    _stopForeground();
+    if (interval != null) _foreground = _ForegroundAccountTask(source.id, interval, _invoke);
+  }
+
+  /// A toggle may change the foreground schedule. A refused private page can
+  /// also mean a verification challenge, so recover the source's current form.
+  /// Keeping a valid identity stable avoids an endless retry of the same page.
+  Future<void> recheckForm(String pluginId) async {
+    final previous = state;
+    if (previous == null || previous.source.id != pluginId || !previous.signedIn || !previous.source.account!.usesForm) return;
+    final revision = ++_settingsRevision;
+    final token = _activation;
+    bool current() => !token.isCancelled && revision == _settingsRevision && identical(state, previous);
+    _stopForeground();
+    try {
+      final result = await _invoke(SourceAccountInvocation(pluginId: pluginId, action: PluginAccountAction.state), token);
+      if (!current()) return;
+      if (result.status != PluginAccountStatus.signedIn) {
+        final document = result.content;
+        state = SourceAccountState(
+          previous.source,
+          status: result.status,
+          document: document is PluginDiscoveryDocumentResult ? document : null,
+          message: result.status == PluginAccountStatus.unknown ? '暂时无法确认登录状态，请重试。' : '登录已过期，请重新登录。',
+        );
+        return;
+      }
+      _setForeground(previous.source, result);
+    } on Object {
+      if (current()) state = SourceAccountState(previous.source, message: '暂时无法确认登录状态，请重试。');
+    }
   }
 
   @override
@@ -116,15 +158,47 @@ class SourceAccountController extends Notifier<SourceAccountState?> {
     return SourceAccountState(source);
   }
 
-  Future<void> refresh() => _act(PluginAccountAction.state);
+  Future<void> refresh() async {
+    final before = state;
+    if (before == null || before.busy) return;
+    final token = _activation;
+    await _act(PluginAccountAction.state);
+    if (token.isCancelled || !before.source.account!.usesForm || before.checkingIdentity) return;
+    if (!before.waiting && before.signedIn == state?.signedIn) return;
+    if (ref.exists(discoveryPageControllerProvider) && ref.read(discoveryPageControllerProvider).selectedSourceId == before.source.id) {
+      await ref.read(discoveryPageControllerProvider.notifier).reloadAfterAccountChange(before.source.id);
+    }
+  }
+
+  /// A "stay" reply can leave the ordinary website open. Unlike host login,
+  /// this must not start polling, navigate the page or send a website close.
+  bool waitForForm(String pluginId, String message) {
+    final before = state;
+    if (before == null || before.source.id != pluginId || !before.source.account!.usesForm || before.busy) return false;
+    _stopForeground();
+    state = SourceAccountState(before.source, waiting: true, message: message, document: before.signedIn ? null : before.document);
+    return true;
+  }
+
   Future<void> login() => _act(PluginAccountAction.login);
   Future<void> logout() => _act(PluginAccountAction.logout);
-  Future<void> cancel() => _act(PluginAccountAction.close);
+  Future<void> cancel() async {
+    final before = state;
+    if (before != null && before.source.account!.usesForm) {
+      if (before.waiting) state = SourceAccountState(before.source, document: before.document, message: '关闭网页登录窗口后可刷新账号。');
+      return;
+    }
+    await _act(PluginAccountAction.close);
+  }
 
   void expired() {
     _stopForeground();
     final previous = state;
     if (previous == null) return;
+    if (previous.source.account!.usesForm) {
+      unawaited(recheckForm(previous.source.id));
+      return;
+    }
     state = SourceAccountState(previous.source, status: PluginAccountStatus.signedOut, message: '登录已过期，请重新登录。');
   }
 
@@ -154,11 +228,7 @@ class SourceAccountController extends Notifier<SourceAccountState?> {
       }
       if (token.isCancelled) return;
       final document = result.content;
-      final interval = source.account!.usesForm && result.status == PluginAccountStatus.signedIn ? result.foregroundInterval : null;
-      if (interval != _foreground?.interval) {
-        _stopForeground();
-        if (interval != null) _foreground = _ForegroundAccountTask(source.id, interval, invoke);
-      }
+      _setForeground(source, result);
       state = SourceAccountState(
         source,
         status: result.status,
@@ -308,6 +378,7 @@ class AccountPageController extends Notifier<AccountPageState> {
     } on Object catch (error) {
       if (token.isCancelled) return;
       if (error is PluginRuntimeException && error.code == 'interaction_required') {
+        state = const AccountPageState(error: '请在「我的」确认登录或完成网站验证后重试。');
         ref.read(sourceAccountProvider.notifier).expired();
         return;
       }

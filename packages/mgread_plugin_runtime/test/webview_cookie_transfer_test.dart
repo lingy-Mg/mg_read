@@ -1,11 +1,88 @@
 /// Only fixture values, independent of real profiles and the system clipboard.
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart'
+    show
+        InstalledPlugin,
+        PluginEngine,
+        PluginWebsiteAccount,
+        SourceCookieTransfer;
 import 'package:mgread_plugin_runtime/src/webview_cookie_transfer.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final site = Uri.parse('https://www.example.test/');
+  const hgeme = 'https://www.hgeme.com/';
+  final homepage = Uri.parse(hgeme);
+  InstalledPlugin fixture({
+    String id = 'org.mgread.hgeme',
+    String sourceUrl = hgeme,
+    PluginWebsiteAccount? account = const PluginWebsiteAccount(loginUrl: null),
+    PluginEngine engine = PluginEngine.node,
+    String? activeVersion = '1.0.12',
+    bool enabled = true,
+  }) => InstalledPlugin(
+    id: id,
+    name: 'fixture',
+    displayName: 'Fixture',
+    status: 'installed',
+    activeVersion: activeVersion,
+    pendingVersion: null,
+    enabled: enabled,
+    engine: engine,
+    sourceUrl: sourceUrl,
+    account: account,
+    contentKinds: const ['video'],
+  );
+
+  test('ordinary Hgeme site remains eligible across the form upgrade', () {
+    expect(
+      SourceCookieTransfer.allowsSite(fixture(account: null), homepage),
+      isTrue,
+    );
+    expect(SourceCookieTransfer.allowsSite(fixture(), homepage), isTrue);
+    final ordinary = fixture(
+      id: 'org.test.fixture',
+      sourceUrl: site.toString(),
+      account: null,
+    );
+    expect(SourceCookieTransfer.allowsSite(ordinary, site), isTrue);
+  });
+
+  test('form compatibility never authorizes other accounts or profiles', () {
+    for (final source in [
+      fixture(
+        account: PluginWebsiteAccount(loginUrl: homepage.resolve('user/login')),
+      ),
+      fixture(id: 'org.test.fixture'),
+      fixture(id: 'mgaccount_fixture', account: null),
+      fixture(engine: PluginEngine.native),
+      fixture(enabled: false),
+      fixture(activeVersion: null),
+      fixture(sourceUrl: site.toString()),
+    ]) {
+      expect(SourceCookieTransfer.allowsSite(source, homepage), isFalse);
+    }
+    for (final uri in [
+      site,
+      homepage.replace(scheme: 'http'),
+      homepage.replace(path: '/user/'),
+      homepage.replace(port: 8443),
+      homepage.replace(query: 'account'),
+      homepage.replace(fragment: 'account'),
+      homepage.replace(userInfo: 'fixture'),
+    ]) {
+      expect(SourceCookieTransfer.allowsSite(fixture(), uri), isFalse);
+      expect(
+        SourceCookieTransfer.allowsSite(
+          fixture(sourceUrl: uri.toString()),
+          uri,
+        ),
+        isFalse,
+      );
+    }
+  });
+
   SiteCookie cookie(
     String name,
     String value, {

@@ -206,16 +206,39 @@ class DiscoveryPageController extends Notifier<DiscoveryPageState> {
     return _loadDocument(pluginId: pluginId, target: entry.target, replaceCurrent: true);
   }
 
-  Future<void> selectSource(String pluginId) async {
-    if (!state.sources.any((source) => source.id == pluginId)) return;
+  void _resetSourceNavigation() {
     _stopTvHome(clearSnapshot: true);
     _tvSession?.dispose();
     _tvSession = null;
     _mobileStack = null;
     _tvTabTargets.clear();
     _tvPrimaryTarget = null;
-    final generation = ++_latestGeneration;
+    ++_latestGeneration;
     _cancelActiveRequest();
+  }
+
+  /// Refresh normally retains the current document, even on failure. After
+  /// a login change neither it nor a cached child belongs to the new user.
+  Future<void> reloadAfterAccountChange(String pluginId) async {
+    _invalidateSourceCache(pluginId);
+    if (state.selectedSourceId != pluginId) return;
+    _resetSourceNavigation();
+    _endActiveLoad(DiagnosticOutcome.cancelled);
+    _stack.clear();
+    state = DiscoveryPageState.loadingContent(
+      sources: state.sources,
+      selectedSourceId: pluginId,
+      canNavigateBack: false,
+      navigationDepth: 0,
+      target: null,
+    );
+    await _loadSourceHome(pluginId, state.sources);
+  }
+
+  Future<void> selectSource(String pluginId) async {
+    if (!state.sources.any((source) => source.id == pluginId)) return;
+    _resetSourceNavigation();
+    final generation = _latestGeneration;
     await _saveSelectedSource(pluginId);
     if (!_isCurrent(generation)) return;
     _stack.clear();

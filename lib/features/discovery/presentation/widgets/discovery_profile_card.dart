@@ -11,98 +11,154 @@ import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:mg_read/app/app_theme.dart';
 
 class DiscoveryProfileCard extends StatelessWidget {
-  const DiscoveryProfileCard({required this.profile, super.key});
+  const DiscoveryProfileCard({required this.profile, this.action, super.key});
 
   final PluginDiscoveryProfileCardComponent profile;
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = AppThemeTokens.of(context);
-    return Semantics(
-      container: true,
-      label: [profile.name, profile.badge, profile.subtitle].whereType<String>().join('，'),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: <Color>[tokens.accentSoft, tokens.surface],
-          ),
-          borderRadius: AppRadii.discoveryPanel,
-          border: Border.all(color: tokens.divider),
+    final text = theme.textTheme;
+    final summary = Row(
+      children: [
+        SourceProfileAvatar(
+          url: profile.avatarUrl,
+          size: AppSpacing.minimumTouchTarget,
+          fallbackColor: action != null ? tokens.accentSoft : tokens.surface,
+          initial: profile.name.characters.firstOrNull,
         ),
+        const SizedBox(width: AppSpacing.regular),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                profile.name,
+                key: const Key('runtime-discovery-profile-name'),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: text.titleMedium,
+              ),
+              if (profile.badge != null || profile.subtitle != null) ...[
+                const SizedBox(height: AppSpacing.unit),
+                Wrap(
+                  spacing: AppSpacing.compact,
+                  runSpacing: AppSpacing.unit,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    if (profile.subtitle case final subtitle?) Text(subtitle, style: text.bodyMedium?.copyWith(color: tokens.mutedText)),
+                    if (profile.badge case final badge?)
+                      DecoratedBox(
+                        decoration: BoxDecoration(color: tokens.accentSoft, borderRadius: AppRadii.pill),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.compact, vertical: 2),
+                          child: Text(badge, style: text.labelSmall?.copyWith(color: tokens.accent)),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+    if (action != null && profile.details.length == 1) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.unit, vertical: AppSpacing.compact),
+            child: summary,
+          ),
+          const SizedBox(height: AppSpacing.compact),
+          _MetricBanner(metric: profile.details.single, action: action!),
+        ],
+      );
+    }
+    return DecoratedBox(
+      decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.discoveryPanel),
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.comfortable),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            summary,
+            if (profile.details.isNotEmpty) ...[
+              const SizedBox(height: AppSpacing.comfortable),
+              Divider(height: 1, color: tokens.divider),
+              for (final detail in profile.details) ...[
+                const SizedBox(height: AppSpacing.regular),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: AppSpacing.compact,
+                  children: [
+                    Text(detail.label, style: text.bodyMedium?.copyWith(color: tokens.mutedText)),
+                    Text(detail.value, style: text.labelLarge),
+                  ],
+                ),
+              ],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MetricBanner extends StatelessWidget {
+  const _MetricBanner({required this.metric, required this.action});
+  final PluginDiscoveryMetric metric;
+  final Widget action;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final accent = AppThemeTokens.of(context).accent;
+    final ink = Color.alphaBlend(accent.withValues(alpha: .28), const Color(0xff11111c));
+    return ClipRRect(
+      borderRadius: AppRadii.detailAppIcon,
+      child: CustomPaint(
+        painter: _RibbonPainter(ink, accent),
         child: Padding(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.fromLTRB(22, 22, 18, 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  SourceProfileAvatar(url: profile.avatarUrl),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          profile.name,
-                          key: const Key('runtime-discovery-profile-name'),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleLarge?.copyWith(color: theme.colorScheme.onSurface, fontWeight: FontWeight.w700),
-                        ),
-                        if (profile.badge != null) ...<Widget>[
-                          const SizedBox(height: 8),
-                          DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: tokens.surface,
-                              borderRadius: BorderRadius.circular(100),
-                              border: Border.all(color: tokens.divider),
+            children: [
+              Text(metric.label, style: text.bodyLarge?.copyWith(color: Colors.white.withValues(alpha: .8))),
+              const SizedBox(height: AppSpacing.section),
+              Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: AppSpacing.compact,
+                runSpacing: AppSpacing.compact,
+                children: [
+                  Semantics(
+                    liveRegion: true,
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          for (final part in RegExp(r'\d+|\D+').allMatches(metric.value))
+                            TextSpan(
+                              text: part[0],
+                              style: RegExp(r'^\d').hasMatch(part[0]!)
+                                  ? (metric.value.length <= 8 ? text.displayMedium : text.headlineSmall)?.copyWith(
+                                      fontWeight: FontWeight.w500,
+                                      color: Colors.white,
+                                      height: 1.06,
+                                    )
+                                  : null,
                             ),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                              child: Text(
-                                profile.badge!,
-                                style: theme.textTheme.labelMedium?.copyWith(color: tokens.accent, fontWeight: FontWeight.w700),
-                              ),
-                            ),
-                          ),
                         ],
-                      ],
+                      ),
+                      style: text.titleLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w500),
                     ),
                   ),
+                  action,
                 ],
               ),
-              if (profile.subtitle != null) ...<Widget>[
-                const SizedBox(height: 16),
-                Text(profile.subtitle!, style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText)),
-              ],
-              if (profile.details.isNotEmpty) ...<Widget>[
-                const SizedBox(height: 20),
-                Divider(height: 1, color: tokens.divider),
-                const SizedBox(height: 12),
-                for (final detail in profile.details) ...<Widget>[
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 5),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(detail.label, style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
-                        const SizedBox(width: 16),
-                        Expanded(
-                          child: Text(
-                            detail.value,
-                            textAlign: TextAlign.end,
-                            style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurface, fontWeight: FontWeight.w600),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ],
             ],
           ),
         ),
@@ -111,18 +167,71 @@ class DiscoveryProfileCard extends StatelessWidget {
   }
 }
 
+/// A fixed fan of fine curves. All drawing is local to the clipped card.
+class _RibbonPainter extends CustomPainter {
+  const _RibbonPainter(this.ink, this.accent);
+  final Color ink;
+  final Color accent;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final bounds = Offset.zero & size;
+    final highlight = Color.lerp(accent, Colors.white, .42)!;
+    canvas.drawRect(
+      bounds,
+      Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(.85, -.95),
+          radius: 1.7,
+          colors: [Color.lerp(accent, highlight, .38)!, Color.lerp(ink, accent, .44)!, ink],
+          stops: const [0, .53, 1],
+        ).createShader(bounds),
+    );
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = .85
+      ..shader = LinearGradient(
+        colors: [
+          highlight.withValues(alpha: 0),
+          highlight.withValues(alpha: .3),
+          Color.lerp(highlight, Colors.white, .55)!.withValues(alpha: .6),
+        ],
+        stops: const [.32, .67, 1],
+      ).createShader(bounds);
+    for (var i = 0; i < 32; i++) {
+      final t = i / 31;
+      final path = Path()
+        ..moveTo(w * .2, h * (.2 + t * .8))
+        ..cubicTo(w * .50, h * (1.48 - t * 1.35), w * .63, h * (-.59 + t * 1.34), w * .81, h * (.18 + t * .19))
+        ..cubicTo(w * .90, h * (.56 - t * .44), w * .98, h * (.55 - t * .67), w * 1.08, h * (.14 - t * .45));
+      canvas.drawPath(path, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_RibbonPainter oldDelegate) => ink != oldDelegate.ink || accent != oldDelegate.accent;
+}
+
 class SourceProfileAvatar extends StatelessWidget {
-  const SourceProfileAvatar({required this.url, this.size = 64, super.key});
+  const SourceProfileAvatar({required this.url, this.size = 64, this.fallbackColor, this.initial, super.key});
 
   final Uri? url;
   final double size;
+  final Color? fallbackColor;
+  final String? initial;
 
   @override
   Widget build(BuildContext context) {
     final tokens = AppThemeTokens.of(context);
     final fallback = ColoredBox(
-      color: tokens.surface,
-      child: Icon(Icons.person_rounded, size: 32, color: tokens.accent),
+      color: fallbackColor ?? tokens.surface,
+      child: initial == null
+          ? Icon(Icons.person_rounded, size: size * .55, color: tokens.accent)
+          : Center(
+              child: Text(initial!, style: Theme.of(context).textTheme.titleMedium?.copyWith(color: tokens.accent)),
+            ),
     );
     return ClipOval(
       child: SizedBox.square(

@@ -43,6 +43,7 @@ import 'package:mg_read/features/discovery/presentation/source_content_detail_sh
 import 'package:mg_read/features/discovery/presentation/source_picker_sheet.dart';
 import 'package:mg_read/features/discovery/presentation/widgets/discovery_top_action.dart';
 import 'package:mg_read/features/plugins/application/plugin_runtime_connection.dart';
+import 'package:mg_read/features/source_account/application/source_account.dart';
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
 import 'package:mg_read/shared/presentation/widgets/app_bottom_navigation.dart';
 import 'package:mg_read/shared/presentation/widgets/app_page_title.dart';
@@ -281,6 +282,19 @@ class _DiscoveryRuntimeLayer extends ConsumerWidget {
     final bookshelfMembership = ref.watch(bookshelfMembershipProvider);
     final selectedSource = _selectedSource(state);
     if (selectedSource == null) return const SizedBox.shrink();
+    if (isPredictiveBackRoute && visualDepth > state.navigationDepth) {
+      // A login change also revokes the routes that mirrored private pages.
+      if (ModalRoute.isCurrentOf(context) == true) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (context.mounted &&
+              ModalRoute.isCurrentOf(context) == true &&
+              ref.read(discoveryPageControllerProvider).navigationDepth < visualDepth) {
+            Navigator.pop(context);
+          }
+        });
+      }
+      return const SizedBox.shrink();
+    }
 
     final bool isCoveredByChild = visualDepth < state.navigationDepth;
     final retained = visualDepth < state.retainedParents.length ? state.retainedParents[visualDepth] : null;
@@ -325,6 +339,7 @@ class _DiscoveryRuntimeLayer extends ConsumerWidget {
       final cookies = HgemeLoginCookies(PluginRuntime());
       final imported = await showDialog<bool>(
         context: context,
+        animationStyle: AppMotion.overlayStyle(context),
         barrierDismissible: false,
         builder: (_) => SourceLoginCookieDialog(onCopy: cookies.copy, onImport: cookies.restore),
       );
@@ -333,7 +348,8 @@ class _DiscoveryRuntimeLayer extends ConsumerWidget {
         context,
       ).showMotionSnackBar(context, SnackBar(content: Text(imported ? 'Cookie 已导入，登录验证成功。' : '已复制登录 Cookie，使用后请清空剪贴板。')));
       if (imported && ref.read(discoveryPageControllerProvider).selectedSourceId == HgemeLoginCookies.sourceId) {
-        await controller.refresh();
+        if (ref.read(sourceAccountProvider)?.source.id == HgemeLoginCookies.sourceId) ref.invalidate(sourceAccountProvider);
+        await controller.reloadAfterAccountChange(HgemeLoginCookies.sourceId);
       }
     }
 
@@ -365,7 +381,14 @@ class _DiscoveryRuntimeLayer extends ConsumerWidget {
       onCategorySelected: (target) => _pushCategoryRoute(context, ref, controller, target),
       isInBookshelf: (content) => bookshelfMembership.contains(pluginId: state.selectedSourceId!, title: content.title),
       onContentPressed: (content) => unawaited(openContent(content)),
-      onRefreshRequested: () => unawaited(controller.refresh()),
+      onRefreshRequested: () {
+        final account = ref.exists(sourceAccountProvider) ? ref.read(sourceAccountProvider) : null;
+        if (account != null && account.waiting && account.source.id == selectedSource.id && account.source.account!.usesForm) {
+          unawaited(ref.read(sourceAccountProvider.notifier).refresh());
+        } else {
+          unawaited(controller.refresh());
+        }
+      },
       onLoadMore: (collection) => unawaited(controller.loadMore(collection)),
       canNavigateBack: canNavigateBack,
       onBackRequested: isPredictiveBackRoute ? () => Navigator.of(context).pop() : controller.goBack,

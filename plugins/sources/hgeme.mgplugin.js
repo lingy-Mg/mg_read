@@ -2,24 +2,27 @@
 {
   "id": "org.mgread.hgeme",
   "displayName": "无名小站",
-  "version": "1.0.12",
+  "version": "1.0.13",
   "pluginApi": 1,
   "icon": { "mediaType": "image/png", "encoding": "base64" },
   "sourceUrl": "https://www.hgeme.com/",
   "contentKinds": ["video"],
-  "description": "在内置网页登录，浏览电影、剧集和动漫。先选磁力资源，再由支持 BT 的 MgRead 版本解析文件并播放。",
+  "account": { "version": 1, "mode": "form" },
+  "description": "在「我的」或发现页登录官网，查看站内收藏，浏览电影、剧集和动漫。选择磁力资源后由支持 BT 的 MgRead 版本解析播放。",
   "r18": false
 }
 */
 
-// The host WebView owns the website session. Only the visible catalog and
-// canonical public BTIH leave the page, never credentials or signed seed URLs.
+// Discovery and the form account share the existing site WebView. Project
+// identity only on account calls. Credentials never leave the website.
 const origin = 'https://www.hgeme.com';
 const categories = new Map([['mv', '电影'], ['tv', '剧集'], ['ac', '动漫']]);
 const groupId = 'mgread.btih.v1';
 const loginId = 'hgeme-login';
 const verifyId = 'hgeme-verify';
-const loginMessage = '请在无名小站发现页点击「网页登录」，登录完成后返回并刷新。';
+const logoutId = 'hgeme-logout';
+const favorites = 'favorites';
+const loginMessage = '请在「我的」或发现页登录无名小站，完成后返回并刷新。';
 let ctx;
 let lastDetail;
 let lastListing;
@@ -39,7 +42,7 @@ function check(ok) {
   if (!ok) throw new Error('无名小站请求或页面格式无效。');
 }
 
-function project(detail, gateOnly = false) {
+function project(mode) {
   const pick = (node, selector) => node?.querySelector(selector);
   const image = node => node?.getAttribute('data-src') || node?.getAttribute('data-original') || node?.getAttribute('src') || '';
   const many = selector => Array.from(document.querySelectorAll(selector));
@@ -60,9 +63,25 @@ function project(detail, gateOnly = false) {
   if (/登录后访问受限内容|您正在查看受限内容，请登录后继续/u.test(message.slice(0, 600))) {
     return { login: true, prompt: true };
   }
-  if (gateOnly) return null;
+  if (mode === 'gate') return null;
   const href = location.href;
-  if (detail) {
+  if (mode === 'account' || mode === 'favorites') {
+    // The account menu is collapsed until the avatar is tapped. Its links
+    // attest the session even when this layout omits the display name.
+    const links = many('a[href]').filter(a => a.origin === location.origin && !a.closest('main'));
+    const has = path => links.some(a => a.pathname === path);
+    if (has('/user/login')) return has('/user/logout') ? { pending: 'account' } : { login: true };
+    if (!has('/user/logout') || !has('/user/account')) return { pending: 'account' };
+    if (mode === 'account') {
+      const name = document.querySelector('#user_load .un0 b')?.textContent?.trim() || '';
+      return { href, name, favorites: has('/user/favorite') };
+    }
+    if (!document.querySelector('main .favorite_head')) return { pending: 'favorites' };
+    if (many('main .card-empty').some(node => visible(node) && node.innerText.trim() === '暂无内容')) {
+      return { href, cards: [], next: null };
+    }
+  }
+  if (mode === 'detail') {
     const heading = many('main h1, .movie-title, h1').find(visible);
     if (!heading) return null;
     const links = many('a[href^="magnet:" i]').filter(visible);
@@ -95,7 +114,7 @@ function project(detail, gateOnly = false) {
       empty: /暂无磁力|暂无资源|没有磁力|磁力\s*0\b/u.test(document.querySelector('main')?.innerText || '')
     };
   }
-  const anchors = many('a[href]');
+  const anchors = many(mode === 'favorites' ? 'main a[href]' : 'a[href]');
   const cards = anchors.filter(a => /^\/(?:mv|tv|ac)\/[\w-]+\/?$/.test(a.pathname) && visible(a)).map(a => {
     const img = pick(a, 'img');
     const field = selector => pick(a, selector)?.innerText?.trim() || '';
@@ -114,14 +133,14 @@ function project(detail, gateOnly = false) {
   const next = anchors.find(a => (a.rel === 'next' || a.getAttribute('aria-label') === '下一页' ||
     a.innerText?.trim() === '下一页') && visible(a));
   if (!cards.length) {
-    if (!/暂无数据|没有找到|未找到|暂无结果|没有搜索到/u.test(message)) {
+    if (mode === 'favorites' || !/暂无数据|没有找到|未找到|暂无结果|没有搜索到/u.test(message)) {
       return { pending: message ? 'content' : 'blank' };
     }
   }
   return { href, cards, next: next?.href || null };
 }
 
-async function read(url, detail = false, progress = {}) {
+async function read(url, mode = 'list', progress = {}) {
   if (!ctx.webview?.withPage) return ctx.errors.raise({ code: 'interaction_required', message: loginMessage });
   progress.step = '打开内置网页';
   const snapshot = await ctx.webview.withPage({ timeoutMs: 25000 }, async page => {
@@ -133,7 +152,11 @@ async function read(url, detail = false, progress = {}) {
       await page.navigate(url);
     } catch (error) {
       const current = await page.getUrl().catch(() => null);
-      if (current && loginRoute(new URL(current))) return { login: true };
+      if (current && loginRoute(new URL(current))) {
+        // A login redirect may itself be stopped by a challenge.
+        const gate = await page.executeJavaScript('return (' + project.toString() + ')("gate");').catch(() => null);
+        return gate?.verify ? gate : { login: true };
+      }
       throw error;
     }
     const deadline = Date.now() + (url === origin + '/' ? 5000 : 10000);
@@ -149,7 +172,7 @@ async function read(url, detail = false, progress = {}) {
       check(current.origin === origin);
       // WebView executes an async function body, not a standalone expression.
       progress.step = '读取网页';
-      const data = await page.executeJavaScript('return (' + project.toString() + ')(' + detail + ');');
+      const data = await page.executeJavaScript('return (' + project.toString() + ')(' + JSON.stringify(mode) + ');');
       if (data?.login) return data;
       if (data?.verify) return data;
       if (data && !data.pending) {
@@ -159,7 +182,7 @@ async function read(url, detail = false, progress = {}) {
         check(actual.origin === origin && actual.pathname.replace(/\/$/, '') === wanted.pathname.replace(/\/$/, '') &&
           actual.searchParams.get('q') === wanted.searchParams.get('q') &&
           actual.searchParams.get('page') === wanted.searchParams.get('page'));
-        if (!detail || data.rows.length || data.empty) return data;
+        if (mode !== 'detail' || data.rows.length || data.empty) return data;
         emptyAt ??= Date.now();
         if (Date.now() - emptyAt > 2500) break;
       }
@@ -182,6 +205,75 @@ function needLogin() {
   return ctx.errors.raise({ code: 'interaction_required', message: loginMessage });
 }
 
+function loginButton(verify, description = '完成网页登录后，关闭网页并刷新账号。') {
+  return {
+    type: 'formDialog', id: verify ? verifyId : loginId,
+    label: verify ? '网页验证' : '网页登录', title: '登录无名小站', direct: true,
+    description, fields: [], requestLabel: null, submitLabel: '打开官网'
+  };
+}
+
+async function identity() {
+  const progress = {};
+  try {
+    const profile = await read(origin + '/', 'account', progress);
+    if (profile) return { status: 'signedIn', profile };
+    return { status: progress.verify ? 'unknown' : 'signedOut', verify: progress.verify };
+  } catch (error) {
+    if (error?.code === 'cancelled') throw error;
+    // A visible login window, network error or changed menu does not mean
+    // the user signed out. A later explicit refresh will recheck the site.
+    return { status: 'unknown' };
+  }
+}
+
+export const account = {
+  async getState() {
+    const { status, profile, verify } = await identity();
+    if (!profile) return { status, components: [loginButton(verify)] };
+    const name = text(profile.name);
+    const components = name ? [{
+      type: 'profileCard', id: 'hgeme-profile', name: name.slice(0, 80),
+      avatarUrl: null, subtitle: null, badge: null, details: []
+    }] : [];
+    components.push({
+      type: 'formDialog', id: logoutId, label: '退出登录', title: '退出无名小站？',
+      description: '退出内置网页的当前账号。站内收藏和本地播放记录会保留。',
+      fields: [], requestLabel: null, submitLabel: '退出登录'
+    });
+    const entries = profile.favorites ? [{ id: favorites, label: '站内收藏', target: favorites, icon: 'star' }] : [];
+    return { status, components, entries };
+  },
+  async getPage(request) {
+    const { target, collectionId, cursor } = request;
+    check(target === favorites && ((collectionId == null && cursor == null) || (collectionId === favorites && cursor != null)));
+    return collectionPage(request, '站内收藏');
+  }
+};
+
+async function logout(dialog) {
+  check(ctx.dialog && ['submit', 'cancel'].includes(dialog.action) && !Object.keys(dialog.values).length);
+  const reply = (state, message, accountChanged = false) => ({
+    kind: 'document', document: { components: [] },
+    dialogReply: { state, message, retryAfterSeconds: 0, ...(accountChanged ? { accountChanged: true } : {}) }
+  });
+  if (dialog.action === 'cancel') return reply('done', '已取消。');
+  const unconfirmed = () => reply('error', '暂时无法确认退出结果，请关闭网页并刷新账号。');
+  const before = await identity();
+  if (before.status === 'unknown') return unconfirmed();
+  if (before.status === 'signedIn') {
+    // Only an explicit confirmation may follow this site's logout link.
+    // A redirect can interrupt navigation, so recheck before claiming success.
+    try {
+      await ctx.webview.withPage({ timeoutMs: 15000 }, page => page.navigate(origin + '/user/logout'));
+    } catch (error) {
+      if (error?.code === 'cancelled') throw error;
+    }
+    if ((await identity()).status !== 'signedOut') return unconfirmed();
+  }
+  return reply('done', '已退出无名小站。', true);
+}
+
 async function login(dialog) {
   check(ctx.dialog && [loginId, verifyId].includes(dialog.id) && ['submit', 'cancel'].includes(dialog.action));
   if (dialog.action === 'submit') {
@@ -194,7 +286,7 @@ async function login(dialog) {
       const inspect = async () => {
         const address = await page.getUrl().catch(() => null);
         if (!address || new URL(address).origin !== origin) return null;
-        return page.executeJavaScript('return (' + project.toString() + ')(false, true);').catch(() => null);
+        return page.executeJavaScript('return (' + project.toString() + ')("gate");').catch(() => null);
       };
       let state = await inspect();
       if (!state?.verify && !state?.login) {
@@ -219,7 +311,7 @@ async function login(dialog) {
   // interrupting the human verification that has only just opened.
   return { kind: 'document', document: { components: [] }, dialogReply: {
     state: dialog.action === 'submit' ? 'stay' : 'done',
-    message: dialog.action === 'submit' ? '请在网页完成验证和登录，返回后刷新发现页。' : '已取消。', retryAfterSeconds: 0
+    message: dialog.action === 'submit' ? '请在网页完成登录，关闭后刷新「我的」或发现页。' : '已取消。', retryAfterSeconds: 0
   } };
 }
 
@@ -250,14 +342,15 @@ function summary(id, title, image, wide = false) {
 
 // Only two public values per film. Never request details while drawing the
 // wall or keep whole search responses alive just to restore named scores.
-function scoresFor(id, incoming) {
+function scoresFor(id, incoming, privateList = false) {
+  const score = value => /^(?:10(?:\.0+)?|[0-9](?:\.\d+)?)$/u.test(text(value)) ? text(value) : '';
+  const douban = score(incoming.douban);
+  const imdb = score(incoming.imdb);
+  if (privateList) return { douban, imdb };
   const now = Date.now();
   const prior = namedScores.get(id);
   if (prior && prior.until <= now) namedScores.delete(id);
   const current = namedScores.get(id);
-  const score = value => /^(?:10(?:\.0+)?|[0-9](?:\.\d+)?)$/u.test(text(value)) ? text(value) : '';
-  const douban = score(incoming.douban);
-  const imdb = score(incoming.imdb);
   if (!douban && !imdb) return current || {};
   const entry = { douban: douban || current?.douban, imdb: imdb || current?.imdb, until: now + 30 * 60 * 1000 };
   namedScores.delete(id);
@@ -266,7 +359,7 @@ function scoresFor(id, incoming) {
   return entry;
 }
 
-function list(data) {
+function list(data, privateList = false) {
   const entries = new Map();
   for (const card of data.cards) {
     const match = /^\/(mv|tv|ac)\/([\w-]+)$/.exec(card.path);
@@ -280,7 +373,7 @@ function list(data) {
     item.description = text(card.description) || null;
     // Mobile cards publish a single unlabelled score. Search and detail pages
     // can supply two named scores. Reuse those only for the same content ID.
-    const { douban, imdb } = scoresFor(id, card);
+    const { douban, imdb } = scoresFor(id, card, privateList);
     item.attributes = attributes([
       ['videoFacts', '影片信息', card.facts], ['quality', '画质', card.quality], ['episodeStatus', '更新', card.status],
       ['doubanRating', '豆瓣', douban], ['imdbRating', 'IMDb', imdb], ['rating', '评分', douban || imdb ? '' : card.rating],
@@ -308,16 +401,18 @@ async function listing({ cursor, pageSize }, query, category) {
   const scope = category || 'search:' + query;
   const [key, page, offset] = cursor == null ? [scope, 1, 0] : JSON.parse(cursor);
   check(key === scope && Number.isSafeInteger(page) && page > 0 && Number.isSafeInteger(offset) && offset >= 0);
-  const url = new URL(category ? '/' + category : '/search', origin);
+  const privateList = category === favorites;
+  const url = new URL(privateList ? '/user/favorite' : category ? '/' + category : '/search', origin);
   if (!category) url.search = new URLSearchParams({ q: query, type: page === 1 ? '' : '0', mode: '1' }).toString();
   if (page > 1) url.searchParams.set('page', String(page));
   // The site returns 48 cards per category page. Continue within the same
   // verified page without reloading it for each smaller app-side batch.
-  const data = offset && lastListing?.url === url.href && lastListing.until > Date.now()
-    ? lastListing.data : await read(url.href);
+  // A new session must never resume another user's cached favorites.
+  const data = !privateList && offset && lastListing?.url === url.href && lastListing.until > Date.now()
+    ? lastListing.data : await read(url.href, privateList ? 'favorites' : 'list');
   if (!data) return needLogin();
-  if (!offset) lastListing = { url: url.href, until: Date.now() + 30000, data };
-  const all = list(data);
+  if (!privateList && !offset) lastListing = { url: url.href, until: Date.now() + 30000, data };
+  const all = list(data, privateList);
   const items = all.slice(offset, offset + pageSize);
   const end = offset + items.length;
   const next = end < all.length ? [scope, page, end] : [scope, nextPage(data, query, category), 0];
@@ -339,7 +434,7 @@ function section(id, title, items, continuation = null) {
 const wrap = content => ({ content, rank: null, metric: null, recommendation: null });
 
 export async function discover(request) {
-  if (request.dialog) return login(request.dialog);
+  if (request.dialog) return request.dialog.id === logoutId ? logout(request.dialog) : login(request.dialog);
   const { target, collectionId } = request;
   if (target == null) {
     check(request.cursor == null && collectionId == null);
@@ -347,7 +442,7 @@ export async function discover(request) {
     let data;
     let description = '在官网完成登录，返回后刷新发现页。';
     try {
-      data = await read(origin + '/', false, progress);
+      data = await read(origin + '/', 'list', progress);
     } catch (error) {
       // A failed first navigation must not make the official login entry
       // inaccessible. Leave cancellations and missing capabilities intact.
@@ -362,11 +457,7 @@ export async function discover(request) {
     if (!home?.length) {
       if (!ctx.dialog) return needLogin();
       if (progress.verify) description = '请到官网完成验证，返回后刷新发现页。';
-      return { kind: 'document', document: { components: [{
-        type: 'formDialog', id: progress.verify ? verifyId : loginId,
-        label: progress.verify ? '网页验证' : '网页登录', title: '登录无名小站', direct: true,
-        description, fields: [], requestLabel: null, submitLabel: '打开官网'
-      }] } };
+      return { kind: 'document', document: { components: [loginButton(progress.verify, description)] } };
     }
     const components = [{ type: 'categoryCollection', id: 'channels', layout: 'chips',
       categories: [...categories].map(([id, title]) => ({ id, title, target: id, count: null, url: null, icon: 'video' })) }];
@@ -380,11 +471,19 @@ export async function discover(request) {
     return { kind: 'document', document: { components } };
   }
   check(categories.has(target) && (collectionId == null || collectionId === target));
+  return collectionPage(request, categories.get(target));
+}
+
+async function collectionPage(request, title) {
+  const { target, collectionId } = request;
   const { items: entries, nextCursor } = await listing(request, null, target);
   const items = entries.map(wrap);
   const continuation = nextCursor ? { target, cursor: nextCursor } : null;
   if (collectionId != null) return { kind: 'append', collectionId, items, continuation };
-  return { kind: 'document', document: { components: [section(target, categories.get(target), items, continuation)] } };
+  if (target === favorites && !items.length) {
+    return { kind: 'document', document: { components: [{ type: 'text', id: 'favorites-empty', text: '暂无站内收藏' }] } };
+  }
+  return { kind: 'document', document: { components: [section(target, title, items, continuation)] } };
 }
 
 function attributes(fields) {
@@ -405,7 +504,7 @@ async function detailFor(id, refresh) {
   if (!refresh && lastDetail?.id === id && lastDetail.until > Date.now()) return lastDetail.data;
   if (pending.has(id)) return pending.get(id);
   const task = (async () => {
-    const data = await read(origin + path, true);
+    const data = await read(origin + path, 'detail');
     if (!data) return needLogin();
     check(text(data.title));
     const releases = new Map();

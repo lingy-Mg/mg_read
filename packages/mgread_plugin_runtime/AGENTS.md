@@ -12,6 +12,8 @@
 - 普通来源的登录 Cookie 手动迁移由 `SourceCookieTransfer` 在 Flutter 宿主本地处理。仅允许已启用、
   安装网址匹配的独立网页资料，拒绝可见窗口、调试固定和占用中的网页。两个 Android 后端都使用主进程
   对应 Profile，不回退到默认 CookieManager。导出只在用户确认后写剪贴板，导入失败要核对回滚。
+  无名小站的表单账号复用发现网页，仅当 ID 为 `org.mgread.hgeme` 且安装网址和目标均为
+  `https://www.hgeme.com/` 时保留原普通网页的手动迁移。其他表单账号和所有专属网页登录资料不开放迁移。
   回归见 `test/webview_cookie_transfer_test.dart`，只用合成数据，不读用户会话。
 - 无名小站的普通网页由宿主在首次导航前配置手机 UA 与布局，Android 两种后端共用 WebView 配置。
   登录或验证窗口可见期间拒绝同源隐藏打开，用户返回后才允许刷新。调整时核对 Windows、Android

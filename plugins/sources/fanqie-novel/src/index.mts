@@ -90,7 +90,7 @@ export async function searchSuggestions(_request: { cursor: string | null; pageS
 export const account = {
   async getState() {
     const snapshot = await readUserSnapshot();
-    if (snapshot.status !== 'loggedIn' || snapshot.profile === null) {
+    if (snapshot.status !== 'loggedIn' || (!snapshot.profile?.name && !snapshot.profile?.id)) {
       return { status: snapshot.status === 'loggedOut' ? 'signedOut' as const : 'unknown' as const, components: [] };
     }
     return {
@@ -165,18 +165,21 @@ async function openLogin() {
 }
 
 async function openBookshelf(request: { cursor: string | null; collectionId: string | null; pageSize: number }) {
+  const collectionId = 'fanqie:bookshelf';
+  if ((request.cursor === null) !== (request.collectionId === null) ||
+      (request.collectionId !== null && request.collectionId !== collectionId)) throw new Error('书架分页参数无效。');
+  const offset = bookshelfOffset(request.cursor);
   const snapshot = await readBookshelfSnapshot();
-  if (requireContext().account) {
+  const privateShelf = !!requireContext().account;
+  if (privateShelf) {
     if (snapshot.status === 'loggedOut') requireContext().errors.raise('interaction_required');
-    if (snapshot.status !== 'loggedIn') throw new Error('Unable to verify bookshelf.');
+    if (snapshot.status !== 'loggedIn') throw new Error('暂时无法读取番茄书架，请稍后刷新。');
     if (snapshot.bookIds.length === 0 && request.collectionId === null) {
-      return statusDocument('番茄书架', '书架还是空的。在番茄小说加入作品后，回来刷新即可查看。');
+      return statusDocument('书架还是空的', '在番茄小说将作品加入书架后，回来刷新即可查看。');
     }
   }
   if (snapshot.status === 'loggedOut') return statusDocument('番茄未登录', '请先使用“登录番茄小说”在官方 WebView 中完成登录。');
   if (snapshot.status !== 'loggedIn') return statusDocument('登录状态无法确认', '番茄书架接口没有返回明确的登录状态，请先在官方 WebView 中完成登录，然后重试。');
-  const offset = bookshelfOffset(request.cursor);
-  const privateShelf = !!requireContext().account;
   const pageSize = privateShelf ? Math.min(12, clamp(request.pageSize)) : clamp(request.pageSize);
   const ids = snapshot.bookIds.slice(offset, offset + pageSize);
   const details = (await Promise.all(ids.map(async (bookId) => {
@@ -189,32 +192,30 @@ async function openBookshelf(request: { cursor: string | null; collectionId: str
       return null;
     }
   }))).filter(notNull);
-  if (ids.length && !details.length) throw new Error('Bookshelf details unavailable.');
-  const collectionId = 'fanqie:bookshelf';
+  if (ids.length && !details.length) throw new Error('暂时无法加载书架作品，请稍后刷新。');
   const nextOffset = offset + ids.length;
   const continuation = nextOffset < snapshot.bookIds.length
     ? frozen({ target: 'bookshelf', cursor: `bookshelf:${nextOffset}` })
     : null;
   const items = details.map((content) => frozen({ content, rank: null, metric: null, recommendation: null }));
   if (request.collectionId !== null) {
-    if (request.collectionId !== collectionId) throw new Error('Discovery collection is invalid.');
     return frozen({ kind: 'append' as const, collectionId, items, continuation });
   }
+  const unavailable = ids.length - details.length;
+  const count = `共 ${snapshot.bookIds.length} 本` + (unavailable ? ` · 本页有 ${unavailable} 本暂未加载` : '');
   return frozen({
     kind: 'document' as const,
     document: { components: [{
-      type: 'section' as const, id: 'fanqie-bookshelf:section', title: '番茄书架',
-      subtitle: requireContext().account ? `共 ${snapshot.bookIds.length} 本` : `已读取 ${snapshot.bookIds.length} 本书的 ID，并通过来源接口加载详情。`, icon: 'books',
+      type: 'section' as const, id: 'fanqie-bookshelf:section', title: privateShelf ? '全部作品' : '番茄书架',
+      subtitle: privateShelf ? count : `已读取 ${snapshot.bookIds.length} 本书的 ID，并通过来源接口加载详情。`, icon: 'books',
       children: [{ type: 'contentCollection' as const, id: collectionId, layout: 'coverGrid' as const, items, continuation }],
     }] },
   });
 }
 
 async function readUserSnapshot(): Promise<UserSnapshot> {
-  const response = await requestBrowserJson(USER_INFO_URL, 8_000);
-  const status = loginState(response.code);
-  if (status !== 'loggedIn' || response.data === null) return { status, profile: null };
-  const data = response.data;
+  const {status, data} = await requestBrowserJson(USER_INFO_URL, 8_000);
+  if (status !== 'loggedIn' || data === null) return { status, profile: null };
   return {
     status,
     profile: {
@@ -236,26 +237,20 @@ async function readHomeUserSnapshot(): Promise<UserSnapshot> {
 }
 
 async function readBookshelfSnapshot(): Promise<BookshelfSnapshot> {
-  const response = await requestBrowserJson(BOOKSHELF_URL);
-  if (response.code !== 0) return { status: loginState(response.code), bookIds: [] };
-  const data = isObject(response.data) ? response.data : {};
-  if (!Array.isArray(data.book_shelf_info)) return { status: 'unknown', bookIds: [] };
+  const {status, data} = await requestBrowserJson(BOOKSHELF_URL);
+  if (status !== 'loggedIn') return { status, bookIds: [] };
+  if (!Array.isArray(data?.book_shelf_info)) return { status: 'unknown', bookIds: [] };
   const shelf = data.book_shelf_info;
   const bookIds = [...new Set(shelf.flatMap((entry) => {
     if (!isObject(entry)) return [];
     const bookId = text(entry.book_id);
-    return /^\d+$/u.test(bookId) ? [bookId] : [];
+    return /^[1-9]\d*$/u.test(bookId) ? [bookId] : [];
   }))];
+  if (shelf.length && !bookIds.length) return { status: 'unknown', bookIds: [] };
   return { status: 'loggedIn', bookIds };
 }
 
-function loginState(code: number | null): LoginState {
-  if (code === 0) return 'loggedIn';
-  if (code === -1 || code === 101119) return 'loggedOut';
-  return 'unknown';
-}
-
-type BrowserJsonResponse = { readonly code: number | null; readonly data: Json | null };
+type BrowserJsonResponse = { readonly status: LoginState; readonly data: Json | null };
 
 async function requestBrowserJson(url: string, timeoutMs = 30_000): Promise<BrowserJsonResponse> {
   const browser = requireContext().browser;
@@ -276,16 +271,22 @@ async function requestBrowserJson(url: string, timeoutMs = 30_000): Promise<Brow
         ...request, version: 1, sessionKey: BROWSER_SESSION_KEY,
         interaction: 'silent', presentation: 'hidden', transport: 'http',
       });
-  if (!isObject(raw) || typeof raw.status !== 'number' || raw.status < 200 || raw.status >= 400 || typeof raw.body !== 'string') {
-    return { code: null, data: null };
-  }
+  const unknown = { status: 'unknown' as const, data: null };
+  const loggedOut = { status: 'loggedOut' as const, data: null };
+  if (!isObject(raw) || typeof raw.status !== 'number') return unknown;
+  if (raw.status === 401) return loggedOut;
+  if (raw.status < 200 || raw.status >= 300 || typeof raw.body !== 'string') return unknown;
   try {
-    const value = JSON.parse(raw.body) as unknown;
-    if (!isObject(value)) return { code: null, data: null };
-    const code = typeof value.code === 'number' ? value.code : typeof value.code === 'string' ? Number(value.code) : null;
-    return { code: Number.isSafeInteger(code) ? code : null, data: isObject(value.data) ? value.data : null };
+    // 长 ID 若以 JSON 整数返回，保留原始数字才能打开正确的作品。
+    const value: unknown = JSON.parse(raw.body, (key, item, context?: {source?: string}) =>
+      (key === 'id' || key === 'book_id') && typeof item === 'number' ? context?.source ?? item : item);
+    if (!isObject(value)) return unknown;
+    const code = value.code;
+    if (code === -1 || code === '-1' || code === 101119 || code === '101119') return loggedOut;
+    if ((code !== 0 && code !== '0') || !isObject(value.data)) return unknown;
+    return { status: 'loggedIn', data: value.data };
   } catch {
-    return { code: null, data: null };
+    return unknown;
   }
 }
 

@@ -35,7 +35,11 @@ function documentFor(location, state) {
   return {
     body: { innerText: state.message || '' },
     title: state.title || '',
-    querySelector: key => headings[key] || null,
+    querySelector: key => {
+      if (key === '#user_load .un0 b' && state.nickname) return { textContent: state.nickname };
+      if (key === 'main .favorite_head' && location.pathname === '/user/favorite') return {};
+      return headings[key] || null;
+    },
     querySelectorAll(key) {
       if (key.includes('#challenge')) return state.challenge ? [{ getClientRects: visible }] : [];
       if (key.includes('password')) return [{ getClientRects: state.form ? visible : () => [] }];
@@ -60,6 +64,15 @@ function documentFor(location, state) {
         return [magnet(hash.toUpperCase()), magnet(hash), magnet('invalid')];
       }
       if (key.includes('main img')) return [poster];
+      if (key === 'main .card-empty' && state.noFavorites) return [{ innerText: '暂无内容', getClientRects: visible }];
+      if (key === 'main a[href]') return [
+        card('/tv/Kp9P', state.favoriteName || '第一部', cover), card('/mv/abcd', '第二部', ''),
+        ...(page === 1 ? [{ getClientRects: visible, rel: 'next', href: next.href }] : [])
+      ];
+      if (key === 'a[href]' && state.menu) return [
+        ...state.menu.map(path => card(path, '', '', path.endsWith('logout') && state.external ? 'https://untrusted.invalid' : origin)),
+        card('/mv/abcd', '首页推荐', '')
+      ];
       if (key === 'a[href]' && state.fields) return [
         ...(state.banner ? [{ ...card('/mv/wide', '焦点影片', ''), classList: { contains: key => key === 'carousel-link' } }] : []), {
         ...card('/tv/Kp9P', '', cover), innerText: '片名和全部简介',
@@ -81,15 +94,18 @@ function documentFor(location, state) {
 }
 
 async function setup(t) {
-  const host = await createSourceTestHarness({ plugin, pluginId: 'org.mgread.hgeme', version: '1.0.11' });
+  const host = await createSourceTestHarness({ plugin, pluginId: 'org.mgread.hgeme', version: '1.0.12' });
   t.after(() => host.cleanup());
-  const state = { logins: 0, reads: 0, signedIn: true, windows: 0 };
+  const state = { logins: 0, reads: 0, signedIn: true, windows: 0, paths: [] };
   let location;
   await plugin.activate({ ...host.context, webview: {
     async withPage(options, action) {
       if (options.visible) state.windows++;
+      if (!options.visible && state.editing) throw Object.assign(new Error('busy'), { code: 'interaction_required' });
       return action({
         async navigate(url) {
+          state.paths.push(new URL(url).pathname);
+          if (url === origin + '/user/logout' && !state.refuseLogout) state.signedIn = false;
           if (options.visible) {
             assert.ok([origin + '/user/login', origin + '/'].includes(url));
             state.logins++;
@@ -120,6 +136,107 @@ async function setup(t) {
   } });
   return state;
 }
+
+const menu = ['/user/account', '/user/logout', '/user/favorite'];
+const favorites = { ...root, target: 'favorites' };
+
+test('account sign-in reuses the discovery WebView, waits for the user, and verifies the website menu', async t => {
+  const state = await setup(t);
+  state.signedIn = false;
+  const loggedOut = await plugin.account.getState();
+  assert.equal(loggedOut.status, 'signedOut');
+  assert.equal(loggedOut.components.length, 1);
+  assert.equal(loggedOut.components[0].id, (await plugin.discover(root)).document.components[0].id);
+  assert.equal(state.windows, 0);
+  const reply = await plugin.discover({ ...root, dialog: { id: loggedOut.components[0].id, action: 'submit', values: {} } });
+  assert.equal(reply.dialogReply.state, 'stay');
+  state.editing = true;
+  const reads = state.reads;
+  assert.equal((await plugin.account.getState()).status, 'unknown');
+  assert.equal(state.reads, reads);
+  assert.equal(state.windows, 1);
+  state.editing = false;
+  state.signedIn = true;
+  state.menu = menu;
+  state.nickname = '  演示用户  ';
+  const account = await plugin.account.getState();
+  assert.equal(account.status, 'signedIn');
+  assert.equal(account.components[0].name, '演示用户');
+  assert.equal(account.components[0].badge, null);
+  assert.equal(account.components[1].direct, undefined);
+  assert.equal(account.entries[0].target, favorites.target);
+  assert.ok(!state.paths.includes('/user/favorite'));
+  assert.doesNotMatch(JSON.stringify(await plugin.discover(root)), /演示用户/);
+  state.nickname = null;
+  state.menu = menu.slice(0, 2);
+  const minimal = await plugin.account.getState();
+  assert.deepEqual(minimal.components.map(c => c.type), ['formDialog']);
+  assert.deepEqual(minimal.entries, []);
+});
+
+test('public cards, foreign logout links, blocked pages and network errors do not authenticate a user', async t => {
+  const state = await setup(t);
+  state.menu = [...menu, '/user/login'];
+  state.external = true;
+  state.nickname = '不可信';
+  assert.equal((await plugin.account.getState()).status, 'signedOut');
+  state.external = false;
+  state.challenge = true;
+  const challenge = await plugin.account.getState();
+  assert.equal(challenge.status, 'unknown');
+  assert.deepEqual(challenge.components.map(c => c.label), ['网页验证']);
+  state.challenge = false;
+  state.redirected = true;
+  assert.equal((await plugin.account.getState()).status, 'unknown');
+  state.signedIn = false;
+  state.challenge = true;
+  const redirected = await plugin.account.getState();
+  assert.equal(redirected.status, 'unknown');
+  assert.equal(redirected.components[0].label, '网页验证');
+  assert.equal(state.windows, 0);
+});
+
+test('favorites are fetched on demand, isolate cursor scope, and recheck on expiration', async t => {
+  const state = await setup(t);
+  state.menu = menu;
+  state.noFavorites = true;
+  assert.match((await plugin.account.getPage(favorites)).document.components[0].text, /暂无站内收藏/);
+  state.noFavorites = false;
+  const first = (await plugin.account.getPage({ ...favorites, pageSize: 1 })).document.components[0].children[0];
+  assert.equal(first.items[0].content.title, '第一部');
+  const more = { ...favorites, collectionId: first.id, ...first.continuation };
+  const second = await plugin.account.getPage(more);
+  assert.equal(second.kind, 'append');
+  assert.equal(second.items[0].content.title, '第二部');
+  assert.ok(second.continuation);
+  const last = await plugin.account.getPage({ ...more, ...second.continuation });
+  assert.equal(last.continuation, null);
+  await assert.rejects(plugin.account.getPage({ ...favorites, target: 'mv' }));
+  await assert.rejects(plugin.account.getPage({ ...more, cursor: '["mv",1,0]' }));
+  await assert.rejects(plugin.discover(favorites));
+  state.signedIn = false;
+  await assert.rejects(plugin.account.getPage(more), { code: 'interaction_required' });
+  assert.equal((await plugin.account.getState()).status, 'signedOut');
+  assert.equal(state.windows, 0);
+});
+
+test('logout requires a confirmation and only reports success after verifying session loss', async t => {
+  const state = await setup(t);
+  state.menu = menu;
+  const { id } = (await plugin.account.getState()).components.at(-1);
+  const submit = action => plugin.discover({ ...root, dialog: { id, action, values: {} } });
+  assert.equal((await submit('cancel')).dialogReply.accountChanged, undefined);
+  await assert.rejects(submit('request'));
+  assert.equal(state.paths.includes('/user/logout'), false);
+  state.refuseLogout = true;
+  assert.equal((await submit('submit')).dialogReply.state, 'error');
+  state.refuseLogout = false;
+  const reply = (await submit('submit')).dialogReply;
+  assert.equal(reply.state, 'done');
+  assert.equal(reply.accountChanged, true);
+  assert.equal((await plugin.account.getState()).status, 'signedOut');
+  assert.equal(state.windows, 0);
+});
 
 test('login stays on the website and requires an explicit foreground action', async t => {
   const state = await setup(t);

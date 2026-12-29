@@ -8,8 +8,17 @@ import { AudioCrypto } from './audio-crypto.mjs';
 import { atomicSave, uid } from './member-store.mjs';
 import type { UsageLedger } from './usage-ledger.mjs';
 
+// 开关行展示首行，开启前的确认框和收听说明展示完整规则。
+const automaticSummary='每 5 分钟检查，低于 2 小时尝试补至 4 小时';
+const automaticRule=automaticSummary+'\n仅在前台对所有已保存账号生效。领取结果不明时，暂停该账号的领取。';
+
 export function quotaLabel(seconds:number) {
-  return Math.floor(seconds/3600)+' 小时 '+Math.floor(seconds%3600/60)+' 分 '+seconds%60+' 秒';
+  const hours=Math.floor(seconds/3600), minutes=Math.floor(seconds%3600/60), rest=seconds%60;
+  const parts=[];
+  if(hours) parts.push(hours+' 小时');
+  if(minutes) parts.push(minutes+(rest ? ' 分' : ' 分钟'));
+  if(rest || !parts.length) parts.push(rest+' 秒');
+  return parts.join(' ');
 }
 
 async function flag(file:string, damaged:boolean) {
@@ -43,22 +52,18 @@ export class ListeningRewards {
     this.#bindings.set(c,ref);
     const button=(id:string,label:string,description:string,submitLabel:string) =>
       ({type:'formDialog',id:'listen-'+id+'-'+ref,label,title:label,description,fields:[],requestLabel:null,submitLabel});
-    const items:PluginJsonObject[]=[{...button('query','查询','查询当前账号的听时余额。','查询'),direct:true}];
-    if(await this.paused(c)) {
-      items.push({type:'text',id:'listen-paused',text:'领取已暂停，请先在官方 App 核对余额。'},
-        button('resume','核对后恢复领取','请确认已在官方 App 核对上一次领取结果和余额。恢复不会重发上一次请求。','已核对，恢复领取'));
-    } else {
-      items.push(button('claim','领取一次','为当前账号发送一次听时领取请求？','领取一次'));
-    }
+    const query={...button('query','查询余额','查询当前账号的听时余额。','查询'),direct:true};
+    const paused=await this.paused(c);
+    const items:PluginJsonObject[]=[paused
+      ? button('resume','核对后恢复领取','请确认已在喜马拉雅 App 核对上次领取结果和余额。恢复后不会重发上次请求。','已核对，恢复领取')
+      : button('claim','领取听时','为当前账号领取一次听时？','领取一次')];
     if (this.ctx.dialog?.accountForeground) {
       const on=await this.automatic();
-      const rule='对已保存账号生效。前台每 5 分钟检查，余额不足 2 小时时尝试补充至 4 小时。领取结果不确定时暂停该账号的领取。';
-      items.push({...button(on?'off':'on','自动领取听时',rule,on?'关闭':'开启'),
+      items.push({...button(on?'off':'on','自动领取听时',on?automaticSummary:automaticRule,on?'关闭':'开启'),
         title:on?'关闭自动领取听时':'开启自动领取听时',toggleValue:on,...(on?{direct:true}:{})});
-    } else {
-      items.push({type:'text',id:'listen-upgrade',text:'请更新 MgRead 主程序后开启自动领取听时。'});
     }
-    return items;
+    const explanation=this.ctx.dialog?.accountForeground ? '自动领取听时\n'+automaticRule : '更新 MgRead 后可开启自动领取。';
+    return {query,paused,items,explanation};
   }
 
   async submit(id:string,c:Credentials,allowed:()=>boolean) {

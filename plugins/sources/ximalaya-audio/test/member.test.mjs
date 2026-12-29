@@ -1,7 +1,7 @@
 /** 离线合成账号及固定时钟下的服务端响应。绝不请求真实短信、扣费或播放会员媒体。 */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, rmdir } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, rm, rmdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import test from 'node:test';
@@ -32,6 +32,7 @@ const responses = {
 };
 
 const home = {target:null,cursor:null,collectionId:null,pageSize:10};
+const membership = async () => (await plugin.account.getPage({...home,target:'member-center'})).document.components;
 const content = {id:'album:31',chapterId:'album:31:track:1'};
 const phone = '10000000000';
 const code = '023456';
@@ -394,10 +395,25 @@ test('重启时账号文件暂不可读，恢复后原地刷新且不覆盖已�
   assert.equal(state.sms,1);
 });
 
+test('本地账号记录损坏时不再让用户先发短信，清理需明确确认',async t=>{
+  const {ctx,state}=await setup(t);
+  await writeFile(join(ctx.dataDir,'member.json'),'{');
+  await plugin.activate(ctx);
+  const [{id,direct,fields}]=(await plugin.account.getState()).components;
+  assert.equal(id,'member-reset');
+  assert.equal(direct,undefined);
+  assert.deepEqual(fields,[]);
+  assert.equal((await dialog('request',{phone})).state,'error');
+  assert.equal(state.opens,0);
+  assert.equal(state.sms,0);
+  assert.equal((await dialog('submit',{},id)).state,'done');
+  assert.equal((await plugin.account.getState()).components[0].id,'member-login');
+});
+
 test('发现登录、恢复、授权目录、完整播放、拒绝试听及错集、退出',async t=>{
   const {ctx,state}=await setup(t);
   const discover=async()=> (await plugin.discover(home)).document.components;
-  assert.equal((await discover())[0].type,'formDialog');
+  assert.deepEqual((await discover())[0].children.map(c=>c.id),['member-login','member-cookie']);
   assert.equal((await plugin.account.getState()).status,'signedOut');
   assert.deepEqual((await plugin.getChapters(content)).items.map(x=>x.isLocked),[true,true]);
   await login();
@@ -410,11 +426,20 @@ test('发现登录、恢复、授权目录、完整播放、拒绝试听及错�
   assert.equal(account.components[1].id,'member-logout');
   assert.deepEqual(account.entries,[{id:'membership',label:'会员中心',icon:'star',target:'member-center'}]);
   assert.doesNotMatch(JSON.stringify(account),/synthetic_session|12345678|10000000000/);
-  const page=await plugin.account.getPage({target:'member-center',cursor:null,collectionId:null,pageSize:10});
-  assert.deepEqual(page.document.components[0].details[0],{label:'听时余额',value:'0 小时 1 分 40 秒'});
+  const [profile,query,rewards,accounts]=await membership();
+  assert.deepEqual(profile.details,[{label:'听时余额',value:'1 分 40 秒'}]);
+  assert.equal(profile.subtitle,'账号尾号 5678');
+  assert.equal(query.label,'查询余额');
+  assert.equal(query.direct,true);
+  assert.equal(rewards.title,'听时管理');
+  assert.equal(rewards.children.some(c=>c.toggleValue!==undefined),false);
+  assert.equal(accounts.title,'账号管理');
+  assert.equal(accounts.subtitle,'添加账号或退出登录');
+  assert.deepEqual(accounts.children.map(c=>c.id),['member-login','member-cookie','member-logout']);
+  assert.equal(accounts.children.at(-1).direct,undefined);
   const components=await discover();
-  assert.equal(components[0].type,'profileCard');
-  assert.equal(components[1].id,'member-logout');
+  assert.equal(components[0].categories[0].target,'member-accounts');
+  assert.equal(components.some(c=>c.id==='member-logout'),false);
   assert.doesNotMatch(JSON.stringify(components),/synthetic_session|12345678|10000000000/);
   assert.deepEqual((await plugin.getChapters(content)).items.map(x=>x.isLocked),[false,true]);
   const {media}=await plugin.getContent(content);
@@ -431,7 +456,7 @@ test('发现登录、恢复、授权目录、完整播放、拒绝试听及错�
   assert.equal((await dialog('submit',{},'member-logout')).state,'done');
   await plugin.activate(ctx);
   assert.deepEqual(await readdir(ctx.dataDir),[]);
-  assert.equal((await discover())[0].id,'member-login');
+  assert.equal((await discover())[0].children[0].id,'member-login');
   assert.equal((await plugin.account.getState()).status,'signedOut');
   await assert.rejects(plugin.getContent(content),/未开放/);
 });
@@ -443,11 +468,16 @@ test('明确的登录过期信号撤销会话，不登记会员资源',async t=>
   await assert.rejects(plugin.getContent(content),/失效/);
   assert.deepEqual(await readdir(ctx.dataDir),[]);
   assert.equal(state.proxies.length,0);
+  const expired=await plugin.account.getState();
+  assert.equal(expired.status,'signedOut');
+  assert.equal(expired.components.length,1);
+  assert.equal(expired.components[0].id,'member-login');
+  assert.match(expired.components[0].description,/失效/);
 });
 
 const cookieFor=id=>'extra=not_saved; 1&_token='+id+'&synthetic_'+id+'; 1&_device=android&device-'+id+'&3.4.10';
 const useCookie=id=>dialog('submit',{cookie:cookieFor(id)},'member-cookie');
-const manage=async()=> (await plugin.discover({...home,target:'member-accounts'})).document.components;
+const manage=async()=> (await plugin.discover({...home,target:'member-accounts'})).document.components.flatMap(c=>c.children??[c]);
 const activeId=async()=> (await plugin.account.getState()).components[0]?.details?.[0]?.value ??
   (await plugin.account.getState()).components[0]?.name?.slice(-4);
 
@@ -468,6 +498,7 @@ test('旧登录升级、手动 Cookie、切换校验失败、重启、移除和�
   await plugin.activate(ctx);
   assert.equal(await activeId(),'6789');
   let forms=await manage();
+  assert.equal((await membership()).at(-1).subtitle,'添加、切换或移除账号');
   assert.equal(forms.find(c=>c.id==='member-cookie').fields[0].kind,'password');
   assert.equal(forms.filter(c=>c.id.startsWith('member-switch-')).length,1);
   assert.doesNotMatch(JSON.stringify(forms),/synthetic|23456789|12345678/);
@@ -482,6 +513,7 @@ test('旧登录升级、手动 Cookie、切换校验失败、重启、移除和�
   await dialog('submit',{},'member-logout');
   await plugin.activate(ctx);
   assert.equal((await plugin.account.getState()).status,'signedOut');
+  assert.equal((await plugin.discover(home)).document.components[0].children.at(-1).categories[0].target,'member-accounts');
   forms=await manage();
   assert.equal(forms.find(c=>c.id.startsWith('member-switch-')).label.endsWith('6789'),true);
   assert.equal((await dialog('submit',{},forms.find(c=>c.id.startsWith('member-remove-')).id)).state,'done');
@@ -565,11 +597,16 @@ async function rewardsFixture(t) {
 test('账号管理与会员中心共用余额、查询和领取。结果不明确时重启仍暂停，核对后才可再领',async t=>{
   const {ctx,payouts,form,run,tick,options}=await rewardsFixture(t);
   assert.equal((await form('query')).direct,true);
-  assert.equal((await form('on')).toggleValue,false);
+  const enable=await form('on');
+  assert.equal(enable.toggleValue,false);
+  assert.equal(enable.direct,undefined);
+  assert.match(enable.description,/前台.*所有已保存账号.*结果不明.*暂停/);
   assert.equal((await form('claim')).direct,undefined);
-  assert.match((await run('query')).message,/0 小时 1 分 40 秒/);
-  const page=await plugin.account.getPage({target:'member-center',cursor:null,collectionId:null,pageSize:10});
-  assert.ok(page.document.components.some(c=>c.label==='领取一次'));
+  assert.equal((await run('query')).message,'听时余额 1 分 40 秒');
+  const [, ,rewards]=await membership();
+  assert.equal(rewards.subtitle,null);
+  assert.ok(rewards.children.some(c=>c.label==='领取听时'));
+  assert.ok(rewards.children.at(-1).text.includes(enable.description));
   assert.equal((await plugin.account.getState()).foregroundIntervalSeconds,undefined);
   await tick();
   assert.equal(payouts.length,0);
@@ -580,21 +617,43 @@ test('账号管理与会员中心共用余额、查询和领取。结果不明�
   assert.equal(payouts.length,1);
   await plugin.activate(ctx);
   assert.equal(await form('claim'),undefined);
+  const [, ,paused]=await membership();
+  assert.match(paused.subtitle,/暂停.*官方 App 核对余额/);
+  assert.equal(paused.children[0].label,'核对后恢复领取');
+  assert.equal(paused.children[0].direct,undefined);
   assert.equal((await run('resume')).state,'done');
   assert.equal(payouts.length,1);
   options.lost=false;
-  assert.match((await run('claim')).message,/20 小时 0 分 1 秒/);
+  assert.match((await run('claim')).message,/20 小时 1 秒/);
   assert.equal(payouts.length,2);
   await useCookie('23456789');
   assert.equal((await dialog('submit',{},old)).state,'error');
   assert.equal(payouts.length,2);
 });
 
+test('区分零听时与查询失败，并保留查询和账号管理入口',async t=>{
+  const {ctx,quota,payouts}=await rewardsFixture(t);
+  quota.set('12345678',0);
+  assert.equal((await membership())[0].details[0].value,'0 秒');
+  const transport=ctx.http.fetch;
+  ctx.http.fetch=(url,init)=>url.endsWith('/config') ? Promise.reject(new Error('offline')) : transport(url,init);
+  const [card,query,,accounts]=await membership();
+  assert.equal(card.details[0].value,'暂时无法查询');
+  assert.equal(query.direct,true);
+  assert.ok(accounts.children.some(c=>c.id==='member-logout'));
+  assert.equal(payouts.length,0);
+});
+
 test('自动领取只在前台执行，5 分钟内去重，按账号检查和暂停，关闭后重启不领取',async t=>{
   const {ctx,state,quota,payouts,options,run,tick,form}=await rewardsFixture(t);
   await useCookie('23456789');
   assert.equal((await run('on')).state,'done');
-  assert.equal((await form('off')).toggleValue,true);
+  const disable=await form('off');
+  assert.equal(disable.toggleValue,true);
+  assert.equal(disable.direct,true);
+  const instructions=(await membership())[2].children.at(-1).text;
+  assert.ok(instructions.includes(disable.description));
+  assert.match(instructions,/前台.*所有已保存账号.*结果不明.*暂停/);
   await plugin.activate(ctx);
   assert.equal((await plugin.account.getState()).foregroundIntervalSeconds,300);
   // 两次检查相距五分钟，合成的同一份余额响应须在前后各三分钟有效期内。
@@ -637,7 +696,7 @@ test('扣时未对平时不能领取或自动改变余额',async t=>{
     if(url.startsWith('https://m.ximalaya.com/'))credits++;
     return fetch(url,init);
   };
-  const claim=(await manage()).find(c=>c.label==='领取一次');
+  const claim=(await manage()).find(c=>c.label==='领取听时');
   assert.equal((await dialog('submit',{},claim.id)).state,'error');
   assert.equal(credits,0);
 });

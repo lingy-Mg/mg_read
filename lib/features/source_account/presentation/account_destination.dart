@@ -42,12 +42,12 @@ class AccountDestination extends ConsumerWidget {
       final loading =
           ref.watch(availablePluginSourcesProvider).isLoading ||
           ref.watch(restoredSourceIdProvider).isLoading ||
-          (account?.source.id == sourceId && account!.busy);
+          (account?.source.id == sourceId && account!.checkingIdentity);
       if (!loading) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!context.mounted || ModalRoute.of(context)?.isCurrent != true) return;
           final latest = ref.read(sourceAccountProvider);
-          if (latest?.source.id == sourceId && latest!.resolve(itemId) != null) return;
+          if (latest?.source.id == sourceId && (latest!.checkingIdentity || latest.resolve(itemId) != null)) return;
           if (AccountShortcut.isChild(itemId) && Navigator.canPop(context)) {
             Navigator.pop(context);
             return;
@@ -55,15 +55,24 @@ class AccountDestination extends ConsumerWidget {
           onNavigate(ref.read(activeSourceProvider) == null ? AppNavigationDestination.home : AppNavigationDestination.discover);
         });
       }
-      return const SizedBox.shrink();
+      return loading
+          ? const MotionScaffold(
+              body: SafeArea(
+                child: Center(child: MotionCircularProgressIndicator(semanticsLabel: '正在确认账号')),
+              ),
+            )
+          : const SizedBox.shrink();
     }
-    if (!account.signedIn || account.busy) {
+    if (!account.signedIn) {
       return MotionScaffold(
         body: SafeArea(
           child: Center(
             child: SingleChildScrollView(
               padding: const EdgeInsets.all(AppSpacing.comfortable),
-              child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 460), child: const SourceAccountHeader()),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 460),
+                child: SourceAccountHeader(destinationLabel: item.label),
+              ),
             ),
           ),
         ),
@@ -121,7 +130,9 @@ class AccountDestination extends ConsumerWidget {
         onLoadMore: (collection) => unawaited(controller.load(collection)),
         isInBookshelf: (content) => membership.contains(pluginId: sourceId, title: content.title),
         loadingCollectionId: page.loadingId,
-        isContentLoading: page.busy && page.loadingId == null,
+        // The page provider schedules its first request after build. Keep the
+        // destination and its loading state visible until that request starts.
+        isContentLoading: (document == null && page.error == null) || (page.busy && page.loadingId == null),
         contentFailureMessage: page.error,
         contentIsEmpty: document != null && document.document.components.isEmpty,
         navigationDepth: item.profileOnly ? 1 : 0,

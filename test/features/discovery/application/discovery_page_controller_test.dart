@@ -291,6 +291,33 @@ void main() {
     await refreshing;
   });
 
+  test('换号后清掉当前页面和历史缓存，迟到的旧请求不会重新显示', () async {
+    final gateway = _TreeGateway();
+    final container = _container(gateway);
+    addTearDown(container.dispose);
+    final listener = container.listen(discoveryPageControllerProvider, (_, _) {}, fireImmediately: true);
+    addTearDown(listener.close);
+    await _waitUntil(() => _isLoaded(container));
+    final controller = container.read(discoveryPageControllerProvider.notifier);
+    await controller.openCategory('category:fantasy');
+    gateway.categoryGate = Completer<void>();
+    final old = controller.refresh();
+    final reset = controller.reloadAfterAccountChange(_TreeGateway._pluginId);
+    final waiting = container.read(discoveryPageControllerProvider);
+    expect(waiting.result, isNull);
+    expect(waiting.previousResult, isNull);
+    expect(waiting.retainedParents, isEmpty);
+    await reset;
+    gateway.categoryGate!.complete();
+    await old;
+    expect(_collection(container.read(discoveryPageControllerProvider).result!).id, 'home-books');
+    gateway.categoryGate = Completer<void>();
+    final reopen = controller.openCategory('category:fantasy');
+    expect(container.read(discoveryPageControllerProvider).result, isNull);
+    gateway.categoryGate!.complete();
+    await reopen;
+  });
+
   test('supports two nested pages and returns one level at a time', () async {
     final container = _container(_TreeGateway());
     addTearDown(container.dispose);

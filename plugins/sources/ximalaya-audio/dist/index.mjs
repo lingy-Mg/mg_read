@@ -664,8 +664,15 @@ var AudioCrypto = class {
 };
 
 // src/listening-rewards.mts
+var automaticSummary = "每 5 分钟检查，低于 2 小时尝试补至 4 小时";
+var automaticRule = automaticSummary + "\n仅在前台对所有已保存账号生效。领取结果不明时，暂停该账号的领取。";
 function quotaLabel(seconds) {
-  return Math.floor(seconds / 3600) + " 小时 " + Math.floor(seconds % 3600 / 60) + " 分 " + seconds % 60 + " 秒";
+  const hours = Math.floor(seconds / 3600), minutes = Math.floor(seconds % 3600 / 60), rest = seconds % 60;
+  const parts = [];
+  if (hours) parts.push(hours + " 小时");
+  if (minutes) parts.push(minutes + (rest ? " 分" : " 分钟"));
+  if (rest || !parts.length) parts.push(rest + " 秒");
+  return parts.join(" ");
 }
 async function flag(file, damaged) {
   try {
@@ -702,28 +709,20 @@ var ListeningRewards = class {
     const ref = this.#bindings.get(c) ?? randomUUID5();
     this.#bindings.set(c, ref);
     const button = (id, label, description, submitLabel) => ({ type: "formDialog", id: "listen-" + id + "-" + ref, label, title: label, description, fields: [], requestLabel: null, submitLabel });
-    const items = [{ ...button("query", "查询", "查询当前账号的听时余额。", "查询"), direct: true }];
-    if (await this.paused(c)) {
-      items.push(
-        { type: "text", id: "listen-paused", text: "领取已暂停，请先在官方 App 核对余额。" },
-        button("resume", "核对后恢复领取", "请确认已在官方 App 核对上一次领取结果和余额。恢复不会重发上一次请求。", "已核对，恢复领取")
-      );
-    } else {
-      items.push(button("claim", "领取一次", "为当前账号发送一次听时领取请求？", "领取一次"));
-    }
+    const query = { ...button("query", "查询余额", "查询当前账号的听时余额。", "查询"), direct: true };
+    const paused = await this.paused(c);
+    const items = [paused ? button("resume", "核对后恢复领取", "请确认已在喜马拉雅 App 核对上次领取结果和余额。恢复后不会重发上次请求。", "已核对，恢复领取") : button("claim", "领取听时", "为当前账号领取一次听时？", "领取一次")];
     if (this.ctx.dialog?.accountForeground) {
       const on = await this.automatic();
-      const rule = "对已保存账号生效。前台每 5 分钟检查，余额不足 2 小时时尝试补充至 4 小时。领取结果不确定时暂停该账号的领取。";
       items.push({
-        ...button(on ? "off" : "on", "自动领取听时", rule, on ? "关闭" : "开启"),
+        ...button(on ? "off" : "on", "自动领取听时", on ? automaticSummary : automaticRule, on ? "关闭" : "开启"),
         title: on ? "关闭自动领取听时" : "开启自动领取听时",
         toggleValue: on,
         ...on ? { direct: true } : {}
       });
-    } else {
-      items.push({ type: "text", id: "listen-upgrade", text: "请更新 MgRead 主程序后开启自动领取听时。" });
     }
-    return items;
+    const explanation = this.ctx.dialog?.accountForeground ? "自动领取听时\n" + automaticRule : "更新 MgRead 后可开启自动领取。";
+    return { query, paused, items, explanation };
   }
   async submit(id, c, allowed) {
     const ref = this.#bindings.get(c);
@@ -881,9 +880,9 @@ button{font:inherit;padding:12px 24px;border:0;border-radius:24px;color:white;ba
 var login = {
   type: "formDialog",
   id: "member-login",
-  label: "会员登录",
+  label: "短信登录",
   title: "登录喜马拉雅",
-  description: "使用喜马拉雅账号登录。安全验证通过后将发送短信。登录凭据保存在本机插件数据目录，退出时删除。",
+  description: "通过安全验证后发送短信。登录信息保存在本机，退出时删除。",
   fields: [
     { id: "phone", kind: "phone", label: "手机号", maxLength: 19 },
     { id: "code", kind: "code", label: "短信验证码", maxLength: 8 }
@@ -905,7 +904,7 @@ var cookieLogin = {
   type: "formDialog",
   id: "member-cookie",
   label: "Cookie 登录",
-  title: "用喜马拉雅 Cookie 登录",
+  title: "用 Cookie 登录喜马拉雅",
   description: "仅粘贴本人账号的 1&_token 和 1&_device 两项，用分号分隔。校验成功后在本机保存账号和设备信息，原始 Cookie 不保存。",
   fields: [{ id: "cookie", kind: "password", label: "账号 Cookie", maxLength: 1024 }],
   requestLabel: null,
@@ -924,6 +923,12 @@ function confirm(id, label, description, submitLabel) {
   return { type: "formDialog", id, label, title: label, description, fields: [], requestLabel: null, submitLabel };
 }
 var retry = confirm("member-retry", "重新读取账号", "本机账号暂时无法读取，已保留登录记录。请稍后重试。", "重试");
+var reset = confirm(
+  "member-reset",
+  "清理损坏的账号记录",
+  "清理后将删除本机保存的全部喜马拉雅登录凭据。请先确认文件无法恢复。",
+  "删除记录"
+);
 var Member = class {
   constructor(ctx) {
     this.ctx = ctx;
@@ -964,55 +969,70 @@ var Member = class {
     });
   }
   async management() {
-    if (!this.ctx.dialog) return [];
     const current = await this.current();
-    if (this.retryForm) return [this.retryForm];
-    if (this.#store.readError) return [confirm(
-      "member-reset",
-      "清理损坏的账号记录",
-      "清理后将删除本机保存的全部喜马拉雅登录凭据。请先确认文件无法恢复。",
-      "删除记录"
-    )];
-    const items = [current ? { ...login, label: "添加账号" } : login, this.cookieForm()];
-    for (const [i, account2] of this.#store.saved.entries()) {
-      const name = "账号 " + (i + 1) + " · 尾号 " + uid(account2).slice(-4);
-      items.push(
-        confirm("member-switch-" + account2.ref, "切换到" + name, "验证成功后切换。当前账号的登录信息会保留。", "切换"),
-        confirm("member-remove-" + account2.ref, "移除" + name, "仅删除该账号在本机的登录信息。", "移除")
+    const children = [];
+    let subtitle = null;
+    if (this.retryForm) children.push(this.retryForm);
+    else if (this.#store.readError) children.push(reset);
+    else if (this.ctx.dialog) {
+      const saved = this.#store.saved;
+      subtitle = saved.length ? "添加、切换或移除账号" : current ? "添加账号或退出登录" : "短信或 Cookie 登录";
+      children.push(
+        current ? { ...login, label: "用短信添加账号" } : login,
+        current ? { ...this.cookieForm(), label: "用 Cookie 添加账号" } : this.cookieForm()
       );
+      for (const [i, account2] of saved.entries()) {
+        const name = "账号 " + (i + 1) + " · 尾号 " + uid(account2).slice(-4);
+        children.push(
+          confirm("member-switch-" + account2.ref, "切换到" + name, "验证成功后切换。当前账号的登录信息会保留。", "切换"),
+          confirm("member-remove-" + account2.ref, "移除" + name, "仅删除该账号在本机的登录信息。", "移除")
+        );
+      }
+      if (current) children.push({ ...logout, label: "退出当前账号" });
     }
-    return items;
+    return { type: "section", id: "account-list", title: "账号管理", icon: "system", subtitle, children };
   }
   async discovery() {
     if (!this.ctx.dialog) return [];
-    const components = await this.components();
-    if (this.retryForm) return components;
-    if (!this.#store.readError) components.push(this.cookieForm());
-    if (await this.current() || this.#store.saved.length || this.#store.readError) {
-      components.push({
-        type: "categoryCollection",
-        id: "account-management",
-        layout: "chips",
-        categories: [{ id: "accounts", title: "账号管理", target: "member-accounts", icon: "star", count: null, url: null }]
-      });
-    }
-    return components;
+    const current = await this.current();
+    const entry = {
+      type: "categoryCollection",
+      id: "account-management",
+      layout: "chips",
+      categories: [{ id: "accounts", title: current ? "会员中心" : "已保存的账号", target: "member-accounts", icon: "star", count: null, url: null }]
+    };
+    if (current) return [entry];
+    if (this.retryForm) return [this.retryForm];
+    if (this.#store.readError) return [reset];
+    const children = [login, this.cookieForm()];
+    if (this.#store.saved.length) children.push(entry);
+    return [{
+      type: "section",
+      id: "account-sign-in",
+      title: "登录喜马拉雅",
+      icon: "star",
+      subtitle: this.#store.expired ? "登录已失效，请重新登录。" : null,
+      children
+    }];
   }
   async components() {
     if (!this.ctx.dialog) return [];
     const c = await this.current();
     if (this.retryForm) return [this.retryForm];
-    if (c) return [{
-      type: "profileCard",
-      id: "member",
-      name: "喜马拉雅账号 · 尾号 " + c.token.split("&")[0].slice(-4),
-      badge: "已登录",
-      avatarUrl: null,
-      subtitle: "会员及已购内容以每集实际授权为准。",
-      details: []
-    }, logout];
-    const message = this.#store.readError ? "本机登录凭据无法读取，请重新登录。" : this.#store.expired ? "登录已失效，请重新登录。" : "";
-    return message ? [{ type: "text", id: "member-notice", text: message }, login] : [login];
+    if (c) {
+      const suffix = uid(c).slice(-4);
+      return [{
+        type: "profileCard",
+        id: "member",
+        name: "喜马拉雅账号",
+        badge: "已登录",
+        avatarUrl: null,
+        subtitle: "账号尾号 " + suffix,
+        details: [{ label: "账号尾号", value: suffix }]
+      }, logout];
+    }
+    if (this.#store.readError) return [reset];
+    return [this.#store.expired ? { ...login, title: "重新登录喜马拉雅", description: "登录已失效。" + login.description } : login];
   }
   cancel() {
     this.#revision++;
@@ -1035,6 +1055,7 @@ var Member = class {
       if (!this.ctx.dialog) return reply("error", "请更新应用后重试。");
       if (this.retryForm) return reply("error", this.retryForm.description);
       if (id === retry.id && action === "submit") return reply("done", "已重新读取本机账号。");
+      if (this.#store.readError && id !== reset.id) return reply("error", "本机账号记录损坏，请先清理后重新登录。");
       if (id !== login.id) {
         if (action !== "submit") return reply("error", "操作无效。");
         if (id.startsWith("listen-")) {
@@ -1282,9 +1303,8 @@ async function profile(c) {
     if (Number(r.ret) === 401) throw new SessionExpired();
     if (r.ret !== 0 || String(r.uid) !== uid2 || !member.matches(c)) return null;
     return {
-      name: text(r.nickname)?.slice(0, 80) ?? "喜马拉雅账号 · 尾号 " + uid2.slice(-4),
-      avatarUrl: cover(r.mobileMiddleLogo ?? r.mobileLargeLogo ?? r.mobileSmallLogo),
-      details: [{ label: "账号尾号", value: String(r.uid).slice(-4) }]
+      name: text(r.nickname)?.slice(0, 80) ?? "喜马拉雅账号",
+      avatarUrl: cover(r.mobileMiddleLogo ?? r.mobileLargeLogo ?? r.mobileSmallLogo)
     };
   } catch (error) {
     if (error instanceof SessionExpired) await member.expire(c);
@@ -1294,7 +1314,7 @@ async function profile(c) {
 var profiles = /* @__PURE__ */ new WeakMap();
 async function accountManagement() {
   const c = await member.current();
-  if (!c) return member.management();
+  if (!c) return [await member.management()];
   const last = profiles.get(c);
   const identity = last && Date.now() - last.time < 5e3 ? last.identity : await profile(c);
   let balance = "暂时无法查询";
@@ -1304,17 +1324,26 @@ async function accountManagement() {
     if (error instanceof SessionExpired) await member.expire(c);
   }
   if (!member.matches(c)) return member.ctx.errors.raise("interaction_required");
-  const [card, logout2] = await member.components();
-  const actions = await member.rewards.actions(c);
+  const [card] = await member.components();
+  const { query, paused, items, explanation } = await member.rewards.actions(c);
   const accounts = await member.management();
   if (!member.matches(c)) return member.ctx.errors.raise("interaction_required");
   return [
-    { ...card, ...identity, badge: "当前登录", details: [{ label: "听时余额", value: balance }] },
-    ...actions,
-    { type: "text", id: "rights", text: "会员和已购单集按账号授权播放。需要使用听时的专辑会在播放前询问，确认后按实际收听时间和倍速结算。暂停和缓冲不计时。不会自动购买。" },
-    { type: "text", id: "account-list", text: "切换与添加账号" },
-    ...accounts,
-    { ...logout2, label: "退出当前账号" }
+    { ...card, ...identity, details: [{ label: "听时余额", value: balance }] },
+    query,
+    {
+      type: "section",
+      id: "listening",
+      title: "听时管理",
+      icon: "audio",
+      subtitle: paused ? "领取已暂停，请先在官方 App 核对余额" : null,
+      children: [...items, {
+        type: "text",
+        id: "rights",
+        text: "会员与已购内容\n每集按当前账号的授权播放，不会自动购买。\n\n听时结算\n使用听时前会请你确认。按实际收听时间和倍速结算，暂停和缓冲不计时。\n\n" + explanation
+      }]
+    },
+    accounts
   ];
 }
 var account = {
@@ -1338,14 +1367,13 @@ var account = {
           entries: [{ id: "membership", label: "会员中心", icon: "star", target: "member-center" }]
         };
       }
+      if (await member.current()) return member.ctx.errors.raise("interaction_required");
     }
-    return { status: "signedOut", components: (await member.components()).filter((item) => item.type === "formDialog") };
+    return { status: "signedOut", components: await member.components() };
   },
   async getPage({ target, cursor, collectionId }) {
-    const c = await member.current();
-    if (!c || target !== "member-center" || cursor !== null || collectionId !== null) {
-      return member.ctx.errors.raise("interaction_required");
-    }
+    if (target !== "member-center" || cursor !== null || collectionId !== null) throw new Error("会员中心页面参数无效。");
+    if (!await member.current()) return member.ctx.errors.raise("interaction_required");
     const components = await accountManagement();
     return { kind: "document", document: { components } };
   }

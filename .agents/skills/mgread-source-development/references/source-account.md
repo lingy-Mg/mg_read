@@ -5,12 +5,19 @@
 
 ## 先选会话归属
 
+先核实匿名访问、站点登录、账号专属内容和单项授权。把来源已有的登录入口、会话归属、登录后可见的身份标志、个人栏目和退出方式逐项对上。来源当前没有 `account` 声明时，尤其要检查发现页的登录按钮、受限详情与播放提示。
+
+- 对需要登录的来源，在插件声明和模块导出两处接通账号。用户从「我的」能登录、核实当前身份和退出，发现页的旧入口复用同一份会话。登录失效时给出能执行的重新登录路径。
+- 只有游客验证的站点不自行添加账号。涉及多个独立网盘或第三方授权时逐个核实归属，避免把其中一个外站的会话标成当前来源已登录。
+- 私人栏目和会员等级分别需要证据。确认登录不代表有 VIP、余额、永久授权或可播放所有单集。无稳定身份标志时报告未确认，列出还缺哪个站点信号。
+
 | 站点提供的能力 | 来源声明与实现 | 参考 |
 | --- | --- | --- |
 | 用户在官网完成登录，资料和栏目可由固定同源 GET 读取 | `PluginWebsiteAccount`，宿主打开登录页、隔离浏览器资料并执行获准的请求 | [番茄清单](../../../../plugins/sources/fanqie-novel/package.json)和[账号与书架](../../../../plugins/sources/fanqie-novel/src/index.mts) |
 | 来源有自己的登录接口，需要提交表单并保存会话 | `PluginFormAccount`，发现页和「我的」共用一套验证、恢复与退出逻辑 | [喜马拉雅会话](../../../../plugins/sources/ximalaya-audio/src/member.mts)和[会员中心](../../../../plugins/sources/ximalaya-audio/src/member-center.mts) |
+| 现有发现、详情和个人栏目都必须在同一站点 WebView 中渲染，网页本身可核实身份和退出 | `PluginFormAccount` 的空字段操作打开现有网页。登录信息留在该网页会话，账号模块只读取站点展示的资料 | [无名小站](../../../../plugins/sources/hgeme.mgplugin.js) |
 
-官网自己发短信、展示验证码时仍用网页模式。普通网页渲染和访客验证见 [WebView 选型](webview-recipes.md)。
+固定同源 GET 能满足需求时优先网页授权，即使官网需要短信或验证码。普通网页渲染和访客验证见 [WebView 选型](webview-recipes.md)。
 按[公开类型](../../../../packages/mg_read_source_api/index.d.ts)导出 `account`，实现 `PluginAccountModule.getState()` 和 `getPage(request)`。
 直接编写 `.mgplugin.js` 时在 `@mgread-source-v1` 头声明，工程插件把对应扩展写进 `package.json.mgread`，插件版本仍在包顶层。
 
@@ -66,6 +73,21 @@
 - 发现页或 `getPage` 提供添加、切换及移除表单。展示可辨认的脱敏信息，用不透明标识关联本地账号。切换失败保留旧身份，移除非当前账号不影响当前播放。旧格式恢复和多账号列表可以参考 [MemberStore](../../../../plugins/sources/ximalaya-audio/src/member-store.mts)。
 - 登录、切换和退出成功时返回 `state: "done", accountChanged: true`。宿主关闭该源旧音频，旧会话结算仍使用原账号。检查过期或迟到的旧响应不会清掉新账号。按听时收听另见[音频契约](media-source-contract.md#按听时收听)。
 
+### 已有站点 WebView 的表单入口
+
+- 仅当内容链路本身依赖这个站点 WebView 时复用它。不可从普通浏览器读取或迁移宿主网页授权，也不从页面提取 Cookie 或令牌。网页账号的清单读取范围仍然生效。
+- `getState` 只做有界、静默的同源核实。使用站点个人菜单、专属资料等明确证据，排除登录重定向、验证页、空壳和加载失败。首页有推荐、用户点过登录或网页已打开都不够。网页核实失败时保留重试入口，不抢占前台页面。
+- 用户点按后才显示官网。只打开人工登录页时，空字段 `direct` 操作可返回 `stay` 并提示完成后关闭网页、刷新账号，避免立即触发隐藏刷新。用户确认退出后核实站点已退出，再清掉私有快照，拒绝旧请求迟到写回。
+
+## 组织会员中心
+
+用宿主内置的发现组件表达操作关系。来源保持稳定 ID，宿主按组件形状排版，不根据文案或来源 ID 识别按钮。
+
+- 身份摘要用 `profileCard`。单项 `details` 后紧接一个无字段、无开关的 `direct` 查询时，按钮跟随数值展示。零余额与查询失败分别表示。
+- 同一组动作放进一个 `section`，用连续的 `formDialog`。首项状态提示用 `subtitle`，如「领取已暂停，请先在官方 App 核对余额」。最后一个 `text` 用于点开查看的说明。必须立即看到的风险、错误和处理步骤放在可见状态或确认框里。
+- 开关用 `toggleValue` 表达已生效的值。需要确认时，`description` 首行写摘要，后续行写范围、频率和副作用。开启、领取、移除和退出均保留明确确认。仅查询或改设置不返回 `accountChanged`。
+- 账号管理可以用 `icon: "system"` 的操作组，包含添加账号的输入表单和切换、移除、退出等确认操作。宿主允许展开这类管理组。独立登录入口保持直接可用。
+
 ## 「我的」与站内页面
 
 - `getState()` 返回 `{ status, components, entries? }`。已证实登录用 `signedIn`，明确无会话用 `signedOut`，网络错误或响应含义不明用 `unknown` 或向上报告请求错误，不能据此清空登录。不要为了渲染头像预取整个书架。
@@ -93,3 +115,4 @@
 - 用[番茄测试](../../../../plugins/sources/fanqie-novel/test/source.test.mjs)验证状态、书架分页和过期，用[喜马拉雅测试](../../../../plugins/sources/ximalaya-audio/test/member.test.mjs)验证表单、取消、重启恢复、单集授权和退出。使用临时数据和模拟响应，不向真实号码自动发码。
 - 涉及授权时参考 [Runtime 账号测试](../../../../packages/mg_read_node_runtime/test/plugin-account.test.mjs)。保留同一临时数据根，旧包登录后关闭宿主，升级再冷启动。校验权限不变时复用原会话并向网站复核，扩权时不发送旧授权请求，退出后重启不能恢复。
 - 涉及入口时参考[应用交互测试](../../../../test/features/source_account/source_account_test.dart)。检查未登录、登录、个人栏目与底栏共用目标、切源撤下旧视图和迟到响应、退出。单列真实登录和设备验证范围，匿名 CLI 结果仅证明已检查的公开链路。
+- 会员页参考[组件交互测试](../../../../test/features/discovery/presentation/runtime_discovery_composite_components_test.dart)。检查查询时保留旧值且不重复提交、暂停提示与确认、展开说明和账号管理、窄屏放大后最后一项仍可点。网页型来源补测验证与登录分离、关闭窗口后刷新、会话过期、退出后私有内容不可见。

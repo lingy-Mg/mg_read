@@ -7,8 +7,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:mg_read/features/discovery/application/active_source.dart';
+import 'package:mg_read/features/discovery/application/discovery_page_controller.dart';
+import 'package:mg_read/features/discovery/application/discovery_page_state.dart';
 import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
 import 'package:mg_read/features/source_account/application/source_account.dart';
+import 'package:mg_read/features/source_account/presentation/account_header.dart';
+import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/features/discovery/presentation/widgets/discovery_form_dialog.dart';
 import '../../app/mg_read_app_test_support.dart';
 
@@ -20,6 +24,30 @@ final _fanqie = PluginSourceDescriptor(
   account: PluginWebsiteAccount(loginUrl: Uri.parse('https://fanqienovel.com/'), bottom: const [_item]),
 );
 final _guest = PluginSourceDescriptor(id: 'org.test.guest', displayName: '公开来源', contentKinds: [PluginContentKind.novel]);
+final _webForm = PluginSourceDescriptor(
+  id: 'org.test.shared',
+  displayName: '影视站',
+  contentKinds: [PluginContentKind.video],
+  account: const PluginWebsiteAccount(loginUrl: null),
+);
+
+class _FormDiscovery extends DiscoveryPageController {
+  int refreshes = 0;
+  @override
+  Future<void> reloadAfterAccountChange(String pluginId) async {
+    expect(pluginId, _webForm.id);
+    refreshes++;
+  }
+
+  @override
+  DiscoveryPageState build() => DiscoveryPageState.loadingContent(
+    sources: [_webForm],
+    selectedSourceId: _webForm.id,
+    canNavigateBack: false,
+    navigationDepth: 0,
+    target: null,
+  );
+}
 
 PluginAccountResult _signedIn(String name) => PluginAccountResult(
   PluginAccountStatus.signedIn,
@@ -47,6 +75,81 @@ PluginAccountResult _signedIn(String name) => PluginAccountResult(
 );
 
 void main() {
+  testWidgets('站点网页在用户确认之前不刷新，返回后同步发现，验证失效时恢复表单', (tester) async {
+    final discovery = _FormDiscovery();
+    final actions = <PluginAccountAction>[];
+    var status = PluginAccountStatus.signedOut;
+    final container = ProviderContainer(
+      overrides: [
+        activeSourceProvider.overrideWithValue(_webForm),
+        discoveryPageControllerProvider.overrideWith(() => discovery),
+        accountInvokeProvider.overrideWithValue((request, _) async {
+          actions.add(request.action);
+          if (request.action == PluginAccountAction.page) {
+            status = PluginAccountStatus.unknown;
+            throw const PluginRuntimeException('interaction_required', '需验证');
+          }
+          return PluginAccountResult(
+            status,
+            PluginDiscoveryDocumentResult(
+              pluginId: _webForm.id,
+              sourceName: _webForm.displayName,
+              document: PluginDiscoveryDocument(
+                components: [
+                  PluginDiscoveryFormDialogComponent(
+                    id: 'web',
+                    label: switch (status) {
+                      PluginAccountStatus.signedOut => '网页登录',
+                      PluginAccountStatus.signedIn => '退出登录',
+                      PluginAccountStatus.unknown => '网页验证',
+                    },
+                    title: '登录影视站',
+                    description: null,
+                    fields: const [],
+                    requestLabel: null,
+                    submitLabel: '打开',
+                    direct: true,
+                  ),
+                ],
+              ),
+            ),
+          );
+        }),
+        sourceDialogInvokeProvider.overrideWithValue((_, _) async => const PluginDialogReply(PluginDialogState.stay, '关闭网页登录窗口后刷新', 0)),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(discoveryPageControllerProvider);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const Scaffold(body: SourceAccountHeader()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('网页登录'));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 10));
+    expect(find.text('关闭网页登录窗口后刷新'), findsOneWidget);
+    expect(actions, [PluginAccountAction.state]);
+    expect(discovery.refreshes, 0);
+    status = PluginAccountStatus.signedIn;
+    await tester.tap(find.text('我已完成登录'));
+    await tester.pumpAndSettle();
+    expect(discovery.refreshes, 1);
+    expect(find.text('已登录'), findsOneWidget);
+    final page = accountPageProvider((_webForm.id, 'favorites'));
+    container.read(page);
+    await tester.pumpAndSettle();
+    expect(container.read(page).document, isNull);
+    expect(find.text('网页验证'), findsOneWidget);
+    expect(find.textContaining('已过期'), findsNothing);
+    expect(actions, [PluginAccountAction.state, PluginAccountAction.state, PluginAccountAction.page, PluginAccountAction.state]);
+  });
+
   testWidgets('前台任务按账号声明的间隔执行，退到后台与销毁时取消', (tester) async {
     final tokens = <PluginInvocationCancellation>[];
     final pending = Completer<PluginAccountResult>();
@@ -152,7 +255,7 @@ void main() {
     expect(empty.resolve(AccountShortcut.childId('missing')), isNull);
   });
 
-  testWidgets('短信表单复用个人页和底部账号入口，退出后隐藏会员中心', (tester) async {
+  testWidgets('会员中心查询只刷新当前页面，切换账号先撤下旧余额，退出后隐藏入口', (tester) async {
     final settings = await createTestAppSettings();
     addTearDown(settings.close);
     final app = testMgReadApp(settings) as ProviderScope;
@@ -166,6 +269,42 @@ void main() {
       ),
     );
     var signedIn = false;
+    final recheck = Completer<void>();
+    var switching = false;
+    final queryPage = Completer<void>();
+    var queries = 0;
+    final requests = <PluginAccountAction>[];
+
+    List<PluginDiscoveryComponent> memberCenter() => [
+      PluginDiscoveryProfileCardComponent(
+        id: 'profile',
+        name: switching ? '听海' : '山谷里的风',
+        badge: null,
+        avatarUrl: null,
+        subtitle: null,
+        details: [PluginDiscoveryMetric(label: '听时余额', value: switching ? '1 小时' : '${5 + queries} 分钟')],
+      ),
+      PluginDiscoveryFormDialogComponent(
+        id: 'query',
+        label: '查询余额',
+        title: '查询余额',
+        description: null,
+        fields: const [],
+        requestLabel: null,
+        submitLabel: '查询',
+        direct: true,
+      ),
+      PluginDiscoveryFormDialogComponent(
+        id: 'switch',
+        label: '切换账号',
+        title: '切换到听海',
+        description: null,
+        fields: const [],
+        requestLabel: null,
+        submitLabel: '确认切换',
+      ),
+    ];
+
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -175,13 +314,26 @@ void main() {
           sourceDialogInvokeProvider.overrideWithValue((action, _) async {
             expect(action.pluginId, audio.id);
             expect(action.action, PluginDialogAction.submit);
-            signedIn = action.id == 'login';
-            return const PluginDialogReply(PluginDialogState.done, '已完成', 0);
+            if (action.id == 'query') {
+              queries++;
+              return const PluginDialogReply(PluginDialogState.done, '查询完成', 0);
+            }
+            if (action.id == 'switch') {
+              switching = true;
+            } else {
+              signedIn = action.id == 'login';
+            }
+            return const PluginDialogReply(PluginDialogState.done, '已完成', 0, accountChanged: true);
           }),
           accountInvokeProvider.overrideWithValue((request, _) async {
             expect(request.pluginId, audio.id);
             expect(request.action, anyOf(PluginAccountAction.state, PluginAccountAction.page));
-            if (request.action == PluginAccountAction.page) expect(request.target, 'member-center');
+            requests.add(request.action);
+            if (request.action == PluginAccountAction.page) {
+              expect(request.target, 'member-center');
+              if (queries > 0) await queryPage.future;
+            }
+            if (switching && request.action == PluginAccountAction.state) await recheck.future;
             return PluginAccountResult(
               signedIn ? PluginAccountStatus.signedIn : PluginAccountStatus.signedOut,
               PluginDiscoveryDocumentResult(
@@ -189,12 +341,12 @@ void main() {
                 sourceName: audio.displayName,
                 document: PluginDiscoveryDocument(
                   components: request.action == PluginAccountAction.page
-                      ? const [PluginDiscoveryTextComponent(id: 'balance', text: '可用听时')]
+                      ? memberCenter()
                       : [
                           if (signedIn)
                             PluginDiscoveryProfileCardComponent(
                               id: 'user',
-                              name: '山谷里的风',
+                              name: switching ? '听海' : '山谷里的风',
                               badge: null,
                               avatarUrl: null,
                               subtitle: null,
@@ -230,9 +382,32 @@ void main() {
     expect(find.text('会员中心'), findsWidgets);
     await tester.tap(find.text('会员中心').last);
     await tester.pumpAndSettle();
-    expect(find.text('可用听时'), findsOneWidget);
+    expect(find.text('5 分钟'), findsOneWidget);
+    requests.clear();
+    await tester.tap(find.text('查询余额'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('5 分钟'), findsOneWidget);
+    expect(requests, [PluginAccountAction.page]);
+    await tester.tap(find.text('查询余额'));
+    expect(queries, 1);
+    queryPage.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('6 分钟'), findsOneWidget);
+    expect(requests, [PluginAccountAction.page]);
+    await tester.tap(find.text('切换账号'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认切换'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('6 分钟'), findsNothing);
+    expect(find.text('1 小时'), findsNothing);
+    recheck.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('1 小时'), findsOneWidget);
     await tester.tap(find.byKey(const Key('app-nav-profile')));
     await tester.pumpAndSettle();
+    expect(find.text('听海'), findsOneWidget);
     expect(find.text('退出登录'), findsNothing);
     await tester.tap(find.byTooltip('账号操作'));
     await tester.pumpAndSettle();
@@ -296,6 +471,7 @@ void main() {
     await tester.tap(find.text('番茄书架'));
     await tester.pumpAndSettle();
     expect(calls, [PluginAccountAction.state]);
+    expect(find.text('登录后查看「番茄书架」'), findsOneWidget);
     await tester.tap(find.text('登录番茄小说'));
     await tester.pumpAndSettle();
     expect(find.textContaining('fanqienovel.com'), findsOneWidget);
@@ -322,9 +498,7 @@ void main() {
     expect(find.text('书架收藏'), findsNothing);
     expect(find.text('用户 ID'), findsNothing);
     expect(find.text('退出登录'), findsNothing);
-    await tester.tap(find.byTooltip('账号操作'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('账号详情'));
+    await tester.tap(find.text('小禾'));
     await tester.pumpAndSettle();
     expect(find.text('180212'), findsOneWidget);
     await tester.tap(find.text('关闭'));
@@ -367,6 +541,41 @@ void main() {
     expect(find.text('小禾'), findsNothing);
     expect(find.text('登录番茄小说'), findsOneWidget);
     expect(find.text('番茄书架'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('切换来源会撤下尚未确认的网页登录，不会向旧站发起登录', (tester) async {
+    final settings = await createTestAppSettings();
+    addTearDown(settings.close);
+    final app = testMgReadApp(settings) as ProviderScope;
+    final actions = <PluginAccountAction>[];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ...app.overrides,
+          availablePluginSourcesProvider.overrideWith((_) async => [_fanqie, _guest]),
+          restoredSourceIdProvider.overrideWith((_) async => _fanqie.id),
+          accountInvokeProvider.overrideWithValue((request, _) async {
+            actions.add(request.action);
+            return const PluginAccountResult(PluginAccountStatus.signedOut);
+          }),
+        ],
+        child: app.child,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('app-nav-profile')));
+    await tester.pumpAndSettle();
+    final scope = ProviderScope.containerOf(tester.element(find.text('登录番茄小说')), listen: false);
+    await tester.tap(find.text('登录番茄小说'));
+    await tester.pumpAndSettle();
+    expect(find.text('前往网站'), findsOneWidget);
+    scope.read(activeSourceChoiceProvider.notifier).select(_guest.id);
+    await tester.pumpAndSettle();
+    expect(find.text('前往网站'), findsNothing);
+    expect(find.textContaining('fanqienovel.com'), findsNothing);
+    expect(find.byTooltip('编辑资料'), findsOneWidget);
+    expect(actions, [PluginAccountAction.state]);
     await tester.pumpWidget(const SizedBox());
   });
 

@@ -13,7 +13,7 @@ description: Build, migrate, repair, retire, audit or test MgRead 数据源插�
 | 当前任务 | 只读这个主参考 |
 | --- | --- |
 | 新建或修改单个来源、项目结构、缓存、资源代理、artifact、开发加载 | [source-plugin-contract.md](references/source-plugin-contract.md) |
-| 接入或修复当前源账号、网页或表单登录、手动 Cookie、多账号、「我的」栏目、站内书架、底栏、升级后保留登录 | [source-account.md](references/source-account.md) |
+| 需要登录的来源、网页验证后登录、会员中心、手动 Cookie、多账号、「我的」栏目、站内书架与收藏、底栏、升级后保留登录 | [source-account.md](references/source-account.md) |
 | 会员音频、听时确认、播放器计时与扣时对账 | [media-source-contract.md](references/media-source-contract.md) |
 | 封面或正文图片需要来源专用解码、重排或实时拼接 | [source-image-proxy.md](references/source-image-proxy.md) |
 | 修复失效来源、搜索/分页/解析或资源链路 | [source-repair-workflow.md](references/source-repair-workflow.md) |
@@ -29,7 +29,7 @@ description: Build, migrate, repair, retire, audit or test MgRead 数据源插�
 
 ## 只在命中条件时增加一个参考
 
-- 新建、迁移或修复时，涉及「我的」和登录后内容先按[当前源账号](references/source-account.md)选择宿主管理的网页授权或来源自管的表单会话。普通浏览器会话不能代替账号授权。
+- 新建、迁移或修复时先核实哪些入口要求登录。站点要求账号或提供个人内容时，即使需求只提发现或播放，也按[当前源账号](references/source-account.md)打通「我的」、身份核实、受限入口与退出。访客验证、公开页面可见和会员权益分别判断。
 - 官网要求普通浏览器会话、页面渲染或用户操作，先按
   [WebView 选型与实战](references/webview-recipes.md) 区分 HTTP、隐藏读取、原生输入和人工处理。
   实现时查 [公开接口和可编译示例](references/webview-api.md)。已有可用的静态接口无需引入页面。

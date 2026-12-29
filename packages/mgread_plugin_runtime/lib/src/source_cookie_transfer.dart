@@ -6,6 +6,31 @@ extension SourceCookieTransfer on PluginRuntime {
   static final _pendingEdits = <String>{};
   static const lifetime = WebViewCookieTransfer.lifetime;
 
+  /// Metadata eligibility only. The action checks the installation again
+  /// before the platform checks ownership and visibility of the local profile.
+  static bool allowsSite(InstalledPlugin source, Uri site) {
+    // Hgeme's form opens the same ordinary site WebView as discovery.
+    // A dedicated website account never grants access to its profile here.
+    final account = source.account;
+    if (account != null &&
+        !(account.usesForm &&
+            source.id == 'org.mgread.hgeme' &&
+            source.sourceUrl == 'https://www.hgeme.com/')) {
+      return false;
+    }
+    return source.engine == PluginEngine.node &&
+        source.enabled &&
+        source.activeVersion != null &&
+        !source.id.startsWith('mgaccount_') &&
+        site.scheme == 'https' &&
+        site.path == '/' &&
+        !site.hasPort &&
+        !site.hasQuery &&
+        !site.hasFragment &&
+        site.userInfo.isEmpty &&
+        source.sourceUrl == site.toString();
+  }
+
   Future<void> _withSiteCookies(
     String id,
     Uri site,
@@ -15,20 +40,9 @@ extension SourceCookieTransfer on PluginRuntime {
     try {
       final list = await invoke(const InstalledPluginsInvocation());
       final source = list.where((item) => item.id == id).firstOrNull;
-      if (source == null ||
-          source.engine != PluginEngine.node ||
-          !source.enabled ||
-          source.activeVersion == null ||
-          source.account != null ||
-          id.startsWith('mgaccount_') ||
-          site.scheme != 'https' ||
-          site.path != '/' ||
-          site.hasPort ||
-          site.hasQuery ||
-          site.hasFragment ||
-          site.userInfo.isNotEmpty ||
-          source.sourceUrl != site.toString())
+      if (source == null || !allowsSite(source, site)) {
         throw CookieTransferFailure.unsupported;
+      }
       final supervisor = _supervisor;
       final node = supervisor is _HybridRuntimeSupervisor
           ? supervisor._node
