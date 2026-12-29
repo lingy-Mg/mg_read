@@ -21,6 +21,7 @@ import '../../network_proxy/application/flutter_network_proxy_manager.dart';
 import '../../network_proxy/application/network_proxy_settings.dart';
 import '../data/source_video_transfer.dart';
 import '../data/torrent_range_server.dart';
+import 'torrent_tracker_service.dart';
 import 'torrent_video_session.dart';
 
 part 'torrent_downloads.dart';
@@ -32,6 +33,10 @@ final sourceVideoCacheProvider = Provider<SourceVideoCache>((ref) {
   final cache = SourceVideoCache(
     videoProxyEnabled: directBlocked,
     settings: () => settings,
+    createTorrent: (trackers) {
+      final snapshot = ref.read(torrentTrackerServiceProvider).snapshotForSession();
+      return trackers ? TorrentVideoSession.withPublicTrackers(trackers: snapshot) : TorrentVideoSession();
+    },
     createClient: () => ref.read(configuredFlutterNetworkProxyManagerProvider).createHttpClient(NetworkProxyTraffic.video),
   );
   // Observe committed changes synchronously. Waiting for the next settings
@@ -137,6 +142,10 @@ final class SourceVideoCache extends ChangeNotifier {
   int _activeTorrents = 0;
   void _notifyTransfers() => notifyListeners();
   bool _disposed = false;
+
+  /// Interactive imports and recovered jobs use the same current public list.
+  TorrentVideoSession createTorrentSession(bool publicTrackers) =>
+      _createTorrent?.call(publicTrackers) ?? (publicTrackers ? TorrentVideoSession.withPublicTrackers() : TorrentVideoSession());
 
   Future<void> get ready => _opening ??= _initialize().onError((Object error, StackTrace stack) {
     _opening = null;

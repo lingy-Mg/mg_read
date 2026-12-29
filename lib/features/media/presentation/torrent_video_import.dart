@@ -44,9 +44,10 @@ Future<void> showTorrentVideoImport(
           source: source,
           settings: container.read(appSettingsProvider),
           createSession: (trackers) {
-            final active = session = createSession?.call() ?? (trackers ? TorrentVideoSession.withPublicTrackers() : TorrentVideoSession());
+            final cache = container.read(sourceVideoCacheProvider);
+            final active = session = createSession?.call() ?? cache.createTorrentSession(trackers);
             // Apply the limits before the worker starts fetching magnet metadata.
-            container.read(sourceVideoCacheProvider).configureTorrentSession(active);
+            cache.configureTorrentSession(active);
             return active;
           },
           pickTorrent: pickTorrent ?? LocalImportIngress.instance.pickTorrent,
@@ -380,7 +381,7 @@ final class _TorrentVideoImportState extends State<_TorrentVideoImport> {
                 value: _trackers,
                 onChanged: (value) => setState(() => _trackers = value ?? false),
                 title: const Text('使用公共 Tracker 加速'),
-                subtitle: const Text('无自带 Tracker 时会向公共服务器发送 IP 和种子哈希。私有磁链请关闭。'),
+                subtitle: const Text('私有磁链请在解析前关闭。启用后，公共 Tracker 可能在识别私有属性前收到你的 IP 和种子哈希。'),
               ),
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,

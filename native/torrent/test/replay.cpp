@@ -6,7 +6,9 @@
 #include <libtorrent/hasher.hpp>
 #include <libtorrent/load_torrent.hpp>
 #include <libtorrent/magnet_uri.hpp>
+#include <libtorrent/read_resume_data.hpp>
 #include <libtorrent/storage_defs.hpp>
+#include <libtorrent/write_resume_data.hpp>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -20,6 +22,51 @@ constexpr int page = MiB / 4;
 
 void check(bool ok, char const* reason) {
   if (!ok) throw std::runtime_error(reason);
+}
+
+void tracker_input() {
+  using mg::tracker_detail::parse;
+  auto const urls = [](std::string const& raw) { return parse(raw.data(), int(raw.size())); };
+  auto const canonical = urls("UDP://OpEn.Demonii.com:01337\nhttp://tracker.dler.com:80/announce\nudp://tracker.dler.com:80/");
+  check(canonical == std::vector<std::string>{"udp://open.demonii.com:1337/announce",
+        "http://tracker.dler.com/announce", "udp://tracker.dler.com:80/announce"}, "tracker normalization");
+  std::string all;
+  for (auto const* url : mg::trackers) {
+    if (!all.empty()) all += '\n';
+    all += url;
+  }
+  check(urls(all).size() == 10 && urls(all + "\nudp://open.demonii.com:1").empty(), "tracker count limit");
+  check(parse(nullptr, 100).empty() && parse("x", -1).empty() && parse("x", 8193).empty(), "tracker input length");
+  std::string const good = "http://tracker.dler.com/announce";
+  for (std::string const bad : {
+      "", "\n", "http://tracker.dler.com:80/announce", "https://tracker.dler.com/announce",
+      "udp://tracker.dler.com", "udp://tracker.dler.com:0", "udp://tracker.dler.com:65536",
+      "udp://tracker.dler.com:000001", "udp://tracker.dler.com:+80", "udp://tracker.dler.com:1x",
+      "http://tracker.dler.com/", "http://tracker.dler.com/announce?passkey=x", "http://tracker.dler.com/announce#x",
+      "http://a:secret@tracker.dler.com/announce", "http://tracker%2edler.com/announce", "udp://localhost:1",
+      "udp://localhost.localdomain:1", "udp://tracker.internal:1", "udp://tracker.local:1", "udp://name.home.arpa:1",
+      "udp://127.0.0.1:1", "udp://127.1:1", "udp://2130706433:1", "udp://[::1]:1", "udp://0x7f.0x01:1",
+      "udp://xn--fake.com:1", "udp://tracker..com:1", "udp://-tracker.com:1", "udp://tracker.com.:1",
+      "udp://tracker.dler.com:80\r", "udp://tr\xC3\xA4x.com:1"}) {
+    check(urls(good + "\n" + bad).empty(), "accepted malformed, duplicate or unsafe tracker batch");
+  }
+  check(urls(good + '\0' + good).empty() && urls("udp://" + std::string(64, 'a') + ".com:1").empty(),
+        "accepted embedded NUL or oversized DNS label");
+  lt::ip_filter filter;
+  filter.add_rule(lt::make_address("127.0.0.0"), lt::make_address("127.255.255.255"), lt::ip_filter::blocked);
+  auto const blocked = [&](char const* ip) { return filter.access(lt::make_address(ip)) == lt::ip_filter::blocked; };
+  lt::add_torrent_params p;
+  lt::settings_pack settings;
+  mg::PublicTrackers policy(true);
+  policy.protect(filter);
+  check(!blocked("100.64.0.1"), "unexpected filter on a session without an update");
+  check(policy.configure(p, false, good.data(), int(good.size())) && policy.apply(p, settings), "selection rejected");
+  policy.protect(filter);
+  for (auto const* ip : {"100.64.0.1", "224.0.0.1", "::ffff:7f00:1", "2002:7f00:1::", "64:ff9b::7f00:1",
+                         "64:ff9b::6440:1", "64:ff9b:1::1", "ff02::1"})
+    check(blocked(ip), "non-public DNS address admitted");
+  for (auto const* ip : {"8.8.8.8", "2606:4700:4700::1111", "64:ff9b::808:808"})
+    check(!blocked(ip), "public address or NAT64 blocked");
 }
 
 void metadata(std::string const& dir, lt::create_flags_t flags, bool priv = false) {
@@ -47,20 +94,46 @@ void metadata(std::string const& dir, lt::create_flags_t flags, bool priv = fals
   check(!mg::discovery::parse(data, mismatch), "wrong cached info hash");
   check(!mg::discovery::parse(data.first(data.size() - 1), id), "truncated metadata");
   lt::settings_pack settings;
-  check(!mg::add_public_trackers(p, settings), "original tracker overridden");
+  std::string const update = "http://tracker.dler.com/announce\nudp://tracker.dler.com:1";
+  auto const configure = [&](mg::PublicTrackers& policy, lt::add_torrent_params const& input, bool restoring = false) {
+    return policy.configure(input, restoring, update.data(), int(update.size()));
+  };
+  mg::PublicTrackers original(true);
+  check(!configure(original, p) && !original.apply(p, settings), "original tracker overridden");
   auto bare = lt::parse_magnet_uri(uri);
   bare.trackers.clear();
   bare.tracker_tiers.clear();
+  mg::PublicTrackers disabled, late(true), selected(true);
+  late.seal();
+  check(!configure(disabled, bare) && !disabled.apply(bare, settings) && !configure(late, bare),
+        "disabled or late update accepted");
+  check(configure(selected, bare) && !configure(selected, bare), "magnet tracker snapshot was not single-use");
+  auto online = bare;
+  check(selected.apply(online, settings) && selected.using_selection() &&
+        online.trackers == std::vector<std::string>{"http://tracker.dler.com/announce", "udp://tracker.dler.com:1/announce"} &&
+        online.tracker_tiers == std::vector<int>{0, 0} && !settings.get_bool(lt::settings_pack::prefer_udp_trackers),
+        "selected trackers lost priority");
+  online.ti = p.ti;
+  std::reverse(online.trackers.begin(), online.trackers.end());
+  selected.strip(online);
+  auto const restart = lt::write_resume_data_buf(online);
+  auto const clean = lt::read_resume_data(restart);
+  check(clean.trackers.empty() && clean.tracker_tiers.empty(), "dynamic trackers persisted in restart plan");
+  mg::PublicTrackers after_restore(true);
+  check(configure(after_restore, bare) && after_restore.apply(online, settings) == !priv,
+        "privacy not rechecked after metadata restore");
   if (priv) bare.ti = p.ti;
-  check(mg::add_public_trackers(bare, settings) == !priv, "tracker eligibility");
+  mg::PublicTrackers fallback(true);
+  check(!fallback.configure(bare, false, "bad", 3) && !configure(fallback, bare), "invalid update replaced fallback");
+  check(fallback.apply(bare, settings) == !priv, "tracker eligibility");
   check(priv ? bare.trackers.empty() : bare.trackers.size() == std::size(mg::trackers), "tracker count");
-  check(!mg::add_public_trackers(bare, settings), "duplicate public trackers");
+  check(!mg::PublicTrackers(true).apply(bare, settings), "duplicate public trackers");
   using S = lt::settings_pack;
   auto const check_policy = [](lt::add_torrent_params plan, bool restoring, bool parallel) {
     auto const urls = plan.trackers;
     auto const tiers = plan.tracker_tiers;
     S policy;
-    check(!mg::add_public_trackers(plan, policy, restoring), "existing trackers marked as injected");
+    check(!mg::PublicTrackers(true).apply(plan, policy, restoring), "existing trackers marked as injected");
     check(plan.trackers == urls && plan.tracker_tiers == tiers, "tracker list changed");
     check(policy.get_bool(S::announce_to_all_trackers) == parallel &&
           !policy.get_bool(S::announce_to_all_tiers), "unexpected tracker parallelism");
@@ -73,7 +146,16 @@ void metadata(std::string const& dir, lt::create_flags_t flags, bool priv = fals
   legacy.tracker_tiers.assign(legacy.trackers.size(), 0);
   check_policy(legacy, false, false);
   check_policy(legacy, true, !priv);
+  mg::PublicTrackers replacement(true), preserved(true);
+  check(!configure(preserved, legacy) && configure(replacement, legacy, true) == !priv,
+        "ambiguous legacy tracker ownership");
+  check(replacement.apply(legacy, settings, true) == !priv, "legacy replacement eligibility");
   if (!priv) {
+    check(legacy.trackers.size() == 2, "old fallback did not adopt new selection");
+    replacement.strip(legacy);
+    check(legacy.trackers.empty() && legacy.tracker_tiers.empty(), "replacement leaked into restart plan");
+    legacy.trackers = bare.trackers;
+    legacy.tracker_tiers = bare.tracker_tiers;
     check_policy(bare, true, false); // Metadata has not arrived.
     auto source = legacy;
     source.flags |= lt::torrent_flags::disable_dht;
@@ -91,13 +173,13 @@ void metadata(std::string const& dir, lt::create_flags_t flags, bool priv = fals
     source.tracker_tiers.push_back(0);
     check_policy(source, true, false);
     auto const supplied = source.trackers;
-    mg::strip_public_trackers(source);
+    original.strip(source);
     check(source.trackers == supplied && source.tracker_tiers == legacy.tracker_tiers,
           "source tracker lost from plan");
-    mg::strip_public_trackers(legacy);
-    check(legacy.trackers.empty() && legacy.tracker_tiers.empty(), "injected trackers persisted");
+    fallback.strip(bare);
+    check(bare.trackers.empty() && bare.tracker_tiers.empty(), "injected trackers persisted");
     S restored;
-    check(mg::add_public_trackers(legacy, restored, true) && restored.get_bool(S::announce_to_all_trackers) &&
+    check(mg::PublicTrackers(true).apply(bare, restored, true) && restored.get_bool(S::announce_to_all_trackers) &&
           restored.get_int(S::stop_tracker_timeout) == 1, "fresh plan did not restore tracker policy");
   }
   p.save_path = dir;
@@ -492,6 +574,7 @@ int main() try {
   namespace fs = std::filesystem;
   auto const dir = fs::temp_directory_path() / ("mg-bt-replay-" + std::to_string(std::random_device{}()));
   check(fs::create_directory(dir), "could not reserve an empty directory");
+  tracker_input();
   metadata(dir.u8string(), lt::create_torrent::v1_only);
   metadata(dir.u8string(), lt::create_torrent::v2_only);
   metadata(dir.u8string(), {});

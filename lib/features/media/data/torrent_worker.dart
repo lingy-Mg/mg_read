@@ -20,6 +20,10 @@ typedef TorrentStart = (SendPort, Object, String, int, int, int?, TorrentLimits?
 class _Native {
   _Native(this.lib);
   final DynamicLibrary lib;
+  late final trackers = lib
+      .lookupFunction<Int32 Function(Pointer<Void>, Pointer<Utf8>, Int32), int Function(Pointer<Void>, Pointer<Utf8>, int)>(
+        'mg_bt_trackers',
+      );
   late final create = lib
       .lookupFunction<
         Pointer<Void> Function(Pointer<Uint8>, Int32, Pointer<Utf8>, Int32, Int32, Int64, Int32),
@@ -68,8 +72,8 @@ class _Native {
   late final close = lib.lookupFunction<Void Function(Pointer<Void>), void Function(Pointer<Void>)>('mg_bt_close');
 }
 
-Future<void> runTorrentWorker(TorrentStart input) => serveTorrent(input);
-Future<void> runTrackerWorker(TorrentStart input) => serveTorrent(input, publicTrackers: true);
+Future<void> runTorrentWorker((TorrentStart, String?, bool) request) =>
+    serveTorrent(request.$1, publicTrackers: request.$2 != null, trackerList: request.$2 ?? '', loopbackOnly: request.$3);
 
 String get _libraryPath => Platform.isWindows ? '${File(Platform.resolvedExecutable).parent.path}/mg_torrent.dll' : 'libmg_torrent.so';
 
@@ -79,7 +83,13 @@ void clearIdleTorrentPages() {
   DynamicLibrary.open(_libraryPath).lookupFunction<Void Function(), void Function()>('mg_bt_clear_idle')();
 }
 
-Future<void> serveTorrent(TorrentStart input, {String? libraryPath, bool loopbackOnly = false, bool publicTrackers = false}) async {
+Future<void> serveTorrent(
+  TorrentStart input, {
+  String? libraryPath,
+  bool loopbackOnly = false,
+  bool publicTrackers = false,
+  String trackerList = '',
+}) async {
   final (events, source, directory, memory, window, free, limits) = input;
   final commands = ReceivePort();
   events.send(commands.sendPort);
@@ -129,6 +139,15 @@ Future<void> serveTorrent(TorrentStart input, {String? libraryPath, bool loopbac
             return api.restore(handle, buffer, data.length) == 1;
           });
       if (!restored && disk != 0) metadata = cache;
+    }
+    // Allow native metadata/privacy checks before providing the in-memory
+    // snapshot. Older libraries and rejected snapshots retain their defaults.
+    if (mode == 2 &&
+        trackerList.isNotEmpty &&
+        trackerList.length <= 8192 &&
+        trackerList.codeUnits.every((c) => c < 128) &&
+        api.lib.providesSymbol('mg_bt_trackers')) {
+      using((temp) => api.trackers(handle, trackerList.toNativeUtf8(allocator: temp), trackerList.length));
     }
     final stats = arena<Int64>(11);
     const chunk = 128 * 1024;

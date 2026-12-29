@@ -237,10 +237,7 @@ extension TorrentDownloads on SourceVideoCache {
       torrent: task,
       transfer: (stage, progress, cancellation) async {
         _checkTorrentNetwork();
-        final session =
-            original ??
-            _createTorrent?.call(task.trackers) ??
-            (task.trackers ? TorrentVideoSession.withPublicTrackers() : TorrentVideoSession());
+        final session = original ?? createTorrentSession(task.trackers);
         var cancelled = false;
         unawaited(
           cancellation.then((_) {

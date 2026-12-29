@@ -1,12 +1,18 @@
 // Curated from https://github.com/XIU2/TrackersListCollection/blob/master/best.txt
-// Keep discovery independent of GitHub reachability and of remote list changes.
+// Keep a fallback for offline startup and rejected updates.
 #pragma once
 
 #include <libtorrent/add_torrent_params.hpp>
+#include <libtorrent/ip_filter.hpp>
 #include <libtorrent/settings_pack.hpp>
 #include <libtorrent/torrent_info.hpp>
 #include <algorithm>
 #include <iterator>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <utility>
+#include <vector>
 
 namespace mg {
 inline constexpr char const* trackers[] = {
@@ -22,37 +28,183 @@ inline constexpr char const* trackers[] = {
     "udp://tracker.opentrackr.org:1337/announce",
 };
 
+namespace tracker_detail {
+inline bool alpha(char c) { return c >= 'a' && c <= 'z'; }
+inline bool digit(char c) { return c >= '0' && c <= '9'; }
+
+// Match parsePublicTracker in Dart. Accept only multi-label ASCII DNS names
+// with an alphabetic TLD. Resolved addresses still pass through the IP filter.
+inline bool valid_host(std::string_view host) {
+  constexpr std::string_view reserved[] = {
+    "localhost", "local", "lan", "internal", "home", "localdomain", "onion", "invalid",
+    "test", "example", "arpa", "corp", "intranet", "private", "alt"
+  };
+  if (host.size() > 253 || host.find('.') == host.npos) return false;
+  for (;;) {
+    auto const dot = host.find('.');
+    auto const label = host.substr(0, dot);
+    if (label.empty() || label.size() > 63 || label.front() == '-' || label.back() == '-' ||
+        label.substr(0, 4) == "xn--") return false;
+    if (dot == host.npos)
+      return label.size() >= 2 && std::all_of(label.begin(), label.end(), alpha) &&
+             std::find(std::begin(reserved), std::end(reserved), label) == std::end(reserved);
+    for (char c : label) if (!alpha(c) && !digit(c) && c != '-') return false;
+    host.remove_prefix(dot + 1);
+  }
+}
+
+inline std::string canonical_url(std::string_view input) {
+  if (input.empty() || input.size() > 512) return {};
+  auto const scheme = input.find("://");
+  if (scheme == input.npos) return {};
+  auto const slash = input.find('/', scheme + 3);
+  auto const path = slash == input.npos ? std::string_view{} : input.substr(slash);
+  std::string head(input.substr(0, slash));
+  for (char& c : head) if (c >= 'A' && c <= 'Z') c = char(c + ('a' - 'A'));
+  bool const udp = head.compare(0, 6, "udp://") == 0;
+  if (!udp && head.compare(0, 7, "http://") != 0) return {};
+  if (path != "/announce" && !(udp && (path.empty() || path == "/"))) return {};
+  auto const authority = std::string_view(head).substr(scheme + 3);
+  auto const colon = authority.find(':');
+  auto const host = authority.substr(0, colon);
+  if (!valid_host(host) || (udp && colon == authority.npos)) return {};
+  int port = 80;
+  if (colon != authority.npos) {
+    auto const digits = authority.substr(colon + 1);
+    if (digits.empty() || digits.size() > 5) return {};
+    port = 0;
+    for (char c : digits) {
+      if (!digit(c)) return {};
+      port = port * 10 + (c - '0');
+    }
+    if (port == 0 || port > 65535) return {};
+  }
+  std::string url = udp ? "udp://" : "http://";
+  url.append(host);
+  if (udp || port != 80) url += ":" + std::to_string(port);
+  return url + "/announce";
+}
+
+// Never accept a good prefix of a malformed update.
+inline std::vector<std::string> parse(char const* data, int length) {
+  if (!data || length < 1 || length > 8192) return {};
+  std::string_view lines(data, std::size_t(length));
+  std::vector<std::string> urls;
+  while (urls.size() < 10) {
+    auto const lf = lines.find('\n');
+    auto url = canonical_url(lines.substr(0, lf));
+    if (url.empty() || std::find(urls.begin(), urls.end(), url) != urls.end()) return {};
+    urls.push_back(std::move(url));
+    if (lf == lines.npos) return urls;
+    lines.remove_prefix(lf + 1);
+  }
+  return {};
+}
+
 // libtorrent can reorder trackers within a tier. Old restart plans saved
 // the complete injected list with an explicit zero tier for every URL.
-inline bool is_public_tracker_list(lt::add_torrent_params const& p) {
-  return p.trackers.size() == std::size(trackers) && p.tracker_tiers.size() == p.trackers.size() &&
+inline bool legacy(lt::add_torrent_params const& p, bool restoring) {
+  return restoring && p.ti && p.ti->is_valid() && !p.ti->priv() &&
+         p.trackers.size() == std::size(trackers) && p.tracker_tiers.size() == p.trackers.size() &&
          std::all_of(p.tracker_tiers.begin(), p.tracker_tiers.end(), [](int tier) { return tier == 0; }) &&
          std::all_of(std::begin(trackers), std::end(trackers), [&](char const* url) {
            return std::count(p.trackers.begin(), p.trackers.end(), url) == 1;
          });
 }
+} // namespace tracker_detail
 
-// Only call for a session that injected the list. Keep the restart plan
-// independent of the current built-in URLs and never strip individual URLs.
-inline void strip_public_trackers(lt::add_torrent_params& data) {
-  if (!is_public_tracker_list(data)) return;
-  data.trackers.clear();
-  data.tracker_tiers.clear();
-}
+class PublicTrackers {
+  bool enabled_, sealed_ = false, injected_ = false;
+  std::vector<std::string> selected_;
 
-inline bool add_public_trackers(lt::add_torrent_params& p, lt::settings_pack& settings, bool restoring = false) {
-  if ((p.ti && p.ti->priv()) || (p.flags & lt::torrent_flags::disable_dht)) return false;
-  // Both load_torrent_buffer and parse_magnet_uri populate p.trackers.
-  // Restore the legacy policy without marking pre-existing URLs as injected.
-  bool const inject = p.trackers.empty();
-  if (inject) {
-    p.trackers.assign(std::begin(trackers), std::end(trackers));
-    p.tracker_tiers.assign(p.trackers.size(), 0);
-  } else if (!restoring || !p.ti || !p.ti->is_valid() || !is_public_tracker_list(p)) {
-    return false;
+  bool eligible(lt::add_torrent_params const& p, bool restoring) const {
+    return enabled_ && !(p.flags & lt::torrent_flags::disable_dht) && !(p.ti && p.ti->priv()) &&
+           (p.trackers.empty() || tracker_detail::legacy(p, restoring));
   }
-  settings.set_bool(lt::settings_pack::announce_to_all_trackers, true);
-  settings.set_int(lt::settings_pack::stop_tracker_timeout, 1);
-  return inject;
-}
+
+public:
+  explicit PublicTrackers(bool enabled = false) : enabled_(enabled) {}
+
+  void seal() { sealed_ = true; }
+  bool injected() const { return injected_; }
+  bool using_selection() const { return injected_ && !selected_.empty(); }
+
+  bool configure(lt::add_torrent_params const& p, bool restoring, char const* data, int length) {
+    if (sealed_) return false;
+    seal();
+    if (!eligible(p, restoring)) return false;
+    selected_ = tracker_detail::parse(data, length);
+    return !selected_.empty();
+  }
+
+  bool apply(lt::add_torrent_params& p, lt::settings_pack& settings, bool restoring = false) {
+    seal();
+    // Recheck after any metadata restore, before starting the network.
+    if (!eligible(p, restoring)) {
+      if (!enabled_ && tracker_detail::legacy(p, restoring)) {
+        p.trackers.clear();
+        p.tracker_tiers.clear();
+      }
+      return false;
+    }
+    injected_ = p.trackers.empty() || !selected_.empty();
+    if (!selected_.empty()) {
+      p.trackers = selected_;
+      // Preserve the measured order even when two protocols share a host.
+      settings.set_bool(lt::settings_pack::prefer_udp_trackers, false);
+      settings.set_bool(lt::settings_pack::apply_ip_filter_to_trackers, true);
+    } else if (p.trackers.empty()) {
+      p.trackers.assign(std::begin(trackers), std::end(trackers));
+    }
+    p.tracker_tiers.assign(p.trackers.size(), 0);
+    settings.set_bool(lt::settings_pack::announce_to_all_trackers, true);
+    settings.set_int(lt::settings_pack::stop_tracker_timeout, 1);
+    return injected_;
+  }
+
+  // Extend the session's existing LAN exclusions. libtorrent checks DNS
+  // results for UDP, HTTP and HTTP redirects. The filter also affects peers,
+  // so keep public IPv6 and carrier NAT64 addresses reachable.
+  void protect(lt::ip_filter& filter) const {
+    if (!using_selection()) return;
+    auto block = [&](char const* first, char const* last) {
+      filter.add_rule(lt::make_address(first), lt::make_address(last), lt::ip_filter::blocked);
+    };
+    block("100.64.0.0", "100.127.255.255");
+    block("192.0.0.0", "192.0.0.255");
+    block("192.0.2.0", "192.0.2.255");
+    block("192.88.99.0", "192.88.99.255");
+    block("198.18.0.0", "198.19.255.255");
+    block("198.51.100.0", "198.51.100.255");
+    block("203.0.113.0", "203.0.113.255");
+    block("224.0.0.0", "255.255.255.255");
+    block("::", "::ffff:ffff");
+    block("::ffff:0:0", "::ffff:ffff:ffff");
+    block("64:ff9b:1::", "64:ff9b:1:ffff:ffff:ffff:ffff:ffff");
+    block("2001::", "2001:0:ffff:ffff:ffff:ffff:ffff:ffff");
+    block("2001:db8::", "2001:db8:ffff:ffff:ffff:ffff:ffff:ffff");
+    block("2002::", "2002:ffff:ffff:ffff:ffff:ffff:ffff:ffff");
+    block("3fff::", "3fff:fff:ffff:ffff:ffff:ffff:ffff:ffff");
+    block("fec0::", "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff");
+    // Mirror blocked IPv4 ranges into the well-known 64:ff9b::/96 prefix.
+    auto nat64 = [](lt::address_v4 const& address) {
+      lt::address_v6::bytes_type bytes{0, 0x64, 0xff, 0x9b};
+      auto const v4 = address.to_bytes();
+      std::copy(v4.begin(), v4.end(), bytes.begin() + 12);
+      return lt::address_v6(bytes);
+    };
+    auto const rules = filter.export_filter();
+    for (auto const& rule : std::get<0>(rules))
+      if (rule.flags & lt::ip_filter::blocked)
+        filter.add_rule(nat64(rule.first), nat64(rule.last), lt::ip_filter::blocked);
+  }
+
+  // Only an empty source list or the exact legacy fallback can be replaced.
+  // Strip by session ownership even if libtorrent changed the order or URLs.
+  void strip(lt::add_torrent_params& plan) const {
+    if (!injected_) return;
+    plan.trackers.clear();
+    plan.tracker_tiers.clear();
+  }
+};
 } // namespace mg

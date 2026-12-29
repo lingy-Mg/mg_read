@@ -8,7 +8,10 @@ import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/media/application/source_video_cache.dart';
+import 'package:mg_read/features/media/application/torrent_tracker_service.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
+
+part 'torrent_tracker_settings.dart';
 
 Future<void> showTorrentNetworkSettings(BuildContext context) {
   final container = ProviderScope.containerOf(context, listen: false);
@@ -23,6 +26,7 @@ Future<void> showTorrentNetworkSettings(BuildContext context) {
         child: _TorrentNetworkSettings(
           settings: container.read(appSettingsProvider),
           apply: () => container.read(sourceVideoCacheProvider).applyTorrentNetworkSettings(),
+          openTrackers: (context) => _showTrackerSettings(context, container.read(torrentTrackerServiceProvider), tvMode),
         ),
       ),
     ),
@@ -36,10 +40,11 @@ const _limits = [
 ];
 
 final class _TorrentNetworkSettings extends StatefulWidget {
-  const _TorrentNetworkSettings({required this.settings, required this.apply});
+  const _TorrentNetworkSettings({required this.settings, required this.apply, required this.openTrackers});
 
   final AppSettingsManager settings;
   final VoidCallback apply;
+  final void Function(BuildContext context) openTrackers;
 
   @override
   State<_TorrentNetworkSettings> createState() => _TorrentNetworkSettingsState();
@@ -111,6 +116,19 @@ final class _TorrentNetworkSettingsState extends State<_TorrentNetworkSettings> 
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            MotionListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('公共 Tracker 管理'),
+              subtitle: const Text('每日更新、订阅与测速'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: _saving
+                  ? null
+                  : () {
+                      FocusScope.of(context).unfocus();
+                      widget.openTrackers(context);
+                    },
+            ),
+            const Divider(),
             Text('每个 BT 会话单独限速，0 表示不限速。优先缓冲播放位置，同时向其他节点上传已校验分片。', style: theme.textTheme.bodySmall),
             for (final (key, label, message) in _limits) ...[
               const SizedBox(height: AppSpacing.regular),

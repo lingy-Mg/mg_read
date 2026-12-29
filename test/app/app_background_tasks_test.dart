@@ -18,6 +18,7 @@ import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/app_update/application/github_apk_update.dart';
 import 'package:mg_read/features/lan_sync/domain/app_update_models.dart';
 import 'package:mg_read/features/library/application/library_catalog_refresh_coordinator.dart';
+import 'package:mg_read/features/media/application/torrent_tracker_service.dart';
 import 'package:mg_read/features/media/application/source_audio_playback_service.dart';
 import 'package:mg_read/features/plugins/application/plugin_runtime_connection.dart';
 import 'package:mg_read/features/plugins/application/source_collection_import.dart';
@@ -27,6 +28,22 @@ import '../core/diagnostics/diagnostics_testkit.dart';
 import '../core/settings/settings_testkit.dart';
 
 void main() {
+  testWidgets('tracker checks wait for an idle foreground even with source updates disabled', (tester) async {
+    final app = await _TestApp.create(tester);
+    await app.start(tester);
+    expect(app.trackers.opens, 1);
+    await app.elapse(tester, const Duration(seconds: 9));
+    expect(app.trackers.checks, 0);
+    app.router.go('/reader/book');
+    await tester.pumpAndSettle();
+    await app.elapse(tester, const Duration(minutes: 1));
+    expect(app.trackers.checks, 0);
+    app.router.go('/');
+    await tester.pumpAndSettle();
+    await app.elapse(tester, const Duration(seconds: 10));
+    expect(app.trackers.checks, 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+  }, skip: !Platform.isWindows && !Platform.isAndroid);
   testWidgets('source updates wait for ten idle seconds, download silently and leave active imports alone', (tester) async {
     final app = await _TestApp.create(tester);
     await app.settings.set(AppSettingKeys.sourceAutoUpdateCheckEnabled, true);
@@ -281,10 +298,25 @@ void main() {
   });
 }
 
+final class _Trackers extends TorrentTrackerService {
+  int opens = 0;
+  int checks = 0;
+  @override
+  Future<void> get ready async {
+    opens++;
+  }
+
+  @override
+  Future<void> refreshIfDue() async {
+    checks++;
+  }
+}
+
 final class _TestApp {
   _TestApp(this.startup, this.settings);
   final AppStartupController startup;
   final AppSettingsManager settings;
+  final trackers = _Trackers();
   SourceUpdateCoordinator? sourceUpdater;
   final navigation = AppNavigationActivity();
   final stalledRuntime = Completer<PluginRuntimeConnection>();
@@ -339,6 +371,7 @@ final class _TestApp {
     overrides: [
       appStartupControllerProvider.overrideWithValue(startup),
       appSettingsProvider.overrideWithValue(settings),
+      torrentTrackerServiceProvider.overrideWithValue(trackers),
       appRouterProvider.overrideWithValue(router),
       appNavigationActivityProvider.overrideWithValue(navigation),
       githubApkUpdateCoordinatorProvider.overrideWithValue(updater),

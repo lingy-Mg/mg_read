@@ -62,7 +62,7 @@ typedef TorrentFileSaver =
 
 abstract interface class TorrentVideoSession {
   factory TorrentVideoSession() = _Session;
-  factory TorrentVideoSession.withPublicTrackers() = _Session.withPublicTrackers;
+  factory TorrentVideoSession.withPublicTrackers({String trackers}) = _Session.withPublicTrackers;
   @visibleForTesting
   factory TorrentVideoSession.loopback() = _Session.loopback;
   String get id;
@@ -91,8 +91,6 @@ abstract interface class TorrentVideoSession {
 const _cancelled = TorrentVideoException('已取消 BT 播放。');
 const _failed = TorrentVideoException('BT 引擎无法启动，请检查设备存储空间和应用安装。');
 
-Future<void> _loopbackWorker(TorrentStart input) => serveTorrent(input, loopbackOnly: true);
-
 // The worker and sockets are always closed. Only the last session's verified
 // resident pieces may outlive it, for a short replay on capable devices.
 final class _IdlePages with WidgetsBindingObserver {
@@ -115,10 +113,12 @@ final class _IdlePages with WidgetsBindingObserver {
 }
 
 final class _Session with WidgetsBindingObserver implements TorrentVideoSession {
-  _Session() : _worker = runTorrentWorker;
-  _Session.withPublicTrackers() : _worker = runTrackerWorker;
-  _Session.loopback() : _worker = _loopbackWorker;
-  final Future<void> Function(TorrentStart) _worker;
+  _Session() : _trackers = null, _loopback = false;
+  _Session.withPublicTrackers({String trackers = ''}) : _trackers = trackers, _loopback = false;
+  _Session.loopback() : _trackers = null, _loopback = true;
+  // null disables public discovery, an empty string selects the native fallback.
+  final String? _trackers;
+  final bool _loopback;
   @override
   late final String id;
   @override
@@ -148,7 +148,7 @@ final class _Session with WidgetsBindingObserver implements TorrentVideoSession 
   TorrentVideoFile? _active;
   int _target = 0;
   @override
-  bool get publicTrackers => _worker == runTrackerWorker;
+  bool get publicTrackers => _trackers != null;
   TorrentLimits _limits = (0, 0, 0);
 
   @override
@@ -207,9 +207,18 @@ final class _Session with WidgetsBindingObserver implements TorrentVideoSession 
       final budget = _budget = await TorrentCacheBudget.detect(directory.path);
       if (_closed) return;
       final initialLimits = _limits;
+      final TorrentStart start = (
+        events.sendPort,
+        input,
+        directory.path,
+        budget.memoryBytes,
+        budget.readAheadBytes,
+        budget.freeDiskBytes,
+        initialLimits,
+      );
       await Isolate.spawn(
-        _worker,
-        (events.sendPort, input, directory.path, budget.memoryBytes, budget.readAheadBytes, budget.freeDiskBytes, initialLimits),
+        runTorrentWorker,
+        (start, _trackers, _loopback),
         onError: events.sendPort,
         onExit: events.sendPort,
         debugName: 'torrent-stream',
@@ -284,7 +293,7 @@ final class _Session with WidgetsBindingObserver implements TorrentVideoSession 
       _commands?.send('close');
     } finally {
       events.close();
-      if (_active != null && !_pressured && _budget.memoryBytes >= 64 * 1024 * 1024 && _worker != _loopbackWorker) {
+      if (_active != null && !_pressured && _budget.memoryBytes >= 64 * 1024 * 1024 && !_loopback) {
         _IdlePages.instance.schedule();
       }
       _commands = null;

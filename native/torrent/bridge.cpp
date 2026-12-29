@@ -115,7 +115,7 @@ struct Session {
   int initial = 0;
   bool pressured = false;
   bool local = false;
-  bool public_trackers = false;
+  mg::PublicTrackers public_trackers;
   int down_limit = 0, up_limit = 0, peer_limit = 0;
   std::int64_t uploaded = 0;
   int upload_rate = 0;
@@ -277,7 +277,8 @@ struct Session {
     bool const map_ports = !local && params.ti && !params.ti->priv();
     settings.set_bool(Opt::enable_upnp, map_ports);
     settings.set_bool(Opt::enable_natpmp, map_ports);
-    if (public_trackers) public_trackers = mg::add_public_trackers(params, settings, restoring);
+    public_trackers.apply(params, settings, restoring);
+    public_trackers.protect(options.ip_filter);
     options.disk_io_constructor = [store = cache](lt::io_context& io, lt::settings_interface const&, lt::counters&) {
       return mg::make_storage(io, store);
     };
@@ -508,7 +509,7 @@ API Session* mg_bt_create(char const* data, int length, char const* directory, i
   s->cache = std::make_shared<mg::Cache>(directory, std::clamp(memory, 8 * MiB, 256 * MiB), disk);
   s->ahead = s->initial = std::clamp(ahead, MiB, 192 * MiB);
   s->local = mode == 1;
-  s->public_trackers = mode == 2;
+  s->public_trackers = mg::PublicTrackers(mode == 2);
   auto& p = s->params;
   if (length == 0) {
     p = lt::parse_magnet_uri(data);
@@ -541,6 +542,13 @@ API Session* mg_bt_create(char const* data, int length, char const* directory, i
   p.flags = flags::default_dont_download | flags::apply_ip_filter | flags::disable_lsd;
   return s.release();
 } catch (...) { return nullptr; }
+
+// A single, length-delimited snapshot from the worker. Invalid input leaves
+// the built-in fallback in place. Never reconfigure an active transfer.
+API int mg_bt_trackers(Session* s, char const* data, int length) noexcept try {
+  if (!s || s->network || s->local) return 0;
+  return s->public_trackers.configure(s->params, s->restoring, data, length) ? 1 : 0;
+} catch (...) { return 0; }
 
 // The worker can restore metadata before the first poll. Even offline the
 // file picker is then usable, and opening it never downloads video pieces.
@@ -586,6 +594,7 @@ API std::int64_t mg_bt_payload(Session* s) noexcept try {
 } catch (...) { return -1; }
 
 API int mg_bt_poll(Session* s, std::int64_t* stats) noexcept try {
+  s->public_trackers.seal();
   if (s->cache->failed) return -2;
   if (s->pressured) s->cache->pressure();
   if (!s->network && !s->params.ti) s->connect();
@@ -602,7 +611,7 @@ API int mg_bt_poll(Session* s, std::int64_t* stats) noexcept try {
       if (info) {
         if (info->priv()) {
           allow_dht = false;
-          if (s->public_trackers) s->handle.replace_trackers({});
+          if (s->public_trackers.injected()) s->handle.replace_trackers({});
           s->handle.set_flags(flags::disable_dht | flags::disable_lsd | flags::disable_pex);
           // The privacy flag may only become known after magnet resolution.
           // Stop session-wide DHT traffic for the rest of this private task.
@@ -662,7 +671,7 @@ API std::int64_t mg_bt_size(Session* s, int index) noexcept {
 API int mg_bt_plan(Session* s, char* bytes, int capacity) noexcept try {
   if (!bytes) {
     auto data = s->network ? s->handle.get_resume_data(lt::torrent_handle::save_info_dict) : s->params;
-    if (s->network && s->public_trackers) mg::strip_public_trackers(data);
+    s->public_trackers.strip(data);
     s->plan = lt::write_resume_data_buf(metadata_only(std::move(data)));
     if (s->plan.size() > 32 * MiB) { s->plan.clear(); return 0; }
     return int(s->plan.size());
