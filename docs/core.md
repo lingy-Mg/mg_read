@@ -25,6 +25,10 @@ plugins/sources/                    真实数据源及其他能力参考实现
 
 - 主应用依赖方向为 `app -> features -> core/shared`。Widget 不直接访问网络、数据库、文件或 Runtime
   transport，也不在 `build()` 中发请求或写状态。
+- `app` 装配业务适配器和路由。启动资源、就绪信号和重启归 `core/lifecycle`，关闭后不得重新开库或安排维护。
+  主题、页面转场和导航活动归 `shared/presentation`。功能页由装配方传入目标构造器或回调，禁止反向导入 `app`。
+- `features/plugins/application` 统一提供 `SourceContentGateway`、来源列表和章节分组缓存。
+  发现、书架、阅读和播放通过该端口获取内容。Runtime 调试面板由插件模块维护，诊断页复用。
 - 主应用只消费 Runtime 的版本化强类型 Facade；不得创建 raw Client/DTO/WS/HTTP handler，也不得向
   Runtime 注入主应用数据库、路径、Cookie、文件服务、callback、端口或平台通道。
 - package 公开入口是唯一跨边界入口；禁止深层导入其他 package 的 `src/`。

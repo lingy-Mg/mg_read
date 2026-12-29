@@ -83,7 +83,7 @@ flowchart TD
 
 ### 1. 应用合并相同的章节读取
 
-在[内容网关](../../lib/features/discovery/application/source_content_gateway.dart)前放一个应用级协调器。
+在[内容网关](../../lib/features/plugins/application/source_content_gateway.dart)前放一个应用级协调器。
 书架预存、快速和空闲预加载、下载、打开章节共用它。只共享正在进行的等价读取，持久缓存仍归 Content Library。
 
 1. 先查已有内存和持久缓存。缺失时，以来源 ID、来源加载代次、会话代次、作品 ID、章节 ID、内容类型和读取模式为键。
