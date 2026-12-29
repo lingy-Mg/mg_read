@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read_video_player/mg_read_video_player.dart';
 
@@ -25,8 +26,10 @@ final class TorrentVideoDataSource implements VideoEpisodeDataSource {
   late final _episodes = _catalog(_session.files);
   int _selection = 0;
   bool _disposed = false;
-  TorrentVideoSession? _active;
-  TorrentVideoSession? get activeSession => _active;
+  // A restored download can supply a different worker before play() returns.
+  final _active = ValueNotifier<TorrentVideoSession?>(null);
+  ValueListenable<TorrentVideoSession?> get sessionChanges => _active;
+  TorrentVideoSession? get activeSession => _active.value;
   Completer<void>? _release;
   Future<void>? _lease;
 
@@ -47,7 +50,7 @@ final class TorrentVideoDataSource implements VideoEpisodeDataSource {
   }
 
   Future<void> _releaseEpisode() {
-    _active = null;
+    _active.value = null;
     _release?.complete();
     _release = null;
     final lease = _lease;
@@ -56,9 +59,12 @@ final class TorrentVideoDataSource implements VideoEpisodeDataSource {
   }
 
   Future<void> dispose() {
+    if (_disposed) return Future<void>.value();
     _disposed = true;
     ++_selection;
-    return _releaseEpisode();
+    final release = _releaseEpisode();
+    _active.dispose();
+    return release;
   }
 
   SourceVideoCacheKey _key(String episodeId) =>
@@ -110,7 +116,7 @@ final class TorrentVideoDataSource implements VideoEpisodeDataSource {
       }
       if (selection != _selection) throw _invalidSelection;
       final index = int.parse(episode.id);
-      final active = _active = worker ?? _session;
+      final active = _active.value = worker ?? _session;
       // Select first so a .torrent starts its network before the save command.
       final stream = identical(active, _session) ? active.play(index) : _borrow(active, index);
       final status = downloads?.entryOf(key)?.status;

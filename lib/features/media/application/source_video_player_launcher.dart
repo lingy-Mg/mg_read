@@ -481,8 +481,18 @@ final class SourceVideoPlayerDestinationState extends State<SourceVideoPlayerDes
       title: widget.detail.summary.title,
       coverBytes: widget.detail.summary.coverBytes,
       presented: _firstFramePresented,
+      loadingDetail: ValueListenableBuilder<int?>(
+        valueListenable: _playerController.downloadBytesPerSecond,
+        builder: (_, speed, _) => speed == null
+            ? const SizedBox.shrink()
+            : Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text('下载 ${formatVideoBytes(speed)}/s', style: const TextStyle(fontSize: 12, color: Colors.white70)),
+              ),
+      ),
       onExit: _exit,
       child: VideoPlayerView(
+        showNetworkStats: widget.container.read(appSettingsProvider).get(AppSettingKeys.videoNetworkStats),
         tvMode: widget.container.read(appSettingsProvider).get(AppSettingKeys.tvMode),
         initiallyFullscreen: _fullscreenController.initiallyFullscreen,
         key: const Key('source-video-player'),
@@ -655,6 +665,8 @@ Future<void> _openLocalVideoPlayer(
     final route = MaterialPageRoute<void>(
       settings: const RouteSettings(name: appContentSessionRouteName),
       builder: (playerContext) => VideoPlayerView(
+        showNetworkStats: settings.get(AppSettingKeys.videoNetworkStats),
+        networkStats: torrent == null ? null : (preparing) => TorrentNetworkStats(source: torrent, preparing: preparing),
         contentId: contentId,
         dataSource: source,
         stateStore: stateStore,
@@ -764,6 +776,40 @@ String _torrentDownloadStatus(VideoDataSource source, String? episodeId) {
   return '完整视频  $state\n\n';
 }
 
+/// Measure the swarm, since the player only reads a local HTTP stream.
+class TorrentNetworkStats extends StatelessWidget {
+  const TorrentNetworkStats({required this.source, required this.preparing, super.key});
+
+  final TorrentVideoDataSource source;
+  final bool preparing;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<TorrentVideoSession?>(
+    valueListenable: source.sessionChanges,
+    builder: (_, session, _) {
+      if (session == null) return const SizedBox.shrink();
+      return ValueListenableBuilder<TorrentVideoStats>(
+        valueListenable: session.stats,
+        builder: (_, value, _) {
+          final speed = '下载 ${formatVideoBytes(value.bytesPerSecond)}/s';
+          final peers = value.peers == 0 ? '等待节点' : '${value.peers} 个节点';
+          if (preparing) {
+            return Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text('$speed · $peers', textAlign: TextAlign.center),
+            );
+          }
+          return Container(
+            decoration: BoxDecoration(color: const Color(0x99000000), borderRadius: BorderRadius.circular(6)),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            child: Text('BT  $speed · $peers\n连续预取 ${formatVideoBytes(value.bufferedBytes)} · 请求节点 ${value.requestingPeers}'),
+          );
+        },
+      );
+    },
+  );
+}
+
 Future<void> _showTorrentStats(BuildContext context, TorrentVideoDataSource source, VideoPlayerController controller) => showDialog<void>(
   context: context,
   animationStyle: AppMotion.overlayStyle(context),
@@ -774,12 +820,13 @@ Future<void> _showTorrentStats(BuildContext context, TorrentVideoDataSource sour
       listenable: controller,
       builder: (_, _) {
         final stats = source.activeSession?.stats;
-        if (stats == null)
+        if (stats == null) {
           return Text(
             source.downloadFor(controller.snapshot.activeEpisodeId ?? '')?.status == SourceVideoCacheStatus.completed
                 ? '正在播放已下载的本地视频。'
                 : '正在打开视频…',
           );
+        }
         return ValueListenableBuilder<TorrentVideoStats>(
           valueListenable: stats,
           builder: (_, value, _) => Text(

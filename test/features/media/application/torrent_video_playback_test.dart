@@ -18,6 +18,33 @@ import 'package:mg_read_video_player/mg_read_video_player.dart';
 import '../../../support/tv_media_test_fixture.dart';
 
 void main() {
+  testWidgets('BT speed follows the worker through preparation, playback and release', (tester) async {
+    final session = _DownloadSession();
+    final source = TorrentVideoDataSource(session);
+    Future<void> show(bool preparing) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TorrentNetworkStats(source: source, preparing: preparing),
+        ),
+      ),
+    );
+    await show(true);
+    expect(find.textContaining('下载'), findsNothing);
+    await source.loadEpisode(session.id, groupId: 'files', episodeId: '2');
+    await tester.pump();
+    expect(find.text('下载 0 B/s · 等待节点'), findsOneWidget);
+    session.stats.value = const TorrentVideoStats(bytesPerSecond: 1536, peers: 3, requestingPeers: 2, bufferedBytes: 4194304);
+    await tester.pump();
+    expect(find.text('下载 1.5 KB/s · 3 个节点'), findsOneWidget);
+    await show(false);
+    expect(find.textContaining('连续预取 4.0 MB · 请求节点 2'), findsOneWidget);
+    expect(session.opened, [2]);
+    await source.dispose();
+    await tester.pump();
+    expect(find.textContaining('下载'), findsNothing);
+    session.stats.dispose();
+  });
+
   group('full BT download', () {
     late Directory root;
     late SourceVideoCache cache;
@@ -402,7 +429,7 @@ class _DownloadSession extends _Session {
   @override
   bool get publicTrackers => true;
   @override
-  final stats = ValueNotifier(const TorrentVideoStats());
+  final ValueNotifier<TorrentVideoStats> stats = ValueNotifier(const TorrentVideoStats());
   @override
   Future<Uint8List> restartMetadata() async => Uint8List.fromList([21, 32, 42]);
   @override

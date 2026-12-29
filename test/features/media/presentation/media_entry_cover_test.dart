@@ -94,6 +94,7 @@ void main() {
               title: '测试视频',
               coverBytes: _onePixelPng,
               presented: presented,
+              loadingDetail: const Text('下载 2.0 MB/s'),
               onExit: () {},
               child: const ColoredBox(key: Key('mounted-player'), color: Colors.black),
             );
@@ -105,12 +106,14 @@ void main() {
     expect(find.byKey(const Key('mounted-player')), findsOneWidget);
     expect(find.byKey(const Key('media-entry-cover-image')), findsOneWidget);
 
+    expect(find.text('下载 2.0 MB/s'), findsOneWidget);
     update(() => presented = true);
     await tester.pump();
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('mounted-player')), findsOneWidget);
     expect(find.byKey(const Key('media-entry-cover-transition')), findsNothing);
+    expect(find.text('下载 2.0 MB/s'), findsNothing);
   });
 
   testWidgets('uses the audio fallback artwork when no player cover is available', (tester) async {
