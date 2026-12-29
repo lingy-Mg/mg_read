@@ -5,7 +5,7 @@ import type { MgReadPluginContext } from '@mgread/source-api';
 import { check, origin } from './utils.mts';
 
 export const loginPath = '/User/login.html';
-export const accountProbe = '/mv?type=12&order=update';
+export const accountProbe = origin + '/mv?type=12&order=update';
 export const loginMessage = '请在「我的」或发现页登录忘忧谷，并在弹窗中输入图形验证码。';
 export type Cookies = Record<string, string>;
 export type Session = { cookies: Cookies };
@@ -181,14 +181,16 @@ export class SessionStore {
     const html = await readHtml(response);
     return this.serial(async () => {
       this.assertCurrent(session);
+      // A challenge page can set anonymous cookies. Keep the prior identity
+      // until the protected list or a definite login prompt is recognizable.
+      if (path === accountProbe && html !== null) check(isMemberListing(html), '暂时无法确认登录状态。');
       const next = { ...session.cookies };
       mergeSetCookies(next, response.headers, sent);
       if (html === null || !Object.keys(next).length) {
         // An expired request using pre-rotation cookies must not log the user out.
-        if (session.cookies === sent) {
-          await this.persist({});
-          this.current = { cookies: {} };
-        }
+        check(session.cookies === sent, '忘忧谷会话已更新，请刷新。');
+        await this.persist({});
+        this.current = { cookies: {} };
         this.ctx.errors.raise({ code: 'interaction_required', message: loginMessage });
       }
       if (cookieHeader(next) !== cookieHeader(session.cookies)) {

@@ -26,7 +26,7 @@ import {
   parseSearchCards,
   summary,
 } from './parser.mts';
-import { accountProbe, isMemberListing, loginMessage, SessionStore, type Session } from './session.mts';
+import { accountProbe, loginMessage, SessionStore, type Session } from './session.mts';
 import { check, origin, text } from './utils.mts';
 
 const groupId = 'mgread.btih.v1';
@@ -222,14 +222,12 @@ export const account: PluginAccountModule = {
     const session = await store.load();
     if (!Object.keys(session.cookies).length) return { status: 'signedOut', components: [loginForm()] };
     try {
-      const html = await store.html(session, accountProbe);
-      if (isMemberListing(html)) {
-        return {
-          status: 'signedIn',
-          components: [logoutForm()],
-          entries: [{ id: 'cookies', label: '管理 Cookie', target: 'cookies' }],
-        };
-      }
+      await store.html(session, accountProbe);
+      return {
+        status: 'signedIn',
+        components: [logoutForm()],
+        entries: [{ id: 'cookies', label: '管理 Cookie', target: 'cookies' }],
+      };
     } catch (error) {
       if (requiresLogin(error)) {
         return { status: 'signedOut', components: [loginForm('登录会话已失效，请重新登录。')] };

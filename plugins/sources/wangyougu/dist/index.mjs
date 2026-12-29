@@ -29,7 +29,7 @@ function stripTags(value) {
 
 // src/session.mts
 var loginPath = "/User/login.html";
-var accountProbe = "/mv?type=12&order=update";
+var accountProbe = origin + "/mv?type=12&order=update";
 var loginMessage = "请在「我的」或发现页登录忘忧谷，并在弹窗中输入图形验证码。";
 function validPair(key, value) {
   return /^[\w!#$%&'*+.^|~-]+$/.test(key) && key !== "__proto__" && typeof value === "string" && /^[\x21-\x7e]+$/.test(value) && !/[;,"\\]/.test(value);
@@ -185,13 +185,13 @@ var SessionStore = class {
     const html = await readHtml(response);
     return this.serial(async () => {
       this.assertCurrent(session);
+      if (path === accountProbe && html !== null) check(isMemberListing(html), "暂时无法确认登录状态。");
       const next = { ...session.cookies };
       mergeSetCookies(next, response.headers, sent);
       if (html === null || !Object.keys(next).length) {
-        if (session.cookies === sent) {
-          await this.persist({});
-          this.current = { cookies: {} };
-        }
+        check(session.cookies === sent, "忘忧谷会话已更新，请刷新。");
+        await this.persist({});
+        this.current = { cookies: {} };
         this.ctx.errors.raise({ code: "interaction_required", message: loginMessage });
       }
       if (cookieHeader(next) !== cookieHeader(session.cookies)) {
@@ -893,14 +893,12 @@ var account = {
     const session = await store.load();
     if (!Object.keys(session.cookies).length) return { status: "signedOut", components: [loginForm()] };
     try {
-      const html = await store.html(session, accountProbe);
-      if (isMemberListing(html)) {
-        return {
-          status: "signedIn",
-          components: [logoutForm()],
-          entries: [{ id: "cookies", label: "管理 Cookie", target: "cookies" }]
-        };
-      }
+      await store.html(session, accountProbe);
+      return {
+        status: "signedIn",
+        components: [logoutForm()],
+        entries: [{ id: "cookies", label: "管理 Cookie", target: "cookies" }]
+      };
     } catch (error) {
       if (requiresLogin(error)) {
         return { status: "signedOut", components: [loginForm("登录会话已失效，请重新登录。")] };

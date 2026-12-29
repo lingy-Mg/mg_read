@@ -215,9 +215,39 @@ test('cancelled login, ambiguous pages and invalid imports never replace an exis
   expectState(await plugin.account.getState(), 'signedIn', 'logout');
 });
 
+test('a failed login cannot expose echoed credentials or replace the current account', async t => {
+  const { file } = await setup(t, {
+    openWebView: async () => ({ verify: 'abcde' }),
+    respond(u) {
+      if (u.pathname === '/User/login.html') return Response.json({ status: '0', info: login.password });
+    },
+  });
+  await submit('cookie-import', { cookie: session });
+  const before = await readFile(file, 'utf8');
+  const rejected = await submit('login', login);
+  assert.equal(rejected.state, 'error');
+  assert.doesNotMatch(JSON.stringify(rejected), /test-password/);
+  assert.equal(await readFile(file, 'utf8'), before);
+});
+
+test('cookie export treats user-provided values as plain text', async t => {
+  let html;
+  await setup(t, { openWebView: async options => { html = options.html; return null; } });
+  const inserted = '</textarea><script>untrusted()</script>';
+  const cookie = JSON.stringify([
+    { name: 'wyg_auth', value: 'ok123', domain: '.wangyougu.net' },
+    { name: 'data', value: inserted },
+  ]);
+  assert.equal((await submit('cookie-import', { cookie })).state, 'done');
+  assert.equal((await submit('cookie-export')).state, 'done');
+  assert.ok(!html.includes(inserted));
+  assert.ok(html.includes('&lt;/textarea&gt;&lt;script&gt;'));
+});
+
 test('v1 session survives transient failures and rotation, but a login redirect signs out across restart', async t => {
   const replies = [
-    new Response('暂时不可用', { status: 503 }), new Response('正在验证'),
+    new Response('暂时不可用', { status: 503 }),
+    new Response('正在验证', { headers: { 'set-cookie': 'wyg_auth=anonymous; Path=/' } }),
     new Response(listingHtml, { headers: { 'set-cookie': 'wyg_auth=ok456; Path=/' } }),
     new Response(null, { status: 302, headers: { location: '/User/login.html' } }),
   ];
