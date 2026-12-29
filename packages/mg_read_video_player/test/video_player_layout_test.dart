@@ -13,12 +13,14 @@ part 'video_player_transport_test_cases.dart';
 part 'video_player_pointer_test_cases.dart';
 part 'video_player_touch_test_cases.dart';
 part 'video_player_key_hold_test_cases.dart';
+part 'video_player_interaction_test_cases.dart';
 
 void main() {
   _registerTransportTests();
   _registerPointerTests();
   _registerTouchTests();
   _registerKeyHoldTests();
+  _registerInteractionTests();
   testWidgets(
     'input guide follows platform and returns to settings without interrupting playback',
     (tester) async {
@@ -68,7 +70,7 @@ void main() {
         Offset(logicalWidth, logicalHeight),
       );
       final slider = find.byKey(const Key('video-player-slider'));
-      expect(tester.getSize(slider).height, 28);
+      expect(tester.getSize(slider).height, greaterThanOrEqualTo(44));
       expect(
         tester.getBottomRight(bottom).dy - tester.getBottomRight(slider).dy,
         greaterThanOrEqualTo(18),

@@ -17,6 +17,268 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read_video_player/mg_read_video_player.dart';
 
 void main() {
+  testWidgets('retry after a failed open keeps the restored seek position', (
+    tester,
+  ) async {
+    final backend = _OrderedBackend()..failNextOpen = true;
+    final store = _Store(restored: _savedEpisode);
+    final controller = VideoPlayerController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _app(backend: backend, store: store, controller: controller),
+    );
+    await tester.pumpAndSettle();
+    expect(controller.snapshot.status, VideoPlayerStatus.failure);
+    await tester.tap(find.byKey(const Key('video-player-retry')));
+    await tester.pumpAndSettle();
+    expect(controller.snapshot.status, VideoPlayerStatus.ready);
+    expect(controller.snapshot.activeEpisodeId, _savedEpisode.episodeId);
+    expect(controller.snapshot.position, _savedEpisode.position);
+    expect(store.saved, isEmpty);
+  });
+
+  testWidgets(
+    'a late first frame cannot dismiss timeout or save startup zero',
+    (tester) async {
+      final backend = _OrderedBackend(firstFrameOnOpen: false);
+      final controller = VideoPlayerController();
+      final store = _Store(restored: _savedEpisode);
+      final observer = _Observer();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _app(
+          backend: backend,
+          controller: controller,
+          store: store,
+          observer: observer,
+        ),
+      );
+      await tester.pump();
+      backend.emitPosition(Duration.zero);
+      await tester.pump(const Duration(seconds: 26));
+      expect(controller.snapshot.failure?.code, 'first_frame_timeout');
+      backend.emitFirstFrame();
+      await tester.pump();
+      expect(controller.snapshot.status, VideoPlayerStatus.failure);
+      expect(observer.firstFrames, 0);
+      expect(store.saved, isEmpty);
+
+      backend.firstFrameOnOpen = true;
+      await tester.tap(find.byKey(const Key('video-player-retry')));
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.position, _savedEpisode.position);
+      expect(observer.firstFrames, 1);
+      expect(store.saved, isEmpty);
+    },
+  );
+
+  testWidgets('retry keeps a paused stream at the last good position', (
+    tester,
+  ) async {
+    final backend = _OrderedBackend();
+    final controller = VideoPlayerController();
+    final store = _Store();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _app(backend: backend, store: store, controller: controller),
+    );
+    await tester.pumpAndSettle();
+    await controller.seek(const Duration(seconds: 29));
+    await controller.pause();
+    backend.state.value = backend.state.value.copyWith(
+      errorMessage: 'connection lost',
+      position: Duration.zero,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('video-player-retry')));
+    await tester.pumpAndSettle();
+    expect(controller.snapshot.position, const Duration(seconds: 29));
+    expect(controller.snapshot.playing, isFalse);
+    expect(store.saved.last.position, const Duration(seconds: 29));
+  });
+
+  testWidgets('resume waits behind a slow background pause', (tester) async {
+    final gate = Completer<void>();
+    final backend = _OrderedBackend(pauseGate: gate);
+    await tester.pumpWidget(_app(backend: backend));
+    await tester.pumpAndSettle();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    expect(backend.events.last, 'pause');
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(backend.events.last, 'play');
+    expect(backend.state.value.playing, isTrue);
+  });
+
+  testWidgets('unmount releases a backend without waiting for a stuck pause', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final backend = _OrderedBackend(pauseGate: gate);
+    final observer = _Observer();
+    final controller = VideoPlayerController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _app(backend: backend, observer: observer, controller: controller),
+    );
+    await tester.pumpAndSettle();
+    final exiting = controller.requestExit();
+    await tester.pump();
+    await tester.pump();
+    expect(observer.exitProgress, isNotNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    expect(backend.disposed, isTrue);
+    gate.complete();
+    await tester.pump();
+    await exiting;
+  });
+
+  testWidgets(
+    'old stream events cannot leak into the next episode resolution',
+    (tester) async {
+      final backend = _OrderedBackend();
+      final source = _PendingEpisodeSource();
+      final store = _Store();
+      final controller = VideoPlayerController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _app(
+          backend: backend,
+          source: source,
+          store: store,
+          controller: controller,
+        ),
+      );
+      await tester.pumpAndSettle();
+      backend.emitPosition(const Duration(seconds: 46));
+      final switching = controller.playNextEpisode();
+      await tester.pump();
+      expect(controller.snapshot.activeEpisodeId, 'episode-2');
+      expect(controller.snapshot.position, Duration.zero);
+      expect(controller.snapshot.firstFrameReady, isFalse);
+      expect(store.saved.last.position, const Duration(seconds: 46));
+
+      backend.emitError('late event from episode 1');
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      expect(backend.events, isNot(contains('play')));
+      expect(controller.snapshot.status, VideoPlayerStatus.loading);
+      source.request.complete(_content().groups.single.episodes.last);
+      await switching;
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.status, VideoPlayerStatus.ready);
+      expect(controller.snapshot.position, Duration.zero);
+      expect(store.saved.every((p) => p.episodeId == 'episode-1'), isTrue);
+    },
+  );
+
+  testWidgets(
+    'rapid remote skips accumulate and late seek cannot reopen chrome',
+    (tester) async {
+      final gate = Completer<void>();
+      final backend = _OrderedBackend(seekGate: gate);
+      final controller = VideoPlayerController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _app(backend: backend, controller: controller, tvMode: true),
+      );
+      await tester.pumpAndSettle();
+      final first = controller.handleRemoteKey(VideoRemoteKey.right);
+      await tester.pump();
+      final second = controller.handleRemoteKey(VideoRemoteKey.right);
+      final third = controller.handleRemoteKey(VideoRemoteKey.right);
+      await tester.pump();
+      expect(backend.seeks, [const Duration(seconds: 10)]);
+      await controller.handleRemoteKey(VideoRemoteKey.back);
+      await tester.pump();
+      expect(controller.snapshot.controlsVisible, isFalse);
+      gate.complete();
+      await Future.wait([first, second, third]);
+      await tester.pumpAndSettle();
+      expect(backend.seeks, [
+        const Duration(seconds: 10),
+        const Duration(seconds: 30),
+      ]);
+      expect(controller.snapshot.controlsVisible, isFalse);
+    },
+  );
+
+  testWidgets('second toggle while pause is pending resumes playback', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final backend = _OrderedBackend(pauseGate: gate);
+    final controller = VideoPlayerController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_app(backend: backend, controller: controller));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await tester.pump();
+    expect(backend.events.last, 'pause');
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(backend.events.last, 'play');
+    expect(controller.snapshot.playing, isTrue);
+  });
+
+  testWidgets('auto-advance can finish the same episode again after replay', (
+    tester,
+  ) async {
+    final backend = _OrderedBackend();
+    final controller = VideoPlayerController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(_app(backend: backend, controller: controller));
+    await tester.pumpAndSettle();
+    await controller.setAutoAdvance(false);
+    backend.complete();
+    await tester.pumpAndSettle();
+    await controller.replay();
+    await controller.setAutoAdvance(true);
+    await tester.pump();
+    expect(controller.snapshot.activeEpisodeId, 'episode-1');
+    backend.complete();
+    await tester.pumpAndSettle();
+    expect(controller.snapshot.activeEpisodeId, 'episode-2');
+    expect(controller.snapshot.playing, isTrue);
+  });
+
+  testWidgets('a stuck seek cannot delay exit or save an unconfirmed target', (
+    tester,
+  ) async {
+    final gate = Completer<void>();
+    final backend = _OrderedBackend(seekGate: gate);
+    final store = _Store();
+    final observer = _Observer();
+    final controller = VideoPlayerController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _app(
+        backend: backend,
+        store: store,
+        observer: observer,
+        controller: controller,
+      ),
+    );
+    await tester.pumpAndSettle();
+    backend.emitPosition(const Duration(seconds: 14));
+    final seeking = controller.seek(const Duration(seconds: 90));
+    await tester.pump();
+    final exiting = controller.requestExit();
+    await tester.pump();
+    await tester.pump();
+    expect(observer.exitProgress?.position, const Duration(seconds: 14));
+    await tester.pumpWidget(const SizedBox.shrink());
+    gate.complete();
+    await tester.pump();
+    await Future.wait([seeking, exiting]);
+    expect(backend.disposed, isTrue);
+    expect(store.saved.last.position, const Duration(seconds: 14));
+  });
+
   testWidgets('open completion preserves a stream failure before first frame', (
     WidgetTester tester,
   ) async {
@@ -491,6 +753,7 @@ void main() {
 
 Widget _app({
   String contentId = 'show',
+  bool tvMode = false,
   required _OrderedBackend backend,
   VideoDataSource? source,
   _Store? store,
@@ -500,6 +763,7 @@ Widget _app({
 }) => MaterialApp(
   home: VideoPlayerView(
     key: playerKey,
+    tvMode: tvMode,
     contentId: contentId,
     dataSource: source ?? _Source(_content()),
     stateStore: store ?? _Store(),
@@ -511,7 +775,15 @@ Widget _app({
   ),
 );
 
-VideoContent _content() => VideoContent(
+const _savedEpisode = VideoPlaybackProgress(
+  contentId: 'show',
+  groupId: 'group-a',
+  episodeId: 'episode-2',
+  position: Duration(seconds: 45),
+  duration: Duration(minutes: 2),
+);
+
+VideoContent _content({bool lazySecond = false}) => VideoContent(
   id: 'show',
   title: '演示视频',
   groups: <VideoEpisodeGroup>[
@@ -528,7 +800,7 @@ VideoContent _content() => VideoContent(
         VideoEpisode(
           id: 'episode-2',
           title: '第 2 集',
-          uri: 'https://example.test/2.mp4',
+          uri: lazySecond ? null : 'https://example.test/2.mp4',
           durationHint: const Duration(minutes: 2),
         ),
       ],
@@ -589,6 +861,21 @@ final class _PendingSource implements VideoDataSource {
   Future<VideoContent> load(String contentId) => request.future;
 }
 
+final class _PendingEpisodeSource implements VideoEpisodeDataSource {
+  final request = Completer<VideoEpisode>();
+
+  @override
+  Future<VideoContent> load(String contentId) async =>
+      _content(lazySecond: true);
+
+  @override
+  Future<VideoEpisode> loadEpisode(
+    String contentId, {
+    required String groupId,
+    required String episodeId,
+  }) => request.future;
+}
+
 final class _Store implements VideoPlaybackStateStore {
   _Store({this.restored});
 
@@ -604,6 +891,7 @@ final class _Store implements VideoPlaybackStateStore {
 }
 
 final class _Observer extends VideoPlayerObserver {
+  VideoPlaybackProgress? exitProgress;
   int firstFrames = 0;
   final List<VideoPlayerFailure> failures = <VideoPlayerFailure>[];
 
@@ -612,12 +900,17 @@ final class _Observer extends VideoPlayerObserver {
 
   @override
   void onFailure(VideoPlayerFailure failure) => failures.add(failure);
+
+  @override
+  void onExitRequested(VideoPlaybackProgress? progress) =>
+      exitProgress = progress;
 }
 
 final class _OrderedBackend implements VideoPlaybackBackend {
   _OrderedBackend({
     this.openGate,
     this.pauseGate,
+    this.seekGate,
     this.firstFrameOnOpen = true,
     bool initialPlaying = false,
     bool initialFirstFrame = false,
@@ -630,7 +923,10 @@ final class _OrderedBackend implements VideoPlaybackBackend {
 
   final Completer<void>? openGate;
   final Completer<void>? pauseGate;
-  final bool firstFrameOnOpen;
+  final Completer<void>? seekGate;
+  bool firstFrameOnOpen;
+  bool failNextOpen = false;
+  final seeks = <Duration>[];
   @override
   final ValueNotifier<VideoPlaybackBackendState> state;
   final List<String> events = <String>[];
@@ -654,6 +950,10 @@ final class _OrderedBackend implements VideoPlaybackBackend {
     );
     await openGate?.future;
     if (disposed) return;
+    if (failNextOpen) {
+      failNextOpen = false;
+      throw StateError('failed to open');
+    }
     events.add('open:end');
     state.value = VideoPlaybackBackendState(
       playing: play,
@@ -680,8 +980,17 @@ final class _OrderedBackend implements VideoPlaybackBackend {
   @override
   Future<void> seek(Duration position) async {
     events.add('seek');
-    state.value = state.value.copyWith(position: position);
+    seeks.add(position);
+    await seekGate?.future;
+    if (disposed) return;
+    state.value = state.value.copyWith(position: position, completed: false);
   }
+
+  void complete() => state.value = state.value.copyWith(
+    position: state.value.duration,
+    playing: false,
+    completed: true,
+  );
 
   @override
   Future<void> setRate(double rate) async {

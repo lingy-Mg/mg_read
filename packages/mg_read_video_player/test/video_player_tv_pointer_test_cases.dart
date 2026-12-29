@@ -38,6 +38,183 @@ void _registerTvPointerTests() {
   }
 
   testWidgets(
+    'TV phone remote shows accumulated seeks, reverses and stops at the controls',
+    (tester) async {
+      final backend = _FakeVideoBackend();
+      final controller = await mount(tester, backend);
+      Future<void> press(VideoRemoteKey key) async {
+        await controller.handleRemoteKey(key);
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+
+      await press(VideoRemoteKey.right);
+      await press(VideoRemoteKey.right);
+      expect(find.text('快进 20 秒'), findsOneWidget);
+      await press(VideoRemoteKey.left);
+      expect(find.text('快退 10 秒'), findsOneWidget);
+      await press(VideoRemoteKey.down);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('video-player-key-seek')), findsNothing);
+      await press(VideoRemoteKey.right);
+      expect(find.textContaining('后退 10 秒'), findsOneWidget);
+      expect(backend.seekCalls, [
+        const Duration(seconds: 10),
+        const Duration(seconds: 20),
+        const Duration(seconds: 10),
+      ]);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'TV returns to the menu opener across touch, remote selection and Back',
+    (tester) async {
+      final backend = _FakeVideoBackend();
+      final controller = await mount(tester, backend, reduceMotion: true);
+      Future<void> press(VideoRemoteKey key) async {
+        await controller.handleRemoteKey(key);
+        await tester.pumpAndSettle();
+      }
+
+      void expectFocus(String name) {
+        final button = tester.widget<FilledButton>(
+          find.byKey(Key('tv-video-$name')),
+        );
+        expect(button.focusNode!.hasPrimaryFocus, isTrue, reason: name);
+      }
+
+      await press(VideoRemoteKey.confirm);
+      expect(controller.snapshot.playing, isFalse);
+      await tester.tap(find.byKey(const Key('tv-video-rate')));
+      await tester.pumpAndSettle();
+      await press(VideoRemoteKey.right);
+      await press(VideoRemoteKey.confirm);
+      expect(controller.snapshot.rate, 1.25);
+      expectFocus('rate');
+      await press(VideoRemoteKey.confirm);
+      await press(VideoRemoteKey.left);
+      await press(VideoRemoteKey.back);
+      expect(controller.snapshot.rate, 1.25);
+      expectFocus('rate');
+      await press(VideoRemoteKey.right);
+      expectFocus('fit');
+      await press(VideoRemoteKey.confirm);
+      expect(controller.snapshot.fitMode, VideoFitMode.cover);
+      await tester.tap(find.byKey(const Key('tv-video-episodes')));
+      await tester.pumpAndSettle();
+      await press(VideoRemoteKey.back);
+      expectFocus('episodes');
+      await press(VideoRemoteKey.right);
+      expectFocus('next');
+      expect(backend.seekCalls, isEmpty);
+      expect(backend.openCalls, hasLength(1));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'TV remote Back discards a drag before the original pointer is cancelled',
+    (tester) async {
+      final backend = _FakeVideoBackend();
+      final controller = await mount(tester, backend);
+      await controller.handleRemoteKey(VideoRemoteKey.up);
+      await tester.pumpAndSettle();
+      final timeline = find.byKey(const Key('tv-video-progress'));
+      final drag = await tester.startGesture(tester.getCenter(timeline));
+      await drag.moveBy(const Offset(80, 0));
+      await tester.pump();
+      expect(find.textContaining('定位'), findsOneWidget);
+      await controller.handleRemoteKey(VideoRemoteKey.back);
+      await tester.pumpAndSettle();
+      expect(timeline, findsNothing);
+      await drag.cancel();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(backend.seekCalls, isEmpty);
+      await controller.handleRemoteKey(VideoRemoteKey.right);
+      await tester.pump();
+      expect(backend.seekCalls, [const Duration(seconds: 10)]);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'TV unknown duration cancels a drag and disables seeking without blocking playback options',
+    (tester) async {
+      final backend = _FakeVideoBackend();
+      final controller = await mount(tester, backend);
+      await controller.handleRemoteKey(VideoRemoteKey.up);
+      await tester.pumpAndSettle();
+      final timeline = find.byKey(const Key('tv-video-progress'));
+      final gesture = await tester.startGesture(tester.getCenter(timeline));
+      await gesture.moveBy(const Offset(80, 0));
+      await tester.pump();
+      expect(find.textContaining('定位'), findsOneWidget);
+      backend.state.value = backend.state.value.copyWith(
+        duration: Duration.zero,
+      );
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('定位'), findsNothing);
+      expect(find.textContaining('--:--'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('tv-video-forward')));
+      await tester.pumpAndSettle();
+      expect(backend.seekCalls, isEmpty);
+      await tester.tap(find.byKey(const Key('tv-video-auto-advance')));
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.autoAdvance, isFalse);
+      expect(controller.snapshot.playing, isTrue);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    'TV large text keeps the title and focused rate visible on a short screen',
+    (tester) async {
+      tester.view.physicalSize = const Size(720, 360);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final controller = await mount(tester, _FakeVideoBackend());
+      await controller.handleRemoteKey(VideoRemoteKey.confirm);
+      await controller.setRate(3);
+      await controller.handleRemoteKey(VideoRemoteKey.up);
+      await tester.pumpAndSettle();
+      final viewport = tester.getRect(
+        find.byKey(const Key('tv-video-controls-scroll')),
+      );
+      expect(
+        tester.getRect(find.text('演示视频')).top,
+        greaterThanOrEqualTo(viewport.top),
+      );
+      expect(
+        tester.getRect(find.byKey(const Key('tv-video-exit'))).bottom,
+        lessThanOrEqualTo(viewport.bottom),
+      );
+      final rate = find.byKey(const Key('tv-video-rate'));
+      await tester.tap(rate);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('tv-video-rate-3.0')).hitTestable(),
+        findsOneWidget,
+      );
+      await controller.handleRemoteKey(VideoRemoteKey.left);
+      await tester.pumpAndSettle();
+      await controller.handleRemoteKey(VideoRemoteKey.confirm);
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.rate, 2.5);
+      expect(
+        tester.widget<FilledButton>(rate).focusNode!.hasPrimaryFocus,
+        isTrue,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
     'TV single and double taps follow the pointer without firing twice',
     (tester) async {
       final backend = _FakeVideoBackend();

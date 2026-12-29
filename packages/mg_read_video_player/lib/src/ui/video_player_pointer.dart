@@ -47,6 +47,7 @@ final class VideoPlayerPointerLayer extends StatefulWidget {
 final class _VideoPlayerPointerLayerState
     extends State<VideoPlayerPointerLayer> {
   Timer? _volumeTimer;
+  Timer? _fitTimer;
   double? _targetVolume;
   Duration? _preview;
   Duration _base = Duration.zero;
@@ -55,6 +56,12 @@ final class _VideoPlayerPointerLayerState
   @override
   void didUpdateWidget(covariant VideoPlayerPointerLayer oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.snapshot.fitMode != oldWidget.snapshot.fitMode) {
+      _fitTimer?.cancel();
+      _fitTimer = Timer(const Duration(milliseconds: 950), () {
+        setState(() => _fitTimer = null);
+      });
+    }
     if (_preview != null && widget.snapshot.duration <= Duration.zero) {
       _preview = null;
       widget.onInteractionEnd();
@@ -65,6 +72,8 @@ final class _VideoPlayerPointerLayerState
     if (widget.snapshot.duration <= Duration.zero) return;
     _volumeTimer?.cancel();
     _volumeTimer = null;
+    _fitTimer?.cancel();
+    _fitTimer = null;
     _base = widget.snapshot.position;
     _distance = 0;
     _preview = _base;
@@ -87,6 +96,7 @@ final class _VideoPlayerPointerLayerState
   }
 
   void _finishDrag({bool commit = false}) {
+    if (!mounted) return;
     final target = _preview;
     if (target == null) return;
     _preview = null;
@@ -172,23 +182,41 @@ final class _VideoPlayerPointerLayerState
           onHorizontalDragUpdate: _updateDrag,
           onHorizontalDragEnd: (_) => _finishDrag(commit: true),
           onHorizontalDragCancel: _finishDrag,
-          child: Semantics(
-            label: '视频画面',
-            hint: '单击播放或暂停，双击切换全屏，横向拖动调整进度，滚轮调节音量',
-            child: _volumeTimer == null
-                ? null
-                : IgnorePointer(
-                    child: Center(
-                      child: VideoPlayerFeedback(
-                        key: const Key('video-player-volume-feedback'),
-                        icon: volume == 0
-                            ? Icons.volume_off_rounded
-                            : Icons.volume_up_rounded,
-                        title: '音量 ${volume.round()}%',
-                        progress: volume / 100,
+          child: MouseRegion(
+            cursor: !widget.snapshot.controlsVisible && widget.snapshot.playing
+                ? SystemMouseCursors.none
+                : SystemMouseCursors.basic,
+            child: Semantics(
+              label: '视频画面',
+              hint: '单击播放或暂停，双击切换全屏，横向拖动调整进度，滚轮调节音量',
+              child: _volumeTimer == null
+                  ? _fitTimer == null
+                        ? null
+                        : IgnorePointer(
+                            child: Center(
+                              child: VideoPlayerFeedback(
+                                icon: Icons.aspect_ratio_rounded,
+                                title: switch (widget.snapshot.fitMode) {
+                                  VideoFitMode.contain => '适应画面',
+                                  VideoFitMode.cover => '填充画面',
+                                  VideoFitMode.stretch => '拉伸画面',
+                                },
+                              ),
+                            ),
+                          )
+                  : IgnorePointer(
+                      child: Center(
+                        child: VideoPlayerFeedback(
+                          key: const Key('video-player-volume-feedback'),
+                          icon: volume == 0
+                              ? Icons.volume_off_rounded
+                              : Icons.volume_up_rounded,
+                          title: '音量 ${volume.round()}%',
+                          progress: volume / 100,
+                        ),
                       ),
                     ),
-                  ),
+            ),
           ),
         ),
       ),
@@ -198,6 +226,7 @@ final class _VideoPlayerPointerLayerState
   @override
   void dispose() {
     _volumeTimer?.cancel();
+    _fitTimer?.cancel();
     super.dispose();
   }
 }

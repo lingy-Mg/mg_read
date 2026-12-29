@@ -23,6 +23,7 @@ final class VideoPlayerGestureLayer extends StatefulWidget {
     required this.onToggleControls,
     required this.onPlayOrPause,
     required this.onQuickSeek,
+    required this.onSetFit,
     required this.onSeekPreviewChanged,
     required this.onSeekPreviewEnded,
     required this.onSeekPreviewCanceled,
@@ -41,6 +42,7 @@ final class VideoPlayerGestureLayer extends StatefulWidget {
   final VoidCallback onToggleControls;
   final VoidCallback onPlayOrPause;
   final Future<void> Function(Duration) onQuickSeek;
+  final ValueChanged<VideoFitMode> onSetFit;
   final ValueChanged<Duration> onSeekPreviewChanged;
   final ValueChanged<Duration> onSeekPreviewEnded;
   final VoidCallback onSeekPreviewCanceled;
@@ -63,6 +65,11 @@ final class _VideoPlayerGestureLayerState
   Timer? _hudTimer;
   VideoPlayerFeedback? _hud;
   Timer? _singleTap;
+  bool _secondTap = false;
+  final _contacts = <int, Offset>{};
+  bool _multiTouch = false;
+  double? _initialSpan;
+  VideoFitMode? _pinchTarget;
   Offset _lastTap = Offset.zero;
   int _skipSide = 0;
   Duration _skipOrigin = Duration.zero;
@@ -130,6 +137,7 @@ final class _VideoPlayerGestureLayerState
   // Disambiguate the first two taps only. Later taps on the same side take
   // effect on release, including the third tap of an odd-length sequence.
   void _tap(TapUpDetails details) {
+    if (_multiTouch) return;
     final point = details.localPosition;
     final side = _side(point);
     if (_skipSide != 0 && side == _skipSide) {
@@ -138,7 +146,7 @@ final class _VideoPlayerGestureLayerState
       return;
     }
     final doubleTap =
-        _singleTap?.isActive == true &&
+        _secondTap &&
         _side(_lastTap) == side &&
         (point - _lastTap).distance <= kDoubleTapSlop;
     _singleTap?.cancel();
@@ -217,6 +225,7 @@ final class _VideoPlayerGestureLayerState
   }
 
   void _startSeek(DragStartDetails details) {
+    if (_multiTouch) return;
     _beginGesture(showControls: true);
     _horizontalDistance = 0;
     _seekBase = _pendingSeek == null ? widget.snapshot.position : _skipTarget;
@@ -257,6 +266,7 @@ final class _VideoPlayerGestureLayerState
   }
 
   Future<void> _startVertical(DragStartDetails details) async {
+    if (_multiTouch) return;
     _beginGesture();
     _verticalGestureActive = true;
     _verticalDistance = 0;
@@ -325,7 +335,7 @@ final class _VideoPlayerGestureLayerState
   }
 
   void _startLongPress(LongPressStartDetails details) {
-    if (!widget.snapshot.playing || _holdSpeed != null) return;
+    if (_multiTouch || !widget.snapshot.playing || _holdSpeed != null) return;
     _beginGesture();
     _defaultHoldSpeed = widget.snapshot.rate >= 2 ? 3 : 2;
     _setHoldSpeed(_defaultHoldSpeed);
@@ -364,12 +374,78 @@ final class _VideoPlayerGestureLayerState
     widget.onInteractionEnd();
   }
 
-  // Flutter may end an accepted drag on pointer cancellation. Discard its
-  // target before the recognizer can turn that cancellation into a commit.
-  void _cancelPointer(PointerCancelEvent event) {
+  void _cancelSingleFingerInput() {
+    _singleTap?.cancel();
+    _secondTap = false;
+    _verticalReadGeneration++;
     _cancelSeek();
     _cancelVertical();
     _finishLongPress();
+    _clearFeedback();
+  }
+
+  // Track contact span separately so horizontal/vertical drags keep their
+  // single-finger recognizers. Once a second finger lands, neither finger
+  // can resume a one-finger drag until both are up.
+  void _down(PointerDownEvent event) {
+    if (widget.locked) return;
+    _contacts[event.pointer] = event.localPosition;
+    if (_contacts.length == 1) {
+      _multiTouch = false;
+      _secondTap = _singleTap?.isActive == true;
+      _singleTap?.cancel();
+      return;
+    }
+    _cancelSingleFingerInput();
+    if (!_multiTouch) {
+      _multiTouch = true;
+      _initialSpan = _span;
+      widget.onInteractionStart();
+    } else {
+      _initialSpan = null;
+      _pinchTarget = null;
+    }
+  }
+
+  double get _span => (_contacts.values.first - _contacts.values.last).distance;
+
+  void _move(PointerMoveEvent event) {
+    if (!mounted || !_contacts.containsKey(event.pointer)) return;
+    _contacts[event.pointer] = event.localPosition;
+    final initial = _initialSpan;
+    if (initial == null || _contacts.length != 2) return;
+    final delta = _span - initial;
+    final target = delta.abs() < 42
+        ? null
+        : delta > 0
+        ? VideoFitMode.cover
+        : VideoFitMode.contain;
+    if (target == _pinchTarget) return;
+    _pinchTarget = target;
+    if (target == null) {
+      _clearFeedback();
+      return;
+    }
+    _showHud(
+      Icons.aspect_ratio_rounded,
+      target == VideoFitMode.cover ? '填充画面' : '适应画面',
+      detail: '松手生效',
+    );
+  }
+
+  void _release(PointerEvent event) {
+    if (!mounted) return;
+    _contacts.remove(event.pointer);
+    // Flutter may end an accepted drag on cancellation. Drop the pending
+    // target before the recognizer can turn cancellation into a commit.
+    if (event is PointerCancelEvent) _cancelSingleFingerInput();
+    if (!_multiTouch || _contacts.length != 1) return;
+    final target = _pinchTarget;
+    _initialSpan = null;
+    _pinchTarget = null;
+    _clearFeedback();
+    if (event is PointerUpEvent && target != null) widget.onSetFit(target);
+    widget.onInteractionEnd();
   }
 
   @override
@@ -384,27 +460,39 @@ final class _VideoPlayerGestureLayerState
           hint: widget.locked
               ? '播放器手势已锁定，点击显示解锁按钮'
               : '单击显示或隐藏控制栏。双击左侧后退十秒，中间播放或暂停，右侧快进十秒。长按加速，横滑调整进度，左侧上下滑调亮度，右侧调系统音量。',
-          child: Listener(
-            onPointerCancel: _cancelPointer,
-            child: GestureDetector(
-              key: const Key('video-player-gesture-layer'),
-              behavior: HitTestBehavior.opaque,
-              excludeFromSemantics: true,
-              dragStartBehavior: DragStartBehavior.down,
-              onTap: widget.locked ? widget.onToggleControls : null,
-              onTapUp: widget.locked ? null : _tap,
-              onHorizontalDragStart: canSeek ? _startSeek : null,
-              onHorizontalDragUpdate: canSeek ? _updateSeek : null,
-              onHorizontalDragEnd: canSeek ? _finishSeek : null,
-              onHorizontalDragCancel: canSeek ? _cancelSeek : null,
-              onVerticalDragStart: widget.locked ? null : _startVertical,
-              onVerticalDragUpdate: widget.locked ? null : _updateVertical,
-              onVerticalDragEnd: widget.locked ? null : _finishVertical,
-              onVerticalDragCancel: widget.locked ? null : _cancelVertical,
-              onLongPressStart: widget.locked ? null : _startLongPress,
-              onLongPressMoveUpdate: widget.locked ? null : _moveLongPress,
-              onLongPressEnd: widget.locked ? null : (_) => _finishLongPress(),
-              onLongPressCancel: widget.locked ? null : _finishLongPress,
+          child: TapRegion(
+            onTapOutside: (_) {
+              _cancelSingleFingerInput();
+              _initialSpan = null;
+              _pinchTarget = null;
+            },
+            child: Listener(
+              onPointerDown: _down,
+              onPointerUp: _release,
+              onPointerMove: _move,
+              onPointerCancel: _release,
+              child: GestureDetector(
+                key: const Key('video-player-gesture-layer'),
+                behavior: HitTestBehavior.opaque,
+                excludeFromSemantics: true,
+                dragStartBehavior: DragStartBehavior.down,
+                onTap: widget.locked ? widget.onToggleControls : null,
+                onTapUp: widget.locked ? null : _tap,
+                onHorizontalDragStart: canSeek ? _startSeek : null,
+                onHorizontalDragUpdate: canSeek ? _updateSeek : null,
+                onHorizontalDragEnd: canSeek ? _finishSeek : null,
+                onHorizontalDragCancel: canSeek ? _cancelSeek : null,
+                onVerticalDragStart: widget.locked ? null : _startVertical,
+                onVerticalDragUpdate: widget.locked ? null : _updateVertical,
+                onVerticalDragEnd: widget.locked ? null : _finishVertical,
+                onVerticalDragCancel: widget.locked ? null : _cancelVertical,
+                onLongPressStart: widget.locked ? null : _startLongPress,
+                onLongPressMoveUpdate: widget.locked ? null : _moveLongPress,
+                onLongPressEnd: widget.locked
+                    ? null
+                    : (_) => _finishLongPress(),
+                onLongPressCancel: widget.locked ? null : _finishLongPress,
+              ),
             ),
           ),
         ),

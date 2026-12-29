@@ -18,12 +18,15 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../api/models.dart';
+import 'video_episode_selection.dart';
 import 'video_player_visuals.dart';
+import 'video_player_tv_style.dart';
 
 /// First-frame, empty and failure carrier shown above the video surface.
 final class VideoSessionStatusLayer extends StatelessWidget {
   const VideoSessionStatusLayer({
     required this.snapshot,
+    required this.tvMode,
     this.networkStats,
     required this.onRetry,
     required this.onExit,
@@ -32,6 +35,7 @@ final class VideoSessionStatusLayer extends StatelessWidget {
   });
 
   final VideoPlayerSnapshot snapshot;
+  final bool tvMode;
   final Widget? networkStats;
   final Future<void> Function() onRetry;
   final Future<void> Function() onExit;
@@ -43,130 +47,247 @@ final class VideoSessionStatusLayer extends StatelessWidget {
     final bool empty = snapshot.status == VideoPlayerStatus.empty;
     final String? failureLocation = snapshot.failure?.location;
     final String? failureCode = snapshot.failure?.code;
+    final groupId = snapshot.activeGroupId;
+    final episodeId = snapshot.activeEpisodeId;
+    final selection = groupId == null || episodeId == null
+        ? null
+        : videoSelectionById(snapshot.groups, groupId, episodeId);
+    final large = tvMode && MediaQuery.sizeOf(context).width >= 900;
+    final secondary = TextStyle(
+      fontSize: large ? 17 : 13,
+      color: videoPlayerSecondary,
+    );
+    final preparing = !failure && !empty;
     return ColoredBox(
       color: videoPlayerBackground,
-      child: Stack(
-        children: <Widget>[
-          Positioned(
-            left: 0,
-            right: 0,
-            top: 0,
-            child: VideoPlayerGlassPanel(
-              borderRadius: BorderRadius.zero,
-              showBorder: false,
-              showShadow: false,
-              padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: MotionIconButtonSurface(
-                  child: IconButton(
-                    key: const Key('video-player-status-back'),
-                    tooltip: '返回',
-                    style: IconButton.styleFrom(
-                      foregroundColor: videoPlayerForeground,
+      child: SafeArea(
+        child: Column(
+          children: [
+            Padding(
+              padding: EdgeInsets.fromLTRB(
+                large ? 28 : 8,
+                large ? 20 : 4,
+                16,
+                0,
+              ),
+              child: Row(
+                children: [
+                  MotionIconButtonSurface(
+                    child: IconButton(
+                      key: const Key('video-player-status-back'),
+                      tooltip: '返回',
+                      style: IconButton.styleFrom(
+                        foregroundColor: videoPlayerForeground,
+                        minimumSize: const Size.square(48),
+                      ),
+                      onPressed: () => unawaited(onExit()),
+                      icon: const Icon(Icons.arrow_back_rounded),
                     ),
-                    onPressed: () => unawaited(onExit()),
-                    icon: const Icon(Icons.arrow_back_rounded),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      snapshot.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: large ? 24 : 16,
+                        color: Colors.white,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(
+                    20,
+                    8,
+                    20,
+                    MediaQuery.sizeOf(context).height < 480 ? 12 : 56,
+                  ),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxWidth: large ? 670 : 440),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (preparing)
+                          const MotionCircularProgressIndicator(
+                            key: Key('video-player-loading'),
+                            color: videoPlayerAccent,
+                          )
+                        else
+                          Icon(
+                            failure
+                                ? Icons.error_outline_rounded
+                                : Icons.video_library_outlined,
+                            size: large ? 48 : 36,
+                            color: videoPlayerSecondary,
+                          ),
+                        const SizedBox(height: 14),
+                        Text(
+                          failure
+                              ? snapshot.failure?.message ?? '视频播放失败'
+                              : empty
+                              ? '暂无可播放选集'
+                              : '正在准备视频',
+                          key: const Key('video-player-status-message'),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: videoPlayerForeground,
+                            fontSize: large ? 25 : 17,
+                            fontWeight: FontWeight.w600,
+                            height: 1.45,
+                          ),
+                        ),
+                        if (selection != null) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            '${selection.group.title} · ${selection.episode.title}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: secondary,
+                          ),
+                        ],
+                        if (preparing) ?networkStats,
+                        if (failure) ...[
+                          const SizedBox(height: 20),
+                          Wrap(
+                            spacing: 12,
+                            runSpacing: 10,
+                            alignment: WrapAlignment.center,
+                            children: [
+                              _RecoveryAction(
+                                id: 'video-player-retry',
+                                title: '重试',
+                                icon: Icons.refresh_rounded,
+                                onPressed: onRetry,
+                                primary: true,
+                                tvMode: tvMode,
+                                large: large,
+                              ),
+                              if (snapshot.groups.any(
+                                (group) => group.episodes.isNotEmpty,
+                              ))
+                                _RecoveryAction(
+                                  id: 'video-player-failure-episodes',
+                                  title: '切换选集',
+                                  icon: Icons.playlist_play_rounded,
+                                  onPressed: onEpisodes,
+                                  primary: false,
+                                  tvMode: tvMode,
+                                  large: large,
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 18),
+                          if (failureLocation != null)
+                            Text(
+                              '发生位置：$failureLocation',
+                              key: const Key('video-player-status-location'),
+                              textAlign: TextAlign.center,
+                              style: secondary,
+                            ),
+                          if (failureCode != null)
+                            Text(
+                              '诊断编号：$failureCode',
+                              key: const Key('video-player-status-code'),
+                              textAlign: TextAlign.center,
+                              style: secondary,
+                            ),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-          Center(
-            child: VideoPlayerGlassPanel(
-              borderRadius: BorderRadius.circular(10),
-              showShadow: false,
-              padding: const EdgeInsets.all(18),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Icon(
-                    failure
-                        ? Icons.error_outline_rounded
-                        : empty
-                        ? Icons.video_library_outlined
-                        : Icons.movie_creation_outlined,
-                    size: 38,
-                    color: videoPlayerSecondary,
-                  ),
-                  const SizedBox(height: 10),
-                  if (!failure && !empty)
-                    const MotionCircularProgressIndicator(
-                      key: Key('video-player-loading'),
-                      color: videoPlayerAccent,
-                    ),
-                  if (!failure && !empty) const SizedBox(height: 14),
-                  Text(
-                    failure
-                        ? snapshot.failure?.message ?? '视频播放失败'
-                        : empty
-                        ? '暂无可播放选集'
-                        : '正在准备视频',
-                    key: const Key('video-player-status-message'),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: videoPlayerForeground),
-                  ),
-                  if (!failure && !empty) ?networkStats,
-                  if (failure && failureLocation != null) ...<Widget>[
-                    const SizedBox(height: 8),
-                    Text(
-                      '发生位置：$failureLocation',
-                      key: const Key('video-player-status-location'),
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: videoPlayerSecondary,
-                      ),
-                    ),
-                  ],
-                  if (failure && failureCode != null) ...<Widget>[
-                    const SizedBox(height: 4),
-                    Text(
-                      '诊断编号：$failureCode',
-                      key: const Key('video-player-status-code'),
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: videoPlayerSecondary,
-                      ),
-                    ),
-                  ],
-                  if (failure) ...<Widget>[
-                    const SizedBox(height: 14),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      alignment: WrapAlignment.center,
-                      children: <Widget>[
-                        if (snapshot.groups.any(
-                          (group) => group.episodes.isNotEmpty,
-                        ))
-                          OutlinedButton.icon(
-                            key: const Key('video-player-failure-episodes'),
-                            onPressed: () => unawaited(onEpisodes()),
-                            icon: const Icon(Icons.video_library_rounded),
-                            label: const Text('切换选集'),
-                          ),
-                        FilledButton.icon(
-                          key: const Key('video-player-retry'),
-                          style: FilledButton.styleFrom(
-                            backgroundColor: videoPlayerAccent,
-                            foregroundColor: const Color(0xFF111214),
-                          ),
-                          onPressed: () => unawaited(onRetry()),
-                          icon: const Icon(Icons.refresh_rounded),
-                          label: const Text('重试'),
-                        ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
+  }
+}
+
+class _RecoveryAction extends StatefulWidget {
+  const _RecoveryAction({
+    required this.id,
+    required this.title,
+    required this.icon,
+    required this.onPressed,
+    required this.primary,
+    required this.tvMode,
+    required this.large,
+  });
+  final String id, title;
+  final IconData icon;
+  final Future<void> Function() onPressed;
+  final bool primary, tvMode, large;
+
+  @override
+  State<_RecoveryAction> createState() => _RecoveryActionState();
+}
+
+class _RecoveryActionState extends State<_RecoveryAction> {
+  final _node = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.primary && widget.tvMode) {
+      // The picture already owns primary focus when a decoder error arrives.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && ModalRoute.isCurrentOf(context) != false) {
+          _node.requestFocus();
+        }
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final style = widget.tvMode
+        ? videoPlayerTvButtonStyle(context)
+        : FilledButton.styleFrom(
+            backgroundColor: widget.primary
+                ? videoPlayerAccent
+                : const Color(0xFF303030),
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+            ),
+          );
+    return FilledButton.icon(
+      key: Key(widget.id),
+      focusNode: _node,
+      onPressed: () => unawaited(widget.onPressed()),
+      style: style.copyWith(
+        minimumSize: WidgetStatePropertyAll(
+          Size(widget.large ? 152 : 110, widget.large ? 60 : 48),
+        ),
+        padding: const WidgetStatePropertyAll(
+          EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+        ),
+      ),
+      icon: Icon(widget.icon, size: widget.large ? 26 : 21),
+      label: Text(
+        widget.title,
+        style: TextStyle(
+          fontSize: widget.large ? 21 : 15,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _node.dispose();
+    super.dispose();
   }
 }
 

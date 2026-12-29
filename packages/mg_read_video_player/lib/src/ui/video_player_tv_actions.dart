@@ -15,6 +15,28 @@ extension _VideoPlayerTvActions on _VideoPlayerViewState {
     }
   }
 
+  // Phone repeats are discrete messages. Keep the preview cumulative while
+  // commands arrive, without turning a lost release into an endless seek.
+  Future<void> _tvRemoteSeek(bool left) async {
+    if (!_lifecycleAllowsPlayback || _controlsLocked) return;
+    final origin = _seekBase;
+    final requested = origin + Duration(seconds: left ? -10 : 10);
+    final target = _clampPosition(requested, _backendState.duration);
+    if (target == origin) {
+      _showControls();
+      return;
+    }
+    final prior = _keyFeedback.value;
+    final accumulated =
+        prior != null &&
+            prior.delta.isNegative == left &&
+            (prior.target - origin).abs() < const Duration(seconds: 1)
+        ? prior.delta
+        : Duration.zero;
+    _setKeyFeedback((target: target, delta: target - origin + accumulated));
+    await seek(target);
+  }
+
   void _handleLifecycle(AppLifecycleState state) {
     if (widget.tvMode && state != AppLifecycleState.resumed) {
       _keySeekGesture.cancel();
@@ -67,11 +89,39 @@ extension _VideoPlayerTvActions on _VideoPlayerViewState {
     }
     _keySeekGesture.cancel();
     if (widget.tvMode) return _handleTvKey(event);
+    final desktop = videoPlayerUsesPointerControls(context);
+    if (desktop &&
+        !_controlsLocked &&
+        _status == VideoPlayerStatus.ready &&
+        _backendState.firstFrameReady) {
+      final shift = HardwareKeyboard.instance.isShiftPressed;
+      final guide = key == LogicalKeyboardKey.slash && shift;
+      if (guide ||
+          (!shift &&
+              (key == LogicalKeyboardKey.keyE ||
+                  key == LogicalKeyboardKey.keyA))) {
+        if (event is KeyDownEvent) {
+          if (guide) {
+            _handleInteractionStart();
+            unawaited(
+              showVideoPlayerInputGuide(
+                context,
+              ).whenComplete(_handleInteractionEnd),
+            );
+          } else if (key == LogicalKeyboardKey.keyE) {
+            unawaited(_showEpisodes());
+          } else {
+            unawaited(cycleFitMode());
+          }
+        }
+        return KeyEventResult.handled;
+      }
+    }
     return handleVideoPlayerKeyEvent(
       event,
       this,
       _snapshot,
-      allowDigitSeek: videoPlayerUsesPointerControls(context),
+      allowDigitSeek: desktop,
     );
   }
 

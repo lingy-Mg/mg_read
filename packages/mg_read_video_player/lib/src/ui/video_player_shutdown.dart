@@ -78,11 +78,8 @@ Future<void> _persistFinalProgress({
 }
 
 Future<void> _cleanupBackend(VideoPlaybackBackend backend) async {
-  try {
-    await backend.pause();
-  } on Object {
-    // Disposal must continue when pause is unsupported or already detached.
-  }
+  // The play queue may already be stuck in a pause or seek. Disposal owns
+  // terminal teardown and must not wait behind a second pause on that queue.
   try {
     await backend.dispose();
   } on Object {

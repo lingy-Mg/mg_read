@@ -11,10 +11,300 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read_video_player/mg_read_video_player.dart';
 
 void main() {
+  testWidgets(
+    'group browsing and locate keep the playing episode visible in long catalogs',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final backend = _Backend();
+      final controller = VideoPlayerController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _app(
+          contentId: 'series',
+          backend: backend,
+          controller: controller,
+          source: _Catalog(),
+          store: _Store(restored: _Catalog.progress),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await controller.pause();
+      await tester.tap(find.byKey(const Key('video-player-episodes')));
+      await tester.pumpAndSettle();
+      final activeGroup = find.byKey(const Key('video-player-group-g10'));
+      final current = find.byKey(const Key('video-player-episode-g10-e96'));
+      expect(activeGroup.hitTestable(), findsOneWidget);
+      expect(current.hitTestable(), findsOneWidget);
+      await tester.tap(find.byKey(const Key('video-player-group-g9')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('video-player-episode-g9-e0')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(backend.opened, hasLength(1));
+      await tester.tap(find.byKey(const Key('video-player-locate-episode')));
+      await tester.pumpAndSettle();
+      expect(current.hitTestable(), findsOneWidget);
+      tester.view.physicalSize = const Size(844, 390);
+      await tester.pumpAndSettle();
+      expect(current.hitTestable(), findsOneWidget);
+      await tester.tap(current);
+      await tester.pumpAndSettle();
+      expect(backend.opened, hasLength(1));
+      expect(controller.snapshot.position, _Catalog.progress.position);
+    },
+  );
+
+  for (final reduced in [false, true]) {
+    testWidgets(
+      'TV episode focus starts at the restored row and follows remote and keyboard, reduced=$reduced',
+      (tester) async {
+        tester.view.physicalSize = reduced
+            ? const Size(640, 320)
+            : const Size(1280, 720);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        final backend = _Backend();
+        final controller = VideoPlayerController();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                disableAnimations: reduced,
+                textScaler: TextScaler.linear(reduced ? 1.65 : 1),
+              ),
+              child: child!,
+            ),
+            home: VideoPlayerView(
+              tvMode: true,
+              contentId: 'series',
+              backendFactory: () => backend,
+              controller: controller,
+              dataSource: _Catalog(),
+              stateStore: _Store(restored: _Catalog.progress),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await controller.handleRemoteKey(VideoRemoteKey.down);
+        await tester.pumpAndSettle();
+        final selector = find.byKey(const Key('tv-video-episodes'));
+        await tester.ensureVisible(selector);
+        await tester.pumpAndSettle();
+        await tester.tap(selector);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump();
+        final current = find.byKey(const Key('video-player-episode-g10-e96'));
+        expect(current.hitTestable(), findsOneWidget);
+        expect(
+          tester.widget<TextButton>(current).focusNode!.hasPrimaryFocus,
+          isTrue,
+        );
+        await controller.handleRemoteKey(VideoRemoteKey.left);
+        await tester.pump(const Duration(milliseconds: 200));
+        final tab = find.byKey(const Key('video-player-group-g10'));
+        expect(
+          tester.widget<TextButton>(tab).focusNode!.hasPrimaryFocus,
+          isTrue,
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pump();
+        expect(
+          tester.widget<TextButton>(current).focusNode!.hasPrimaryFocus,
+          isTrue,
+        );
+        await tester.sendKeyEvent(
+          reduced
+              ? LogicalKeyboardKey.arrowDown
+              : LogicalKeyboardKey.arrowRight,
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        await controller.handleRemoteKey(VideoRemoteKey.confirm);
+        await tester.pumpAndSettle();
+        expect(controller.snapshot.activeGroupId, 'g10');
+        expect(controller.snapshot.activeEpisodeId, 'e97');
+        expect(controller.snapshot.position, Duration.zero);
+      },
+    );
+  }
+
+  testWidgets(
+    'TV remote can retry a deferred group and choose its first episode',
+    (tester) async {
+      final controller = VideoPlayerController();
+      addTearDown(controller.dispose);
+      final backend = _Backend();
+      final source = _DeferredSource()..failFirstGroupLoad = true;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: VideoPlayerView(
+            contentId: 'series',
+            controller: controller,
+            backendFactory: () => backend,
+            tvMode: true,
+            dataSource: source,
+            stateStore: _Store(),
+            autoPlay: false,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<void> press(VideoRemoteKey key) async {
+        await controller.handleRemoteKey(key);
+        await tester.pumpAndSettle();
+      }
+
+      await press(VideoRemoteKey.down);
+      await tester.tap(find.byKey(const Key('tv-video-episodes')));
+      await tester.pumpAndSettle();
+      await press(VideoRemoteKey.left);
+      await press(VideoRemoteKey.right);
+      await press(VideoRemoteKey.confirm);
+      expect(find.text('加载失败，按确认重试'), findsOneWidget);
+      await press(VideoRemoteKey.down);
+      await press(VideoRemoteKey.confirm);
+      expect(source.groupsLoaded, ['route-b', 'route-b']);
+      expect(backend.opened.map((e) => e.id), ['a1']);
+      await press(VideoRemoteKey.down);
+      await press(VideoRemoteKey.confirm);
+      expect(controller.snapshot.activeGroupId, 'route-b');
+      expect(controller.snapshot.activeEpisodeId, 'b1');
+      expect(source.episodesLoaded, ['a1', 'b1']);
+    },
+  );
+
+  testWidgets(
+    'episode marker follows automatic advancement inside an open selector',
+    (tester) async {
+      final backend = _Backend();
+      await tester.pumpWidget(
+        _app(
+          contentId: 'lazy-show',
+          backend: backend,
+          source: _LazySource(),
+          store: _Store(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('video-player-episodes')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      backend.state.value = backend.state.value.copyWith(
+        playing: false,
+        completed: true,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(backend.opened.map((e) => e.id), ['episode-1', 'episode-2']);
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('video-player-episode-route-a-episode-2')),
+          matching: find.byKey(
+            const Key('video-player-episode-playing-indicator'),
+          ),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'desktop rate picker starts keyboard navigation at the actual speed',
+    (tester) async {
+      final controller = VideoPlayerController();
+      addTearDown(controller.dispose);
+      final backend = _Backend();
+      await tester.pumpWidget(
+        _app(
+          contentId: 'lazy-show',
+          backend: backend,
+          controller: controller,
+          source: _LazySource(),
+          store: _Store(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await controller.setRate(1.5);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('video-player-rate-quick')));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.rate, 2);
+      expect(controller.snapshot.position, Duration.zero);
+      expect(controller.snapshot.playing, isTrue);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.windows),
+  );
+
+  testWidgets(
+    'settings reflect backend state and close before switching episodes',
+    (tester) async {
+      final controller = VideoPlayerController();
+      addTearDown(controller.dispose);
+      final backend = _Backend();
+      await tester.pumpWidget(
+        _app(
+          contentId: 'lazy-show',
+          backend: backend,
+          controller: controller,
+          source: _LazySource(),
+          store: _Store(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await controller.seek(const Duration(seconds: 15));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('video-player-settings')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('video-player-anime4k')));
+      await tester.pumpAndSettle();
+      expect(find.text('当前设备或播放方式不支持该设置'), findsOneWidget);
+      await controller.setRate(2.5);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<ChoiceChip>(find.byKey(const Key('video-player-rate-2-5')))
+            .selected,
+        isTrue,
+      );
+      final previous = find.byKey(const Key('video-player-previous-episode'));
+      await tester.ensureVisible(previous);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextButton>(
+              find.descendant(
+                of: previous,
+                matching: find.bySubtype<TextButton>(),
+              ),
+            )
+            .enabled,
+        isFalse,
+      );
+      await tester.tap(find.byKey(const Key('video-player-next-episode')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('video-player-settings-sheet')),
+        findsNothing,
+      );
+      expect(controller.snapshot.activeEpisodeId, 'episode-2');
+    },
+  );
+
   testWidgets(
     'retry opens the failed selected episode instead of resuming the prior episode',
     (tester) async {
@@ -271,6 +561,38 @@ VideoContent _content(String contentId) => VideoContent(
   ],
 );
 
+final class _Catalog implements VideoDataSource {
+  static const progress = VideoPlaybackProgress(
+    contentId: 'series',
+    groupId: 'g10',
+    episodeId: 'e96',
+    position: Duration(seconds: 31),
+    duration: Duration(minutes: 2),
+  );
+
+  @override
+  Future<VideoContent> load(String contentId) async => VideoContent(
+    id: contentId,
+    title: '长篇选集',
+    groups: [
+      for (int group = 0; group < 12; group++)
+        VideoEpisodeGroup(
+          id: 'g$group',
+          title: '分组 $group',
+          episodes: [
+            for (int index = 0; index < 144; index++)
+              VideoEpisode(
+                id: 'e$index',
+                title: '第 ${index + 1} 集',
+                uri: 'https://example.test/$group/$index',
+                durationHint: const Duration(hours: 1, minutes: 30),
+              ),
+          ],
+        ),
+    ],
+  );
+}
+
 final class _CountingSource implements VideoDataSource {
   int loadCount = 0;
 
@@ -395,6 +717,7 @@ final class _Backend implements VideoPlaybackBackend {
 }
 
 final class _DeferredSource implements VideoGroupDataSource {
+  bool failFirstGroupLoad = false;
   final groupsLoaded = <String>[];
   final episodesLoaded = <String>[];
   @override
@@ -418,6 +741,9 @@ final class _DeferredSource implements VideoGroupDataSource {
   @override
   Future<VideoEpisodeGroup> loadGroup(String contentId, String groupId) async {
     groupsLoaded.add(groupId);
+    if (failFirstGroupLoad && groupsLoaded.length == 1) {
+      throw StateError('offline');
+    }
     return VideoEpisodeGroup(
       id: groupId,
       title: '线路 B',

@@ -12,9 +12,15 @@ import 'package:flutter/material.dart';
 import 'video_player_visuals.dart';
 
 final class VideoPlayerBufferingIndicator extends StatefulWidget {
-  const VideoPlayerBufferingIndicator({required this.buffering, super.key});
+  const VideoPlayerBufferingIndicator({
+    required this.buffering,
+    this.tvMode = false,
+    this.controlsVisible = false,
+    super.key,
+  });
 
   final bool buffering;
+  final bool tvMode, controlsVisible;
 
   @override
   State<VideoPlayerBufferingIndicator> createState() =>
@@ -61,7 +67,10 @@ final class _VideoPlayerBufferingIndicatorState
   Widget build(BuildContext context) => !_visible
       ? const SizedBox.shrink()
       : IgnorePointer(
-          child: Center(
+          child: Align(
+            alignment: widget.controlsVisible && !widget.tvMode
+                ? const Alignment(0, -.39)
+                : Alignment.center,
             key: const Key('video-player-buffering'),
             child: VideoPlayerGlassPanel(
               borderRadius: BorderRadius.circular(8),
@@ -79,11 +88,11 @@ final class _VideoPlayerBufferingIndicatorState
                   ),
                   if (_showDetail) ...<Widget>[
                     const SizedBox(width: 9),
-                    const Text(
+                    Text(
                       '网络缓冲中',
                       style: TextStyle(
                         color: videoPlayerForeground,
-                        fontSize: 12,
+                        fontSize: widget.tvMode ? 19 : 14,
                       ),
                     ),
                   ],

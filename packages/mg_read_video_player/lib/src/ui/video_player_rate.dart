@@ -30,6 +30,7 @@ Future<double?> showVideoPlayerRatePicker(BuildContext context, double rate) =>
           padding: const EdgeInsets.all(12),
           child: VideoPlayerRateChoices(
             rate: rate,
+            focusCurrentRate: true,
             onSelected: (value) => Navigator.pop(context, value),
           ),
         ),
@@ -40,16 +41,19 @@ final class VideoPlayerRateChoices extends StatelessWidget {
   const VideoPlayerRateChoices({
     required this.rate,
     required this.onSelected,
+    this.focusCurrentRate = false,
     super.key,
   });
 
   final double rate;
+  final bool focusCurrentRate;
   final ValueChanged<double> onSelected;
 
   @override
   Widget build(BuildContext context) {
     final pointer = videoPlayerUsesPointerControls(context);
-    final fontSize = MediaQuery.textScalerOf(context).scale(12);
+    final labelSize = pointer ? 13.0 : 14.0;
+    final fontSize = MediaQuery.textScalerOf(context).scale(labelSize);
     return LayoutBuilder(
       builder: (context, constraints) {
         const spacing = 6.0;
@@ -66,6 +70,7 @@ final class VideoPlayerRateChoices extends StatelessWidget {
               SizedBox(
                 width: width,
                 child: MotionChoiceChip(
+                  autofocus: pointer && focusCurrentRate && option == rate,
                   key: Key(
                     'video-player-rate-${_rateNumber(option).replaceAll('.', '-')}',
                   ),
@@ -103,8 +108,10 @@ final class VideoPlayerRateChoices extends StatelessWidget {
                   labelPadding: EdgeInsets.zero,
                   labelStyle: TextStyle(
                     color: rate == option ? Colors.white : videoPlayerSecondary,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w500,
+                    fontSize: labelSize,
+                    fontWeight: rate == option
+                        ? FontWeight.w700
+                        : FontWeight.w500,
                   ),
                   onSelected: (_) => onSelected(option),
                 ),

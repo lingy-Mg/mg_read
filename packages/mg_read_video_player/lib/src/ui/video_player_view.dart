@@ -21,6 +21,7 @@ import 'video_episode_sheet.dart';
 import 'video_player_host_bridge.dart';
 import 'video_player_shutdown.dart';
 import 'video_player_keyboard.dart';
+import 'video_player_input_guide.dart';
 import 'video_player_stage.dart';
 import 'video_player_visuals.dart' show videoPlayerUsesPointerControls;
 import 'video_tv_seek_gesture.dart';
@@ -141,7 +142,7 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
   final _keyFeedback = ValueNotifier<VideoKeySeekFeedback?>(null);
   Timer? _keyFeedbackTimer;
   late final _keySeekGesture = VideoTvSeekGesture(
-    readPosition: () => _backendState.position,
+    readPosition: () => _seekBase,
     readDuration: () => _backendState.duration,
     onSeek: seek,
     onActivity: _showControls,
@@ -151,8 +152,10 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
   VideoContent? _content;
   VideoEpisodeGroup? _group;
   VideoEpisode? _episode;
-  // Backend timestamps belong to the selection only after its open succeeds.
+  // A failed resolution or a first-frame timeout must not discard the original
+  // resume point. Only an opened episode with a frame may replace it on disk.
   bool _episodeOpened = false;
+  Duration _openingPosition = Duration.zero;
   String? _activeContentId;
   VideoPlaybackStateStore? _activeStateStore;
   VideoPlayerStatus _status = VideoPlayerStatus.loading;
@@ -162,12 +165,19 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
   bool _pointerOverControls = false;
   late bool _fullscreenRequested;
   bool _controlsLocked = false;
+  Orientation? _surfaceOrientation;
   // Remount only the interactive overlays when a gesture loses its session.
   Key _interactionKey = UniqueKey();
   int _seekRevision = 0;
+  // Repeated relative actions share the pending target. Persistence always
+  // reads the last confirmed backend position, even while a seek is blocked.
+  Duration? _pendingSeekTarget;
+  Duration get _seekBase => _pendingSeekTarget ?? _backendState.position;
   double? _rateBeforeHold;
   late bool _autoAdvance;
   late bool _playbackDesired;
+  bool _retryPlaying = false;
+  Future<void>? _pendingToggle;
   AppLifecycleState? _lifecycleState;
   bool _exitAuthorized = false;
   bool _exitRequested = false;
@@ -176,11 +186,9 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
   double _volumeBeforeMute = 100;
   int _loadGeneration = 0;
   int _episodeGeneration = 0;
-  int _networkGeneration = 0;
+  int _backendGeneration = 0;
   int _reloadGeneration = 0;
-  int _completionGeneration = 0;
   String? _reportedFirstFrameSelection;
-  String? _reportedBackendError;
   Timer? _saveTimer;
   Timer? _controlsTimer;
   Timer? _firstFrameTimer;
@@ -224,6 +232,20 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
     } else {
       unawaited(_resumeAdoptedBackend());
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final orientation = MediaQuery.orientationOf(context);
+    if (!widget.tvMode &&
+        _surfaceOrientation != null &&
+        _surfaceOrientation != orientation) {
+      // Drag offsets and long-press regions belong to the old viewport.
+      _cancelSurfaceInput();
+      _scheduleControlsHide();
+    }
+    _surfaceOrientation = orientation;
   }
 
   @override
@@ -308,18 +330,19 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
     VideoContent content;
     try {
       content = await dataSource.load(contentId);
+      if (!_isCurrentLoad(generation)) return;
       _notifyStartup(
         VideoStartupPhase.contentReady,
         state: VideoStartupState.ready,
         resourceRole: VideoStartupResourceRole.content,
       );
     } on VideoPlayerLoadException catch (error) {
+      if (!_isCurrentLoad(generation)) return;
       _notifyStartup(
         VideoStartupPhase.contentReady,
         state: VideoStartupState.failed,
         resourceRole: VideoStartupResourceRole.content,
       );
-      if (!_isCurrentLoad(generation)) return;
       _setFailure(
         VideoPlayerFailure(
           VideoPlayerFailureKind.data,
@@ -330,12 +353,12 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
       );
       return;
     } on Object {
+      if (!_isCurrentLoad(generation)) return;
       _notifyStartup(
         VideoStartupPhase.contentReady,
         state: VideoStartupState.failed,
         resourceRole: VideoStartupResourceRole.content,
       );
-      if (!_isCurrentLoad(generation)) return;
       _setFailure(
         const VideoPlayerFailure(
           VideoPlayerFailureKind.data,
@@ -421,6 +444,16 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
       _episodeOpened = false;
       _group = group;
       _episode = episode;
+      _openingPosition = _clampPosition(initialPosition, episode.durationHint);
+      // While the data source resolves the new URL the old backend is still
+      // attached. Do not label its timeline, buffer or EOF as the new episode.
+      _backendState = VideoPlaybackBackendState(
+        position: _openingPosition,
+        duration: episode.durationHint ?? Duration.zero,
+        rate: _backendState.rate,
+        volume: _backendState.volume,
+        enhancementMode: _backendState.enhancementMode,
+      );
     });
 
     _notifyStartup(
@@ -458,7 +491,7 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
         state: VideoStartupState.started,
         resourceRole: VideoStartupResourceRole.backend,
       );
-      _networkGeneration = generation;
+      _backendGeneration = generation;
       await backend.open(
         playableEpisode,
         initialPosition: _clampPosition(
@@ -485,6 +518,8 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
       _update(() => _status = VideoPlayerStatus.ready);
       _scheduleFirstFrameTimeout(generation);
       _scheduleControlsHide();
+      // A short clip can finish before open() resolves.
+      if (_backendState.completed) await _handlePlaybackCompleted();
     } on Object {
       if (!_isCurrentEpisode(generation) || !identical(backend, _backend)) {
         return;
@@ -501,23 +536,19 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
   }
 
   void _handleBackendState() {
-    if (_disposed || (_exitRequested && !_episodeOpened)) return;
+    if (_disposed || _exitRequested || _status == VideoPlayerStatus.failure) {
+      return;
+    }
     final previous = _backendState;
     final next = _backend.state.value;
-    _backendState = next;
-    if (next.position != previous.position) {
-      _progressDirty = true;
-      _scheduleProgressSave();
-    }
-    if (previous.playing && !next.playing) {
-      _holdRate(null);
-      unawaited(_flushProgress(force: true));
-    }
-    if (next.playing != previous.playing) _scheduleControlsHide();
     final error = next.errorMessage?.trim();
-    final errorId = next.errorKind?.name ?? error;
-    if (error != null && error.isNotEmpty && errorId != _reportedBackendError) {
-      _reportedBackendError = errorId;
+    if (_backendGeneration != _episodeGeneration) {
+      // Freeze progress at the switch. Even pause() can emit another copy of
+      // the old stream's late first frame and a reset position.
+      if (!next.playing) _hostBridge.reportPlaybackActive(false);
+      return;
+    }
+    if (error != null && error.isNotEmpty) {
       _setFailure(switch (next.errorKind) {
         VideoPlaybackBackendErrorKind.proxyUnavailable =>
           const VideoPlayerFailure(
@@ -542,14 +573,27 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
       });
       return;
     }
-    _hostBridge.reportPlaybackActive(
-      next.playing && _status != VideoPlayerStatus.failure,
-    );
+    _backendState = next;
+    if (next.position != previous.position) {
+      _progressDirty = true;
+      _scheduleProgressSave();
+    }
+    if (previous.playing && !next.playing) {
+      _holdRate(null);
+      unawaited(_flushProgress(force: true));
+    }
+    // Slow first frames should not spend the viewer's entire toolbar timeout.
+    if (next.playing != previous.playing ||
+        next.firstFrameReady != previous.firstFrameReady) {
+      _scheduleControlsHide();
+    }
+    _hostBridge.reportPlaybackActive(next.playing);
     if (_episodeOpened &&
         _status == VideoPlayerStatus.ready &&
         !previous.completed &&
         next.completed) {
       unawaited(_handlePlaybackCompleted());
+      if (_backendGeneration != _episodeGeneration) return;
     }
     final groupId = _group?.id;
     final episodeId = _episode?.id;
@@ -613,17 +657,18 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
   Future<void> _showEpisodes() => _actionShowEpisodes();
 
   Future<void> _retry() async {
+    if (_status != VideoPlayerStatus.failure || _exitRequested) return;
     final group = _group;
     final episode = _episode;
     if (_content != null && group != null && episode != null) {
-      final position = _currentProgress?.position ?? Duration.zero;
-      _playbackDesired = widget.autoPlay;
+      final position = _currentProgress?.position ?? _openingPosition;
+      _playbackDesired = _retryPlaying;
       _startupSession = VideoStartupSession.create();
       await _openEpisode(
         group,
         episode,
         initialPosition: position,
-        play: widget.autoPlay,
+        play: _retryPlaying,
         flushCurrent: true,
       );
       return;
@@ -632,13 +677,15 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
   }
 
   void _setFailure(VideoPlayerFailure failure) {
-    if (_disposed) return;
+    if (_disposed || _status == VideoPlayerStatus.failure) return;
     _cancelSurfaceInput();
+    _retryPlaying = _playbackDesired;
     _playbackDesired = false;
     _hostBridge.reportPlaybackActive(false);
     _cancelFirstFrameTimeout();
     unawaited(_pauseBackend(reportFailure: false));
     _update(() {
+      _backendState = _backendState.copyWith(playing: false, buffering: false);
       _failure = failure;
       _status = VideoPlayerStatus.failure;
       _controlsVisible = true;
@@ -725,7 +772,7 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
     this,
     _snapshot,
     downloadBytesPerSecond:
-        _episodeGeneration == _networkGeneration &&
+        _episodeGeneration == _backendGeneration &&
             _status != VideoPlayerStatus.failure &&
             _status != VideoPlayerStatus.empty
         ? _backendState.downloadBytesPerSecond
@@ -751,7 +798,9 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
     _controller.detach(this);
     if (_ownsController) _controller.dispose();
     _backend.state.removeListener(_handleBackendState);
-    final progress = _currentProgress;
+    final progress = _exitAuthorized && !_progressDirty
+        ? null
+        : _currentProgress;
     final backend = _backend;
     final saveTail = _saveQueue;
     final store = _activeStateStore ?? widget.stateStore;

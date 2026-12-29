@@ -84,6 +84,7 @@ final class VideoPlayerStage extends StatelessWidget {
     required this.onInteractionEnd,
     required this.onControlsHoverChanged,
     required this.onFit,
+    required this.onSetFit,
     required this.onEpisodes,
     required this.onFullscreen,
     required this.onReadBrightness,
@@ -126,6 +127,7 @@ final class VideoPlayerStage extends StatelessWidget {
   final VoidCallback onInteractionEnd;
   final ValueChanged<bool> onControlsHoverChanged;
   final Future<void> Function() onFit;
+  final ValueChanged<VideoFitMode> onSetFit;
   final Future<void> Function() onEpisodes;
   final Future<void> Function(bool) onFullscreen;
   final Future<double?> Function() onReadBrightness;
@@ -230,6 +232,7 @@ final class VideoPlayerStage extends StatelessWidget {
                       if (preparing)
                         VideoSessionStatusLayer(
                           snapshot: snapshot,
+                          tvMode: tvMode,
                           networkStats: panel,
                           onRetry: onRetry,
                           onExit: onExit,
@@ -250,7 +253,7 @@ final class VideoPlayerStage extends StatelessWidget {
                             ),
                           ),
                         ),
-                      if (snapshot.status == VideoPlayerStatus.ready && tvMode)
+                      if (!preparing && tvMode)
                         VideoPlayerTvChrome(
                           controller: controller,
                           snapshot: snapshot,
@@ -270,7 +273,7 @@ final class VideoPlayerStage extends StatelessWidget {
                           onControlsHoverChanged: onControlsHoverChanged,
                           hostAction: tvAction,
                         ),
-                      if (snapshot.status == VideoPlayerStatus.ready && !tvMode)
+                      if (!preparing && !tvMode)
                         _VideoPlayerInteractionLayer(
                           key: interactionKey,
                           controller: controller,
@@ -291,6 +294,7 @@ final class VideoPlayerStage extends StatelessWidget {
                           onPreviousEpisode: onPreviousEpisode,
                           onNextEpisode: onNextEpisode,
                           onAutoAdvance: onAutoAdvance,
+                          onSetFit: onSetFit,
                           onInteractionStart: onInteractionStart,
                           onInteractionEnd: onInteractionEnd,
                           onFit: onFit,
@@ -299,16 +303,17 @@ final class VideoPlayerStage extends StatelessWidget {
                           onReadBrightness: onReadBrightness,
                           onBrightness: onBrightness,
                         ),
-                      if (snapshot.status == VideoPlayerStatus.ready)
-                        VideoPlayerBufferingIndicator(
-                          buffering: snapshot.buffering && !snapshot.completed,
-                        ),
-                      if (snapshot.status == VideoPlayerStatus.ready &&
-                          !snapshot.completed)
+                      if (!preparing && !snapshot.completed)
                         ValueListenableBuilder<VideoKeySeekFeedback?>(
                           valueListenable: keyFeedback,
                           builder: (context, hint, _) {
-                            if (hint == null) return const SizedBox.shrink();
+                            if (hint == null) {
+                              return VideoPlayerBufferingIndicator(
+                                buffering: snapshot.buffering,
+                                tvMode: tvMode,
+                                controlsVisible: snapshot.controlsVisible,
+                              );
+                            }
                             final back = hint.delta.isNegative;
                             final delta = hint.delta.abs();
                             final amount = delta.inMinutes == 0
@@ -319,6 +324,11 @@ final class VideoPlayerStage extends StatelessWidget {
                                 alignment: const Alignment(0, -.42),
                                 child: VideoPlayerFeedback(
                                   key: const Key('video-player-key-seek'),
+                                  tvMode: tvMode,
+                                  progress: snapshot.duration > Duration.zero
+                                      ? hint.target.inMilliseconds /
+                                            snapshot.duration.inMilliseconds
+                                      : null,
                                   icon: back
                                       ? Icons.fast_rewind_rounded
                                       : Icons.fast_forward_rounded,
@@ -330,43 +340,69 @@ final class VideoPlayerStage extends StatelessWidget {
                             );
                           },
                         ),
-                      if (snapshot.status == VideoPlayerStatus.ready &&
+                      if (!preparing &&
+                          tvMode &&
                           snapshot.completed &&
                           (!snapshot.autoAdvance || !snapshot.hasNextEpisode))
                         VideoPlayerCompletionLayer(
                           snapshot: snapshot,
+                          tvMode: tvMode,
                           onReplay: () => unawaited(onReplay()),
                           onNextEpisode: () => unawaited(onNextEpisode()),
                         ),
-                      if (!tvMode &&
+                      if (!preparing &&
+                          !tvMode &&
                           !videoPlayerUsesPointerControls(context) &&
-                          snapshot.fullscreenRequested &&
+                          (snapshot.fullscreenRequested ||
+                              snapshot.controlsLocked) &&
                           snapshot.controlsVisible)
                         Align(
-                          alignment: Alignment.centerLeft,
+                          alignment:
+                              MediaQuery.sizeOf(context).width < 380 &&
+                                  !snapshot.controlsLocked
+                              ? const Alignment(-1, -.4)
+                              : Alignment.centerLeft,
                           child: SafeArea(
                             minimum: const EdgeInsets.only(left: 8),
-                            child: MotionIconButtonSurface(
-                              child: IconButton.filledTonal(
-                                key: const Key('video-player-controls-lock'),
-                                tooltip: snapshot.controlsLocked
-                                    ? '解锁手势'
-                                    : '锁定手势',
-                                onPressed: () => unawaited(
-                                  onControlsLocked(!snapshot.controlsLocked),
-                                ),
-                                style: IconButton.styleFrom(
-                                  backgroundColor: const Color(0xA305070A),
-                                  foregroundColor: videoPlayerForeground,
-                                ),
-                                icon: Icon(
-                                  snapshot.controlsLocked
-                                      ? Icons.lock_rounded
-                                      : Icons.lock_open_rounded,
-                                  size: 20,
-                                ),
-                              ),
-                            ),
+                            child: snapshot.controlsLocked
+                                ? FilledButton.icon(
+                                    key: const Key(
+                                      'video-player-controls-lock',
+                                    ),
+                                    style: FilledButton.styleFrom(
+                                      backgroundColor: const Color(0xB3000000),
+                                      foregroundColor: Colors.white,
+                                      minimumSize: const Size(48, 48),
+                                    ),
+                                    onPressed: () =>
+                                        unawaited(onControlsLocked(false)),
+                                    icon: const Icon(
+                                      Icons.lock_rounded,
+                                      size: 20,
+                                    ),
+                                    label: const Text('已锁定 · 点击解锁'),
+                                  )
+                                : MotionIconButtonSurface(
+                                    child: IconButton.filledTonal(
+                                      key: const Key(
+                                        'video-player-controls-lock',
+                                      ),
+                                      tooltip: '锁定手势',
+                                      onPressed: () =>
+                                          unawaited(onControlsLocked(true)),
+                                      style: IconButton.styleFrom(
+                                        minimumSize: const Size.square(48),
+                                        backgroundColor: const Color(
+                                          0xA305070A,
+                                        ),
+                                        foregroundColor: videoPlayerForeground,
+                                      ),
+                                      icon: const Icon(
+                                        Icons.lock_open_rounded,
+                                        size: 20,
+                                      ),
+                                    ),
+                                  ),
                           ),
                         ),
                     ],
@@ -405,6 +441,7 @@ final class _VideoPlayerInteractionLayer extends StatefulWidget {
     required this.onInteractionEnd,
     required this.onControlsHoverChanged,
     required this.onFit,
+    required this.onSetFit,
     required this.onEpisodes,
     required this.onFullscreen,
     required this.onReadBrightness,
@@ -432,6 +469,7 @@ final class _VideoPlayerInteractionLayer extends StatefulWidget {
   final VoidCallback onInteractionEnd;
   final ValueChanged<bool> onControlsHoverChanged;
   final Future<void> Function() onFit;
+  final ValueChanged<VideoFitMode> onSetFit;
   final Future<void> Function() onEpisodes;
   final Future<void> Function(bool) onFullscreen;
   final Future<double?> Function() onReadBrightness;
@@ -446,6 +484,9 @@ final class _VideoPlayerInteractionLayerState
     extends State<_VideoPlayerInteractionLayer> {
   Duration? _seekPreviewPosition;
   int _previewRevision = 0;
+  bool _fine = false;
+  bool _committing = false;
+  Duration? _origin;
 
   @override
   void didUpdateWidget(covariant _VideoPlayerInteractionLayer oldWidget) {
@@ -461,15 +502,21 @@ final class _VideoPlayerInteractionLayerState
       !widget.snapshot.controlsLocked &&
       widget.snapshot.duration > Duration.zero;
 
-  void _updateSeekPreview(Duration position) {
+  void _updateSeekPreview(Duration position, [bool fine = false]) {
     if (!_canPreview) return;
     _previewRevision++;
+    if (_seekPreviewPosition == null || _committing) {
+      _origin = widget.snapshot.position;
+    }
+    _committing = false;
+    _fine = fine;
     setState(() => _seekPreviewPosition = position);
   }
 
   Future<void> _commitSeekPreview(Duration position) async {
     if (!_canPreview) return;
     final revision = ++_previewRevision;
+    _committing = true;
     setState(() => _seekPreviewPosition = position);
     try {
       await widget.onSeek(position);
@@ -516,6 +563,7 @@ final class _VideoPlayerInteractionLayerState
                 unawaited(_commitSeekPreview(position)),
             onSeekPreviewCanceled: _cancelSeekPreview,
             onQuickSeek: widget.onSeek,
+            onSetFit: widget.onSetFit,
             onHoldRate: widget.onHoldRate,
             onReadSystemVolume: widget.onReadSystemVolume,
             onSystemVolume: widget.onSystemVolume,
@@ -550,15 +598,29 @@ final class _VideoPlayerInteractionLayerState
             onInteractionStart: widget.onInteractionStart,
             onInteractionEnd: widget.onInteractionEnd,
           ),
+        if (_seekPreviewPosition == null &&
+            snapshot.completed &&
+            (!snapshot.autoAdvance || !snapshot.hasNextEpisode))
+          VideoPlayerCompletionLayer(
+            snapshot: snapshot,
+            tvMode: false,
+            onReplay: () => unawaited(widget.controller.replay()),
+            onNextEpisode: () => unawaited(widget.onNextEpisode()),
+          ),
         if (_seekPreviewPosition case final position?)
           IgnorePointer(
             child: Center(
               child: VideoPlayerFeedback(
                 key: const Key('video-player-seek-preview'),
-                icon: position < snapshot.position
+                icon: position < (_origin ?? snapshot.position)
                     ? Icons.fast_rewind_rounded
                     : Icons.fast_forward_rounded,
-                title: '拖动进度',
+                title: _committing
+                    ? '正在跳转'
+                    : _fine
+                    ? '精细定位'
+                    : '拖动进度',
+                delta: position - (_origin ?? snapshot.position),
                 detail:
                     '${videoPlayerTime(position)} / ${videoPlayerTime(snapshot.duration)}',
                 detailKey: const Key('video-player-seek-preview-time'),

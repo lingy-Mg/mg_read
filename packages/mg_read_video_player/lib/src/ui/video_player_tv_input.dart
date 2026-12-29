@@ -113,6 +113,7 @@ class _TvControlsPointerRegionState extends State<_TvControlsPointerRegion> {
   }
 
   void _release(PointerEvent event) {
+    if (!mounted) return;
     _pressed.remove(event.pointer);
     widget.onChanged(_hovering || _pressed.isNotEmpty);
   }
@@ -135,9 +136,14 @@ class _TvControlsPointerRegionState extends State<_TvControlsPointerRegion> {
 }
 
 class _TvTimeline extends StatefulWidget {
-  const _TvTimeline({required this.snapshot, required this.onSeek});
+  const _TvTimeline({
+    required this.snapshot,
+    required this.onSeek,
+    required this.compact,
+  });
   final VideoPlayerSnapshot snapshot;
   final Future<void> Function(Duration) onSeek;
+  final bool compact;
 
   @override
   State<_TvTimeline> createState() => _TvTimelineState();
@@ -146,16 +152,36 @@ class _TvTimeline extends StatefulWidget {
 class _TvTimelineState extends State<_TvTimeline> {
   Duration? _preview;
   bool _dragging = false;
+  int _revision = 0;
+
+  @override
+  void didUpdateWidget(_TvTimeline oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.snapshot.duration <= Duration.zero ||
+        oldWidget.snapshot.activeGroupId != widget.snapshot.activeGroupId ||
+        oldWidget.snapshot.activeEpisodeId != widget.snapshot.activeEpisodeId) {
+      _cancelPreview();
+    }
+  }
+
+  void _cancelPreview() {
+    _revision++;
+    _dragging = false;
+    _preview = null;
+  }
 
   Future<void> _commit(double value) async {
-    if (!_dragging) return;
+    if (!mounted || !_dragging || widget.snapshot.duration <= Duration.zero) {
+      return;
+    }
+    final revision = ++_revision;
     _dragging = false;
     final target = Duration(milliseconds: value.round());
     setState(() => _preview = target);
     try {
       await widget.onSeek(target);
     } finally {
-      if (mounted && !_dragging && _preview == target) {
+      if (mounted && _revision == revision) {
         setState(() => _preview = null);
       }
     }
@@ -164,37 +190,73 @@ class _TvTimelineState extends State<_TvTimeline> {
   @override
   Widget build(BuildContext context) {
     final snapshot = widget.snapshot;
+    final compact = widget.compact;
     final position = _preview ?? snapshot.position;
     final duration = snapshot.duration.inMilliseconds;
     final max = duration > 0 ? duration.toDouble() : 1.0;
     final value = position.inMilliseconds.clamp(0, max.toInt()).toDouble();
+    final selection = videoSelectionById(
+      snapshot.groups,
+      snapshot.activeGroupId ?? '',
+      snapshot.activeEpisodeId ?? '',
+    );
+    final subtitle = <String>{
+      if (selection != null && snapshot.groups.length > 1)
+        selection.group.title,
+      if (selection != null) selection.episode.title,
+    }..remove(snapshot.title);
     return Column(
       children: [
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
             Expanded(
-              child: Text(
-                snapshot.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white,
-                ),
+              child: Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      snapshot.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: compact ? 19 : 28,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  if (subtitle.isNotEmpty) ...[
+                    SizedBox(width: compact ? 10 : 16),
+                    Flexible(
+                      child: Text(
+                        subtitle.join(' · '),
+                        key: const Key('tv-video-selection'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: compact ? 15 : 21,
+                          color: Colors.white70,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
-            const SizedBox(width: 16),
-            Flexible(
+            const SizedBox(width: 12),
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.sizeOf(context).width * .4,
+              ),
               child: FittedBox(
                 fit: BoxFit.scaleDown,
                 child: Text(
-                  '${videoPlayerTime(position)} / ${videoPlayerTime(snapshot.duration)}',
+                  '${_preview == null ? "" : "定位  "}${videoPlayerTime(position)} / ${duration > 0 ? videoPlayerTime(snapshot.duration) : "--:--"}',
                   key: const Key('tv-video-time'),
                   style: TextStyle(
-                    fontSize: 16,
-                    color: _preview == null ? Colors.white70 : Colors.white,
+                    fontSize: compact ? 16 : 23,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    color: Colors.white,
                   ),
                 ),
               ),
@@ -204,35 +266,52 @@ class _TvTimelineState extends State<_TvTimeline> {
         // A slider in the focus graph would steal D-pad left/right and make
         // the first row of buttons harder to reach. Keep its touch semantics.
         ExcludeFocus(
-          child: Listener(
-            onPointerCancel: (_) {
-              _dragging = false;
-              setState(() => _preview = null);
-            },
-            child: SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackHeight: 4,
-                secondaryActiveTrackColor: Colors.white54,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
-                overlayShape: const RoundSliderOverlayShape(overlayRadius: 22),
-              ),
-              child: MotionSlider(
-                key: const Key('tv-video-progress'),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                value: value,
-                max: max,
-                secondaryTrackValue: snapshot.bufferedPosition.inMilliseconds
-                    .clamp(value.toInt(), max.toInt())
-                    .toDouble(),
-                semanticFormatterCallback: (v) =>
-                    videoPlayerTime(Duration(milliseconds: v.round())),
-                onChangeStart: (_) => _dragging = true,
-                onChanged: duration > 0
-                    ? (v) => setState(
-                        () => _preview = Duration(milliseconds: v.round()),
-                      )
-                    : null,
-                onChangeEnd: (v) => unawaited(_commit(v)),
+          child: SizedBox(
+            height: compact ? 36 : 46,
+            child: Listener(
+              // Remote Back can remove the band before this touch ends.
+              onPointerCancel: (_) {
+                if (mounted) setState(_cancelPreview);
+              },
+              child: SliderTheme(
+                data: SliderTheme.of(context).copyWith(
+                  trackHeight: compact ? 4 : 6,
+                  secondaryActiveTrackColor: Colors.white60,
+                  inactiveTrackColor: Colors.white24,
+                  thumbColor: Colors.white,
+                  thumbShape: RoundSliderThumbShape(
+                    enabledThumbRadius: compact ? 7 : 9,
+                  ),
+                  overlayShape: const RoundSliderOverlayShape(
+                    overlayRadius: 22,
+                  ),
+                ),
+                child: MotionSlider(
+                  key: const Key('tv-video-progress'),
+                  padding: EdgeInsets.symmetric(horizontal: compact ? 8 : 10),
+                  value: value,
+                  max: max,
+                  secondaryTrackValue: snapshot.bufferedPosition.inMilliseconds
+                      .clamp(value.toInt(), max.toInt())
+                      .toDouble(),
+                  semanticFormatterCallback: (v) =>
+                      videoPlayerTime(Duration(milliseconds: v.round())),
+                  onChangeStart: (_) {
+                    _revision++;
+                    _dragging = true;
+                  },
+                  onChanged: duration > 0
+                      ? (v) {
+                          if (mounted && _dragging) {
+                            setState(
+                              () =>
+                                  _preview = Duration(milliseconds: v.round()),
+                            );
+                          }
+                        }
+                      : null,
+                  onChangeEnd: (v) => unawaited(_commit(v)),
+                ),
               ),
             ),
           ),

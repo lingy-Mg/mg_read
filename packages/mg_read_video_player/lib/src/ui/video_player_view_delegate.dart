@@ -28,8 +28,15 @@ mixin _VideoPlayerViewDelegate on State<VideoPlayerView>
     tvPlayFocus: _player._tvPlayFocus,
     focusNode: _player._focusNode,
     exitAuthorized: _player._exitAuthorized,
-    onPopAttempt: () =>
-        widget.tvMode ? _player._tvBack() : unawaited(requestExit()),
+    onPopAttempt: () {
+      if (widget.tvMode) {
+        _player._tvBack();
+      } else if (_player._controlsLocked) {
+        unawaited(setControlsLocked(false));
+      } else {
+        unawaited(requestExit());
+      }
+    },
     onKeyEvent: _player._handleKey,
     onToggleControls: toggleControls,
     onRetry: _player._retry,
@@ -50,6 +57,7 @@ mixin _VideoPlayerViewDelegate on State<VideoPlayerView>
     onInteractionEnd: _player._handleInteractionEnd,
     onControlsHoverChanged: _player._handleControlsHoverChanged,
     onFit: cycleFitMode,
+    onSetFit: _player._setFitMode,
     onEpisodes: _player._showEpisodes,
     onFullscreen: requestFullscreen,
     onReadBrightness: _player._hostBridge.readBrightness,
@@ -72,7 +80,7 @@ mixin _VideoPlayerViewDelegate on State<VideoPlayerView>
 
   @override
   Future<void> skip(Duration delta) =>
-      _player._actionSeek(_player._backendState.position + delta);
+      _player._actionSeek(_player._seekBase + delta);
 
   @override
   Future<void> setRate(double rate) => _player._actionSetRate(rate);
@@ -133,7 +141,10 @@ mixin _VideoPlayerViewDelegate on State<VideoPlayerView>
   Future<void> handleRemoteKey(VideoRemoteKey key) async {
     if (!_player.widget.tvMode || _player._exitRequested) return;
     _player._pointerOverControls = false;
-    _player._keySeekGesture.cancel();
+    if (_player._keySeekGesture.isActive ||
+        (key != VideoRemoteKey.left && key != VideoRemoteKey.right)) {
+      _player._keySeekGesture.cancel();
+    }
     final covered = ModalRoute.of(_player.context)?.isCurrent == false;
     if (key != VideoRemoteKey.back) {
       // During a route transition the previous route can still own focus.
@@ -167,7 +178,7 @@ mixin _VideoPlayerViewDelegate on State<VideoPlayerView>
             left ? TraversalDirection.left : TraversalDirection.right,
           );
         } else if (_player._backendState.duration > Duration.zero) {
-          await skip(Duration(seconds: left ? -10 : 10));
+          await _player._tvRemoteSeek(left);
         }
       case VideoRemoteKey.confirm:
         if (picture) {

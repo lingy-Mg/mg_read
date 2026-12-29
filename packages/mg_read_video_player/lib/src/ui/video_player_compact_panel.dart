@@ -43,7 +43,7 @@ class VideoPlayerCompactPanel extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (!pointer)
+              if (!pointer && !motionDisabled(context))
                 Center(
                   child: Container(
                     width: 26,
@@ -62,9 +62,9 @@ class VideoPlayerCompactPanel extends StatelessWidget {
                     Expanded(
                       child: Text(
                         title,
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: videoPlayerForeground,
-                          fontSize: 13,
+                          fontSize: pointer ? 14 : 16,
                           fontWeight: FontWeight.w600,
                           letterSpacing: .1,
                         ),
@@ -83,7 +83,7 @@ class VideoPlayerCompactPanel extends StatelessWidget {
                               : MaterialTapTargetSize.padded,
                           padding: const EdgeInsets.all(6),
                         ),
-                        icon: const Icon(Icons.close_rounded, size: 17),
+                        icon: const Icon(Icons.close_rounded, size: 20),
                       ),
                     ),
                   ],

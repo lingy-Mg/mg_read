@@ -1,8 +1,8 @@
 /// Player-styled presentation of settings that do not belong beside progress.
 ///
 /// Responsibilities:
-/// - Keep episode navigation, repeat, rate and fit controls in one visual panel.
-/// - Use a narrow, fine-grained menu without changing TV or shared chrome.
+/// - Show the active episode's navigation, auto-advance, speed and fit.
+/// - Keep touch settings reachable in one or two columns depending on width.
 ///
 /// Notes:
 /// - This panel only emits existing chrome callbacks and owns no playback state.
@@ -15,6 +15,7 @@ library;
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
 
+import '../api/controller.dart';
 import '../api/models.dart';
 import 'video_player_rate.dart';
 import 'video_player_visuals.dart';
@@ -24,7 +25,7 @@ import 'video_player_input_guide.dart';
 
 Future<void> showVideoPlayerSettingsSheet({
   required BuildContext context,
-  required VideoPlayerSnapshot snapshot,
+  required VideoPlayerController controller,
   required Future<void> Function(double) onRate,
   required Future<void> Function(VideoEnhancementMode) onEnhancementMode,
   required Future<void> Function() onFit,
@@ -33,24 +34,21 @@ Future<void> showVideoPlayerSettingsSheet({
   required Future<void> Function(bool) onAutoAdvance,
 }) => showVideoPlayerModal<void>(
   context: context,
-  maxWidth: 360,
-  builder: (_) => MotionTheme(
-    data: videoPlayerTheme(),
-    child: _VideoPlayerSettingsSheet(
-      snapshot: snapshot,
-      onRate: onRate,
-      onEnhancementMode: onEnhancementMode,
-      onFit: onFit,
-      onPreviousEpisode: onPreviousEpisode,
-      onNextEpisode: onNextEpisode,
-      onAutoAdvance: onAutoAdvance,
-    ),
+  maxWidth: videoPlayerUsesPointerControls(context) ? 360 : 680,
+  builder: (_) => _VideoPlayerSettingsSheet(
+    controller: controller,
+    onRate: onRate,
+    onEnhancementMode: onEnhancementMode,
+    onFit: onFit,
+    onPreviousEpisode: onPreviousEpisode,
+    onNextEpisode: onNextEpisode,
+    onAutoAdvance: onAutoAdvance,
   ),
 );
 
 final class _VideoPlayerSettingsSheet extends StatefulWidget {
   const _VideoPlayerSettingsSheet({
-    required this.snapshot,
+    required this.controller,
     required this.onRate,
     required this.onEnhancementMode,
     required this.onFit,
@@ -59,7 +57,7 @@ final class _VideoPlayerSettingsSheet extends StatefulWidget {
     required this.onAutoAdvance,
   });
 
-  final VideoPlayerSnapshot snapshot;
+  final VideoPlayerController controller;
   final Future<void> Function(double) onRate;
   final Future<void> Function(VideoEnhancementMode) onEnhancementMode;
   final Future<void> Function() onFit;
@@ -74,150 +72,224 @@ final class _VideoPlayerSettingsSheet extends StatefulWidget {
 
 final class _VideoPlayerSettingsSheetState
     extends State<_VideoPlayerSettingsSheet> {
-  late double _rate = widget.snapshot.rate;
-  late VideoFitMode _fitMode = widget.snapshot.fitMode;
-  late bool _autoAdvance = widget.snapshot.autoAdvance;
-  late VideoEnhancementMode _enhancementMode = widget.snapshot.enhancementMode;
+  // Playback time updates frequently. Refresh only when a visible setting or
+  // the set of available adjacent episodes changes, including auto-advance.
+  late var _settings = _readSettings();
+  bool _applyingEnhancement = false;
+  String? _enhancementError;
 
-  Future<void> _setRate(double rate) async {
-    await widget.onRate(rate);
-    if (mounted) setState(() => _rate = rate);
+  ({
+    double rate,
+    VideoFitMode fit,
+    bool autoAdvance,
+    VideoEnhancementMode enhancement,
+    bool previous,
+    bool next,
+  })
+  _readSettings() {
+    final snapshot = widget.controller.snapshot;
+    return (
+      rate: snapshot.rate,
+      fit: snapshot.fitMode,
+      autoAdvance: snapshot.autoAdvance,
+      enhancement: snapshot.enhancementMode,
+      previous: snapshot.hasPreviousEpisode,
+      next: snapshot.hasNextEpisode,
+    );
   }
 
-  Future<void> _cycleFitMode() async {
-    await widget.onFit();
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_refreshSettings);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_refreshSettings);
+    super.dispose();
+  }
+
+  void _refreshSettings() {
+    final next = _readSettings();
+    if (next != _settings) setState(() => _settings = next);
+  }
+
+  Future<void> _setEnhancementMode(bool enabled) async {
+    if (_applyingEnhancement) return;
+    final mode = enabled
+        ? VideoEnhancementMode.anime4kFast
+        : VideoEnhancementMode.off;
+    setState(() {
+      _applyingEnhancement = true;
+      _enhancementError = null;
+    });
+    String? error;
+    try {
+      await widget.onEnhancementMode(mode);
+      if (widget.controller.snapshot.enhancementMode != mode) {
+        error = '当前设备或播放方式不支持该设置';
+      }
+    } on Object {
+      error = '切换失败，请重试';
+    }
     if (mounted) {
       setState(() {
-        _fitMode = VideoFitMode
-            .values[(_fitMode.index + 1) % VideoFitMode.values.length];
+        _applyingEnhancement = false;
+        _enhancementError = error;
       });
     }
   }
 
-  Future<void> _setAutoAdvance(bool enabled) async {
-    await widget.onAutoAdvance(enabled);
-    if (mounted) setState(() => _autoAdvance = enabled);
-  }
-
-  Future<void> _setEnhancementMode(bool enabled) async {
-    final mode = enabled
-        ? VideoEnhancementMode.anime4kFast
-        : VideoEnhancementMode.off;
-    try {
-      await widget.onEnhancementMode(mode);
-      if (mounted) setState(() => _enhancementMode = mode);
-    } on Object {
-      // A missing or unsupported native shader leaves the current mode intact.
-    }
+  Future<void> _switchEpisode(Future<void> Function() action) async {
+    Navigator.of(context).pop();
+    await action();
   }
 
   @override
   Widget build(BuildContext context) {
     final pointer = videoPlayerUsesPointerControls(context);
+    final enhancementEnabled =
+        _settings.enhancement != VideoEnhancementMode.off;
+    final speed = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Padding(
+          padding: EdgeInsets.only(left: 2, bottom: 4),
+          child: Text(
+            '播放速度',
+            style: TextStyle(color: videoPlayerSecondary, fontSize: 12),
+          ),
+        ),
+        VideoPlayerRateChoices(rate: _settings.rate, onSelected: widget.onRate),
+      ],
+    );
+    final advance = _SettingsRow(
+      icon: Icons.repeat_rounded,
+      label: '自动连播',
+      detail: _settings.autoAdvance ? '播完后播放本组下一集' : '播完后停留在当前集',
+      onTap: () => widget.onAutoAdvance(!_settings.autoAdvance),
+      trailing: _smallSwitch(
+        context,
+        key: const Key('video-player-auto-advance'),
+        value: _settings.autoAdvance,
+        onChanged: widget.onAutoAdvance,
+      ),
+    );
+    final fit = _SettingsRow(
+      icon: Icons.aspect_ratio_rounded,
+      label: '画面比例',
+      detail: _fitLabel(_settings.fit),
+      detailHint: _settings.fit == VideoFitMode.contain ? '默认' : null,
+      onTap: widget.onFit,
+      trailing: TextButton(
+        key: const Key('video-player-fit'),
+        onPressed: widget.onFit,
+        style: TextButton.styleFrom(
+          foregroundColor: videoPlayerForeground,
+          minimumSize: Size(44, pointer ? 32 : 44),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+        ),
+        child: const Text('切换', style: TextStyle(fontSize: 13)),
+      ),
+    );
+    final enhancement = _SettingsRow(
+      icon: Icons.auto_awesome_outlined,
+      label: '动漫高清修复',
+      detail:
+          _enhancementError ??
+          (_applyingEnhancement
+              ? '正在切换…'
+              : enhancementEnabled
+              ? 'Anime4K 快速模式'
+              : '当前关闭'),
+      onTap: _applyingEnhancement
+          ? null
+          : () => _setEnhancementMode(!enhancementEnabled),
+      trailing: _smallSwitch(
+        context,
+        key: const Key('video-player-anime4k'),
+        value: enhancementEnabled,
+        onChanged: _applyingEnhancement ? null : _setEnhancementMode,
+      ),
+    );
+    final guide = _SettingsRow(
+      icon: pointer ? Icons.keyboard_outlined : Icons.touch_app_outlined,
+      label: pointer ? '鼠标与快捷键' : '手势指南',
+      detail: pointer ? '点击、滚轮和键盘操作' : '双击快进、长按调速等操作',
+      onTap: () => showVideoPlayerInputGuide(context),
+      trailing: const Icon(
+        Icons.chevron_right_rounded,
+        color: videoPlayerSecondary,
+        size: 18,
+      ),
+    );
+    final episodes = Row(
+      children: [
+        Expanded(
+          child: _EpisodeAction(
+            key: const Key('video-player-previous-episode'),
+            icon: Icons.skip_previous_rounded,
+            label: '上一集',
+            enabled: _settings.previous,
+            onPressed: () => _switchEpisode(widget.onPreviousEpisode),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _EpisodeAction(
+            key: const Key('video-player-next-episode'),
+            icon: Icons.skip_next_rounded,
+            label: '下一集',
+            enabled: _settings.next,
+            onPressed: () => _switchEpisode(widget.onNextEpisode),
+          ),
+        ),
+      ],
+    );
     return VideoPlayerCompactPanel(
       key: const Key('video-player-settings-sheet'),
       title: '播放设置',
       closeKey: const Key('video-player-settings-close'),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Padding(
-              padding: EdgeInsets.only(left: 2, bottom: 6),
-              child: Text(
-                '播放速度',
-                style: TextStyle(color: videoPlayerSecondary, fontSize: 11),
-              ),
-            ),
-            VideoPlayerRateChoices(rate: _rate, onSelected: _setRate),
-            const _MenuDivider(),
-            _SettingsRow(
-              icon: Icons.repeat_rounded,
-              label: '自动连播',
-              detail: _autoAdvance ? '当前开启' : '当前关闭',
-              onTap: () => _setAutoAdvance(!_autoAdvance),
-              trailing: _smallSwitch(
-                context,
-                key: const Key('video-player-auto-advance'),
-                value: _autoAdvance,
-                onChanged: _setAutoAdvance,
-              ),
-            ),
-            _SettingsRow(
-              icon: Icons.aspect_ratio_rounded,
-              label: '画面比例',
-              detail: _fitLabel(_fitMode),
-              detailHint: _fitMode == VideoFitMode.contain ? '默认' : null,
-              onTap: _cycleFitMode,
-              trailing: TextButton(
-                key: const Key('video-player-fit'),
-                onPressed: _cycleFitMode,
-                style: TextButton.styleFrom(
-                  foregroundColor: videoPlayerSecondary,
-                  minimumSize: Size(44, pointer ? 32 : 44),
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                ),
-                child: const Text('切换', style: TextStyle(fontSize: 11)),
-              ),
-            ),
-            _SettingsRow(
-              icon: Icons.auto_awesome_outlined,
-              label: '动漫高清修复',
-              detail: _enhancementMode == VideoEnhancementMode.off
-                  ? '当前关闭'
-                  : 'Anime4K 快速模式',
-              onTap: () => _setEnhancementMode(
-                _enhancementMode == VideoEnhancementMode.off,
-              ),
-              trailing: _smallSwitch(
-                context,
-                key: const Key('video-player-anime4k'),
-                value: _enhancementMode != VideoEnhancementMode.off,
-                onChanged: _setEnhancementMode,
-              ),
-            ),
-            const _MenuDivider(),
-            _SettingsRow(
-              icon: pointer
-                  ? Icons.keyboard_outlined
-                  : Icons.touch_app_outlined,
-              label: pointer ? '鼠标与快捷键' : '手势指南',
-              detail: pointer ? '点击、滚轮和键盘操作' : '双击快进、长按调速等操作',
-              onTap: () => showVideoPlayerInputGuide(context),
-              trailing: const Icon(
-                Icons.chevron_right_rounded,
-                color: videoPlayerSecondary,
-                size: 18,
-              ),
-            ),
-            const _MenuDivider(),
-            Row(
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final wide =
+                !pointer &&
+                constraints.maxWidth >= 560 &&
+                MediaQuery.textScalerOf(context).scale(14) <= 18;
+            if (wide) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      children: [speed, const _MenuDivider(), episodes],
+                    ),
+                  ),
+                  const SizedBox(width: 24),
+                  Expanded(
+                    child: Column(children: [advance, fit, enhancement, guide]),
+                  ),
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: _EpisodeAction(
-                    key: const Key('video-player-previous-episode'),
-                    icon: Icons.skip_previous_rounded,
-                    label: '上一集',
-                    enabled:
-                        widget.snapshot.hasPreviousEpisode ||
-                        widget.snapshot.position >= const Duration(seconds: 5),
-                    onPressed: widget.onPreviousEpisode,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _EpisodeAction(
-                    key: const Key('video-player-next-episode'),
-                    icon: Icons.skip_next_rounded,
-                    label: '下一集',
-                    enabled: widget.snapshot.hasNextEpisode,
-                    onPressed: widget.onNextEpisode,
-                  ),
-                ),
+                speed,
+                const _MenuDivider(),
+                advance,
+                fit,
+                enhancement,
+                const _MenuDivider(),
+                guide,
+                const _MenuDivider(),
+                episodes,
               ],
-            ),
-          ],
+            );
+          },
         ),
       ),
     );
@@ -228,7 +300,7 @@ Widget _smallSwitch(
   BuildContext context, {
   required Key key,
   required bool value,
-  required ValueChanged<bool> onChanged,
+  required ValueChanged<bool>? onChanged,
 }) => SizedBox(
   width: 44,
   height: videoPlayerUsesPointerControls(context) ? 36 : 44,
@@ -279,7 +351,7 @@ final class _EpisodeAction extends StatelessWidget {
     icon: Icon(icon, size: 16),
     label: Text(
       label,
-      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w400),
+      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
     ),
   );
 }
@@ -297,7 +369,7 @@ final class _SettingsRow extends StatelessWidget {
   final String label, detail;
   final Widget trailing;
   final String? detailHint;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) => MotionMaterial(
@@ -309,7 +381,7 @@ final class _SettingsRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
         child: Row(
           children: [
-            Icon(icon, color: videoPlayerSecondary, size: 16),
+            Icon(icon, color: videoPlayerSecondary, size: 19),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
@@ -320,8 +392,8 @@ final class _SettingsRow extends StatelessWidget {
                     label,
                     style: const TextStyle(
                       color: videoPlayerForeground,
-                      fontSize: 12,
-                      fontWeight: FontWeight.w400,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                   const SizedBox(height: 2),
@@ -344,7 +416,7 @@ final class _SettingsRow extends StatelessWidget {
                     ),
                     style: const TextStyle(
                       color: videoPlayerSecondary,
-                      fontSize: 10,
+                      fontSize: 12,
                       height: 1.3,
                     ),
                   ),

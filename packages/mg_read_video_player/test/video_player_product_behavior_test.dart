@@ -97,6 +97,43 @@ void main() {
     expect(backend.openPositions.single, Duration.zero);
   });
 
+  testWidgets('ending leaves toolbar and timeline live, even with large text', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final backend = _Backend();
+    await tester.pumpWidget(_app(backend: backend, autoAdvance: false));
+    await tester.pumpAndSettle();
+    backend.complete();
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const Key('video-player-back')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('video-player-episodes')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const Key('video-player-completed-next')).hitTestable(),
+      findsOneWidget,
+    );
+    final slider = find.byKey(const Key('video-player-slider'));
+    final drag = await tester.startGesture(tester.getCenter(slider));
+    await tester.pump();
+    expect(find.byKey(const Key('video-player-completed')), findsNothing);
+    expect(find.byKey(const Key('video-player-seek-preview')), findsOneWidget);
+    await drag.up();
+    await tester.pumpAndSettle();
+    expect(backend.seeks.single, backend.state.value.duration ~/ 2);
+    expect(find.byKey(const Key('video-player-completed')), findsNothing);
+  });
+
   testWidgets('fullscreen lock blocks gestures until explicitly unlocked', (
     tester,
   ) async {
@@ -182,6 +219,34 @@ void main() {
     expect(controller.snapshot.failure?.code, 'first_frame_timeout');
     expect(find.byKey(const Key('video-player-retry')), findsOneWidget);
   });
+
+  testWidgets('the controls get a full timeout after a slow first frame', (
+    tester,
+  ) async {
+    final backend = _Backend(firstFrameReady: false);
+    await tester.pumpWidget(
+      _app(backend: backend, hideDelay: const Duration(seconds: 2)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 5));
+    expect(
+      find.byKey(const Key('video-player-status-back')).hitTestable(),
+      findsOneWidget,
+    );
+    expect(find.byKey(const Key('video-player-play-pause')), findsNothing);
+    backend.state.value = backend.state.value.copyWith(firstFrameReady: true);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(
+      find.byKey(const Key('video-player-play-pause')).hitTestable(),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 2));
+    expect(
+      find.byKey(const Key('video-player-play-pause')).hitTestable(),
+      findsNothing,
+    );
+  });
 }
 
 Widget _app({
@@ -190,6 +255,7 @@ Widget _app({
   VideoPlaybackProgress? restored,
   bool autoAdvance = true,
   Duration firstFrameTimeout = const Duration(seconds: 25),
+  Duration hideDelay = const Duration(hours: 1),
 }) => MaterialApp(
   home: VideoPlayerView(
     contentId: 'show',
@@ -198,7 +264,7 @@ Widget _app({
     controller: controller,
     backendFactory: () => backend,
     autoAdvance: autoAdvance,
-    controlsAutoHideDelay: const Duration(hours: 1),
+    controlsAutoHideDelay: hideDelay,
     firstFrameTimeout: firstFrameTimeout,
   ),
 );

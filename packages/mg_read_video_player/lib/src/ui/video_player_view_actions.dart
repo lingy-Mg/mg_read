@@ -57,6 +57,9 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
           restoredProgress.groupId,
         );
         if (!_isCurrentLoad(generation)) return null;
+        if (loaded.id != restoredProgress.groupId || loaded.deferred) {
+          throw StateError('Mismatched video group.');
+        }
         content = VideoContent(
           id: content.id,
           title: content.title,
@@ -83,15 +86,14 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
 
   int? _actionBeginEpisodeOpening(int? loadGeneration) {
     if (_disposed ||
+        _exitRequested ||
         (loadGeneration != null && !_isCurrentLoad(loadGeneration))) {
       return null;
     }
     _cancelSurfaceInput();
     final int generation = ++_episodeGeneration;
     _cancelFirstFrameTimeout();
-    _completionGeneration = 0;
     _reportedFirstFrameSelection = null;
-    _reportedBackendError = null;
     _update(() {
       _status = VideoPlayerStatus.loading;
       _failure = null;
@@ -146,9 +148,17 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
   }
 
   Future<void> _actionPlay() async {
+    if (_status != VideoPlayerStatus.ready || _exitRequested) return;
     _playbackDesired = true;
     if (!_lifecycleAllowsPlayback) return;
-    if (_backendState.completed) await _actionSeek(Duration.zero);
+    if (_backendState.completed) {
+      final generation = _episodeGeneration;
+      await _actionSeek(Duration.zero);
+      if (!_isCurrentEpisode(generation) ||
+          _status != VideoPlayerStatus.ready) {
+        return;
+      }
+    }
     await _runPlaybackCommand((backend) async {
       if (!_playbackDesired || !_lifecycleAllowsPlayback) return;
       await backend.play();
@@ -157,16 +167,23 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
 
   Future<void> _actionPause() async {
     _playbackDesired = false;
+    final generation = _episodeGeneration;
     await _pauseBackend(code: 'pause_failed');
-    await _flushProgress(force: true);
+    if (_isCurrentEpisode(generation)) await _flushProgress(force: true);
   }
 
   Future<void> _actionPlayOrPause() async {
+    if (_status != VideoPlayerStatus.ready || _exitRequested) return;
     _showControls();
-    if (_backendState.playing) {
-      await _actionPause();
-    } else {
-      await _actionPlay();
+    // A second tap may arrive while the engine still reports the old state.
+    final playing = _pendingToggle == null
+        ? _backendState.playing && !_backendState.completed
+        : _playbackDesired;
+    final command = _pendingToggle = playing ? _actionPause() : _actionPlay();
+    try {
+      await command;
+    } finally {
+      if (identical(command, _pendingToggle)) _pendingToggle = null;
     }
   }
 
@@ -174,10 +191,9 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
     Duration position, {
     bool fromSurface = false,
   }) async {
+    if (_status != VideoPlayerStatus.ready || _exitRequested) return;
     if (fromSurface &&
-        (_status != VideoPlayerStatus.ready ||
-            _exitRequested ||
-            _controlsLocked ||
+        (_controlsLocked ||
             !_lifecycleAllowsPlayback ||
             _backendState.duration <= Duration.zero)) {
       return;
@@ -185,21 +201,26 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
     final generation = _episodeGeneration;
     final revision = ++_seekRevision;
     final target = _clampPosition(position, _backendState.duration);
+    _pendingSeekTarget = target;
+    if (!fromSurface) _showControls();
     await _runPlaybackCommand((backend) async {
-      // A newer touch target supersedes any still waiting in the command queue.
-      if (fromSurface && revision != _seekRevision) return;
+      // Supersede queued targets across touch, transport and remote inputs.
+      if (revision != _seekRevision) return;
       await backend.seek(target);
     }, code: 'seek_failed');
     if (!_isCurrentEpisode(generation) || revision != _seekRevision) return;
+    _pendingSeekTarget = null;
     _progressDirty = true;
     _scheduleProgressSave();
-    if (!fromSurface) _showControls();
+    if (!fromSurface) _scheduleControlsHide();
   }
 
   void _cancelSurfaceInput() {
     _keySeekGesture.cancel();
     _interactionKey = UniqueKey();
     _seekRevision++;
+    _pendingSeekTarget = null;
+    _pendingToggle = null;
     _pointerOverControls = false;
     _holdRate(null);
   }
@@ -247,7 +268,11 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
   }
 
   Future<void> _actionReplay() async {
-    if (!_backendState.completed) await _actionSeek(Duration.zero);
+    if (!_backendState.completed) {
+      final generation = _episodeGeneration;
+      await _actionSeek(Duration.zero);
+      if (!_isCurrentEpisode(generation)) return;
+    }
     await _actionPlay();
   }
 
@@ -256,10 +281,12 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
   }
 
   Future<void> _actionSetAutoAdvance(bool enabled) async {
+    if (_autoAdvance == enabled) return;
     _update(() => _autoAdvance = enabled);
     _showControls();
-    if (enabled && _backendState.completed) {
-      _completionGeneration = 0;
+    if (enabled &&
+        _status == VideoPlayerStatus.ready &&
+        _backendState.completed) {
       await _handlePlaybackCompleted();
     }
   }
@@ -274,7 +301,10 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
   }
 
   Future<void> _actionSelectEpisode(String groupId, String episodeId) async {
-    if (_group?.id == groupId && _episode?.id == episodeId) return;
+    if (_group?.id == groupId && _episode?.id == episodeId) {
+      if (_status == VideoPlayerStatus.failure) await _retry();
+      return;
+    }
     final content = _content;
     if (content == null) return;
     final selection = videoSelectionById(content.groups, groupId, episodeId);
@@ -305,8 +335,8 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
 
   Future<void> _actionHandlePlaybackCompleted() async {
     final generation = _episodeGeneration;
-    if (_completionGeneration == generation) return;
-    _completionGeneration = generation;
+    // The backend listener detects the rising edge. A replay can finish
+    // multiple times without ever changing the episode generation.
     final next = adjacentVideoSelection(
       _content?.groups ?? const <VideoEpisodeGroup>[],
       _group?.id,
@@ -319,14 +349,19 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
     }
     _playbackDesired = false;
     await _flushProgress(force: true);
-    if (_disposed || generation != _episodeGeneration) return;
+    if (!_isCurrentEpisode(generation) || !_backendState.completed) return;
     _showControls();
   }
 
   Future<void> _actionCycleFitMode() async {
+    _setFitMode(
+      VideoFitMode.values[(_fitMode.index + 1) % VideoFitMode.values.length],
+    );
+  }
+
+  void _setFitMode(VideoFitMode mode) {
     _update(() {
-      _fitMode = VideoFitMode
-          .values[(_fitMode.index + 1) % VideoFitMode.values.length];
+      _fitMode = mode;
       _controlsVisible = true;
     });
     _scheduleControlsHide();
@@ -376,18 +411,11 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
     _episodeGeneration++;
     _cancelFirstFrameTimeout();
     _playbackDesired = false;
-    final pause = _pauseBackend(
-      code: 'exit_pause_failed',
-      reportFailure: false,
-    );
-    if (_episodeOpened) {
-      await pause;
-    } else {
-      // A queued pause cannot complete before a pending open. No timestamps
-      // belong to that episode yet. Let disposal stop the backend immediately
-      // while the queued pause still covers a host that keeps the view alive.
-      unawaited(pause);
-    }
+    _hostBridge.reportPlaybackActive(false);
+    // Exit commits the last confirmed timestamp. A blocked seek or open must
+    // not hold navigation hostage while pause waits behind it in the FIFO.
+    // An unmounted view also starts cleanup independently of this queue.
+    unawaited(_pauseBackend(code: 'exit_pause_failed', reportFailure: false));
     await _flushProgress(force: true);
     if (_disposed) return;
     _update(() => _exitAuthorized = true);
@@ -404,6 +432,10 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
       _update(() {
         _exitAuthorized = false;
         _exitRequested = false;
+        if (_episodeOpened && _status == VideoPlayerStatus.ready) {
+          _backendGeneration = _episodeGeneration;
+          _backendState = _backend.state.value;
+        }
       });
     }
   }
@@ -428,7 +460,7 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
     try {
       await operation;
     } on Object {
-      if (reportFailure) {
+      if (reportFailure && _isCurrentEpisode(episodeGeneration)) {
         _notifyFailure(
           VideoPlayerFailure(
             VideoPlayerFailureKind.playback,
@@ -488,6 +520,7 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
     final episode = _episode;
     final contentId = _activeContentId;
     if (!_episodeOpened ||
+        !_backendState.firstFrameReady ||
         group == null ||
         episode == null ||
         contentId == null) {
@@ -503,8 +536,9 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
   }
 
   Future<void> _actionPauseForBackground() async {
+    final generation = _episodeGeneration;
     await _pauseBackend(code: 'background_pause_failed', reportFailure: false);
-    await _flushProgress(force: true);
+    if (_isCurrentEpisode(generation)) await _flushProgress(force: true);
   }
 
   void _actionLifecycle(AppLifecycleState state) {
@@ -519,8 +553,7 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
     if (state == AppLifecycleState.resumed &&
         _playbackDesired &&
         _episode != null &&
-        _status != VideoPlayerStatus.failure &&
-        !_backendState.playing) {
+        _backendGeneration == _episodeGeneration) {
       unawaited(_actionResumeForForeground());
     }
   }
@@ -532,7 +565,13 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
   Future<void> _actionResumeForForeground() async {
     if (!_playbackDesired || !_lifecycleAllowsPlayback) return;
     await _runPlaybackCommand((backend) async {
-      if (!_playbackDesired || !_lifecycleAllowsPlayback) return;
+      // The platform can resume before its queued background pause finishes.
+      // Read the actual playing state here, after that pause.
+      if (!_playbackDesired ||
+          !_lifecycleAllowsPlayback ||
+          backend.state.value.playing) {
+        return;
+      }
       await backend.play();
     }, code: 'foreground_resume_failed');
   }
@@ -546,6 +585,7 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
     _controlsTimer?.cancel();
     _controlsTimer = null;
     if (!_backendState.playing ||
+        !_backendState.firstFrameReady ||
         !_controlsVisible ||
         _disposed ||
         _rateBeforeHold != null ||
@@ -568,6 +608,8 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
 
   Future<void> _actionShowEpisodes() async {
     final content = _content;
+    final generation = _loadGeneration;
+    final source = widget.dataSource;
     if (content == null ||
         firstPlayableVideoSelection(content.groups) == null) {
       return;
@@ -577,16 +619,18 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
       tvMode: widget.tvMode,
       context: context,
       groups: content.groups,
-      activeGroupId: _group?.id,
-      activeEpisodeId: _episode?.id,
+      controller: _controller,
       playbackState: _backend.state,
-      loadGroup: widget.dataSource is VideoGroupDataSource
+      loadGroup: source is VideoGroupDataSource
           ? (groupId) async {
-              final generation = _loadGeneration;
-              final loaded = await (widget.dataSource as VideoGroupDataSource)
-                  .loadGroup(content.id, groupId);
               if (!_isCurrentLoad(generation)) {
                 throw StateError('Video session changed.');
+              }
+              final loaded = await source.loadGroup(content.id, groupId);
+              if (!_isCurrentLoad(generation) ||
+                  loaded.id != groupId ||
+                  loaded.deferred) {
+                throw StateError('Mismatched video group.');
               }
               final current = _content!;
               _update(
@@ -603,10 +647,10 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
             }
           : null,
     );
-    if (!mounted) return;
+    if (!_isCurrentLoad(generation)) return;
     _scheduleControlsHide();
     if (selected == null) return;
     await _actionSelectEpisode(selected.groupId, selected.episodeId);
-    _focusNode.requestFocus();
+    if (_isCurrentLoad(generation)) _focusNode.requestFocus();
   }
 }
