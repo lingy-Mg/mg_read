@@ -1,0 +1,37 @@
+{
+  "name": "@mgread-plugin/wangyougu",
+  "version": "1.0.6",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.mjs",
+  "bin": { "mgread": "tools/mgread.mjs" },
+  "packageManager": "npm@11.19.1",
+  "engines": { "node": ">=24", "npm": "11.13.0 || 11.19.1" },
+  "scripts": {
+    "build": "node tools/mgread.mjs build",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test test/source.test.mjs",
+    "test:live": "npm run build && node --use-env-proxy --test test/live-source.test.mjs",
+    "pack:plugin": "npm run build && node tools/mgread.mjs pack",
+    "verify": "npm run typecheck && npm test && npm run pack:plugin"
+  },
+  "devDependencies": {
+    "@mgread/source-api": "file:../../../packages/mg_read_source_api",
+    "@mgread/source-testkit": "file:../../../packages/mg_read_source_testkit",
+    "@types/node": "24.13.3",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
+  },
+  "mgread": {
+    "sourceUrl": "https://wangyougu.net/",
+    "schemaVersion": 1,
+    "id": "org.mgread.wangyougu",
+    "displayName": "忘忧谷",
+    "description": "登录忘忧谷后，可按类型、画质筛选或搜索电影和剧集。选择磁力资源后，由支持 BT 的 MgRead 版本解析文件并播放。",
+    "pluginApi": 1,
+    "packageMode": "single-file",
+    "contentKinds": ["video"],
+    "r18": false,
+    "account": { "version": 1, "mode": "form" }
+  }
+}
