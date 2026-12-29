@@ -139,10 +139,12 @@ class MainActivity : AudioServiceActivity() {
                             "freeDiskBytes" to available,
                         ))
                     }
-                    // MT5893's raw codec-buffer output fails negotiation or
-                    // corrupts frames. Its native MediaCodec Surface is usable.
+                    // MT5893 can corrupt raw codec buffers. The 16 KiB x86_64
+                    // Google emulator can stall after its first GPU frame.
+                    // Both support MediaCodec Surface output in automatic mode.
                     "prefersDirectVideoSurface" -> result.success(
-                        isTelevisionDevice() && Build.HARDWARE.equals("mt5893", ignoreCase = true)
+                        (isTelevisionDevice() && Build.HARDWARE.equals("mt5893", ignoreCase = true)) ||
+                            (Build.HARDWARE == "ranchu" && Build.PRODUCT == "sdk_gphone16k_x86_64")
                     )
                     else -> result.notImplemented()
                 }

@@ -1,5 +1,4 @@
-/// A single user-initiated playback. The import route owns the session, even
-/// while the player is on top. Native IO and media reads live in a worker.
+/// Playback and queued offline transfers share one worker and piece cache.
 library;
 
 import 'dart:async';
@@ -48,6 +47,15 @@ class TorrentVideoStats {
   final int requestingPeers;
 }
 
+typedef TorrentFileSaver =
+    Future<void> Function(
+      int index,
+      File destination,
+      void Function(int) progress,
+      Future<void> cancellation,
+      Future<Directory> Function() createWorkspace,
+    );
+
 abstract interface class TorrentVideoSession {
   factory TorrentVideoSession() = _Session;
   factory TorrentVideoSession.withPublicTrackers() = _Session.withPublicTrackers;
@@ -60,6 +68,9 @@ abstract interface class TorrentVideoSession {
   Future<void> openMagnet(String magnet);
   Future<void> openTorrent(Uint8List bytes);
   Future<Uri> play(int fileIndex);
+
+  /// Retains the worker while the download is queued, writing or publishing.
+  Future<void> withDownload(Future<void> Function(TorrentFileSaver save) run);
   void updatePlayback({required int fileIndex, required Duration duration, required double rate});
   Future<void> close();
 }
@@ -106,6 +117,10 @@ final class _Session with WidgetsBindingObserver implements TorrentVideoSession 
   final _started = Completer<void>();
   final _stopped = Completer<void>();
   final _pending = <int, Completer<Uri>>{};
+  final _saves = <int, ({Completer<String> result, void Function(int) progress})>{};
+  Future<Directory>? _workspace;
+  int _downloads = 0;
+  bool _detached = false;
   SendPort? _commands;
   int _sequence = 0;
   bool _opening = false;
@@ -182,6 +197,12 @@ final class _Session with WidgetsBindingObserver implements TorrentVideoSession 
               } else {
                 pending?.complete(Uri.parse(url));
               }
+            case ('progress', int index, int bytes):
+              _saves[index]?.progress(bytes);
+            case ('saved', int index, String copyFrom):
+              _saves.remove(index)?.result.complete(copyFrom);
+            case ('saveError', int index, String message):
+              _saves.remove(index)?.result.completeError(TorrentVideoException(message));
             case (int speed, int peers, int downloaded, int written, int memory, int buffered, int target, int requesting):
               stats.value = TorrentVideoStats(
                 bytesPerSecond: speed,
@@ -209,6 +230,13 @@ final class _Session with WidgetsBindingObserver implements TorrentVideoSession 
       }
       _commands = null;
       _finish(_closed ? _cancelled : _failed);
+      if (_workspace case final workspace?) {
+        try {
+          await (await workspace).delete(recursive: true);
+        } on Object {
+          // The app's download index also removes abandoned work on startup.
+        }
+      }
       if (directory != null) {
         try {
           await directory.delete(recursive: true);
@@ -222,6 +250,14 @@ final class _Session with WidgetsBindingObserver implements TorrentVideoSession 
 
   void _finish(TorrentVideoException error) {
     if (!_started.isCompleted) _started.completeError(error);
+    for (final save in _saves.values) {
+      save.result.completeError(error);
+    }
+    _saves.clear();
+    _finishPlayback(error);
+  }
+
+  void _finishPlayback(TorrentVideoException error) {
     for (final pending in _pending.values) {
       pending.completeError(error);
     }
@@ -233,7 +269,7 @@ final class _Session with WidgetsBindingObserver implements TorrentVideoSession 
   @override
   Future<Uri> play(int fileIndex) {
     if (_failure != null) throw _failure!;
-    if (_closed || _commands == null || !files.any((file) => file.index == fileIndex)) throw _cancelled;
+    if (_detached || _closed || _commands == null || !files.any((file) => file.index == fileIndex)) throw _cancelled;
     _active = files.firstWhere((file) => file.index == fileIndex);
     _target = 0;
     final request = ++_sequence;
@@ -243,9 +279,52 @@ final class _Session with WidgetsBindingObserver implements TorrentVideoSession 
   }
 
   @override
+  Future<void> withDownload(Future<void> Function(TorrentFileSaver save) run) async {
+    if (_closed || _detached || _commands == null) throw _cancelled;
+    _downloads++;
+    try {
+      await run(_save);
+    } finally {
+      _downloads--;
+      if (_detached && _downloads == 0) await _shutdown();
+    }
+  }
+
+  Future<void> _save(
+    int index,
+    File destination,
+    void Function(int) progress,
+    Future<void> cancellation,
+    Future<Directory> Function() createWorkspace,
+  ) async {
+    if (_failure != null) throw _failure!;
+    if (_closed || _commands == null) throw _cancelled;
+    // Keep the worker's file on the download volume for rename or hard link,
+    // even when the OS cache lives on another disk. Reuse this path on retry.
+    final workspace = await (_workspace ??= createWorkspace());
+    if (_closed || _commands == null || _saves.containsKey(index)) throw _cancelled;
+    final result = Completer<String>();
+    _saves[index] = (result: result, progress: progress);
+    _commands!.send(('save', index, destination.path, workspace.path));
+    var cancelled = false;
+    unawaited(
+      cancellation.then((_) {
+        cancelled = true;
+        if (_saves[index]?.result == result) _commands?.send(('cancelSave', index));
+      }),
+    );
+    // Wait for the worker to release the staging path before allowing removal.
+    final copyFrom = await result.future;
+    if (copyFrom.isNotEmpty && !cancelled) {
+      await File(copyFrom).openRead().takeWhile((_) => !cancelled).pipe(destination.openWrite());
+    }
+    if (cancelled) throw _cancelled;
+  }
+
+  @override
   void updatePlayback({required int fileIndex, required Duration duration, required double rate}) {
     final active = _active;
-    if (_closed || _pressured || active == null || active.index != fileIndex || duration <= Duration.zero) return;
+    if (_closed || _detached || _pressured || active == null || active.index != fileIndex || duration <= Duration.zero) return;
     final bytes = _budget.targetBytes(fileBytes: active.size, duration: duration, rate: rate);
     if (bytes == _target) return;
     _target = bytes;
@@ -260,6 +339,16 @@ final class _Session with WidgetsBindingObserver implements TorrentVideoSession 
 
   @override
   Future<void> close() async {
+    _detached = true;
+    if (_downloads > 0) {
+      _finishPlayback(_cancelled);
+      _commands?.send('detach');
+      return;
+    }
+    await _shutdown();
+  }
+
+  Future<void> _shutdown() async {
     if (!_closed) {
       _closed = true;
       if (_opening) {

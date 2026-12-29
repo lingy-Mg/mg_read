@@ -39,6 +39,7 @@ Future<void> showTorrentVideoImport(
         context,
         (_) => _TorrentVideoImport(
           source: source,
+          settings: container.read(appSettingsProvider),
           createSession: (trackers) =>
               session = createSession?.call() ?? (trackers ? TorrentVideoSession.withPublicTrackers() : TorrentVideoSession()),
           pickTorrent: pickTorrent ?? LocalImportIngress.instance.pickTorrent,
@@ -58,8 +59,15 @@ Future<void> showTorrentVideoImport(
 }
 
 final class _TorrentVideoImport extends StatefulWidget {
-  const _TorrentVideoImport({required this.createSession, required this.pickTorrent, required this.hasVideoProxy, required this.source});
+  const _TorrentVideoImport({
+    required this.createSession,
+    required this.pickTorrent,
+    required this.hasVideoProxy,
+    required this.source,
+    required this.settings,
+  });
 
+  final AppSettingsManager settings;
   final TorrentVideoSession Function(bool trackers) createSession;
   final ({String magnet, String title})? source;
   final Future<LocalImportInput?> Function() pickTorrent;
@@ -78,6 +86,27 @@ final class _TorrentVideoImportState extends State<_TorrentVideoImport> {
   String? _error;
   bool _confirmMetered = false;
   bool _trackers = true;
+  bool _savingSetting = false;
+  late bool _autoDownload = widget.settings.get(AppSettingKeys.videoTorrentAutoDownload);
+
+  Future<void> _changeAutoDownload(bool value) async {
+    setState(() {
+      _autoDownload = value;
+      _savingSetting = true;
+      _error = null;
+    });
+    try {
+      await widget.settings.set(AppSettingKeys.videoTorrentAutoDownload, value);
+      if (!(await widget.settings.flush()).persisted) throw StateError('Save failed');
+    } on Object {
+      if (mounted) {
+        _autoDownload = widget.settings.get(AppSettingKeys.videoTorrentAutoDownload);
+        _error = '自动保存设置未能写入，请重试。';
+      }
+    } finally {
+      if (mounted) setState(() => _savingSetting = false);
+    }
+  }
 
   // A dismissed route can still be mounted while its exit animation runs.
   bool get _active => mounted && ModalRoute.of(context)?.isCurrent == true;
@@ -324,7 +353,14 @@ final class _TorrentVideoImportState extends State<_TorrentVideoImport> {
                 title: const Text('使用公共 Tracker 加速'),
                 subtitle: const Text('无自带 Tracker 时会向公共服务器发送 IP 和种子哈希。私有磁链请关闭。'),
               ),
-              Text('BT 会直连其他节点，对方可看到你的 IP 地址。播放时可能上传已下载的分片，并消耗流量和存储空间。', style: theme.textTheme.bodySmall),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _autoDownload,
+                onChanged: _savingSetting ? null : _changeAutoDownload,
+                title: const Text('自动保存完整视频'),
+                subtitle: const Text('记住此设置。仅下载选中播放的视频，退出播放器后继续下载，可在「视频下载」中管理。'),
+              ),
+              Text('BT 会直连其他节点，对方可看到你的 IP 地址。传输时可能上传已下载的分片，并消耗流量和存储空间。', style: theme.textTheme.bodySmall),
               if (_error case final error?) ...[
                 const SizedBox(height: AppSpacing.compact),
                 Text(error, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error)),
@@ -335,7 +371,7 @@ final class _TorrentVideoImportState extends State<_TorrentVideoImport> {
       ),
       actions: [
         cancel,
-        if (busy == null) FilledButton(onPressed: _open, child: Text(_error == null ? '同意并打开' : '重试')),
+        if (busy == null) FilledButton(onPressed: _savingSetting ? null : _open, child: Text(_error == null ? '同意并打开' : '重试')),
       ],
     );
   }

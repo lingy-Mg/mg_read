@@ -64,6 +64,17 @@ void main() {
     }
   }
 
+  testWidgets('BT full download defaults off and can be toggled without restarting', (tester) async {
+    await tester.pumpWidget(await host());
+    await tester.pumpAndSettle();
+    expect(settings.get(AppSettingKeys.videoTorrentAutoDownload), isFalse);
+    await choose(tester, 'video-torrent-download-on');
+    expect(settings.get(AppSettingKeys.videoTorrentAutoDownload), isTrue);
+    await choose(tester, 'video-torrent-download-off');
+    expect(settings.get(AppSettingKeys.videoTorrentAutoDownload), isFalse);
+    expect(restartCount, 0);
+  });
+
   testWidgets('global ad filtering defaults on and can be disabled without reopening a decoder', (tester) async {
     await tester.pumpWidget(await host());
     await tester.pumpAndSettle();

@@ -43,6 +43,12 @@ struct Reader {
 
 struct Window {
   int first, end;
+  lt::download_priority_t priority = lt::default_priority;
+};
+
+struct Download {
+  int gap;
+  std::int64_t verified = 0;
 };
 
 // A new Range starts at the demuxer's byte offset, not at a piece boundary.
@@ -92,6 +98,7 @@ struct Session {
   std::map<int, Reader> readers;
   std::map<int, int> deadlines;
   std::vector<Window> windows;
+  std::map<int, Download> downloads;
   std::deque<int> recently_read;
 
   void resume() {
@@ -283,11 +290,25 @@ struct Session {
         }
       }
     }
+    // Background work follows the first hole, independently of the latest
+    // Range. It never acquires a playback deadline or moves its cursor.
+    for (auto const& [index, job] : downloads) {
+      auto const& file = files[index];
+      auto const end = int((file.offset + file.size - 1) / piece_size) + 1;
+      if (job.gap >= end) continue;
+      int const count = std::max(2, std::min(ahead, 64 * MiB) / piece_size);
+      wanted.push_back({job.gap, std::min(end, job.gap + count), lt::low_priority});
+      boundaries.push_back(job.gap);
+      boundaries.push_back(wanted.back().end);
+    }
     // Apply only changed intervals. Advancing by one small piece must not
     // resubmit the whole prefetch window to libtorrent on each HTTP read.
     std::sort(boundaries.begin(), boundaries.end());
-    auto covers = [](std::vector<Window> const& ranges, int p) {
-      return std::any_of(ranges.begin(), ranges.end(), [=](Window w) { return w.first <= p && p < w.end; });
+    auto priority = [](std::vector<Window> const& ranges, int p) {
+      auto result = lt::dont_download;
+      for (auto const& w : ranges)
+        if (w.first <= p && p < w.end) result = std::max(result, w.priority);
+      return result;
     };
     std::vector<std::pair<Piece,lt::download_priority_t>> priorities;
     // libtorrent 2.1 resets a deadline to low_priority. Reset first so
@@ -296,14 +317,14 @@ struct Session {
     for (auto const& [p, ms] : deadlines) {
       if (next.count(p)) continue;
       handle.reset_piece_deadline(Piece(p));
-      if (covers(wanted, p)) priorities.emplace_back(Piece(p), lt::default_priority);
+      priorities.emplace_back(Piece(p), priority(wanted, p));
     }
     for (std::size_t i = 1; i < boundaries.size(); ++i) {
       int const start = boundaries[i - 1];
-      bool const active = covers(wanted, start);
-      if (active == covers(windows, start)) continue;
+      auto const active = priority(wanted, start);
+      if (active == priority(windows, start)) continue;
       for (int p = start; p < boundaries[i]; ++p)
-        priorities.emplace_back(Piece(p), active ? lt::default_priority : lt::dont_download);
+        priorities.emplace_back(Piece(p), active);
     }
     if (!priorities.empty()) handle.prioritize_pieces(priorities);
     windows.swap(wanted);
@@ -313,6 +334,29 @@ struct Session {
         handle.set_piece_deadline(Piece(p), ms);
     }
     deadlines.swap(next);
+  }
+
+  void update_downloads(lt::torrent_status const& state) {
+    bool moved = false;
+    for (auto& [index, job] : downloads) {
+      auto const& file = files[index];
+      auto const end = file.offset + file.size;
+      auto const last = int((end - 1) / piece_size);
+      if (state.pieces.size() <= last) continue;
+      int gap = last + 1;
+      std::int64_t verified = 0;
+      for (int p = int(file.offset / piece_size); p <= last; ++p) {
+        if (!state.pieces[Piece(p)]) {
+          gap = std::min(gap, p);
+          continue;
+        }
+        auto const start = std::int64_t(p) * piece_size;
+        verified += std::min(end, start + piece_size) - std::max(file.offset, start);
+      }
+      moved |= job.gap != gap;
+      job = {gap, verified};
+    }
+    if (moved) schedule();
   }
 
   void buffer(lt::torrent_status const& state, std::int64_t* stats) const {
@@ -435,6 +479,7 @@ API int mg_bt_poll(Session* s, std::int64_t* stats) noexcept try {
     stats[3] = s->cache->written;
     stats[4] = s->cache->resident;
     s->buffer(state, stats);
+    s->update_downloads(state);
     s->counters(stats);
     auto const now = std::chrono::steady_clock::now();
     // Early lookups can race DHT bootstrap. A few connected but stalled
@@ -460,6 +505,36 @@ API char const* mg_bt_name(Session* s, int index) noexcept {
 API std::int64_t mg_bt_size(Session* s, int index) noexcept {
   return index >= 0 && index < int(s->files.size()) ? s->files[index].size : 0;
 }
+
+// Paths are generated exclusively by the host. No torrent path goes to disk.
+API int mg_bt_save(Session* s, int index, char const* temporary) noexcept try {
+  if (!s->network || !temporary || mg_bt_size(s, index) <= 0 || s->downloads.count(index)) return 0;
+  auto const& file = s->files[index];
+  if (!s->cache->begin_save(file.offset, file.size, temporary)) return -1;
+  s->downloads.emplace(index, Download{int(file.offset / s->piece_size)});
+  s->schedule();
+  return 1;
+} catch (...) { return 0; }
+
+API std::int64_t mg_bt_save_progress(Session* s, int index) noexcept try {
+  auto const& job = s->downloads.at(index);
+  auto const& file = s->files[index];
+  if (s->cache->failed) return -1;
+  if (job.verified == file.size && !s->cache->finish_save(file.offset)) return -2;
+  return job.verified;
+} catch (...) { return -1; }
+
+API int mg_bt_save_link(Session* s, int index, char const* destination) noexcept try {
+  if (!destination || s->downloads.at(index).verified != s->files.at(index).size) return -1;
+  return s->cache->link_save(s->files[index].offset, destination) ? 1 : 0;
+} catch (...) { return -1; }
+
+API void mg_bt_save_stop(Session* s, int index) noexcept try {
+  if (!s->downloads.erase(index)) return;
+  s->cache->cancel_save(s->files.at(index).offset);
+  s->schedule();
+} catch (...) {}
+
 API int mg_bt_select(Session* s, int index) noexcept try {
   if (mg_bt_size(s, index) <= 0 || s->cache->failed) return 0;
   auto const first = int(s->files[index].offset / s->piece_size);

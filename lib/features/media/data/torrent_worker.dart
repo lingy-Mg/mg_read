@@ -38,6 +38,16 @@ class _Native {
   late final info = lib
       .lookupFunction<Int32 Function(Pointer<Void>, Pointer<Uint8>, Int32), int Function(Pointer<Void>, Pointer<Uint8>, int)>('mg_bt_info');
   late final select = lib.lookupFunction<Int32 Function(Pointer<Void>, Int32), int Function(Pointer<Void>, int)>('mg_bt_select');
+  late final save = lib
+      .lookupFunction<Int32 Function(Pointer<Void>, Int32, Pointer<Utf8>), int Function(Pointer<Void>, int, Pointer<Utf8>)>('mg_bt_save');
+  late final saveProgress = lib.lookupFunction<Int64 Function(Pointer<Void>, Int32), int Function(Pointer<Void>, int)>(
+    'mg_bt_save_progress',
+  );
+  late final saveLink = lib
+      .lookupFunction<Int32 Function(Pointer<Void>, Int32, Pointer<Utf8>), int Function(Pointer<Void>, int, Pointer<Utf8>)>(
+        'mg_bt_save_link',
+      );
+  late final saveStop = lib.lookupFunction<Void Function(Pointer<Void>, Int32), void Function(Pointer<Void>, int)>('mg_bt_save_stop');
   late final read = lib
       .lookupFunction<
         Int32 Function(Pointer<Void>, Int32, Int64, Pointer<Uint8>, Int32),
@@ -67,6 +77,7 @@ Future<void> serveTorrent(TorrentStart input, {String? libraryPath, bool loopbac
   TorrentRangeServer? server;
   Timer? timer;
   Timer? startup;
+  final saves = <int, Timer>{};
   int? pending;
   final arena = Arena();
   late final _Native api;
@@ -114,6 +125,48 @@ Future<void> serveTorrent(TorrentStart input, {String? libraryPath, bool loopbac
     bool ready = false;
     bool foundPeers = false;
     int? selected;
+    void stopSave(int index) {
+      if (saves.remove(index) case final timer?) {
+        timer.cancel();
+        api.saveStop(handle, index);
+      }
+    }
+
+    void startSave(int index, String destination, String workspace) {
+      final temporary = '$workspace${Platform.pathSeparator}save-$index.tmp';
+      final result = using((temp) => api.save(handle, index, temporary.toNativeUtf8(allocator: temp)));
+      if (result != 1) {
+        events.send(('saveError', index, result < 0 ? '磁盘空间不足，无法保存完整视频。' : '无法启动 BT 下载。'));
+        return;
+      }
+      final size = api.size(handle, index);
+      var previous = -1;
+      void step() {
+        final count = api.saveProgress(handle, index);
+        if (count == -2) {
+          // Flush a bounded batch of resident pages between range requests.
+          saves[index] = Timer(const Duration(milliseconds: 2), step);
+          return;
+        }
+        if (count >= 0 && count < size) {
+          if (previous != count) events.send(('progress', index, count));
+          previous = count;
+          saves[index] = Timer(const Duration(milliseconds: 500), step);
+          return;
+        }
+        final link = count == size ? using((temp) => api.saveLink(handle, index, destination.toNativeUtf8(allocator: temp))) : -1;
+        stopSave(index);
+        if (link < 0) {
+          events.send(('saveError', index, '无法保存 BT 视频，请检查剩余空间。'));
+        } else {
+          // A different volume or a filesystem without hard links needs a copy.
+          events.send(('saved', index, link == 1 ? '' : temporary));
+        }
+      }
+
+      saves[index] = Timer(Duration.zero, step);
+    }
+
     void poll() {
       final n = api.poll(handle, stats);
       // Cold DHT lookups can use most of the initial timeout. Give a
@@ -169,6 +222,18 @@ Future<void> serveTorrent(TorrentStart input, {String? libraryPath, bool loopbac
     await for (final command in commands) {
       if (command == 'close') break;
       if (command == 'pressure') api.pressure(handle);
+      if (command == 'detach') {
+        startup?.cancel();
+        pending = null;
+        api.cancel(handle, 0);
+        await server?.close();
+        server = null;
+      }
+      if (command case ('save', int index, String destination, String workspace)) startSave(index, destination, workspace);
+      if (command case ('cancelSave', int index) when saves.containsKey(index)) {
+        stopSave(index);
+        events.send(('saveError', index, '已取消 BT 下载。'));
+      }
       if (command case ('window', int index, int bytes) when index == selected) api.window(handle, bytes);
       if (command case (int request, int index)) {
         final name = names[index];
@@ -217,6 +282,9 @@ Future<void> serveTorrent(TorrentStart input, {String? libraryPath, bool loopbac
   } on Object {
     events.send('BT 播放服务不可用，请检查设备空间和应用版本。');
   } finally {
+    for (final save in saves.values) {
+      save.cancel();
+    }
     startup?.cancel();
     timer?.cancel();
     commands.close();

@@ -1,20 +1,32 @@
-/// Host adapters for a single, already resolved BT task. The import flow owns
-/// the session until the player route finishes. Only a selected episode asks
-/// the engine for a temporary stream, even when opening the episode sheet.
+/// Only actual playback selects files. Queued downloads retain their worker
+/// after the import and player routes close.
 library;
+
+import 'dart:async';
+import 'dart:io';
 
 import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read_video_player/mg_read_video_player.dart';
 
+import '../data/source_video_transfer.dart';
+import '../data/torrent_range_server.dart';
+import 'source_video_cache.dart';
 import 'torrent_video_session.dart';
 
 const _torrentGroupId = 'files';
 
 final class TorrentVideoDataSource implements VideoEpisodeDataSource {
-  TorrentVideoDataSource(this._session);
+  TorrentVideoDataSource(this._session, {this.cache, this.autoDownload = false});
 
   final TorrentVideoSession _session;
+  final SourceVideoCache? cache;
+  final bool autoDownload;
   late final _episodes = _catalog(_session.files);
+
+  SourceVideoCacheKey _key(String episodeId) =>
+      (pluginId: torrentVideoDownloadSource, contentId: _session.id, groupId: _torrentGroupId, episodeId: episodeId);
+
+  SourceVideoCacheEntry? downloadFor(String episodeId) => cache?.entryOf(_key(episodeId));
 
   static Map<String, VideoEpisode> _catalog(List<TorrentVideoFile> files) {
     final names = <String>{};
@@ -43,11 +55,51 @@ final class TorrentVideoDataSource implements VideoEpisodeDataSource {
     final episode = _episodes[episodeId];
     if (contentId != _session.id || groupId != _torrentGroupId || episode == null) throw _invalidSelection;
     try {
-      final uri = await _session.play(int.parse(episode.id));
+      final downloads = cache;
+      final local = await downloads?.findPlaybackUri(_key(episodeId));
+      if (local != null) return VideoEpisode(id: episode.id, title: episode.title, uri: local.toString());
+      final index = int.parse(episode.id);
+      // Select first so a .torrent starts its network before the save command.
+      final stream = _session.play(index);
+      final status = downloads?.entryOf(_key(episodeId))?.status;
+      if (autoDownload && downloads != null && (status == null || status == SourceVideoCacheStatus.failed)) {
+        unawaited(_download(downloads, episode, _session.files.firstWhere((file) => file.index == index)));
+      }
+      final uri = await stream;
       if (uri.scheme != 'http' || uri.host != '127.0.0.1' || uri.userInfo.isNotEmpty) throw _invalidSelection;
       return VideoEpisode(id: episode.id, title: episode.title, uri: uri.toString());
     } on TorrentVideoException catch (error) {
       throw VideoPlayerLoadException(code: 'torrent_video_unavailable', location: '打开 BT 视频', message: error.message);
+    }
+  }
+
+  Future<void> _download(SourceVideoCache downloads, VideoEpisode episode, TorrentVideoFile file) async {
+    try {
+      await _session.withDownload((save) async {
+        await downloads.downloadFile(
+          key: _key(episode.id),
+          title: _session.title,
+          episodeTitle: episode.title,
+          transfer: (stage, progress, cancellation) async {
+            final extension = file.name.split('.').last.toLowerCase();
+            final mimeType = torrentVideoMimeTypes[extension];
+            if (mimeType == null) throw const SourceVideoTransferException('不支持此视频格式。');
+            final directory = await stage();
+            final target = File('${directory.path}${Platform.pathSeparator}video.$extension');
+            progress(0, file.size);
+            try {
+              await save(file.index, target, (bytes) => progress(bytes, file.size), cancellation, downloads.createTransferWorkspace);
+            } on TorrentVideoException catch (error) {
+              throw SourceVideoTransferException(error.message);
+            }
+            if (await target.length() != file.size) throw const SourceVideoTransferException('BT 视频文件不完整。');
+            return SourceVideoTransferResult(file: target, extension: extension, mimeType: mimeType);
+          },
+        );
+      });
+    } on Object {
+      // A closing session or unavailable download directory must not interrupt
+      // streaming. Once enqueued, failures are reported in the download list.
     }
   }
 

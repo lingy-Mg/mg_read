@@ -9,17 +9,39 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/core/content_library/content_library.dart';
+import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/media/application/torrent_video_session.dart';
 import 'package:mg_read/features/media/presentation/source_video_downloads_page.dart';
 import 'package:mg_read/features/network_proxy/application/network_proxy_settings.dart';
 import 'package:mg_read/features/media/application/torrent_video_catalog.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
+import '../../../core/settings/settings_testkit.dart';
+
 const _magnet = 'magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567';
 const _episode = TorrentVideoFile(index: 8, path: 'season/episode2.mkv', size: 1024);
 const _next = TorrentVideoFile(index: 3, path: 'season/episode10.mkv', size: 2048);
 
 void main() {
+  testWidgets('automatic saving is opt-in and shared across manual and source imports', (tester) async {
+    final store = FakeSettingsStore();
+    final settings = AppSettingsManager(store: store, registry: AppSettingKeys.registry);
+    await settings.initialize();
+    addTearDown(settings.close);
+    await _show(tester, () => _Session([_episode]), settings: settings);
+    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isFalse);
+    await tester.ensureVisible(find.text('自动保存完整视频'));
+    await _tap(tester, '自动保存完整视频');
+    expect(settings.get(AppSettingKeys.videoTorrentAutoDownload), isTrue);
+    await _tap(tester, '取消');
+    final reopened = AppSettingsManager(store: store, registry: AppSettingKeys.registry);
+    await reopened.initialize();
+    addTearDown(reopened.close);
+    await _show(tester, () => _Session([_episode]), settings: reopened, source: (magnet: _magnet, title: 'test'));
+    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isTrue);
+    await _tap(tester, '取消');
+  });
+
   testWidgets('source release resolves only after consent and always asks for a file', (tester) async {
     const id = 'btih:0123456789abcdef0123456789abcdef01234567';
     final entry = PluginChapterSummary(
@@ -220,10 +242,19 @@ Future<void> _show(
   ({String magnet, String title})? source,
   Future<LocalImportInput?> Function()? pick,
   NetworkProxySettings? proxy,
+  AppSettingsManager? settings,
 }) async {
+  if (settings == null) {
+    settings = AppSettingsManager(store: FakeSettingsStore(), registry: AppSettingKeys.registry);
+    await settings.initialize();
+    addTearDown(settings.close);
+  }
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [networkProxySettingsProvider.overrideWithValue(proxy ?? NetworkProxySettings.defaults)],
+      overrides: [
+        appSettingsProvider.overrideWithValue(settings),
+        networkProxySettingsProvider.overrideWithValue(proxy ?? NetworkProxySettings.defaults),
+      ],
       child: MaterialApp(
         theme: AppTheme.light(),
         builder: (context, child) => MediaQuery(data: MediaQuery.of(context).copyWith(disableAnimations: true), child: child!),

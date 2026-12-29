@@ -124,7 +124,7 @@ class _ProfileVideoSettingsState extends ConsumerState<ProfileVideoSettings> {
     }
   }
 
-  Future<void> _selectAdFilter(bool enabled) async {
+  Future<void> _selectFlag(SettingKey<bool> key, String id, bool enabled) async {
     if (_busy) return;
     setState(() {
       _busy = true;
@@ -133,10 +133,10 @@ class _ProfileVideoSettingsState extends ConsumerState<ProfileVideoSettings> {
     });
     try {
       final settings = ref.read(appSettingsProvider);
-      await settings.set(AppSettingKeys.videoAdFilterEnabled, enabled);
+      await settings.set(key, enabled);
       final flushed = await settings.flush();
       if (!flushed.persisted) throw StateError('Video settings were not persisted.');
-      _saved('video-ad-filter', '已保存，重新打开视频后生效。');
+      _saved(id, '已保存，重新打开视频后生效。');
     } on Object {
       if (mounted) setState(() => _saveError = '播放设置保存失败，请重试。');
     } finally {
@@ -175,7 +175,7 @@ class _ProfileVideoSettingsState extends ConsumerState<ProfileVideoSettings> {
           description: '全局尝试过滤支持的 HLS 点播插片，无需数据源提供规则。无法确认的片段保留，画面内广告不受影响。重新打开视频后生效。',
           selected: settings.get(AppSettingKeys.videoAdFilterEnabled) ? 'on' : 'off',
           options: const [('on', '开启（推荐）'), ('off', '关闭')],
-          onSelect: (value) => _selectAdFilter(value == 'on'),
+          onSelect: (value) => _selectFlag(AppSettingKeys.videoAdFilterEnabled, 'video-ad-filter', value == 'on'),
         ),
         const SizedBox(height: AppSpacing.regular),
         _choices(
@@ -229,6 +229,15 @@ class _ProfileVideoSettingsState extends ConsumerState<ProfileVideoSettings> {
           ],
         ],
 
+        const SizedBox(height: AppSpacing.regular),
+        _choices(
+          id: 'video-torrent-download',
+          title: 'BT 自动保存完整视频',
+          description: '播放磁力链接或 .torrent 种子中的视频时，优先缓冲播放位置，继续下载所选视频的其余部分。退出播放器后，应用运行期间仍会下载。完成后可在「视频下载」离线观看。',
+          selected: settings.get(AppSettingKeys.videoTorrentAutoDownload) ? 'on' : 'off',
+          options: const [('off', '关闭'), ('on', '开启')],
+          onSelect: (value) => _selectFlag(AppSettingKeys.videoTorrentAutoDownload, 'video-torrent-download', value == 'on'),
+        ),
         if (_saveError != null)
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.compact),

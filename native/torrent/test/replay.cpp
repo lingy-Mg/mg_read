@@ -6,6 +6,7 @@
 #include <libtorrent/load_torrent.hpp>
 #include <libtorrent/magnet_uri.hpp>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <random>
 #include <stdexcept>
@@ -89,6 +90,42 @@ void metadata(std::string const& dir, lt::create_flags_t flags, bool priv = fals
   check(!expired.ti && entries.empty(), "expired metadata restored");
 }
 
+void save_movie(std::filesystem::path const& dir) {
+  namespace fs = std::filesystem;
+  auto const part = dir / "movie.tmp";
+  auto const staging = dir / "staging";
+  auto const published = dir / "published";
+  constexpr int offset = 57, size = 19 * page + 498;
+  std::vector<char> input(20 * page), output(size);
+  for (int i = 0; i < int(input.size()); ++i) input[i] = char(i % 113);
+  {
+    mg::Cache cache(dir.u8string(), 3 * page, 24 * page);
+    check(!cache.begin_save(offset, 25 * page, part.u8string()), "insufficient space accepted");
+    cache.write(0, input.data(), 5 * page);
+    check(cache.begin_save(offset, size, part.u8string()), "cannot open movie");
+    cache.write(16 * page, input.data() + 16 * page, 4 * page);
+    cache.cancel_save(offset);
+    check(cache.begin_save(offset, size, part.u8string()), "retry failed");
+    cache.write(5 * page, input.data() + 5 * page, 11 * page);
+    for (int attempt = 0; !cache.finish_save(offset); ++attempt)
+      check(attempt < 10, "save never finished");
+    check(cache.written <= size + 3 * page, "movie was spilled twice");
+    fs::create_directory(staging);
+    check(cache.link_save(offset, (staging / "video.mp4").u8string()), "cannot link movie");
+    fs::rename(staging, published);
+    cache.read(offset, output.data(), size);
+    check(std::equal(output.begin(), output.end(), input.begin() + offset), "playback changed after publish");
+  }
+  fs::remove(part);
+  auto const movie = published / "video.mp4";
+  check(fs::file_size(movie) == size, "adjacent file leaked");
+  std::ifstream file(movie, std::ios::binary);
+  check(file.read(output.data(), size) && std::equal(output.begin(), output.end(), input.begin() + offset), "wrong movie bytes");
+  file.close();
+  fs::remove(movie);
+  fs::remove(published);
+}
+
 void replay(std::string const& dir) {
   mg::Cache low(dir, 8 * MiB, 0), old(dir, 64 * MiB, 0), next(dir, 256 * MiB, 0);
   check(!low.replay_limit() && old.replay_limit() == 32 * MiB &&
@@ -121,8 +158,9 @@ int main() try {
   metadata(dir.u8string(), {});
   metadata(dir.u8string(), {}, true);
   replay(dir.u8string());
+  save_movie(dir);
   fs::remove(dir);
-  std::cout << "PASS offline discovery and resident replay\n";
+  std::cout << "PASS offline discovery, resident replay and movie publication\n";
   return 0;
 } catch (std::exception const& e) {
   std::cerr << e.what() << '\n';

@@ -49,7 +49,7 @@ final class TorrentRangeServer {
     final random = Random.secure();
     final token = base64Url.encode(List.generate(24, (_) => random.nextInt(256)));
     final extension = name.split('.').last.toLowerCase();
-    final mime = _mimeTypes[extension];
+    final mime = torrentVideoMimeTypes[extension];
     final path = '/$token/video.${mime == null ? 'bin' : extension}';
     _selection = (path: path, mime: mime ?? 'application/octet-stream', size: size, read: read, cancel: cancel);
     return Uri.http('127.0.0.1:${_server.port}', path);
@@ -205,7 +205,7 @@ final class _Reader {
   return (start, min(end, size - 1));
 }
 
-const _mimeTypes = {
+const torrentVideoMimeTypes = {
   'mp4': 'video/mp4',
   'm4v': 'video/x-m4v',
   'mov': 'video/quicktime',
@@ -220,4 +220,6 @@ const _mimeTypes = {
   'ogv': 'video/ogg',
   'wmv': 'video/x-ms-wmv',
   '3gp': 'video/3gpp',
+  'rmvb': 'application/vnd.rn-realmedia-vbr',
+  'vob': 'video/mpeg',
 };

@@ -30,6 +30,14 @@ final sourceVideoCacheProvider = Provider<SourceVideoCache>((ref) {
 
 typedef SourceVideoCacheKey = ({String pluginId, String contentId, String groupId, String episodeId});
 
+const torrentVideoDownloadSource = '@bt';
+typedef SourceVideoFileTransfer =
+    Future<SourceVideoTransferResult> Function(
+      Future<Directory> Function() stage,
+      void Function(int received, int? total) onProgress,
+      Future<void> cancellation,
+    );
+
 enum SourceVideoCacheStatus { queued, downloading, completed, failed }
 
 final class SourceVideoCacheEntry {
@@ -129,6 +137,46 @@ final class SourceVideoCache extends ChangeNotifier {
     required Future<VideoEpisode> Function() resolve,
     List<int>? coverBytes,
     Future<HttpClient> Function()? createClient,
+  }) => downloadFile(
+    key: key,
+    title: title,
+    episodeTitle: episodeTitle,
+    coverBytes: coverBytes,
+    transfer: (stage, onProgress, cancellation) async {
+      final episode = await Future.any<VideoEpisode>([
+        Future<VideoEpisode>.sync(resolve),
+        cancellation.then<VideoEpisode>((_) => throw const SourceVideoCacheException('下载已取消。')),
+      ]);
+      final uri = Uri.tryParse(episode.uri ?? '');
+      if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https') || uri.host.isEmpty) {
+        throw const SourceVideoCacheException('数据源没有提供可下载的视频地址。');
+      }
+      return downloadSourceVideo(
+        uri: uri,
+        headers: episode.httpHeaders,
+        directory: await stage(),
+        onProgress: onProgress,
+        cancellation: cancellation,
+        createClient: createClient ?? _createClient,
+      );
+    },
+  );
+
+  /// A live BT session can keep reading this file after its download is
+  /// published. The session owns cleanup. Startup reclaims abandoned work.
+  Future<Directory> createTransferWorkspace() async {
+    await ready;
+    if (_disposed) throw const SourceVideoCacheException('视频下载已关闭。');
+    return _root.createTemp('.partial-bt-');
+  }
+
+  /// All transports share the queue and publish only a finished staging file.
+  Future<SourceVideoCacheEntry> downloadFile({
+    required SourceVideoCacheKey key,
+    required String title,
+    required String episodeTitle,
+    required SourceVideoFileTransfer transfer,
+    List<int>? coverBytes,
   }) async {
     await ready;
     while (true) {
@@ -160,8 +208,7 @@ final class SourceVideoCache extends ChangeNotifier {
             ? null
             : Uint8List.fromList(coverBytes).asUnmodifiableView(),
       ),
-      resolve: resolve,
-      createClient: createClient ?? _createClient,
+      transfer: transfer,
     );
     _jobs[key] = job;
     _queue.add(job);
@@ -256,36 +303,26 @@ final class SourceVideoCache extends ChangeNotifier {
     SourceVideoCacheEntry result;
     try {
       _publish(job.withStatus(SourceVideoCacheStatus.downloading));
-      final episode = await Future.any<VideoEpisode>([
-        Future<VideoEpisode>.sync(job.resolve),
-        job.cancellation.future.then<VideoEpisode>((_) => throw const SourceVideoCacheException('下载已取消。')),
-      ]);
-      final uri = Uri.tryParse(episode.uri ?? '');
-      if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https') || uri.host.isEmpty) {
-        throw const SourceVideoCacheException('数据源没有提供可下载的视频地址。');
+      Future<Directory> stage() async {
+        job.checkCancellation();
+        final directory = staging ??= await _root.createTemp('.partial-');
+        job.checkCancellation();
+        return directory;
       }
+
+      final transferred = await job.transfer(stage, (received, total) {
+        if (job.cancellation.isCompleted) return;
+        job.received = received;
+        job.total = total;
+        final now = DateTime.now();
+        final previous = job.lastProgress;
+        if (previous != null && now.difference(previous) < const Duration(milliseconds: 150)) return;
+        job.lastProgress = now;
+        _publish(job.withStatus(SourceVideoCacheStatus.downloading));
+      }, job.cancellation.future);
       job.checkCancellation();
-      final directory = await _root.createTemp('.partial-');
-      staging = directory;
-      job.checkCancellation();
-      final transferred = await downloadSourceVideo(
-        uri: uri,
-        headers: episode.httpHeaders,
-        directory: directory,
-        onProgress: (received, total) {
-          if (job.cancellation.isCompleted) return;
-          job.received = received;
-          job.total = total;
-          final now = DateTime.now();
-          final previous = job.lastProgress;
-          if (previous != null && now.difference(previous) < const Duration(milliseconds: 150)) return;
-          job.lastProgress = now;
-          _publish(job.withStatus(SourceVideoCacheStatus.downloading));
-        },
-        cancellation: job.cancellation.future,
-        createClient: job.createClient,
-      );
-      job.checkCancellation();
+      final directory = staging;
+      if (directory == null) throw const SourceVideoCacheException('下载的视频文件为空。');
       final mediaName = _leaf(transferred.file.path);
       if (!_isMediaName(mediaName)) {
         throw const SourceVideoCacheException('视频文件名无效。');
@@ -320,7 +357,7 @@ final class SourceVideoCache extends ChangeNotifier {
     } on Object {
       result = _failed(job, job.cancellation.isCompleted ? '下载已取消。' : '视频下载失败，请检查网络和存储空间后重试。');
     } finally {
-      if (staging != null) await _discard(staging);
+      if (staging case final partial?) await _discard(partial);
     }
     _jobs.remove(key);
     _active--;
@@ -482,7 +519,8 @@ final class SourceVideoCache extends ChangeNotifier {
     final safe = cleaned.isEmpty || RegExp(r'^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\.|$)', caseSensitive: false).hasMatch(cleaned)
         ? '视频-$cleaned'
         : cleaned;
-    return '$safe.${entry._mediaName!.split('.').last}';
+    final suffix = '.${entry._mediaName!.split('.').last}';
+    return safe.toLowerCase().endsWith(suffix.toLowerCase()) ? safe : '$safe$suffix';
   }
 
   static String _child(String parent, String name) => '$parent${Platform.pathSeparator}$name';
@@ -491,11 +529,10 @@ final class SourceVideoCache extends ChangeNotifier {
 }
 
 final class _DownloadJob {
-  _DownloadJob({required this.entry, required this.resolve, required this.createClient});
+  _DownloadJob({required this.entry, required this.transfer});
 
   final SourceVideoCacheEntry entry;
-  final Future<VideoEpisode> Function() resolve;
-  final Future<HttpClient> Function()? createClient;
+  final SourceVideoFileTransfer transfer;
   final cancellation = Completer<void>();
   final result = Completer<SourceVideoCacheEntry>();
   int received = 0;

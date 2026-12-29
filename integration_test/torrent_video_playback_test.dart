@@ -7,9 +7,12 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+import 'package:mg_read/features/media/application/source_video_cache.dart';
+import 'package:mg_read/features/media/application/source_video_playback_platform_controller.dart';
 import 'package:mg_read/features/media/application/source_video_player_launcher.dart';
 import 'package:mg_read/features/media/application/torrent_video_playback.dart';
 import 'package:mg_read/features/media/application/torrent_video_session.dart';
@@ -17,14 +20,21 @@ import 'package:mg_read/features/media/data/torrent_range_server.dart';
 import 'package:mg_read_video_player/mg_read_video_player.dart';
 
 void main() {
-  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized().framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
   for (final magnet in [true, false]) {
     testWidgets('BT native video starts and seeks using ${magnet ? 'magnet' : '.torrent'}', (tester) async {
       expect(const String.fromEnvironment('MGREAD_APPLICATION_ID_SUFFIX'), 'btqa');
+      final direct = await readSourceVideoDirectSurfacePreference();
       final session = TorrentVideoSession.loopback();
       final controller = VideoPlayerController();
       final prefetch = TorrentPlaybackPrefetch(controller, session);
       final client = HttpClient();
+      final root = await Directory.systemTemp.createTemp('bt-integration-');
+      final cache = SourceVideoCache(supportDirectory: () async => root);
+      addTearDown(() async {
+        cache.dispose();
+        await root.delete(recursive: true);
+      });
       try {
         final resource = magnet ? 'magnet.txt' : 'test.torrent';
         final request = await client.getUrl(Uri.http('127.0.0.1:38789', '/$resource'));
@@ -41,25 +51,42 @@ void main() {
           MaterialApp(
             home: VideoPlayerView(
               contentId: session.id,
-              dataSource: TorrentVideoDataSource(session),
+              dataSource: TorrentVideoDataSource(session, cache: cache, autoDownload: true),
               stateStore: _FreshStore(),
               controller: controller,
               observer: prefetch,
               controlsAutoHideDelay: const Duration(minutes: 2),
-              backendFactory: () => createMediaKitVideoPlaybackBackend(loopbackReadTimeout: TorrentRangeServer.defaultReadTimeout),
+              backendFactory: () => createMediaKitVideoPlaybackBackend(
+                preferAndroidSurface: direct,
+                loopbackReadTimeout: TorrentRangeServer.defaultReadTimeout,
+              ),
             ),
           ),
         );
         Future<void> wait(bool Function(VideoPlayerSnapshot) ready) async {
           final clock = Stopwatch()..start();
+          var report = 3;
           while (!ready(controller.snapshot) && clock.elapsed < const Duration(seconds: 40)) {
             await tester.pump(const Duration(milliseconds: 100));
             expect(controller.snapshot.failure, isNull);
+            if (clock.elapsed.inSeconds >= report) {
+              final state = controller.snapshot;
+              debugPrint(
+                'BT_WAIT pos=${state.position} first=${state.firstFrameReady} playing=${state.playing} buffer=${state.buffering} '
+                'verified=${session.stats.value.downloadedBytes} lifecycle=${WidgetsBinding.instance.lifecycleState}',
+              );
+              report += 10;
+            }
           }
           expect(ready(controller.snapshot), isTrue, reason: 'Playback stalled at ${controller.snapshot.position}');
         }
 
-        await wait((s) => s.firstFrameReady && s.position.inMilliseconds > 1000 && s.duration.inSeconds > 25);
+        await wait((s) => s.firstFrameReady && s.duration.inSeconds > 25 && s.status == VideoPlayerStatus.ready);
+        await tester.pump(const Duration(milliseconds: 500));
+        debugPrint(
+          'BT_OPEN playing=${controller.snapshot.playing} position=${controller.snapshot.position} duration=${controller.snapshot.duration}',
+        );
+        await wait((s) => s.playing && s.position.inMilliseconds > 1000);
         final duration = controller.snapshot.duration;
         final first = session.stats.value.downloadedBytes;
         expect(first, greaterThan(0));
@@ -70,6 +97,7 @@ void main() {
         await wait((s) => s.position > duration * .55 && s.playing);
         final seeked = controller.snapshot.position;
         await wait((s) => s.position > seeked + const Duration(milliseconds: 750));
+        expect(cache.entries.single.status, SourceVideoCacheStatus.downloading);
         debugPrint('BT_NATIVE_OK $resource firstBytes=$first size=${session.files.single.size} seek=$seeked duration=$duration');
       } finally {
         client.close(force: true);
@@ -77,6 +105,50 @@ void main() {
         prefetch.dispose();
         controller.dispose();
         await session.close();
+      }
+      final elapsed = Stopwatch()..start();
+      while (cache.entries.single.status == SourceVideoCacheStatus.downloading && elapsed.elapsed < const Duration(seconds: 90)) {
+        await tester.pump(const Duration(milliseconds: 200));
+      }
+      final entry = cache.entries.single;
+      expect(entry.status, SourceVideoCacheStatus.completed, reason: entry.error);
+      expect(entry.receivedBytes, session.files.single.size);
+      await session.close();
+
+      // Reload only the published manifest. The closed BT worker cannot serve
+      // a stream, so a decoded frame must come from the offline video.
+      final reopened = SourceVideoCache(supportDirectory: () async => root);
+      final offline = VideoPlayerController();
+      try {
+        final uri = await reopened.findPlaybackUri(entry.key);
+        expect(uri?.scheme, 'file');
+        final digest = await sha256.bind(File.fromUri(uri!).openRead()).first;
+        const expected = String.fromEnvironment('BT_QA_SOURCE_SHA256');
+        if (expected.isNotEmpty) expect(digest.toString(), expected.toLowerCase());
+        await tester.pumpWidget(
+          MaterialApp(
+            home: VideoPlayerView(
+              contentId: session.id,
+              dataSource: TorrentVideoDataSource(session, cache: reopened),
+              stateStore: _FreshStore(),
+              controller: offline,
+              backendFactory: () => createMediaKitVideoPlaybackBackend(preferAndroidSurface: direct),
+            ),
+          ),
+        );
+        elapsed.reset();
+        while ((!offline.snapshot.firstFrameReady || offline.snapshot.position.inMilliseconds < 750) &&
+            elapsed.elapsed < const Duration(seconds: 25)) {
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(offline.snapshot.failure, isNull);
+        }
+        expect(offline.snapshot.firstFrameReady, isTrue);
+        expect(offline.snapshot.position.inMilliseconds, greaterThanOrEqualTo(750));
+        debugPrint('BT_OFFLINE_OK magnet=$magnet bytes=${entry.receivedBytes} sha256=$digest');
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        offline.dispose();
+        reopened.dispose();
       }
     });
   }

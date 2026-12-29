@@ -284,6 +284,14 @@ final class AppSettingKeys {
     validator: _validateBool,
   );
 
+  static const videoTorrentAutoDownload = SettingKey<bool>(
+    id: 'mediaPlayback.videoTorrentAutoDownload',
+    documentKind: 'settings.mediaPlayback',
+    defaultValue: false,
+    codec: SettingCodec<bool>(_boolEncode, _boolDecode),
+    validator: _validateBool,
+  );
+
   static const audioKeepScreenOn = SettingKey<bool>(
     id: 'mediaPlayback.audioKeepScreenOn',
     documentKind: 'settings.mediaPlayback',
@@ -380,6 +388,7 @@ final class AppSettingKeys {
     videoDecoderMode,
     videoAndroidOutputMode,
     videoAdFilterEnabled,
+    videoTorrentAutoDownload,
     lanSyncEnabled,
   ];
 

@@ -196,7 +196,7 @@ final class _SourceVideoDownloadsPageState extends ConsumerState<SourceVideoDown
           exporting: exporting,
           onPlay: completed && play != null && _openingPlayer == null ? () => _play(play, entry) : null,
           onExport: completed && canExportSourceVideo && _exporting == null ? () => _export(cache, entry.key) : null,
-          onRetry: failed ? () => _retry(cache, entry) : null,
+          onRetry: failed && entry.key.pluginId != torrentVideoDownloadSource ? () => _retry(cache, entry) : null,
           onRemove: exporting ? null : () => _remove(cache, entry),
         );
       },
@@ -367,7 +367,7 @@ final class _DownloadCard extends StatelessWidget {
     final theme = Theme.of(context);
     final tokens = AppThemeTokens.of(context);
     final completed = entry.status == SourceVideoCacheStatus.completed;
-    final managed = completed || onRetry != null;
+    final managed = completed || entry.status == SourceVideoCacheStatus.failed;
     final subtitle = entry.episodeTitle.trim().replaceFirst(RegExp('^(?:播放\\s*)?${RegExp.escape(entry.title)}(?=\\s*第)'), '').trim();
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -461,7 +461,7 @@ final class _DownloadCover extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final tokens = AppThemeTokens.of(context);
     final file = entry.coverFile;
-    final remote = file == null && entry.coverBytes == null
+    final remote = file == null && entry.coverBytes == null && entry.key.pluginId != torrentVideoDownloadSource
         ? ref.watch(sourceVideoDownloadCoverProvider((pluginId: entry.key.pluginId, contentId: entry.key.contentId)))
         : null;
     final bytes = entry.coverBytes ?? remote?.value;
@@ -499,6 +499,7 @@ final class _DownloadStatus extends StatelessWidget {
       SourceVideoCacheStatus.queued => '等待下载',
       SourceVideoCacheStatus.downloading => progress == null ? '下载中 · $received' : '下载中 · ${(progress * 100).floor()}% · $received',
       SourceVideoCacheStatus.completed => '已下载 · $received',
+      SourceVideoCacheStatus.failed when entry.key.pluginId == torrentVideoDownloadSource => '${entry.error ?? '下载失败。'}请重新打开原磁力链接或种子重试。',
       SourceVideoCacheStatus.failed => entry.error ?? '下载失败，请重试。',
     };
     final colors = Theme.of(context).colorScheme;

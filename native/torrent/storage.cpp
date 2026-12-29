@@ -14,7 +14,11 @@
 #include <cstring>
 #include <filesystem>
 #include <stdexcept>
-#ifndef _WIN32
+#ifdef _WIN32
+#include <io.h>
+#include <windows.h>
+#include <winioctl.h>
+#else
 #include <unistd.h>
 #endif
 
@@ -67,18 +71,29 @@ void Cache::check(bool ok) {
   }
 }
 
-void Cache::seek(std::int64_t offset) {
+void Cache::seek(std::FILE* file, std::int64_t offset) {
+  check(file != nullptr);
 #ifdef _WIN32
-  check(_fseeki64(file_, offset, SEEK_SET) == 0);
+  check(_fseeki64(file, offset, SEEK_SET) == 0);
 #else
-  check(fseeko64(file_, offset, SEEK_SET) == 0);
+  check(fseeko64(file, offset, SEEK_SET) == 0);
 #endif
 }
 
-void Cache::evict() {
-  auto& p = pages_.at(order_.back());
+void Cache::flush(std::int64_t key, Page& p) {
   if (p.dirty) {
-    if (!file_) {
+    if (p.backing == -1 && !movies_.empty()) {
+      auto const offset = key * page;
+      auto it = movies_.upper_bound(offset);
+      if (it != movies_.begin()) {
+        auto& movie = (--it)->second;
+        if (movie.active && !movie.sealed && offset + page <= movie.end) {
+          p.movie = &movie;
+          p.backing = offset - it->first;
+        }
+      }
+    }
+    if (!p.movie && !file_) {
       auto const path = std::filesystem::u8path(directory_) / "pieces.tmp";
 #ifdef _WIN32
       file_ = _wfopen(path.c_str(), L"w+bTD");
@@ -100,15 +115,21 @@ void Cache::evict() {
       }
       int stop = start + 1;
       while (stop < 16 && (p.dirty & (1u << stop))) ++stop;
-      seek(p.backing + start * block);
+      auto* output = p.movie ? p.movie->file : file_;
+      seek(output, p.backing + start * block);
       auto count = std::size_t((stop - start) * block);
-      check(std::fwrite(p.data.data() + start * block, 1, count, file_) == count);
+      check(std::fwrite(p.data.data() + start * block, 1, count, output) == count);
       written += count;
       p.saved = std::max(p.saved, stop * block);
       start = stop;
     }
     p.dirty = 0;
   }
+}
+
+void Cache::evict() {
+  auto& p = pages_.at(order_.back());
+  flush(order_.back(), p);
   std::vector<char>().swap(p.data);
   resident -= page;
   order_.pop_back();
@@ -132,8 +153,9 @@ void Cache::write(std::int64_t offset, char const* input, int count) {
       if (resident > memory_) evict();
       p.data.resize(page);
       if (p.saved) {
-        seek(p.backing);
-        check(std::fread(p.data.data(), 1, p.saved, file_) == std::size_t(p.saved));
+        auto* input_file = p.movie ? p.movie->file : file_;
+        seek(input_file, p.backing);
+        check(std::fread(p.data.data(), 1, p.saved, input_file) == std::size_t(p.saved));
       }
       resident += page;
     } else {
@@ -144,6 +166,13 @@ void Cache::write(std::int64_t offset, char const* input, int count) {
     int const start = int(offset % page);
     int const n = std::min(count, page - start);
     if (start + n > p.saved || std::memcmp(p.data.data() + start, input, n) != 0) {
+      if (p.movie && p.movie->sealed) {
+        // Published files are immutable even if a later recheck invalidates a piece.
+        p.movie = nullptr;
+        p.backing = -1;
+        p.saved = 0;
+        p.dirty = 0xffff;
+      }
       std::memcpy(p.data.data() + start, input, n);
       for (int i = start / block; i <= (start + n - 1) / block; ++i) p.dirty |= 1u << i;
     }
@@ -155,6 +184,10 @@ void Cache::write(std::int64_t offset, char const* input, int count) {
 
 void Cache::read(std::int64_t offset, char* output, int count) {
   std::lock_guard<std::mutex> lock(mutex_);
+  read_locked(offset, output, count);
+}
+
+void Cache::read_locked(std::int64_t offset, char* output, int count) {
   while (count > 0) {
     auto const it = pages_.find(offset / page);
     int const start = int(offset % page);
@@ -171,8 +204,9 @@ void Cache::read(std::int64_t offset, char* output, int count) {
       } else {
         int const saved = std::clamp(p.saved - start, 0, n);
         if (saved) {
-          seek(p.backing + start);
-          check(std::fread(output, 1, saved, file_) == std::size_t(saved));
+          auto* input = p.movie ? p.movie->file : file_;
+          seek(input, p.backing + start);
+          check(std::fread(output, 1, saved, input) == std::size_t(saved));
         }
         std::memset(output + saved, 0, n - saved);
       }
@@ -181,6 +215,127 @@ void Cache::read(std::int64_t offset, char* output, int count) {
     offset += n;
     count -= n;
   }
+}
+
+bool Cache::begin_save(std::int64_t offset, std::int64_t size, std::string const& path) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  auto it = movies_.find(offset);
+  if (it == movies_.end()) {
+    // The support directory may live on a different volume from the cache.
+    std::error_code error;
+    auto const space = std::filesystem::space(std::filesystem::u8path(path).parent_path(), error);
+    if (!error && space.available < std::uintmax_t(size) + 128 * 1024 * 1024) return false;
+    std::int64_t needed = size;
+    for (auto const& [base, other] : movies_) needed += other.end - base;
+    if (disk_ >= 0 && needed > disk_) return false;
+    auto& movie = movies_[offset];
+    movie.path = path;
+    movie.end = offset + size;
+#ifdef _WIN32
+    movie.file = _wfopen(std::filesystem::u8path(path).c_str(), L"w+b");
+    if (movie.file) {
+      // An early tail probe can evict a page many GiB beyond the prefix.
+      // On NTFS, leave this gap unallocated until its real pieces arrive.
+      auto const handle = reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(movie.file)));
+      DWORD returned = 0;
+      DeviceIoControl(handle, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &returned, nullptr);
+    }
+#else
+    movie.file = std::fopen(path.c_str(), "w+b");
+#endif
+    if (!movie.file) {
+      movies_.erase(offset);
+      return false;
+    }
+  }
+  auto& movie = movies_.at(offset);
+#ifndef _WIN32
+  // If the user removed a published download while still playing, rebuild it
+  // from the original open file. No network transfer is needed for a retry.
+  if (movie.sealed && !movie.replacement && !std::filesystem::exists(movie.path)) {
+    movie.replacement = std::fopen(movie.path.c_str(), "w+b");
+    if (!movie.replacement) return false;
+  }
+#endif
+  movie.cursor = offset;
+  movie.active = true;
+  return true;
+}
+
+void Cache::cancel_save(std::int64_t offset) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  auto it = movies_.find(offset);
+  if (it != movies_.end()) it->second.active = false;
+}
+
+// Only called after libtorrent has verified every overlapping piece. Bound
+// work per turn so finalizing a large RAM window cannot starve Range reads.
+bool Cache::finish_save(std::int64_t offset) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  auto& movie = movies_.at(offset);
+  if (movie.sealed && !movie.replacement) return true;
+  auto* output = movie.replacement ? movie.replacement : movie.file;
+  std::vector<char> scratch;
+  int budget = 8;
+  for (int scanned = 0; movie.cursor < movie.end && budget > 0 && scanned < 512; ++scanned) {
+    auto const key = movie.cursor / page;
+    auto& p = pages_.at(key);
+    int const n = int(std::min(movie.end, (key + 1) * page) - movie.cursor);
+    if (p.movie == &movie && !movie.replacement) {
+      if (p.dirty) {
+        flush(key, p);
+        --budget;
+      }
+      check(p.saved == page);
+    } else {
+      // A page that predates the download or crosses a file boundary.
+      scratch.resize(n);
+      read_locked(movie.cursor, scratch.data(), n);
+      seek(output, movie.cursor - offset);
+      check(std::fwrite(scratch.data(), 1, n, output) == std::size_t(n));
+      written += n;
+      if (n == page) {
+        p.movie = &movie;
+        p.backing = movie.cursor - offset;
+        p.saved = page;
+        p.dirty = 0;
+      }
+      --budget;
+    }
+    movie.cursor += n;
+  }
+  if (movie.cursor < movie.end) return false;
+  check(std::fflush(output) == 0);
+  if (movie.replacement) {
+    std::fclose(movie.file);
+    movie.file = movie.replacement;
+    movie.replacement = nullptr;
+  }
+  movie.sealed = true;
+  movie.active = false;
+  return true;
+}
+
+bool Cache::link_save(std::int64_t offset, std::string const& destination) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  auto& movie = movies_.at(offset);
+  if (!movie.sealed) throw std::logic_error("unverified movie");
+  auto const src = std::filesystem::u8path(movie.path);
+  auto const dst = std::filesystem::u8path(destination);
+  std::error_code error;
+#ifdef _WIN32
+  // An open writer prevents link creation on Windows. Keep the player on
+  // the original path so the app can atomically rename its staging directory.
+  std::fclose(movie.file);
+  std::filesystem::create_hard_link(src, dst, error);
+  movie.file = _wfopen(src.c_str(), L"rb");
+  check(movie.file != nullptr);
+#else
+  // Android disallows hard links in app data. POSIX rename keeps the open
+  // playback descriptor valid even as the host publishes the whole folder.
+  std::filesystem::rename(src, dst, error);
+#endif
+  return !error;
 }
 
 namespace {
