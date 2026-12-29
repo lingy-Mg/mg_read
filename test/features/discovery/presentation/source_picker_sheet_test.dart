@@ -12,6 +12,7 @@ void main() {
       id: 'org.mgread.aisishuwu',
       displayName: '爱丽丝书屋',
       description: '成人向原创网络小说数据源。',
+      r18: true,
       contentKinds: const <PluginContentKind>[PluginContentKind.novel],
     ),
     PluginSourceDescriptor(
@@ -48,7 +49,8 @@ void main() {
     expect(find.text('选择数据源'), findsOneWidget);
     expect(find.text('可用'), findsNothing);
     expect(find.text('最近使用'), findsNothing);
-    expect(find.text('全部'), findsNothing);
+    expect(find.text('全部'), findsOneWidget);
+    expect(find.text('R18'), findsOneWidget);
     expect(find.text('已启用'), findsNothing);
     expect(find.text('成人向原创网络小说数据源。'), findsOneWidget);
     expect(find.text('2 个数据源 · 当前：爱丽丝书屋'), findsOneWidget);
@@ -66,6 +68,13 @@ void main() {
       image.image,
       isA<NetworkImage>().having((NetworkImage provider) => provider.url, 'url', 'http://127.0.0.1:1/v1/plugin-icon/picker-test-token'),
     );
+    await tester.tap(find.byKey(const ValueKey('source-kind-manga')));
+    await tester.pumpAndSettle();
+    expect(find.text('爱丽丝书屋'), findsNothing);
+    expect(find.text('R18'), findsNothing);
+    expect(find.text('示例漫画源'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('source-kind-all')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('discovery-source-picker-search-toggle')));
     await tester.pumpAndSettle();
     expect(tester.getSize(find.byKey(const Key('discovery-source-picker-search'))).height, 46);
@@ -93,6 +102,54 @@ void main() {
 
     expect(result, isA<DiscoverySourceSelected>());
     expect((result! as DiscoverySourceSelected).sourceId, 'org.example.manga');
+  });
+
+  testWidgets('phone picker fits a dense source list and leaves results reachable above the keyboard', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 740);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: FilledButton(
+              onPressed: () => showDiscoverySourcePicker(
+                context,
+                selectedSourceId: 's0',
+                sources: [
+                  for (var i = 0; i < 16; i++)
+                    PluginSourceDescriptor(
+                      id: 's$i',
+                      displayName: '长名称测试数据源$i',
+                      contentKinds: [PluginContentKind.values[i % 4]],
+                      r18: i.isEven,
+                    ),
+                ],
+              ),
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('长名称测试数据源').hitTestable().evaluate().length, greaterThanOrEqualTo(8));
+    await tester.tap(find.byKey(const Key('discovery-source-picker-search-toggle')));
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = FakeViewPadding(bottom: 300 * tester.view.devicePixelRatio);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.enterText(find.byKey(const Key('discovery-source-picker-search')), '数据源15');
+    await tester.pumpAndSettle();
+    expect(find.text('长名称测试数据源15').hitTestable(), findsOneWidget);
+    tester.view.physicalSize = const Size(740, 360);
+    tester.view.viewInsets = FakeViewPadding(bottom: 224 * tester.view.devicePixelRatio);
+    await tester.pumpAndSettle();
+    expect(find.text('长名称测试数据源15').hitTestable(), findsOneWidget);
+    expect(tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus, isTrue);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('picker exposes the all-source search scope', (tester) async {

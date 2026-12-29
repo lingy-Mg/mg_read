@@ -134,7 +134,8 @@ class _DataSourceSearchField extends StatelessWidget {
                 ),
           filled: true,
           fillColor: tokens.mutedSurface,
-          contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.comfortable, vertical: AppSpacing.comfortable),
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.regular, vertical: AppSpacing.compact),
           enabledBorder: OutlineInputBorder(borderRadius: AppRadii.detailControl, borderSide: BorderSide.none),
           focusedBorder: OutlineInputBorder(
             borderRadius: AppRadii.detailControl,
@@ -182,7 +183,7 @@ class _DataSourceListControls extends StatelessWidget {
       if (filters.status != _DataSourceStatusFilter.all) filters.status.label,
     ];
     return Padding(
-      padding: const EdgeInsets.only(top: AppSpacing.regular, bottom: AppSpacing.compact),
+      padding: const EdgeInsets.only(top: AppSpacing.unit, bottom: AppSpacing.compact),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -201,7 +202,7 @@ class _DataSourceListControls extends StatelessWidget {
               _AddDataSourceButton(onPressed: onAdd),
             ],
           ),
-          const SizedBox(height: AppSpacing.regular),
+          const SizedBox(height: AppSpacing.compact),
           Row(
             children: [
               Expanded(
@@ -226,23 +227,21 @@ class _DataSourceListControls extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: AppSpacing.regular),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                child: Text(
-                  criteria.isNotEmpty
-                      ? criteria.join(' · ')
-                      : filtered
-                      ? '搜索结果'
-                      : '我的数据源',
-                  style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+          if (filtered) ...[
+            const SizedBox(height: AppSpacing.compact),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Text(
+                    criteria.isNotEmpty ? criteria.join(' · ') : '搜索结果',
+                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                  ),
                 ),
-              ),
-              if (filtered) Text('$visible / $total', style: theme.textTheme.labelMedium?.copyWith(color: tokens.mutedText)),
-            ],
-          ),
+                Text('$visible / $total', style: theme.textTheme.labelMedium?.copyWith(color: tokens.mutedText)),
+              ],
+            ),
+          ],
         ],
       ),
     );

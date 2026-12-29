@@ -87,6 +87,7 @@ void main() {
             source: const DataSourceManagementRowData(
               id: 'disabled',
               name: '停用源',
+              r18: true,
               description: '完整说明',
               kindLabel: '小说',
               enabled: false,
@@ -103,6 +104,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.text('R18'), findsOneWidget);
     await tester.tap(find.byKey(const Key('data-source-enabled-disabled')));
     expect(enabled, isTrue);
     await tester.tap(find.byKey(const Key('data-source-menu-disabled')));

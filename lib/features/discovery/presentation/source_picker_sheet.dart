@@ -131,7 +131,7 @@ class _DiscoverySourcePickerSheet extends StatefulWidget {
 }
 
 class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet> {
-  PluginContentKind? _tvKind;
+  PluginContentKind? _kind;
   bool _searchExpanded = false;
   String _query = '';
   late final TextEditingController _searchController;
@@ -156,8 +156,10 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
     final query = _query.trim().toLowerCase();
     final visible = widget.sources.where((source) {
       if (query.isEmpty) return true;
-      final description = SourceBranding.description(sourceId: source.id, displayName: source.displayName, value: source.description);
-      return source.displayName.toLowerCase().contains(query) || description.toLowerCase().contains(query);
+      return source.displayName.toLowerCase().contains(query) ||
+          _sourceSummary(source).toLowerCase().contains(query) ||
+          source.contentKinds.any((kind) => kind.label.contains(query)) ||
+          (source.r18 && query == 'r18');
     }).toList();
     final pinOrder = <String, int>{for (var index = 0; index < _pinnedSourceIds.length; index++) _pinnedSourceIds[index]: index};
     return visible..sort((left, right) {
@@ -188,7 +190,7 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
 
   void _setTvQuery(String value) => setState(() => _query = value);
 
-  void _setTvKind(PluginContentKind? value) => setState(() => _tvKind = value);
+  void _setKind(PluginContentKind? value) => setState(() => _kind = value);
 
   void _clearQuery() {
     _searchController.clear();
@@ -223,10 +225,9 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
     final visibleSources = _visibleSources.toList(growable: false);
     final tokens = AppThemeTokens.of(context);
     final tv = TvModeScope.isEnabled(context);
-    final filtered = tv && _tvKind != null
-        ? visibleSources.where((source) => source.contentKinds.contains(_tvKind)).toList()
-        : visibleSources;
-    final header = _SourcePickerHeader(
+    final filtered = _kind != null ? visibleSources.where((source) => source.contentKinds.contains(_kind)).toList() : visibleSources;
+    Widget header(double availableHeight) => _SourcePickerHeader(
+      searchOnly: _searchExpanded && availableHeight < 240,
       sourceCount: widget.sources.length,
       selectedSourceLabel: _selectedSourceLabel,
       searchExpanded: _searchExpanded,
@@ -264,23 +265,25 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
         child: _buildTvPicker(sourceList, visibleSources, emptyCategory: filtered.isEmpty && visibleSources.isNotEmpty),
       );
     }
+    final kinds = widget.sources.expand((source) => source.contentKinds).toSet();
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     final footer = _SourcePickerFooter(
       onManagePressed: () => Navigator.of(context).pop(const DiscoverySourceManagementRequested()),
       onAddPressed: () => Navigator.of(context).pop(const DiscoverySourceManagementRequested()),
     );
     return Padding(
-      padding: EdgeInsets.only(bottom: tv ? MediaQuery.viewInsetsOf(context).bottom : 0),
+      padding: EdgeInsets.only(bottom: keyboard),
       child: SafeArea(
         top: false,
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final width = tv ? constraints.maxWidth.clamp(0.0, 1000.0) : (constraints.maxWidth > 560 ? 520.0 : constraints.maxWidth);
+            final width = constraints.maxWidth > 560 ? 520.0 : constraints.maxWidth;
             return Align(
               alignment: Alignment.bottomCenter,
               child: SizedBox(
                 key: const Key('discovery-source-picker-panel'),
                 width: width,
-                height: constraints.maxHeight * 0.86,
+                height: keyboard > 0 ? constraints.maxHeight : constraints.maxHeight * .9,
                 child: DecoratedBox(
                   decoration: BoxDecoration(
                     color: Theme.of(context).colorScheme.surface,
@@ -291,30 +294,20 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
                   ),
                   child: ClipRRect(
                     borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-                    child: tv
-                        ? CustomScrollView(
-                            key: const Key('tv-source-picker-scroll'),
-                            slivers: [
-                              SliverToBoxAdapter(child: header),
-                              if (widget.allowAllSources) SliverToBoxAdapter(child: allSources),
-                              sourceList,
-                              SliverToBoxAdapter(child: footer),
-                            ],
-                          )
-                        : Column(
-                            children: [
-                              header,
-                              Expanded(
-                                child: Column(
-                                  children: [
-                                    if (widget.allowAllSources) allSources,
-                                    Expanded(child: sourceList),
-                                  ],
-                                ),
-                              ),
-                              footer,
-                            ],
-                          ),
+                    child: Column(
+                      children: [
+                        header(constraints.maxHeight),
+                        if (kinds.length > 1 && constraints.maxHeight >= 160)
+                          _PickerKinds(kinds: kinds, matches: visibleSources, selected: _kind, onChanged: _setKind),
+                        if (widget.allowAllSources && keyboard == 0) allSources,
+                        Expanded(
+                          child: filtered.isEmpty && visibleSources.isNotEmpty
+                              ? Center(child: Text('暂无${_kind?.label}数据源'))
+                              : KeyedSubtree(key: ValueKey(_kind), child: sourceList),
+                        ),
+                        if (keyboard == 0) footer,
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -324,4 +317,10 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
       ),
     );
   }
+}
+
+String _sourceSummary(PluginSourceDescriptor source) {
+  final text = source.description?.trim();
+  if (text != null && text.isNotEmpty) return text;
+  return SourceBranding.fallbackDescription(source.id, displayName: source.displayName) ?? '--';
 }

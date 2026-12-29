@@ -156,12 +156,12 @@ class DataSourceManagementRow extends StatelessWidget {
                       key: ValueKey('data-source-open-${source.id}'),
                       onTap: onPressed,
                       child: Padding(
-                        padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+                        padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
                         child: Row(
                           children: [
                             SizedBox.square(
                               key: ValueKey('data-source-icon-${source.id}'),
-                              dimension: 40,
+                              dimension: 34,
                               child: _DataSourceBrandMark(
                                 sourceId: source.id,
                                 displayName: source.name,
@@ -175,13 +175,20 @@ class DataSourceManagementRow extends StatelessWidget {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    source.name,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                                  Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          source.name,
+                                          maxLines: compact ? 1 : 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600, height: 1.2),
+                                        ),
+                                      ),
+                                      if (source.r18) ...[const SizedBox(width: 5), const SourceRatingBadge()],
+                                    ],
                                   ),
-                                  const SizedBox(height: AppSpacing.unit),
+                                  const SizedBox(height: 3),
                                   Text.rich(
                                     key: ValueKey('data-source-status-${source.id}'),
                                     TextSpan(
@@ -189,14 +196,14 @@ class DataSourceManagementRow extends StatelessWidget {
                                       style: TextStyle(color: statusColor, fontWeight: FontWeight.w600),
                                       children: [
                                         TextSpan(
-                                          text: ' · $kind${source.r18 ? ' · R18' : ''}',
+                                          text: ' · $kind',
                                           style: TextStyle(color: tokens.mutedText, fontWeight: FontWeight.normal),
                                         ),
                                       ],
                                     ),
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.labelSmall,
+                                    style: theme.textTheme.labelSmall?.copyWith(height: 1.2),
                                   ),
                                 ],
                               ),
@@ -314,8 +321,8 @@ class _DataSourceBrandMark extends StatelessWidget {
       displayName: displayName,
       iconUrl: iconUrl,
       fallback: _GeneratedBrandMark(brand: brand),
-      size: AppSpacing.dataSourceManagementMarkExtent,
-      borderRadius: 12,
+      size: 34,
+      borderRadius: 8,
     );
     if (!isDevelopment) return mark;
     final AppThemeTokens tokens = AppThemeTokens.of(context);

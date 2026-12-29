@@ -63,10 +63,10 @@ extension _TvSourcePickerLayout on _DiscoverySourcePickerSheetState {
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.all(8),
-                    child: TvSourceFilters(sources: matches, selected: _tvKind, onChanged: _setTvKind),
+                    child: TvSourceFilters(sources: matches, selected: _kind, onChanged: _setKind),
                   ),
                 ),
-              if (emptyCategory) SliverToBoxAdapter(child: Center(child: Text('暂无${_tvKind?.label}数据源'))) else list,
+              if (emptyCategory) SliverToBoxAdapter(child: Center(child: Text('暂无${_kind?.label}数据源'))) else list,
             ],
           ),
         ),

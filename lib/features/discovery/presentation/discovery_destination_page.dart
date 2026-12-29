@@ -46,6 +46,7 @@ import 'package:mg_read/features/discovery/presentation/widgets/discovery_top_ac
 import 'package:mg_read/features/plugins/application/plugin_runtime_connection.dart';
 import 'package:mg_read/features/source_account/application/source_account.dart';
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
+import 'package:mg_read/shared/presentation/source_branding.dart';
 import 'package:mg_read/shared/presentation/widgets/app_bottom_navigation.dart';
 import 'package:mg_read/shared/presentation/widgets/app_page_title.dart';
 
@@ -374,6 +375,13 @@ class _DiscoveryRuntimeLayer extends ConsumerWidget {
       tvPrimaryTarget: controller.tvPrimaryTarget,
       paginationIdentity: (state.selectedSourceId, state.target, visualDepth),
       sourceName: selectedSource.displayName,
+      sourceIcon: SourceIcon(
+        sourceId: selectedSource.id,
+        displayName: selectedSource.displayName,
+        iconUrl: selectedSource.iconUrl,
+        size: 18,
+        borderRadius: 5,
+      ),
       onDestinationRequested: onDestinationRequested,
       // The landing page searches all sources. A category starts in its own source.
       onSearchRequested: onSearchRequested == null ? null : () => onSearchRequested!(canNavigateBack ? state.selectedSourceId : null),

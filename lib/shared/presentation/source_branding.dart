@@ -47,6 +47,24 @@ abstract final class SourceBranding {
   }
 }
 
+/// 在手机来源列表中独立展示分级，不随长名称或简介被省略。
+class SourceRatingBadge extends StatelessWidget {
+  const SourceRatingBadge({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = AppThemeTokens.of(context).notification;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+      decoration: BoxDecoration(color: color.withValues(alpha: .14), borderRadius: BorderRadius.circular(5)),
+      child: Text(
+        'R18',
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(color: color, fontWeight: FontWeight.w700, height: 1.1),
+      ),
+    );
+  }
+}
+
 /// Prefers the Runtime-published icon through the app cover cache and falls
 /// back to direct loading only in isolated trees without that app composition.
 class SourceIcon extends StatelessWidget {

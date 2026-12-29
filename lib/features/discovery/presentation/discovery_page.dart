@@ -232,6 +232,7 @@ class DiscoveryTopBar extends StatelessWidget {
     required this.onSearchPressed,
     required this.onToggleTheme,
     this.title = '发现',
+    this.sourceIcon,
     this.onRefreshPressed,
     this.onBackPressed,
     this.showSourceSelector = true,
@@ -245,6 +246,7 @@ class DiscoveryTopBar extends StatelessWidget {
   });
 
   final String sourceName;
+  final Widget? sourceIcon;
   final VoidCallback onSourcePressed;
   final VoidCallback? onSearchPressed;
   final VoidCallback onToggleTheme;
@@ -315,7 +317,13 @@ class DiscoveryTopBar extends StatelessWidget {
           if (showSourceSelector)
             Align(
               alignment: Alignment.center,
-              child: DiscoverySourceSelector(sourceName: sourceName, onPressed: onSourcePressed),
+              child: Padding(
+                // 中央入口为右侧刷新与搜索保留触控区，长名称在入口内部截断。
+                padding: sourceIcon == null
+                    ? EdgeInsets.zero
+                    : const EdgeInsets.symmetric(horizontal: AppSpacing.topBarActionSize * 2 + AppSpacing.compact),
+                child: DiscoverySourceSelector(sourceName: sourceName, onPressed: onSourcePressed, sourceIcon: sourceIcon),
+              ),
             ),
           Positioned(
             right: 0,
@@ -360,9 +368,17 @@ class DiscoveryTopBar extends StatelessWidget {
 }
 
 class DiscoverySourceSelector extends StatelessWidget {
-  const DiscoverySourceSelector({required this.sourceName, required this.onPressed, this.selectorKey, this.label = '选择数据源', super.key});
+  const DiscoverySourceSelector({
+    required this.sourceName,
+    required this.onPressed,
+    this.sourceIcon,
+    this.selectorKey,
+    this.label = '选择数据源',
+    super.key,
+  });
 
   final String sourceName;
+  final Widget? sourceIcon;
   final VoidCallback onPressed;
   final Key? selectorKey;
   final String label;
@@ -403,17 +419,20 @@ class DiscoverySourceSelector extends StatelessWidget {
             onTap: onPressed,
             borderRadius: AppRadii.pill,
             child: Container(
-              width: 104,
+              width: sourceIcon == null ? 104 : null,
+              constraints: const BoxConstraints(maxWidth: 140),
               height: 28,
-              padding: const EdgeInsets.only(left: 9, right: 7),
+              padding: sourceIcon == null ? const EdgeInsets.only(left: 9, right: 7) : const EdgeInsets.symmetric(horizontal: 5),
               decoration: BoxDecoration(
                 color: tokens.mutedSurface,
                 borderRadius: AppRadii.pill,
                 border: Border.all(color: tokens.divider, width: 0.8),
               ),
               child: Row(
+                mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: <Widget>[
+                  if (sourceIcon != null) ...[sourceIcon!, const SizedBox(width: 5)],
                   Flexible(
                     child: Text(
                       sourceName,

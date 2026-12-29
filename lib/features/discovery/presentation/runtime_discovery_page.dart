@@ -74,6 +74,7 @@ class RuntimeDiscoveryPage extends StatelessWidget {
     this.allowsRoutePop = false,
     this.navigationDepth = 0,
     this.sourceName,
+    this.sourceIcon,
     this.accountTitle,
     this.siteSessionAction,
     this.isContentLoading = false,
@@ -105,6 +106,7 @@ class RuntimeDiscoveryPage extends StatelessWidget {
   final bool allowsRoutePop;
   final int navigationDepth;
   final String? sourceName;
+  final Widget? sourceIcon;
   final String? accountTitle;
   final Widget? siteSessionAction;
   final bool isContentLoading;
@@ -237,6 +239,7 @@ class RuntimeDiscoveryPage extends StatelessWidget {
                                             DiscoveryTopBar(
                                               title: accountTitle ?? (isNestedPage ? _nestedPageTitle(components) ?? '发现' : '发现'),
                                               sourceName: resolvedSourceName,
+                                              sourceIcon: sourceIcon,
                                               onSourcePressed: onSourcePressed,
                                               onSearchPressed: onSearchRequested,
                                               onToggleTheme: () =>
