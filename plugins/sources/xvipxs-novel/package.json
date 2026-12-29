@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/xvipxs-novel",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "VIP中文小说网的图书推荐、站内搜索、章节目录与公开正文。",
   "type": "module",
@@ -34,6 +34,7 @@
     "description": "VIP中文小说网的图书推荐、站内搜索、章节目录与公开正文。",
     "pluginApi": 1,
     "packageMode": "single-file",
+    "icon": "assets/icon.png",
     "contentKinds": [
       "novel"
     ],

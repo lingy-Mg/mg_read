@@ -11,5 +11,5 @@ test('public novel contract and deterministic standalone artifact', async () => 
   const first = await buildPluginArtifact();
   const second = await buildPluginArtifact();
   assert.deepEqual(first.bytes, second.bytes);
-  assert.equal(first.fileName, 'org.mgread.qimao-novel-1.0.0.mgplugin.js');
+  assert.equal(first.fileName, `org.mgread.qimao-novel-${packageJson.version}.mgplugin.js`);
 });

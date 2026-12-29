@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/webdav",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "description": "Read-only WebDAV library for MgRead.",
   "type": "module",
@@ -33,6 +33,7 @@
     "sourceUrl": "https://www.webdav.org/",
     "pluginApi": 1,
     "packageMode": "single-file",
+    "icon": "assets/icon.png",
     "contentKinds": ["novel", "manga", "audio", "video"],
     "r18": false
   }

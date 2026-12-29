@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/jjwxc-novel",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "晋江文学城：官方推荐与搜索、完整目录及公开章节阅读。",
   "type": "module",
@@ -32,6 +32,7 @@
     "sourceUrl": "https://m.jjwxc.net/",
     "pluginApi": 1,
     "packageMode": "single-file",
+    "icon": "assets/icon.png",
     "contentKinds": [
       "novel"
     ],

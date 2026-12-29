@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/shiyin-audio",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "十音提供有声专辑和音轨，结合听友目录与检索，优先播放十音已有音轨，支持分类浏览与按章节收听。",
   "type": "module",
@@ -35,6 +35,7 @@
     "sourceUrl": "https://api.365ting.com/",
     "pluginApi": 1,
     "packageMode": "single-file",
+    "icon": "assets/icon.png",
     "contentKinds": [
       "audio"
     ]

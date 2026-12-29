@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/haohao-audio",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "昊昊享听提供有声专辑、评书及其他音频内容，支持热门榜、分类、搜索和按章节收听。",
   "type": "module",
@@ -35,6 +35,7 @@
     "sourceUrl": "https://api-preview.toulaopao.cc/",
     "pluginApi": 1,
     "packageMode": "single-file",
+    "icon": "assets/icon.png",
     "contentKinds": [
       "audio"
     ]

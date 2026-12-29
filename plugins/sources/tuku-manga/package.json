@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/tuku-manga",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "图库漫画的漫画推荐、站内搜索、章节目录与公开页图。",
   "type": "module",
@@ -34,6 +34,7 @@
     "description": "图库漫画的漫画推荐、站内搜索、章节目录与公开页图。",
     "pluginApi": 1,
     "packageMode": "single-file",
+    "icon": "assets/icon.png",
     "contentKinds": [
       "manga"
     ],

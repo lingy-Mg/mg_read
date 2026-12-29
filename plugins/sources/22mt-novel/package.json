@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/22mt-novel",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "墨坛文学网的图书推荐、站内搜索、章节目录与公开正文。",
   "type": "module",
@@ -34,6 +34,7 @@
     "description": "墨坛文学网的图书推荐、站内搜索、章节目录与公开正文。",
     "pluginApi": 1,
     "packageMode": "single-file",
+    "icon": "assets/icon.png",
     "contentKinds": [
       "novel"
     ],
