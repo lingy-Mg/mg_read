@@ -41,10 +41,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
-  FlutterWindow window(project);
-  // The current product UI is mobile-first. Keep the desktop runner close to
-  // the compact phone canvas until a separately designed desktop layout ships.
-  Win32Window::Point origin(80, 80);
+  FlutterWindow window(project, !source_check_command);
+  // Start on the primary monitor. OnCreate centers the final frame before
+  // Flutter renders, using this compact size on first launch.
+  Win32Window::Point origin(0, 0);
   // Win32Window::Create takes the outer frame size. At the standard Windows
   // decoration size this yields a 400 x 700 Flutter client canvas.
   Win32Window::Size size(416, 739);
