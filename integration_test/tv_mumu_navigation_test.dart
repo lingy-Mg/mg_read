@@ -26,6 +26,7 @@ import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 import '../test/app/mg_read_app_test_support.dart';
 import '../test/support/tv_discovery_test_fixture.dart';
 import 'tv_media_adaptation_test.dart' as media;
+import 'tv_pointer_navigation_test.dart' as pointers;
 import 'tv_update_dialog_navigation_test.dart' as updates;
 
 void main() {
@@ -95,14 +96,19 @@ void main() {
     await _press(tester, LogicalKeyboardKey.arrowDown);
     expect(_focusedKey(), const Key('tv-settings-section-1'));
     await _press(tester, LogicalKeyboardKey.arrowRight);
-    expect(_focusedKey(), const Key('tv-setting-theme-appearance'));
+    // The action key lives on the outer settings tile. Check its descendant focus node.
+    final display = find.byKey(const Key('tv-setting-display-settings'));
+    expect(display.hitTestable(), findsOneWidget);
+    expect(FocusManager.instance.primaryFocus, _focus(tester, display));
     await _press(tester, LogicalKeyboardKey.select);
-    expect(find.byKey(const Key('appearance-tv-mode')), findsOneWidget);
+    expect(find.byKey(const Key('profile-general-setting-display-settings')), findsOneWidget);
+    expect(find.byKey(const Key('profile-tv-mode')), findsOneWidget);
     expect(find.widgetWithText(FilledButton, '手机连接'), findsNothing);
     await _capture(binding, capture, 'mumu-tv-appearance');
     await tester.binding.handlePopRoute();
     await _settle(tester);
     expect(router.routeInformationProvider.value.uri.path, '/profile');
+    expect(FocusManager.instance.primaryFocus, _focus(tester, display));
     expect(find.widgetWithText(FilledButton, '手机连接'), findsNothing);
     await tester.binding.handlePopRoute();
     await _settle(tester);
@@ -194,6 +200,7 @@ void main() {
     binding.reportData!['fixtureSourceNavigationPassed'] = true;
   }, timeout: const Timeout(Duration(minutes: 2)));
 
+  pointers.main();
   media.main();
   updates.main();
 }

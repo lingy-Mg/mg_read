@@ -10,9 +10,11 @@
 ///
 library;
 
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,8 +25,81 @@ import 'package:mg_read/features/profile/presentation/about_document_page.dart';
 import 'package:mg_read/features/profile/presentation/about_page.dart';
 import 'package:mg_read/features/profile/presentation/contact_page.dart';
 import 'package:mg_read/features/profile/presentation/open_source_licenses_page.dart';
+import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 
 void main() {
+  testWidgets('TV update retains focus and ignores repeat confirmations while the check is pending', (tester) async {
+    final result = Completer<UpdateCheckResult<GitHubApkRelease>>();
+    var checks = 0;
+    await tester.pumpWidget(
+      _host(
+        AboutPage(
+          appVersion: '1',
+          onBackRequested: _noop,
+          onDestinationRequested: (_) {},
+          onCheckForUpdate: () {
+            checks++;
+            return result.future;
+          },
+        ),
+        tv: true,
+      ),
+    );
+    await tester.pumpAndSettle();
+    final update = find.byKey(const Key('about-action-update'));
+    await tester.ensureVisible(update);
+    await tester.pumpAndSettle();
+    await tester.tap(update, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(Focus.of(tester.element(find.text('正在检查更新…'))).hasFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    expect(checks, 1);
+    result.complete(const UpdateCheckResult(UpdateCheckStatus.upToDate));
+    await tester.pumpAndSettle();
+    expect(find.text('当前已是最新版本。'), findsOneWidget);
+    expect(Focus.of(tester.element(find.text('检查更新'))).hasFocus, isTrue);
+  });
+
+  testWidgets('TV license opens by remote, pages through the full text and restores the selected package', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(640, 360));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    LicenseRegistry.addLicense(
+      () => Stream<LicenseEntry>.value(
+        LicenseEntryWithLineBreaks(const ['mg_read_tv_component'], List.generate(80, (i) => 'License paragraph $i').join('\n\n')),
+      ),
+    );
+    await tester.pumpWidget(_host(const OpenSourceLicensesPage(onBackRequested: _noop), tv: true));
+    await tester.pumpAndSettle();
+    final tile = find.text('mg_read_tv_component');
+    await tester.scrollUntilVisible(tile, 100, scrollable: find.byType(Scrollable).first);
+    final node = Focus.of(tester.element(tile));
+    node.requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    final document = find.byKey(const Key('tv-license-document'));
+    final scroll = tester.state<ScrollableState>(find.descendant(of: document, matching: find.byType(Scrollable)).first);
+    final point = tester.getCenter(document);
+    final trackpad = await tester.createGesture(kind: PointerDeviceKind.trackpad);
+    await trackpad.panZoomStart(point);
+    await trackpad.panZoomUpdate(point, pan: const Offset(0, -30));
+    await trackpad.panZoomUpdate(point, pan: const Offset(0, -140));
+    await trackpad.up();
+    await tester.pumpAndSettle();
+    final afterPan = scroll.position.pixels;
+    expect(afterPan, greaterThan(0));
+    await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+    await tester.pumpAndSettle();
+    expect(scroll.position.pixels, greaterThan(afterPan));
+    await tester.sendKeyEvent(LogicalKeyboardKey.end);
+    await tester.pumpAndSettle();
+    expect(scroll.position.pixels, scroll.position.maxScrollExtent);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(document, findsNothing);
+    expect(node.hasFocus, isTrue);
+  });
+
   testWidgets('about page shows manual update and four completed items', (WidgetTester tester) async {
     await _setViewport(tester);
     final requestedItems = <String>[];
@@ -181,7 +256,7 @@ void main() {
 
 void _noop() {}
 
-Widget _host(Widget child) {
+Widget _host(Widget child, {bool tv = false}) {
   return MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: AppTheme.light(),
@@ -189,7 +264,7 @@ Widget _host(Widget child) {
       final mediaQuery = MediaQuery.of(context);
       return MediaQuery(
         data: mediaQuery.copyWith(padding: const EdgeInsets.only(top: 24), viewPadding: const EdgeInsets.only(top: 24)),
-        child: routedChild ?? const SizedBox.shrink(),
+        child: tv ? TvModeScope(enabled: true, onChanged: (_) {}, child: routedChild!) : routedChild!,
       );
     },
     home: child,

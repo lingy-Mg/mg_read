@@ -102,6 +102,51 @@ void main() {
     expect(opened, isEmpty);
   });
 
+  testWidgets('TV appearance opens Display first and restores both panel and rail focus at 640x360 DPR 2', (tester) async {
+    tester.view.devicePixelRatio = 2;
+    tester.view.physicalSize = const Size(1280, 720);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(
+      host(
+        onSetting: (id) {
+          final navigator = Navigator.of(tester.element(find.byType(TvProfilePage)));
+          navigator.push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => ProfileGeneralSettingPage(settingId: id, onBackRequested: navigator.pop),
+            ),
+          );
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    Future<void> press(LogicalKeyboardKey key) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+    }
+
+    _focus(tester, 'tv-settings-section-0').requestFocus();
+    await tester.pumpAndSettle();
+    await press(LogicalKeyboardKey.arrowDown);
+    final appearance = _focus(tester, 'tv-settings-section-1');
+    expect(appearance.hasFocus, isTrue);
+    await press(LogicalKeyboardKey.arrowRight);
+    final display = _focus(tester, 'tv-setting-display-settings');
+    expect(display.hasFocus, isTrue);
+    expect(find.byKey(const Key('tv-setting-display-settings')).hitTestable(), findsOneWidget);
+    await press(LogicalKeyboardKey.select);
+    expect(find.byKey(const Key('profile-general-setting-display-settings')), findsOneWidget);
+    expect(find.byKey(const Key('profile-tv-mode')), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus, same(display));
+    await press(LogicalKeyboardKey.arrowLeft);
+    expect(appearance.hasFocus, isTrue);
+    await press(LogicalKeyboardKey.arrowRight);
+    expect(display.hasFocus, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('TV remote confirms the same setting after a mouse click and tablet rotation', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1280, 720));
     addTearDown(() => tester.binding.setSurfaceSize(null));

@@ -1,11 +1,115 @@
-/// Verifies that horizontal reader backgrounds belong to animated page sheets.
+/// Page transitions, direct gestures, and scrolling with the toolbar open.
 library;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:novel_reader_ui/novel_reader_ui.dart';
 
 void main() {
+  final surface = find.byKey(const Key('reader-content-surface'));
+  Widget tvReader(_PageBackgroundStateStore store) => MaterialApp(
+    home: Builder(
+      builder: (context) => MediaQuery(
+        data: MediaQuery.of(
+          context,
+        ).copyWith(navigationMode: NavigationMode.directional),
+        child: TextReaderView(
+          bookId: 'page-turn-input',
+          dataSource: const _PageBackgroundDataSource(),
+          stateStore: store,
+        ),
+      ),
+    ),
+  );
+  Future<void> wheel(WidgetTester tester, Offset delta) async {
+    await tester.sendEventToBinding(
+      PointerScrollEvent(
+        position: tester.getCenter(surface),
+        scrollDelta: delta,
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+    'TV vertical novel pauses pointer and keyboard scrolling beneath controls',
+    (tester) async {
+      await tester.pumpWidget(
+        tvReader(
+          const _PageBackgroundStateStore(
+            ReaderPageAnimation.none,
+            mode: ReaderNavigationMode.verticalScroll,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      // The toolbar switches the list physics and replaces its ScrollPosition.
+      double offset() => tester
+          .state<ScrollableState>(
+            find.descendant(of: surface, matching: find.byType(Scrollable)),
+          )
+          .position
+          .pixels;
+      final start = offset();
+      await wheel(tester, const Offset(0, 120));
+      expect(offset(), greaterThan(start));
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      final lock = find.byKey(const Key('reader-controls-interaction-lock'));
+      expect(lock, findsOneWidget);
+      final paused = offset();
+      await wheel(tester, const Offset(0, 120));
+      await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+      await tester.pumpAndSettle();
+      expect(offset(), paused);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(lock, findsNothing);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(offset(), greaterThan(paused));
+    },
+  );
+
+  for (final animation in [
+    ReaderPageAnimation.none,
+    ReaderPageAnimation.slide,
+  ]) {
+    testWidgets('TV novel turns one page per gesture with ${animation.name}', (
+      tester,
+    ) async {
+      await tester.pumpWidget(tvReader(_PageBackgroundStateStore(animation)));
+      await tester.pumpAndSettle();
+      final controller = tester
+          .widget<PageView>(find.byType(PageView))
+          .controller!;
+      final start = controller.page!;
+      await wheel(tester, const Offset(0, 120));
+      expect(controller.page, start + 1, reason: 'mouse wheel');
+      await wheel(tester, const Offset(-120, 0));
+      expect(controller.page, start, reason: 'horizontal scroll signal');
+      await tester.drag(
+        surface,
+        const Offset(-540, 0),
+        kind: PointerDeviceKind.trackpad,
+      );
+      await tester.pumpAndSettle();
+      expect(controller.page, start + 1, reason: 'trackpad pan');
+      await tester.drag(surface, const Offset(540, 0));
+      await tester.pumpAndSettle();
+      expect(controller.page, start, reason: 'touch drag');
+      await tester.drag(
+        surface,
+        const Offset(-540, 0),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      expect(controller.page, start + 1, reason: 'mouse drag');
+    });
+  }
+
   for (final ReaderPageAnimation animation in ReaderPageAnimation.values) {
     testWidgets('assigns one background owner for ${animation.name}', (
       WidgetTester tester,
@@ -97,13 +201,18 @@ void main() {
 }
 
 final class _PageBackgroundStateStore implements TextReaderStateStore {
-  const _PageBackgroundStateStore(this.animation);
+  const _PageBackgroundStateStore(
+    this.animation, {
+    this.mode = ReaderNavigationMode.horizontalPages,
+  });
 
   final ReaderPageAnimation animation;
+  final ReaderNavigationMode mode;
 
   @override
   Future<TextReaderPreferences?> loadPreferences() async =>
       TextReaderPreferences(
+        navigationMode: mode,
         background: ReaderBackgroundPreset.mistMountains,
         pageAnimation: animation,
       );

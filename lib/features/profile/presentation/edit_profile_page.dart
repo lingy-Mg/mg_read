@@ -13,6 +13,8 @@ import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
+import 'package:mg_read/shared/presentation/widgets/tv_focus_traversal.dart';
+import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_text_input_navigation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -33,6 +35,9 @@ final class EditProfilePage extends ConsumerStatefulWidget {
 
 final class _EditProfilePageState extends ConsumerState<EditProfilePage> {
   final _formKey = GlobalKey<FormState>();
+  final _displayNameFocus = FocusNode();
+  final _mottoFocus = FocusNode();
+  final _saveFocus = FocusNode();
   late final TextEditingController _displayNameController;
   late final TextEditingController _mottoController;
   bool _initialized = false;
@@ -48,6 +53,9 @@ final class _EditProfilePageState extends ConsumerState<EditProfilePage> {
 
   @override
   void dispose() {
+    _displayNameFocus.dispose();
+    _mottoFocus.dispose();
+    _saveFocus.dispose();
     _displayNameController.dispose();
     _mottoController.dispose();
     super.dispose();
@@ -87,6 +95,9 @@ final class _EditProfilePageState extends ConsumerState<EditProfilePage> {
                       _ProfileFieldsCard(
                         displayNameController: _displayNameController,
                         mottoController: _mottoController,
+                        displayNameFocus: _displayNameFocus,
+                        mottoFocus: _mottoFocus,
+                        saveFocus: _saveFocus,
                         enabled: !_saving,
                       ),
                       if (_saveError != null) ...<Widget>[
@@ -99,7 +110,7 @@ final class _EditProfilePageState extends ConsumerState<EditProfilePage> {
                   ),
                 ),
               ),
-              _ProfileSaveBar(saving: _saving, onPressed: _saving ? null : _save),
+              _ProfileSaveBar(focusNode: _saveFocus, saving: _saving, onPressed: _save),
             ],
           ),
         ),
@@ -122,8 +133,23 @@ final class _EditProfilePageState extends ConsumerState<EditProfilePage> {
   }
 
   Future<void> _save() async {
-    FocusScope.of(context).unfocus();
-    if (!(_formKey.currentState?.validate() ?? false)) return;
+    final form = _formKey.currentState;
+    if (_saving || form == null) return;
+    if (TvModeScope.isEnabled(context)) {
+      // Keep remote input on the first invalid field, even when it was above the viewport.
+      final invalid = form.validateGranularly();
+      if (invalid.isNotEmpty) {
+        final field = invalid.first.widget;
+        if (field is MotionTextFormField && field.focusNode != null) {
+          requestTvFocus(field.focusNode!, alignment: .5, alignmentPolicy: ScrollPositionAlignmentPolicy.explicit);
+        }
+        return;
+      }
+      _saveFocus.requestFocus();
+    } else {
+      FocusScope.of(context).unfocus();
+      if (!form.validate()) return;
+    }
     setState(() {
       _saving = true;
       _saveError = null;
@@ -192,10 +218,18 @@ class _LocalProfileHeader extends StatelessWidget {
 }
 
 class _ProfileFieldsCard extends StatelessWidget {
-  const _ProfileFieldsCard({required this.displayNameController, required this.mottoController, required this.enabled});
+  const _ProfileFieldsCard({
+    required this.displayNameController,
+    required this.mottoController,
+    required this.displayNameFocus,
+    required this.mottoFocus,
+    required this.saveFocus,
+    required this.enabled,
+  });
 
   final TextEditingController displayNameController;
   final TextEditingController mottoController;
+  final FocusNode displayNameFocus, mottoFocus, saveFocus;
   final bool enabled;
 
   @override
@@ -215,6 +249,7 @@ class _ProfileFieldsCard extends StatelessWidget {
               child: MotionTextFormField(
                 key: const Key('edit-profile-display-name'),
                 controller: displayNameController,
+                focusNode: displayNameFocus,
                 enabled: enabled,
                 maxLength: ProfileIdentity.displayNameMaxLength,
                 textInputAction: TextInputAction.next,
@@ -234,6 +269,7 @@ class _ProfileFieldsCard extends StatelessWidget {
               child: MotionTextFormField(
                 key: const Key('edit-profile-motto'),
                 controller: mottoController,
+                focusNode: mottoFocus,
                 enabled: enabled,
                 maxLength: ProfileIdentity.mottoMaxLength,
                 minLines: 2,
@@ -254,7 +290,12 @@ class _ProfileFieldsCard extends StatelessWidget {
                   return null;
                 },
                 onFieldSubmitted: (_) {
-                  if (enabled) FocusScope.of(context).unfocus();
+                  if (!enabled) return;
+                  if (TvModeScope.isEnabled(context)) {
+                    saveFocus.requestFocus();
+                  } else {
+                    FocusScope.of(context).unfocus();
+                  }
                 },
               ),
             ),
@@ -290,10 +331,11 @@ class _ProfileSaveNotice extends StatelessWidget {
 }
 
 class _ProfileSaveBar extends StatelessWidget {
-  const _ProfileSaveBar({required this.saving, required this.onPressed});
+  const _ProfileSaveBar({required this.focusNode, required this.saving, required this.onPressed});
 
+  final FocusNode focusNode;
   final bool saving;
-  final VoidCallback? onPressed;
+  final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
@@ -311,11 +353,20 @@ class _ProfileSaveBar extends StatelessWidget {
           AppDetailMetrics.horizontalPadding,
           AppSpacing.regular,
         ),
-        child: FilledButton(
-          key: const Key('edit-profile-save'),
-          onPressed: onPressed,
-          child: saving ? const SizedBox.square(dimension: 20, child: MotionCircularProgressIndicator(strokeWidth: 2)) : const Text('保存资料'),
-        ),
+        child: TvModeScope.isEnabled(context)
+            ? TvFocusable(
+                key: const Key('edit-profile-save'),
+                focusNode: focusNode,
+                onPressed: onPressed,
+                child: Text(saving ? '正在保存…' : '保存资料'),
+              )
+            : FilledButton(
+                key: const Key('edit-profile-save'),
+                onPressed: saving ? null : onPressed,
+                child: saving
+                    ? const SizedBox.square(dimension: 20, child: MotionCircularProgressIndicator(strokeWidth: 2))
+                    : const Text('保存资料'),
+              ),
       ),
     );
   }

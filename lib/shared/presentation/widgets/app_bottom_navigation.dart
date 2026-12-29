@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:mg_read_motion/mg_read_motion.dart';
 
 import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/app/app_tv_theme.dart';
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
 import 'package:mg_read/shared/presentation/widgets/app_navigation_extras.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
@@ -61,7 +62,7 @@ class AppBottomNavigation extends StatelessWidget implements PreferredSizeWidget
       return SafeArea(
         bottom: false,
         child: SizedBox(
-          height: height,
+          height: height == AppSpacing.bottomNavigationHeight ? TvLayout.of(context).navigationHeight : height,
           child: TvTopNavigation(selected: selected, onSelected: onSelected),
         ),
       );

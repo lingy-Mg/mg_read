@@ -52,8 +52,36 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    unawaited(appRootNavigatorKey.currentState!.push<void>(MaterialPageRoute(builder: (_) => const Scaffold(body: Text('底层详情')))));
+    var pageMenuOpened = false;
+    unawaited(
+      appRootNavigatorKey.currentState!.push<void>(
+        MaterialPageRoute(
+          builder: (context) => Scaffold(
+            body: Focus(
+              canRequestFocus: false,
+              onKeyEvent: (_, event) {
+                if (pageMenuOpened || event is! KeyDownEvent || event.logicalKey != LogicalKeyboardKey.contextMenu) {
+                  return KeyEventResult.ignored;
+                }
+                pageMenuOpened = true;
+                unawaited(
+                  showDialog<void>(
+                    context: context,
+                    builder: (context) => AlertDialog(
+                      actions: [TextButton(autofocus: true, onPressed: () => Navigator.pop(context), child: const Text('关闭详情菜单'))],
+                    ),
+                  ),
+                );
+                return KeyEventResult.handled;
+              },
+              child: TextButton(autofocus: true, onPressed: () {}, child: const Text('底层详情')),
+            ),
+          ),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
+    final pageFocus = FocusManager.instance.primaryFocus;
     final container = ProviderScope.containerOf(tester.element(find.text('底层详情')), listen: false);
     final service = container.read(sourceAudioPlaybackServiceProvider.notifier);
     final session = service.open(request);
@@ -71,6 +99,27 @@ void main() {
     await tester.pump();
     expect(FocusManager.instance.primaryFocus, isNot(same(surface)));
     expect(FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<AudioPlayerView>(), isNotNull);
+    final slider = find.byKey(const Key('audio-progress-slider'));
+    final sliderFocus = FocusScope.of(tester.element(slider)).traversalDescendants.firstWhere(
+      (node) => node.context?.findAncestorWidgetOfExactType<MotionSlider>()?.key == const Key('audio-progress-slider'),
+    );
+    sliderFocus.requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await _pumpUntil(tester, () => backend.snapshot.position > const Duration(seconds: 10));
+    final sought = backend.snapshot.position;
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+    expect(sliderFocus.hasFocus, isFalse);
+    expect(backend.snapshot.position, sought);
+    await tester.tap(find.byKey(const Key('audio-settings')), kind: PointerDeviceKind.mouse);
+    await _pumpUntil(tester, () => find.byKey(const Key('audio-settings-sheet')).evaluate().isNotEmpty);
+    await tester.pump(const Duration(milliseconds: 400));
+    final sideBack = TestPointer(701, PointerDeviceKind.mouse);
+    tester.binding.handlePointerEvent(sideBack.down(const Offset(40, 40), buttons: kBackMouseButton));
+    tester.binding.handlePointerEvent(sideBack.up());
+    await _pumpUntil(tester, () => find.byKey(const Key('audio-settings-sheet')).evaluate().isEmpty);
+    expect(find.byKey(const Key('audio-background-exit-dialog')), findsNothing);
     await tester.tap(find.byKey(const Key('audio-queue')));
     await _pumpUntil(tester, () => find.byKey(const Key('audio-queue-list')).evaluate().isNotEmpty);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
@@ -95,10 +144,71 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await _pumpUntil(tester, () => container.read(sourceAudioPlaybackServiceProvider).presentation == SourceAudioPresentation.minimized);
     expect(find.text('底层详情'), findsOneWidget);
+    final mini = find.byKey(const Key('source-audio-mini-expand'));
+    await _pumpUntil(tester, () => mini.evaluate().isNotEmpty);
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus, same(pageFocus));
+    final miniFocus = tester.widget<InkWell>(mini).focusNode!;
+    final beforeDrag = tester.getCenter(mini);
+    await tester.drag(mini, const Offset(-60, -90), kind: PointerDeviceKind.mouse);
+    await tester.pump();
+    expect(tester.getCenter(mini).dy, lessThan(beforeDrag.dy));
+    expect(container.read(sourceAudioPlaybackServiceProvider).presentation, SourceAudioPresentation.minimized);
+    await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+    await _pumpUntil(tester, () => find.text('关闭详情菜单').evaluate().isNotEmpty);
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.sendKeyEvent(LogicalKeyboardKey.f6);
+    await tester.sendKeyEvent(LogicalKeyboardKey.mediaPause);
+    await tester.pump();
+    expect(miniFocus.hasFocus, isFalse);
+    expect(backend.snapshot.playing, isTrue);
+    await tester.tap(find.text('关闭详情菜单'));
+    await _pumpUntil(tester, () => find.text('关闭详情菜单').evaluate().isEmpty);
+    await tester.sendKeyEvent(LogicalKeyboardKey.f6);
+    await tester.pump();
+    expect(miniFocus.hasPrimaryFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await _pumpUntil(tester, () => !backend.snapshot.playing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.mediaPlay);
+    await _pumpUntil(tester, () => backend.snapshot.playing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus, same(pageFocus));
+    expect(find.text('底层详情'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.contextMenu);
+    await tester.pump();
+    expect(miniFocus.hasPrimaryFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await _pumpUntil(tester, () => find.byKey(const Key('source-audio-player')).evaluate().isNotEmpty);
+    expect(backend.openCalls, 1);
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await _pumpUntil(tester, () => dialog.evaluate().isNotEmpty);
+    tester.view.physicalSize = const Size(960, 360);
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('audio-background-continue')), kind: PointerDeviceKind.mouse);
+    await _pumpUntil(tester, () => mini.evaluate().isNotEmpty);
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus, same(pageFocus));
+    tester.view.physicalSize = const Size(1280, 720);
+    await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.browserBack, platform: 'windows');
     await _pumpUntil(tester, () => find.text('底层详情').evaluate().isEmpty);
     expect(backend.snapshot.playing, isTrue);
-    await service.stop();
+    await tester.pump(const Duration(milliseconds: 400));
+    final homeFocus = FocusManager.instance.primaryFocus;
+    await tester.sendKeyEvent(LogicalKeyboardKey.f6);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await _pumpUntil(tester, () => mini.evaluate().isEmpty);
+    await tester.pump();
+    expect(FocusManager.instance.primaryFocus, same(homeFocus));
     await session;
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();

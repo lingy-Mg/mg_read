@@ -3,12 +3,100 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read_audio_player/mg_read_audio_player.dart';
 
 void main() {
+  for (final (kind, reduceMotion) in [
+    (PointerDeviceKind.mouse, false),
+    (PointerDeviceKind.mouse, true),
+    (PointerDeviceKind.touch, true),
+  ]) {
+    testWidgets(
+      'audio $kind seeks once on release but never after cancel or track change (reduced motion $reduceMotion)',
+      (tester) async {
+        final backend = _FakeAudioBackend();
+        final controller = AudioPlayerController();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          _testHost(
+            backend: backend,
+            store: _FakeAudioStateStore(),
+            observer: const AudioPlayerObserver(),
+            controller: controller,
+            reduceMotion: reduceMotion,
+          ),
+        );
+        await tester.pumpAndSettle();
+        final slider = find.byKey(const Key('audio-progress-slider'));
+        await tester.ensureVisible(slider);
+        await tester.pumpAndSettle();
+        Future<TestGesture> startDrag() async {
+          final rect = tester.getRect(slider);
+          final gesture = await tester.startGesture(rect.center, kind: kind);
+          await gesture.moveBy(Offset(rect.width / 6, 0));
+          await gesture.moveBy(Offset(rect.width / 8, 0));
+          await tester.pump();
+          expect(backend.seeks, isEmpty);
+          return gesture;
+        }
+
+        final cancelled = await startDrag();
+        await cancelled.cancel();
+        await tester.pump();
+        expect(backend.seeks, isEmpty);
+        final interrupted = await startDrag();
+        await controller.next();
+        await tester.pumpAndSettle();
+        await interrupted.up();
+        await tester.pump();
+        expect(backend.seeks, isEmpty);
+        expect(controller.snapshot.currentIndex, 1);
+        final committed = await startDrag();
+        await committed.up();
+        await tester.pump();
+        expect(backend.seeks.single, greaterThan(const Duration(seconds: 70)));
+      },
+    );
+  }
+
+  testWidgets('audio trackpad scroll reaches settings on a short display', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 420);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      _testHost(
+        backend: _FakeAudioBackend(),
+        store: _FakeAudioStateStore(),
+        observer: const AudioPlayerObserver(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final settings = find.byKey(const Key('audio-settings'));
+    expect(settings.hitTestable(), findsNothing);
+    final pad = await tester.createGesture(kind: PointerDeviceKind.trackpad);
+    const point = Offset(110, 160);
+    await pad.panZoomStart(point);
+    await pad.panZoomUpdate(point, pan: const Offset(0, -50));
+    await pad.panZoomUpdate(point, pan: const Offset(0, -400));
+    await pad.panZoomEnd();
+    await tester.pumpAndSettle();
+    expect(settings.hitTestable(), findsOneWidget);
+    await tester.tap(settings, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('audio-settings-sheet')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('audio-settings-sheet')), findsNothing);
+    expect(find.byType(AudioPlayerView), findsOneWidget);
+  });
+
   testWidgets('owns transparent system bars while the audio session loads', (
     tester,
   ) async {
@@ -602,15 +690,16 @@ Widget _testHost({
   required AudioPlayerObserver observer,
   AudioPlayerController? controller,
   AudioPlayerDataSource? dataSource,
+  bool reduceMotion = true,
 }) {
   return MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: ThemeData.light(useMaterial3: true),
     home: MediaQuery(
-      data: const MediaQueryData(
-        size: Size(390, 844),
-        textScaler: TextScaler.linear(1.15),
-        disableAnimations: true,
+      data: MediaQueryData(
+        size: const Size(390, 844),
+        textScaler: const TextScaler.linear(1.15),
+        disableAnimations: reduceMotion,
       ),
       child: AudioPlayerView(
         collectionId: 'book',

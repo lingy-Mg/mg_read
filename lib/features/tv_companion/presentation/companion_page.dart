@@ -195,7 +195,8 @@ final class _CompanionPageState extends ConsumerState<CompanionPage> {
                           actions: [
                             TvFocusable(
                               key: const Key('companion-receiver-refresh'),
-                              onPressed: _busy ? null : _start,
+                              // _start ignores repeats without dropping the remote focus.
+                              onPressed: _start,
                               child: Text(_busy ? '刷新中…' : '刷新状态'),
                             ),
                           ],
@@ -247,7 +248,7 @@ final class _CompanionPageState extends ConsumerState<CompanionPage> {
 
   Widget _tools() => CompanionTools(
     onHistory: () => Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => const CompanionHistoryPage())),
-    onSync: _busy ? null : () => _run(() => ref.read(companionOpenDeviceSyncProvider)()),
+    onSync: _busy && !TvModeScope.isEnabled(context) ? null : () => _run(() => ref.read(companionOpenDeviceSyncProvider)()),
   );
 
   Widget _receiverStatus() => CompanionReceiverView(

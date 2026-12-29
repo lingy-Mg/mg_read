@@ -390,7 +390,7 @@ Future<void> _mount(
     ProviderScope(
       child: MaterialApp(
         debugShowCheckedModeBanner: false,
-        theme: appTvTheme(AppTheme.dark()),
+        theme: appTvTheme(AppTheme.dark(), viewport: size),
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
           child: child!,

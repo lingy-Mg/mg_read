@@ -46,8 +46,9 @@ class _DocumentBody extends StatelessWidget {
     final position = Scrollable.of(context).position;
     return Focus(
       autofocus: true,
-      onKeyEvent: (node, event) {
-        if (!node.hasPrimaryFocus || event is KeyUpEvent) return KeyEventResult.ignored;
+      onKeyEvent: (_, event) {
+        // A mouse selection can focus the read-only license text inside this document.
+        if (event is KeyUpEvent) return KeyEventResult.ignored;
         final step = position.viewportDimension * .75;
         final next = switch (event.logicalKey) {
           LogicalKeyboardKey.arrowDown || LogicalKeyboardKey.pageDown => position.pixels + step,

@@ -11,6 +11,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:mg_read/app/app_theme.dart';
@@ -36,38 +37,40 @@ void main() {
     addTearDown(controller.dispose);
     addTearDown(fullscreen.restoreAndClose);
     await tester.pumpWidget(
-      MaterialApp(
-        debugShowCheckedModeBanner: false,
-        navigatorKey: navigator,
-        theme: appTvTheme(AppTheme.dark()),
-        builder: (_, child) => RepaintBoundary(
-          key: captureKey,
-          child: TvModeScope(
-            enabled: true,
-            onChanged: (_) {},
-            child: TvRemoteShortcuts(child: child!),
+      ProviderScope(
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          navigatorKey: navigator,
+          theme: appTvTheme(AppTheme.dark(), viewport: tester.view.physicalSize / tester.view.devicePixelRatio),
+          builder: (_, child) => RepaintBoundary(
+            key: captureKey,
+            child: TvModeScope(
+              enabled: true,
+              onChanged: (_) {},
+              child: TvRemoteShortcuts(child: child!),
+            ),
           ),
-        ),
-        home: TvDetailFixtureEntry(
-          onSave: (_, _) async {},
-          onPlay: ({required detail, required firstCatalogPage, required chapter}) async {
-            await fullscreen.activate();
-            unawaited(
-              navigator.currentState!.push<void>(
-                MaterialPageRoute(
-                  builder: (_) => VideoPlayerView(
-                    tvMode: true,
-                    contentId: 'show',
-                    dataSource: TvFixtureVideoSource(),
-                    stateStore: store,
-                    controller: controller,
-                    backendFactory: TvFixtureVideoBackend.new,
-                    observer: _TvExitObserver(() => navigator.currentState!.pop()),
+          home: TvDetailFixtureEntry(
+            onSave: (_, _) async {},
+            onPlay: ({required detail, required firstCatalogPage, required chapter}) async {
+              await fullscreen.activate();
+              unawaited(
+                navigator.currentState!.push<void>(
+                  MaterialPageRoute(
+                    builder: (_) => VideoPlayerView(
+                      tvMode: true,
+                      contentId: 'show',
+                      dataSource: TvFixtureVideoSource(),
+                      stateStore: store,
+                      controller: controller,
+                      backendFactory: TvFixtureVideoBackend.new,
+                      observer: _TvExitObserver(() => navigator.currentState!.pop()),
+                    ),
                   ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );

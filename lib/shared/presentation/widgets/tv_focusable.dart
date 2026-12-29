@@ -16,6 +16,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/app/app_tv_theme.dart';
 import 'tv_focus_traversal.dart';
 
 class TvFocusable extends StatefulWidget {
@@ -29,7 +30,7 @@ class TvFocusable extends StatefulWidget {
     this.activateOnFocus = false,
     this.onConfirmed,
     this.label,
-    this.padding = const EdgeInsets.all(12),
+    this._padding,
     this.backgroundColor,
     super.key,
   });
@@ -42,7 +43,10 @@ class TvFocusable extends StatefulWidget {
   final bool activateOnFocus;
   final VoidCallback? onConfirmed;
   final String? label;
-  final EdgeInsetsGeometry padding;
+  // Poster grids provide exact insets as part of their aspect-ratio math.
+  // Only the default control padding follows the logical window density.
+  final EdgeInsetsGeometry? _padding;
+  EdgeInsetsGeometry get padding => _padding ?? const EdgeInsets.all(12);
   final Color? backgroundColor;
 
   @override
@@ -165,6 +169,7 @@ class _TvFocusableState extends State<TvFocusable> with AutomaticKeepAliveClient
   Widget build(BuildContext context) {
     super.build(context);
     final tokens = AppThemeTokens.of(context);
+    final layout = TvLayout.of(context);
     final duration = AppMotion.effectiveDuration(context, AppMotion.short);
     final enabled = widget.onPressed != null;
     final hover = enabled && _hovered;
@@ -235,8 +240,8 @@ class _TvFocusableState extends State<TvFocusable> with AutomaticKeepAliveClient
                 child: AnimatedContainer(
                   duration: duration,
                   curve: Curves.easeOutCubic,
-                  padding: widget.padding,
-                  constraints: const BoxConstraints(minHeight: 52),
+                  padding: widget._padding ?? EdgeInsets.all(12 * layout.insetFactor),
+                  constraints: BoxConstraints(minHeight: layout.controlHeight, minWidth: layout.compactness > 0 ? 44 : 0),
                   decoration: BoxDecoration(
                     color: widget.backgroundColor ?? (widget.selected ? tokens.accentSoft : tokens.surface),
                     borderRadius: AppRadii.detailControl,
@@ -260,7 +265,12 @@ class _TvFocusableState extends State<TvFocusable> with AutomaticKeepAliveClient
                       width: _focused ? 3 : 2,
                     ),
                   ),
-                  child: widget.child,
+                  // A Text forced to the minimum button height paints its line
+                  // at the top. Centre the natural line box, leaving the width
+                  // and the layout constraints of cards and rows untouched.
+                  child: widget.child is Text
+                      ? Align(alignment: AlignmentDirectional.centerStart, widthFactor: 1, heightFactor: 1, child: widget.child)
+                      : widget.child,
                 ),
               ),
             ),

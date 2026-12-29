@@ -12,6 +12,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/app/app_tv_theme.dart';
 import 'package:mg_read/features/library/presentation/library_book_list_view_data.dart';
 import 'package:mg_read/features/library/presentation/library_home_view_data.dart';
 import 'package:mg_read/features/library/presentation/tv_library_data.dart';
@@ -227,13 +228,14 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final short = constraints.maxHeight < 450;
-                final margin = constraints.maxWidth >= 900 ? 40.0 : 16.0;
+                final layout = TvLayout.of(context);
+                final margin = constraints.maxWidth >= 900 ? 40.0 : 16 * layout.insetFactor;
                 final hintWidth = constraints.maxWidth * 16 / MediaQuery.textScalerOf(context).scale(16);
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     SizedBox(
-                      height: AppSpacing.bottomNavigationHeight,
+                      height: layout.navigationHeight,
                       child: TvTopNavigation(
                         selected: AppNavigationDestination.home,
                         homeFocusNode: _homeFocus,
@@ -264,8 +266,8 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
                                     const SizedBox(height: 24),
                                   ],
                                   Wrap(
-                                    spacing: 16,
-                                    runSpacing: 8,
+                                    spacing: 16 - 10 * layout.compactness,
+                                    runSpacing: 8 * layout.insetFactor,
                                     crossAxisAlignment: WrapCrossAlignment.center,
                                     children: [
                                       Text(switch (_filter) {
@@ -355,7 +357,7 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
                       ),
                     ),
                     Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      padding: EdgeInsets.symmetric(horizontal: 16, vertical: 12 - 7 * layout.compactness),
                       child: ValueListenableBuilder<_ShelfInput?>(
                         valueListenable: _input,
                         builder: (_, input, _) => Text(

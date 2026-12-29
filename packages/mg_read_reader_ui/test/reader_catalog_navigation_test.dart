@@ -1,10 +1,66 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:novel_reader_ui/novel_reader_ui.dart';
 
 void main() {
+  testWidgets(
+    'TV novel catalog starts at the reading chapter and skips continuations',
+    (tester) async {
+      final controller = TextReaderController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(navigationMode: NavigationMode.directional),
+              child: Scaffold(
+                body: TextReaderView(
+                  bookId: 'continuation-book',
+                  dataSource: _ContinuationCatalogDataSource(),
+                  stateStore: const _ContinuationCatalogStateStore(),
+                  controller: controller,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('目录'));
+      await tester.pumpAndSettle();
+      FocusNode chapter(int index) => Focus.of(
+        tester.element(
+          find
+              .descendant(
+                of: find.byKey(
+                  ValueKey('reader-catalog-chapter-logical-$index'),
+                ),
+                matching: find.byType(Text),
+              )
+              .first,
+        ),
+      );
+      expect(chapter(14).hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(chapter(15).hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.chapter?.id, 'logical-15');
+      expect(controller.snapshot.controlsVisible, isFalse);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.controlsVisible, isTrue);
+    },
+  );
+
   testWidgets(
     'hides text continuation segments and selects their logical entry',
     (WidgetTester tester) async {

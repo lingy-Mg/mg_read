@@ -2,6 +2,7 @@
 /// In-memory stores isolate host IO; optional captures render production pages.
 library;
 
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -282,6 +283,34 @@ void main() {
     await tester.pumpWidget(view(busy: false, error: '需要本地网络权限。'));
     expect(find.text('需要本地网络权限。'), findsOneWidget);
     expect(tester.widget<IconButton>(find.byKey(const Key('companion-refresh'))).onPressed, isNotNull);
+  });
+
+  testWidgets('TV sync keeps focus across the child action and ignores repeated OK while it is open', (tester) async {
+    final done = Completer<void>();
+    var calls = 0;
+    await _mount(
+      tester,
+      size: const Size(960, 540),
+      home: TvModeScope(enabled: true, onChanged: (_) {}, child: const CompanionPage()),
+      onSync: () {
+        calls++;
+        return done.future;
+      },
+    );
+    final sync = find.byKey(const Key('companion-sync'));
+    await tester.ensureVisible(sync);
+    await tester.pumpAndSettle();
+    await tester.tap(sync);
+    await tester.pumpAndSettle();
+    expect(calls, 1);
+    final focus = Focus.of(tester.element(find.text('设备同步与来源传输')));
+    expect(focus.hasFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    expect(calls, 1);
+    done.complete();
+    await tester.pumpAndSettle();
+    expect(focus.hasFocus, isTrue);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('TV receiver tools keep the remote target from a short screen to a wide window', (tester) async {

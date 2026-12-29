@@ -3,6 +3,7 @@ library;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read/app/app_theme.dart';
@@ -10,6 +11,35 @@ import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 
 void main() {
+  testWidgets('short labels stay vertically centered at rest, on focus, hover and press', (tester) async {
+    await _mount(tester, onPressed: () {}, onMore: null);
+    void check(String label) {
+      final text = find.text(label);
+      final control = find.ancestor(of: text, matching: find.byType(TvFocusable));
+      final paragraph = tester.renderObject<RenderParagraph>(text);
+      // A paragraph constrained to the button height can report the correct
+      // box centre even when the line itself is painted against its top.
+      final center = paragraph.localToGlobal(Offset(0, paragraph.getMaxIntrinsicHeight(paragraph.size.width) / 2));
+      expect(center.dy, closeTo(tester.getCenter(control).dy, .5), reason: label);
+    }
+
+    check('影片');
+    check('下一项');
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(500, 400));
+    final point = tester.getCenter(find.text('下一项'));
+    await mouse.moveTo(point);
+    await tester.pumpAndSettle();
+    check('下一项');
+    await mouse.down(point);
+    await tester.pumpAndSettle();
+    check('下一项');
+    await mouse.up();
+    await tester.pumpAndSettle();
+    check('下一项');
+    await mouse.removePointer();
+  });
+
   testWidgets('hover highlights the target without moving focus, and a cancelled press resets', (tester) async {
     var opened = 0;
     await _mount(tester, onPressed: () => opened++, onMore: null);

@@ -277,7 +277,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           debugShowCheckedModeBanner: false,
-          theme: appTvTheme(AppTheme.dark()),
+          theme: appTvTheme(AppTheme.dark(), viewport: tester.view.physicalSize / tester.view.devicePixelRatio),
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.6)),
             child: TvModeScope(

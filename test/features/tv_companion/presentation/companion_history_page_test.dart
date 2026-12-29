@@ -1,18 +1,18 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read/core/content_library/content_library.dart';
+import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/features/tv_companion/application/companion_controller.dart';
 import 'package:mg_read/features/tv_companion/presentation/companion_history_page.dart';
+import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 
 void main() {
-  testWidgets('offline history exposes both device branches and resumes the explicitly selected local record', (tester) async {
-    tester.view.physicalSize = const Size(480, 320);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
+  Future<ContentLibrary> openHistory(WidgetTester tester) async {
     final directory = await tester.runAsync(() => Directory.systemTemp.createTemp('companion-history-ui-'));
     expect(directory, isNotNull);
     final library = await tester.runAsync(() async {
@@ -26,12 +26,75 @@ void main() {
       await library!.close();
       await directory!.delete(recursive: true);
     });
+    return library!;
+  }
+
+  testWidgets('TV history keeps the same device focused across refresh and blocks duplicate resume', (tester) async {
+    final library = await openHistory(tester);
+    final playing = Completer<void>();
+    final resumed = <String>[];
+    var loads = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          companionLibraryProvider.overrideWithValue(() async {
+            loads++;
+            return library;
+          }),
+          companionLocalResumeLauncherProvider.overrideWithValue((checkpoint) {
+            resumed.add(checkpoint.originDeviceId);
+            return playing.future;
+          }),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark(),
+          home: TvModeScope(enabled: true, onChanged: (_) {}, child: const CompanionHistoryPage()),
+        ),
+      ),
+    );
+    Future<void> settleLibrary() async {
+      // The local history store runs outside the widget clock.
+      for (var i = 0; i < 50; i++) {
+        await tester.pump();
+        if (find.byType(LinearProgressIndicator).evaluate().isEmpty) break;
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      }
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      await tester.pumpAndSettle();
+    }
+
+    await settleLibrary();
+    final selectedCard = find.ancestor(of: find.text('其他设备 · 000002 · 1:30 / 10:00'), matching: find.byType(Card));
+    final action = find.descendant(of: selectedCard, matching: find.text('在本机继续'));
+    final focus = Focus.of(tester.element(action));
+    focus.requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.f5);
+    await settleLibrary();
+    expect(loads, 2);
+    expect(focus.hasFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(resumed, ['tv-device-000002']);
+    playing.complete();
+    await settleLibrary();
+    expect(focus.hasFocus, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('offline history exposes both device branches and resumes the explicitly selected local record', (tester) async {
+    tester.view.physicalSize = const Size(480, 320);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final library = await openHistory(tester);
 
     VideoHistoryCheckpoint? resumed;
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          companionLibraryProvider.overrideWithValue(() async => library!),
+          companionLibraryProvider.overrideWithValue(() async => library),
           companionLocalResumeLauncherProvider.overrideWithValue((checkpoint) async => resumed = checkpoint),
         ],
         child: MaterialApp(

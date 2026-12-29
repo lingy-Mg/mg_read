@@ -13,7 +13,6 @@ library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
@@ -144,7 +143,6 @@ class _AudioViewState extends State<AudioPlayerView>
   late AudioPlayerSnapshot _surfaceSnapshot;
   AudioPlayerEngine? _engine;
   final FocusNode _focusNode = FocusNode(debugLabel: 'AudioPlayerView');
-  double? _dragPositionMilliseconds;
   Future<void>? _exitRequest;
   bool _exitAuthorized = false;
   bool _motionVisible = true;
@@ -285,7 +283,10 @@ class _AudioViewState extends State<AudioPlayerView>
           },
           child: CallbackShortcuts(
             bindings: <ShortcutActivator, VoidCallback>{
-              const SingleActivator(LogicalKeyboardKey.escape): () =>
+              const SingleActivator(
+                LogicalKeyboardKey.escape,
+                includeRepeats: false,
+              ): () =>
                   unawaited(_requestExit()),
             },
             child: Focus(
@@ -375,32 +376,15 @@ class _AudioViewState extends State<AudioPlayerView>
             animation: _controller,
             builder: (context, child) {
               final progressSnapshot = _controller.snapshot;
-              final displayedPosition = Duration(
-                milliseconds:
-                    (_dragPositionMilliseconds ??
-                            progressSnapshot.position.inMilliseconds.toDouble())
-                        .clamp(
-                          0,
-                          math.max(0, progressSnapshot.duration.inMilliseconds),
-                        )
-                        .round(),
-              );
               return AudioProgressControl(
-                position: displayedPosition,
+                key: ValueKey((
+                  progressSnapshot.collectionId,
+                  progressSnapshot.currentTrack?.id,
+                )),
+                position: progressSnapshot.position,
                 duration: progressSnapshot.duration,
                 enabled: progressSnapshot.duration > Duration.zero,
-                dragging: _dragPositionMilliseconds != null,
-                onChanged: (value) => setState(() {
-                  _dragPositionMilliseconds = value;
-                }),
-                onChangeEnd: (value) {
-                  setState(() {
-                    _dragPositionMilliseconds = null;
-                  });
-                  unawaited(
-                    _controller.seek(Duration(milliseconds: value.round())),
-                  );
-                },
+                onSeek: (position) => unawaited(_controller.seek(position)),
               );
             },
           ),

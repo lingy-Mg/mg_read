@@ -200,6 +200,9 @@ class _TabStripState extends State<_TabStrip> {
                 key: const Key('tv-outer-navigation'),
                 controller: _scroll,
                 scrollDirection: Axis.horizontal,
+                // Even when every tab fits, horizontal gestures belong to the
+                // strip. Otherwise a two-finger pan switches the page below.
+                physics: const AlwaysScrollableScrollPhysics(),
                 child: widget.child,
               ),
             ),

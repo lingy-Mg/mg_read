@@ -244,6 +244,8 @@ extension _ComicReaderCatalog on _ComicReaderViewState {
     required int sheetGeneration,
     required ScrollController catalogScrollController,
   }) {
+    final directional =
+        MediaQuery.navigationModeOf(context) == NavigationMode.directional;
     if (_catalog.isEmpty && !_catalogHasMore && !_catalogLoading) {
       return Center(
         child: Column(
@@ -347,6 +349,10 @@ extension _ComicReaderCatalog on _ComicReaderViewState {
                   key: ValueKey<String>(
                     'comic-reader-catalog-chapter-${chapter.id}',
                   ),
+                  autofocus: directional && isCurrentChapter,
+                  focusColor: directional
+                      ? palette.accent.withValues(alpha: .25)
+                      : null,
                   dense: true,
                   visualDensity: const VisualDensity(vertical: -1),
                   minVerticalPadding: 0,

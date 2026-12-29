@@ -44,6 +44,9 @@ extension _TextReaderLibraryCatalog on _TextReaderViewState {
     String routeBookId,
     TextReaderStateStore routeStore,
   ) {
+    // The host applies directional navigation to the reader, not the sheet route.
+    final directional =
+        MediaQuery.navigationModeOf(context) == NavigationMode.directional;
     bool catalogCompletionStarted = false;
     Widget buildList() => ValueListenableBuilder<int>(
       valueListenable: _catalogRevision,
@@ -207,6 +210,10 @@ extension _TextReaderLibraryCatalog on _TextReaderViewState {
                     key: ValueKey<String>(
                       'reader-catalog-chapter-${chapter.id}',
                     ),
+                    autofocus: directional && isCurrentChapter,
+                    focusColor: directional
+                        ? _palette.accent.withValues(alpha: .25)
+                        : null,
                     dense: true,
                     visualDensity: const VisualDensity(vertical: -2),
                     minTileHeight: _catalogChapterItemExtent,

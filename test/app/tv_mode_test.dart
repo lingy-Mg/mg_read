@@ -16,6 +16,100 @@ import '../core/settings/settings_testkit.dart';
 import 'mg_read_app_test_support.dart';
 
 void main() {
+  testWidgets('Android landscape phones, tablets and TV canvases retain safe targets across display scales', (tester) async {
+    addTearDown(tester.view.reset);
+    final settings = await createTestAppSettings();
+    addTearDown(settings.close);
+    await settings.set(AppSettingKeys.tvMode, true);
+    const screens = [
+      // Physical pixels, DPR, logical left cutout and bottom gesture inset.
+      (Size(1600, 720), 2.0, 28.0, 16.0),
+      (Size(2400, 1080), 3.0, 32.0, 20.0),
+      (Size(2400, 1080), 3.5, 28.0, 16.0),
+      (Size(2712, 1220), 3.25, 32.0, 20.0),
+      (Size(3200, 1440), 4.0, 32.0, 20.0),
+      (Size(2560, 1600), 2.0, 0.0, 24.0),
+      (Size(1280, 720), 1.0, 0.0, 0.0),
+      (Size(1920, 1080), 1.5, 0.0, 0.0),
+      (Size(1920, 1080), 1.0, 0.0, 0.0),
+      (Size(3840, 2160), 2.0, 0.0, 0.0),
+      (Size(3840, 2160), 1.0, 0.0, 0.0),
+    ];
+    final titles = <Size, double>{};
+    for (final (pixels, ratio, left, bottom) in screens) {
+      tester.view.devicePixelRatio = ratio;
+      tester.view.physicalSize = pixels;
+      final padding = FakeViewPadding(left: left * ratio, bottom: bottom * ratio);
+      tester.view.viewPadding = padding;
+      tester.view.padding = padding;
+      if (titles.isEmpty) await tester.pumpWidget(testMgReadApp(settings));
+      await tester.pumpAndSettle();
+      final home = find.byKey(const Key('app-nav-home'));
+      final history = find.byKey(const Key('tv-nav-history'));
+      final size = pixels / ratio;
+      final description = '$pixels @ $ratio';
+      final title = Theme.of(tester.element(home)).textTheme.titleLarge!.fontSize!;
+      expect(title, closeTo(titles.putIfAbsent(size, () => title), .01), reason: description);
+      for (final target in [home, history, find.byKey(const Key('app-nav-profile'))]) {
+        final bounds = tester.getRect(target);
+        expect(target.hitTestable(), findsOneWidget, reason: description);
+        expect(bounds.left, greaterThanOrEqualTo(left), reason: description);
+        expect(bounds.right, lessThanOrEqualTo(size.width), reason: description);
+        expect(bounds.height, greaterThanOrEqualTo(44), reason: description);
+        expect(bounds.bottom, lessThanOrEqualTo(size.height - bottom), reason: description);
+      }
+      expect(tester.takeException(), isNull, reason: description);
+    }
+    expect(titles[const Size(3840, 2160)]!, greaterThan(titles[const Size(1920, 1080)]!));
+    expect(titles[const Size(800, 360)]!, lessThan(titles[const Size(1280, 720)]!));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('discovery-search-action')).hitTestable(), findsOneWidget);
+    tester.view.devicePixelRatio = 3;
+    tester.view.physicalSize = const Size(1920, 1080);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    final search = find.byKey(const Key('discovery-search-action'));
+    final searchFocus = tester.widget<Focus>(find.descendant(of: search, matching: find.byType(Focus)).first).focusNode;
+    expect(FocusManager.instance.primaryFocus, same(searchFocus));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<FilledButton>(), isNotNull);
+  });
+
+  testWidgets('high-DPI TV adapts to logical space and keeps pointer and focus targets aligned on resize', (tester) async {
+    tester.view.physicalSize = const Size(1280, 720);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final settings = await createTestAppSettings();
+    addTearDown(settings.close);
+    await settings.set(AppSettingKeys.tvMode, true);
+    await tester.pumpWidget(testMgReadApp(settings));
+    await tester.pumpAndSettle();
+    final home = find.byKey(const Key('app-nav-home'));
+    final bar = find.byKey(const Key('tv-outer-navigation'));
+    final history = find.byKey(const Key('tv-nav-history'));
+    final all = find.byKey(const Key('tv-nav-all'));
+    final compactHeight = tester.getSize(bar).height;
+    final compactText = Theme.of(tester.element(home)).textTheme.titleLarge!.fontSize!;
+    expect(compactHeight, inInclusiveRange(44, 54));
+    expect(tester.getSize(all).height, greaterThanOrEqualTo(44));
+    expect(tester.getCenter(history).dy, closeTo(tester.getCenter(all).dy, 1));
+    expect(history.hitTestable(), findsOneWidget);
+    await tester.tap(find.byKey(const Key('tv-nav-reading')));
+    await tester.pumpAndSettle();
+    expect(find.text('暂无阅读内容'), findsOneWidget);
+    final focus = FocusManager.instance.primaryFocus;
+    tester.view.physicalSize = const Size(2560, 1440);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(bar).height, greaterThan(compactHeight));
+    expect(Theme.of(tester.element(home)).textTheme.titleLarge!.fontSize!, greaterThan(compactText));
+    expect(FocusManager.instance.primaryFocus, same(focus));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('TV destinations open on focus and Discovery search opens on OK', (tester) async {
     const renderingChannel = MethodChannel('mgread/rendering_settings');
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(

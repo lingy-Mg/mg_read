@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
 import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/app/app_tv_theme.dart';
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
 import 'package:mg_read/shared/presentation/widgets/app_bottom_navigation.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focus_region.dart';
@@ -62,7 +63,7 @@ class _TvDiscoverySourcesPageState extends State<TvDiscoverySourcesPage> {
         appBar: AppBottomNavigation(selected: AppNavigationDestination.discover, onSelected: widget.onDestinationRequested),
         body: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
+            padding: EdgeInsets.symmetric(horizontal: 24 * TvLayout.of(context).insetFactor),
             child: CustomScrollView(
               slivers: [
                 SliverToBoxAdapter(

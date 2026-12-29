@@ -41,21 +41,7 @@ class _DesktopRuntimeSettingsPageState extends ConsumerState<DesktopRuntimeSetti
       if (!mounted) return;
       setState(() => _busy = false);
       if (!settings.restartRequired) return;
-      final restart = await showDialog<bool>(
-        context: context,
-        animationStyle: AppMotion.overlayStyle(context),
-        builder: motionOverlayBuilder(
-          context,
-          (context) => MotionAlertDialog(
-            title: const Text('重启后生效'),
-            content: Text('已选择 ${_label(backend)}。重启后启用，已安装的数据源保留。当前阅读、播放和下载会中断。'),
-            actions: [
-              TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('稍后重启')),
-              FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('立即重启')),
-            ],
-          ),
-        ),
-      );
+      final restart = await showRuntimeRestartPrompt(context, '已选择 ${_label(backend)}。重启后启用，已安装的数据源保留。当前阅读、播放和下载会中断。');
       if (restart == true && mounted) await _restart();
     } catch (_) {
       if (mounted) {

@@ -15,7 +15,10 @@ import 'package:flutter/material.dart';
 
 import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/features/profile/presentation/widgets/profile_detail_chrome.dart';
+import 'package:mg_read/features/profile/presentation/widgets/profile_detail_list.dart';
+import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
+import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 
 class OpenSourceLicensesPage extends StatefulWidget {
   const OpenSourceLicensesPage({required this.onBackRequested, super.key});
@@ -93,6 +96,19 @@ class _LicenseList extends StatelessWidget {
           );
         }
         final license = licenses[index - 1];
+        final key = ValueKey<String>('open-source-license-${index - 1}');
+        final title = Text(license.packages.isEmpty ? '未命名组件' : license.packages, maxLines: 2, overflow: TextOverflow.ellipsis);
+        final subtitle = Text('${license.paragraphs.length} 段许可文本', style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText));
+        if (TvModeScope.isEnabled(context)) {
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: TvFocusable(
+              key: key,
+              onPressed: () => _showLicense(context, license),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [title, subtitle]),
+            ),
+          );
+        }
         return Padding(
           padding: const EdgeInsets.only(bottom: 10),
           child: MotionMaterial(
@@ -103,11 +119,11 @@ class _LicenseList extends StatelessWidget {
             ),
             clipBehavior: Clip.antiAlias,
             child: ExpansionTile(
-              key: ValueKey<String>('open-source-license-${index - 1}'),
+              key: key,
               iconColor: tokens.accent,
               collapsedIconColor: tokens.mutedText,
-              title: Text(license.packages.isEmpty ? '未命名组件' : license.packages, maxLines: 2, overflow: TextOverflow.ellipsis),
-              subtitle: Text('${license.paragraphs.length} 段许可文本', style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
+              title: title,
+              subtitle: subtitle,
               childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
               children: <Widget>[
                 const Divider(height: 1),
@@ -123,6 +139,38 @@ class _LicenseList extends StatelessWidget {
       },
     );
   }
+
+  // A single TV reading viewport keeps long paragraphs reachable by direction keys.
+  Future<void> _showLicense(BuildContext context, _RegisteredLicense license) => showDialog<void>(
+    context: context,
+    animationStyle: AppMotion.overlayStyle(context),
+    builder: motionOverlayBuilder(
+      context,
+      (context) => MotionDialog.fullscreen(
+        child: SafeArea(
+          child: AppSecondaryPageContent(
+            child: Column(
+              children: [
+                ProfileDetailTopBar(title: '开源许可', onBack: () => Navigator.of(context).pop()),
+                Expanded(
+                  child: ProfileDetailList(
+                    key: const Key('tv-license-document'),
+                    document: true,
+                    padding: const EdgeInsets.all(AppSpacing.comfortable),
+                    children: [
+                      Text(license.packages, style: Theme.of(context).textTheme.titleLarge),
+                      const SizedBox(height: AppSpacing.regular),
+                      SelectionArea(child: Text(license.paragraphs.join('\n\n'))),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _LicenseMessage extends StatelessWidget {

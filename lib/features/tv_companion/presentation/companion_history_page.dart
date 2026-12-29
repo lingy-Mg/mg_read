@@ -8,6 +8,10 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mg_read/core/content_library/content_library.dart';
+import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
+import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
+import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
+import 'package:mg_read/shared/presentation/widgets/tv_search_shortcuts.dart';
 import '../application/companion_controller.dart';
 import '../domain/companion_models.dart';
 import '../domain/companion_command.dart';
@@ -30,6 +34,7 @@ class _CompanionHistoryPageState extends ConsumerState<CompanionHistoryPage> {
   }
 
   Future<void> _load() async {
+    if (_busy) return;
     setState(() => _busy = true);
     try {
       final getter = ref.read(companionLibraryProvider);
@@ -51,20 +56,40 @@ class _CompanionHistoryPageState extends ConsumerState<CompanionHistoryPage> {
   @override
   Widget build(BuildContext context) {
     final service = ref.read(companionControllerProvider);
+    final tv = TvModeScope.isEnabled(context);
+    const title = '本机与 TV 观看记录';
+    void refresh() {
+      if (_busy) return;
+      _error = null;
+      unawaited(_load());
+    }
+
+    Widget action(VideoHistoryCheckpoint entry, {required bool remote}) {
+      final available = !remote || service.connectionStatus == CompanionConnectionStatus.connected;
+      final label = remote ? '在 ${service.selectedLabel} 继续' : '在本机继续';
+      final icon = Icon(remote ? Icons.tv : Icons.phone_android);
+      void play() => _play(entry, remote);
+      if (!tv) {
+        return TextButton.icon(onPressed: available && !_busy ? play : null, icon: icon, label: Text(label));
+      }
+      // Keep the selected device branch focused while its player covers this page.
+      return TvFocusable(
+        onPressed: available ? play : null,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            icon,
+            const SizedBox(width: 8),
+            Flexible(child: Text(label)),
+          ],
+        ),
+      );
+    }
+
     return AnimatedBuilder(
       animation: service,
-      builder: (context, _) => MotionScaffold(
-        appBar: MotionAppBarSurface(
-          child: AppBar(
-            title: const Text('本机与 TV 观看记录'),
-            actions: [
-              MotionIconButtonSurface(
-                child: IconButton(tooltip: '刷新观看记录', onPressed: _busy ? null : _load, icon: const Icon(Icons.refresh)),
-              ),
-            ],
-          ),
-        ),
-        body: ListView(
+      builder: (context, _) {
+        final body = ListView(
           padding: const EdgeInsets.all(20),
           children: [
             const Text('已同步的记录可在 TV 离线时使用。存在不同设备的记录时，请明确选择；在手机播放不会自动停止 TV。'),
@@ -73,6 +98,7 @@ class _CompanionHistoryPageState extends ConsumerState<CompanionHistoryPage> {
             if (_entries.isEmpty && !_busy) const Padding(padding: EdgeInsets.all(24), child: Text('暂无观看记录。视频起播后的进度会保存在这里，无需先收藏。')),
             for (final entry in _entries)
               MotionCard(
+                key: ValueKey((entry.sourceKey, entry.originDeviceId, entry.playbackSessionId, entry.sequence)),
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
@@ -83,34 +109,53 @@ class _CompanionHistoryPageState extends ConsumerState<CompanionHistoryPage> {
                         '${entry.originDeviceId == service.identity?.deviceId ? '本机' : service.deviceLabel(entry.originDeviceId)} · ${_time(entry.position)} / ${_time(entry.duration)}',
                       ),
                       Text(entry.updatedAtUtc.toLocal().toString().substring(0, 19)),
-                      Wrap(
-                        spacing: 12,
-                        children: [
-                          TextButton.icon(
-                            onPressed: _busy ? null : () => _play(entry, false),
-                            icon: const Icon(Icons.phone_android),
-                            label: const Text('在本机继续'),
-                          ),
-                          TextButton.icon(
-                            onPressed: _busy || service.connectionStatus != CompanionConnectionStatus.connected
-                                ? null
-                                : () => _play(entry, true),
-                            icon: const Icon(Icons.tv),
-                            label: Text('在 ${service.selectedLabel} 继续'),
-                          ),
-                        ],
-                      ),
+                      Wrap(spacing: 12, runSpacing: tv ? 8 : 0, children: [action(entry, remote: false), action(entry, remote: true)]),
                     ],
                   ),
                 ),
               ),
           ],
-        ),
-      ),
+        );
+        if (tv) {
+          return TvSearchShortcuts(
+            onRefresh: refresh,
+            child: MotionScaffold(
+              body: SafeArea(
+                child: AppSecondaryPageContent(
+                  child: Column(
+                    children: [
+                      AppSecondaryPageTopBar(
+                        title: title,
+                        onBack: () => Navigator.of(context).maybePop(),
+                        actions: [AppSecondaryPageIconButton(label: '刷新观看记录', icon: Icons.refresh, onPressed: refresh)],
+                      ),
+                      Expanded(child: body),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+        return MotionScaffold(
+          appBar: MotionAppBarSurface(
+            child: AppBar(
+              title: const Text(title),
+              actions: [
+                MotionIconButtonSurface(
+                  child: IconButton(tooltip: '刷新观看记录', onPressed: _busy ? null : refresh, icon: const Icon(Icons.refresh)),
+                ),
+              ],
+            ),
+          ),
+          body: body,
+        );
+      },
     );
   }
 
   Future<void> _play(VideoHistoryCheckpoint checkpoint, bool tv) async {
+    if (_busy) return;
     setState(() {
       _busy = true;
       _error = null;

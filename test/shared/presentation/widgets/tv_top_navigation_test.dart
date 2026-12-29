@@ -24,6 +24,38 @@ void main() {
     ),
   );
 
+  testWidgets('a fully visible tab strip keeps touch and trackpad swipes local', (tester) async {
+    final selections = <AppNavigationDestination>[];
+    await tester.pumpWidget(
+      host(
+        TvTabSwipeNavigation(
+          selected: AppNavigationDestination.home,
+          onSelected: selections.add,
+          child: Scaffold(
+            appBar: AppBottomNavigation(selected: AppNavigationDestination.home, onSelected: selections.add),
+            body: const SizedBox.expand(key: Key('content')),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final tabs = find.byKey(const Key('tv-outer-navigation'));
+    expect(find.byKey(const Key('tv-tabs-next')), findsNothing);
+    await tester.drag(tabs, const Offset(-140, 0));
+    await tester.pumpAndSettle();
+    final pad = await tester.createGesture(kind: PointerDeviceKind.trackpad);
+    final point = tester.getCenter(tabs);
+    await pad.panZoomStart(point);
+    await pad.panZoomUpdate(point, pan: const Offset(-48, 0));
+    await pad.panZoomUpdate(point, pan: const Offset(-170, 0));
+    await pad.up();
+    await tester.pumpAndSettle();
+    expect(selections, isEmpty);
+    await tester.drag(find.byKey(const Key('content')), const Offset(-140, 0));
+    await tester.pumpAndSettle();
+    expect(selections, [AppNavigationDestination.discover]);
+  });
+
   for (final kind in [PointerDeviceKind.mouse, PointerDeviceKind.touch]) {
     testWidgets('$kind drags scroll the TV tabs without selecting until tapped', (tester) async {
       const selected = AppNavigationDestination.profile;

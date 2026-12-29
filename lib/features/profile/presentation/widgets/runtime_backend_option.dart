@@ -4,8 +4,30 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:mg_read_motion/mg_read_motion.dart';
+import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/features/profile/presentation/widgets/tv_setting_tile.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
+import 'package:mg_read/shared/presentation/widgets/tv_focus_region.dart';
+
+/// The first remote confirmation defers restarting. Switching requires an explicit move.
+Future<bool?> showRuntimeRestartPrompt(BuildContext context, String message) => showDialog<bool>(
+  context: context,
+  animationStyle: AppMotion.overlayStyle(context),
+  builder: motionOverlayBuilder(context, (context) {
+    final tv = TvModeScope.isEnabled(context);
+    return TvFocusRegion(
+      child: MotionAlertDialog(
+        scrollable: tv,
+        title: const Text('重启后生效'),
+        content: Text(message),
+        actions: [
+          TextButton(autofocus: tv, onPressed: () => Navigator.pop(context, false), child: const Text('稍后重启')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('立即重启')),
+        ],
+      ),
+    );
+  }),
+);
 
 class RuntimeBackendOption extends StatelessWidget {
   const RuntimeBackendOption({

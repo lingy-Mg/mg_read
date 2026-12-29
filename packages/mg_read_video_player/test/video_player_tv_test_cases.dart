@@ -3,6 +3,77 @@ part of 'video_player_view_test.dart';
 
 void _registerTvTests() {
   testWidgets(
+    'TV compact landscape keeps controls on one row and reaches episodes after three rights',
+    (tester) async {
+      tester.view.physicalSize = const Size(1920, 1080);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final backend = _FakeVideoBackend();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: VideoPlayerView(
+            tvMode: true,
+            contentId: 'show',
+            dataSource: const _ImmediateDataSource(),
+            stateStore: _RecordingStore(),
+            backendFactory: () => backend,
+            tvAction: (
+              label: '下载缓存',
+              icon: Icons.download_rounded,
+              onPressed: () async {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      final play = find.byKey(const Key('tv-video-play'));
+      final exit = find.byKey(const Key('tv-video-exit'));
+      expect(
+        tester.getTopLeft(exit).dy,
+        closeTo(tester.getTopLeft(play).dy, 1),
+      );
+      expect(tester.getSize(play).shortestSide, greaterThanOrEqualTo(48));
+      expect(
+        tester
+            .getSize(find.byKey(const Key('tv-video-controls-scroll')))
+            .height,
+        lessThan(360 * .45),
+      );
+      expect(
+        find.byKey(const Key('tv-video-host-action')).hitTestable(),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel('退出播放'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(backend.state.value.playing, isFalse);
+      for (var i = 0; i < 3; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pumpAndSettle();
+      }
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('video-player-episode-sheet')),
+        findsOneWidget,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: tester.getCenter(exit));
+      await mouse.moveTo(tester.getCenter(exit));
+      await tester.pump(const Duration(milliseconds: 700));
+      await tester.pumpAndSettle();
+      expect(find.text('退出播放'), findsOneWidget);
+      await mouse.removePointer();
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
     'TV Back closes only the active menu, controls, fullscreen or player',
     (tester) async {
       final controller = VideoPlayerController();

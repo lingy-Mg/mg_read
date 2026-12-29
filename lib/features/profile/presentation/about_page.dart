@@ -309,6 +309,7 @@ class _AboutSettingsCardState extends State<_AboutSettingsCard> {
   @override
   Widget build(BuildContext context) {
     final AppThemeTokens tokens = AppThemeTokens.of(context);
+    final tv = TvModeScope.isEnabled(context);
     final List<_AboutItem> items = <_AboutItem>[
       const _AboutItem(id: 'update', title: '检查更新', icon: Icons.system_update_alt_rounded),
       if (widget.onOpenAppDataDirectory != null) const _AboutItem(id: 'app-data', title: '打开应用数据目录', icon: Icons.folder_open_outlined),
@@ -322,7 +323,7 @@ class _AboutSettingsCardState extends State<_AboutSettingsCard> {
 
     return SizedBox(
       key: const Key('about-settings-card'),
-      height: TvModeScope.isEnabled(context) ? null : items.length * AppDetailMetrics.aboutRowHeight,
+      height: tv ? null : items.length * AppDetailMetrics.aboutRowHeight,
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: tokens.surface,
@@ -338,7 +339,8 @@ class _AboutSettingsCardState extends State<_AboutSettingsCard> {
                 item: item,
                 showDivider: index < items.length - 1,
                 onPressed: switch (item.id) {
-                  'update' => _checkingForUpdate ? null : _checkForUpdate,
+                  // The guarded handler keeps the remote target mounted during a slow check.
+                  'update' => _checkingForUpdate && !tv ? null : _checkForUpdate,
                   'app-data' => () => _openDirectory(widget.onOpenAppDataDirectory, '无法打开应用数据目录。'),
                   'runtime-data' => () => _openDirectory(widget.onOpenRuntimeDataDirectory, '无法打开 Runtime 数据目录。'),
                   _ => () => widget.onItemPressed(item.id),

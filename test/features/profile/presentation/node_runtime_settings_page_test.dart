@@ -9,6 +9,7 @@ import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:mg_read/app/app_restart.dart';
 import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/features/profile/presentation/node_runtime_settings_page.dart';
+import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -39,7 +40,7 @@ void main() {
 
   tearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
 
-  Future<void> mount(WidgetTester tester) async {
+  Future<void> mount(WidgetTester tester, {bool tv = false}) async {
     await settings.initialize();
     await tester.pumpWidget(
       ProviderScope(
@@ -52,11 +53,32 @@ void main() {
         ],
         child: MaterialApp(
           theme: AppTheme.light(),
+          builder: (context, child) => tv ? TvModeScope(enabled: true, onChanged: (_) {}, child: child!) : child!,
           home: NodeRuntimeSettingsPage(onBackRequested: () {}),
         ),
       ),
     );
   }
+
+  testWidgets('TV runtime prompt defers on remote OK and restores the selected host', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(640, 360));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await mount(tester, tv: true);
+    await tester.pumpAndSettle();
+    final selected = find.byKey(const Key('node-runtime-nodeProcess'));
+    await tester.ensureVisible(selected);
+    await tester.pumpAndSettle();
+    await tester.tap(selected);
+    await tester.pumpAndSettle();
+    expect(find.text('重启后生效'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(find.text('重启后生效'), findsNothing);
+    expect(restarts, 0);
+    expect(settings.selected, AndroidNodeBackend.nodeProcess);
+    expect(Focus.of(tester.element(find.text('Node.js 独立进程'))).hasFocus, isTrue);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('save prompts, later keeps active host, next cold start restores selection', (tester) async {
     await mount(tester);

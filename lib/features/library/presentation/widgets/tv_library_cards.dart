@@ -6,6 +6,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/app/app_tv_theme.dart';
 import 'package:mg_read/features/library/presentation/tv_library_data.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 import 'library_book_cover.dart';
@@ -46,6 +47,8 @@ class TvLibraryHero extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 700;
+        final layout = TvLayout.of(context);
+        final compact = layout.compactness >= .5;
         final bannerHeight = math.min(constraints.maxWidth * .19, MediaQuery.sizeOf(context).height * .32).clamp(0.0, 440.0);
         return ClipRRect(
           borderRadius: AppRadii.detailCard,
@@ -92,21 +95,34 @@ class TvLibraryHero extends StatelessWidget {
               Container(
                 alignment: Alignment.centerLeft,
                 constraints: BoxConstraints(minHeight: wide ? bannerHeight : 0),
-                padding: EdgeInsets.all(wide ? 32 : 16),
+                padding: EdgeInsets.all(
+                  compact
+                      ? 12
+                      : wide
+                      ? 32
+                      : 16,
+                ),
                 child: SizedBox(
                   width: wide ? math.min(constraints.maxWidth * .54, 900) : constraints.maxWidth,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(entry.hasHistory ? '继续观看' : '我的影视', style: theme.textTheme.titleLarge),
-                      const SizedBox(height: 12),
+                      SizedBox(height: compact ? 4 : 12),
                       Text(
                         entry.book.title,
-                        maxLines: 2,
+                        maxLines: compact ? 1 : 2,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.headlineLarge?.copyWith(fontSize: wide ? 40 : 28, fontWeight: FontWeight.w700),
+                        style: theme.textTheme.headlineLarge?.copyWith(
+                          fontSize: compact
+                              ? 24
+                              : wide
+                              ? 40 + 8 * layout.expansion
+                              : 28,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                      const SizedBox(height: 12),
+                      SizedBox(height: compact ? 4 : 12),
                       Text(
                         [entry.kindLabel, ?entry.summary?.sourceName, entry.progressLabel].join(' · '),
                         maxLines: 2,
@@ -114,10 +130,10 @@ class TvLibraryHero extends StatelessWidget {
                         style: theme.textTheme.titleMedium?.copyWith(color: tokens.mutedText),
                       ),
                       if (entry.summary?.description case final description?) ...[
-                        const SizedBox(height: 12),
-                        Text(description, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyLarge),
+                        SizedBox(height: compact ? 4 : 12),
+                        Text(description, maxLines: compact ? 1 : 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyLarge),
                       ],
-                      const SizedBox(height: 24),
+                      SizedBox(height: compact ? 8 : 24),
                       Wrap(
                         spacing: 16,
                         runSpacing: 12,

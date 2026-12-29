@@ -283,6 +283,68 @@ void _registerComicWidgetTests() {
     },
   );
 
+  testWidgets(
+    'TV comic catalog gives the current chapter remote focus after paging',
+    (tester) async {
+      final controller = ComicReaderController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(navigationMode: NavigationMode.directional),
+              child: ComicReaderView(
+                bookId: 'book',
+                dataSource: _PagedComicCatalogSource(),
+                controller: controller,
+                stateStore: _MemoryComicStateStore(
+                  progress: const ComicReaderProgress(
+                    chapterId: 'chapter-76',
+                    imageId: 'image-1',
+                    chapterIndex: 75,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const Key('comic-reader-catalog')),
+        kind: PointerDeviceKind.mouse,
+      );
+      await tester.pumpAndSettle();
+      FocusNode chapter(int index) => Focus.of(
+        tester.element(
+          find
+              .descendant(
+                of: find.byKey(
+                  ValueKey('comic-reader-catalog-chapter-chapter-$index'),
+                ),
+                matching: find.byType(Text),
+              )
+              .first,
+        ),
+      );
+      expect(chapter(76).hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(chapter(77).hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.chapter?.id, 'chapter-77');
+      expect(controller.snapshot.controlsVisible, isFalse);
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.controlsVisible, isTrue);
+    },
+  );
+
   testWidgets('comic catalog completes pages and centers the current chapter', (
     WidgetTester tester,
   ) async {
@@ -450,6 +512,17 @@ void _registerComicWidgetTests() {
           .state<ScrollableState>(find.byType(Scrollable).first)
           .position;
       final start = position.pixels;
+      final surface = find.byKey(const Key('comic-reader-content-surface'));
+      Future<void> wheel(double dy) async {
+        await tester.sendEventToBinding(
+          PointerScrollEvent(
+            position: tester.getCenter(surface),
+            scrollDelta: Offset(0, dy),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(controller.snapshot.controlsVisible, isTrue);
@@ -468,14 +541,28 @@ void _registerComicWidgetTests() {
       );
       await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
       await tester.pumpAndSettle();
+      await wheel(120);
       expect(position.pixels, start);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(controller.snapshot.controlsVisible, isFalse);
       expect(observer.exitCount, 0);
+      await wheel(120);
+      expect(position.pixels, greaterThan(start));
+      for (final kind in [
+        PointerDeviceKind.trackpad,
+        PointerDeviceKind.touch,
+        PointerDeviceKind.mouse,
+      ]) {
+        final previous = position.pixels;
+        await tester.drag(surface, const Offset(0, -140), kind: kind);
+        await tester.pumpAndSettle();
+        expect(position.pixels, greaterThan(previous), reason: kind.name);
+      }
+      final previous = position.pixels;
       await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
       await tester.pumpAndSettle();
-      expect(position.pixels, greaterThan(start));
+      expect(position.pixels, greaterThan(previous));
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       expect(observer.exitCount, 1);

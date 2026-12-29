@@ -23,6 +23,7 @@ import '../application/source_login_cookies.dart';
 import 'widgets/source_login_cookie_dialog.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:mg_read/shared/presentation/motion/app_content_transition.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focus_region.dart';
@@ -166,12 +167,16 @@ class DiscoveryDestinationPage extends ConsumerWidget {
     };
 
     final tvNavigation = TvModeScope.isEnabled(context) && !SourcePreviewScope.active(context);
+    final navigation = AppBottomNavigation(selected: AppNavigationDestination.discover, onSelected: onDestinationRequested);
     final page = _TvDiscoveryLifecycle(
       child: TvFocusRegion(
         child: MotionScaffold(
           extendBody: !TvModeScope.isEnabled(context),
           appBar: tvNavigation
-              ? AppBottomNavigation(selected: AppNavigationDestination.discover, onSelected: onDestinationRequested)
+              ? PreferredSize(
+                  preferredSize: navigation.preferredSize,
+                  child: Focus(canRequestFocus: false, onKeyEvent: _enterEmptyDiscovery, child: navigation),
+                )
               : MotionAppBarSurface(
                   child: AppBar(
                     toolbarHeight: AppSpacing.pageHeaderHeight,
@@ -224,6 +229,18 @@ class DiscoveryDestinationPage extends ConsumerWidget {
       ),
     );
     return TvSearchShortcuts(onSearch: openSearch, child: page);
+  }
+
+  // The wider management button can be horizontally closer to the tab than
+  // the search action above it. Enter the first row before ordinary traversal.
+  KeyEventResult _enterEmptyDiscovery(FocusNode node, KeyEvent event) {
+    if (event is KeyUpEvent || event.logicalKey != LogicalKeyboardKey.arrowDown) return KeyEventResult.ignored;
+    final search = node.nearestScope?.traversalDescendants
+        .where((candidate) => candidate.context?.findAncestorWidgetOfExactType<TvDiscoverySearchAction>() != null)
+        .firstOrNull;
+    if (search == null) return KeyEventResult.ignored;
+    requestTvFocus(search);
+    return KeyEventResult.handled;
   }
 }
 

@@ -307,7 +307,11 @@ class _MgReadAppState extends ConsumerState<MgReadApp> with WidgetsBindingObserv
       theme: motionTheme(AppTheme.light(color: themeColor)),
       themeAnimationDuration: disableMotion ? Duration.zero : AppMotion.themeTransition,
       themeAnimationCurve: AppMotion.standardCurve,
-      darkTheme: motionTheme(tvMode ? appTvTheme(AppTheme.dark(color: darkThemeColor)) : AppTheme.dark(color: darkThemeColor)),
+      darkTheme: motionTheme(
+        tvMode
+            ? appTvTheme(AppTheme.dark(color: darkThemeColor), viewport: MediaQuery.sizeOf(context))
+            : AppTheme.dark(color: darkThemeColor),
+      ),
       themeMode: tvMode ? ThemeMode.dark : themeMode,
       routerConfig: router,
       onNavigationNotification: _handleNavigationNotification,

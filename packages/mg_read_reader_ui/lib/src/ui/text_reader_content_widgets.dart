@@ -320,6 +320,7 @@ extension _TextReaderContentWidgets on _TextReaderViewState {
         PointerDeviceKind.touch,
         PointerDeviceKind.stylus,
         PointerDeviceKind.invertedStylus,
+        PointerDeviceKind.trackpad,
       },
       onTapUp: (TapUpDetails details) =>
           _handleHorizontalTap(details.localPosition),
@@ -348,7 +349,6 @@ extension _TextReaderContentWidgets on _TextReaderViewState {
           : null,
       child: Listener(
         behavior: HitTestBehavior.translucent,
-        onPointerSignal: _handlePointerSignal,
         onPointerDown: (PointerDownEvent event) {
           _pauseAdjacentPreparationForInteraction();
           _trackMousePointerDown(event);
@@ -395,7 +395,13 @@ extension _TextReaderContentWidgets on _TextReaderViewState {
                     : index == _pages.length + 1
                     ? _buildNextChapterBoundary()
                     : _buildPage(_pages[index - 1], index - 1);
-                return _buildPageEffect(index, page);
+                // Claim wheel signals inside the PageView. Otherwise its
+                // pixel scroll can cancel the requested whole-page turn.
+                return Listener(
+                  behavior: HitTestBehavior.opaque,
+                  onPointerSignal: _handlePointerSignal,
+                  child: _buildPageEffect(index, page),
+                );
               },
             ),
           ),
@@ -409,12 +415,19 @@ extension _TextReaderContentWidgets on _TextReaderViewState {
       MediaQuery.disableAnimationsOf(context);
 
   void _handlePointerSignal(PointerSignalEvent event) {
-    _pauseAdjacentPreparationForInteraction();
     if (_readerInteractionBlocked ||
         event is! PointerScrollEvent ||
         _changingChapter) {
       return;
     }
+    GestureBinding.instance.pointerSignalResolver.register(
+      event,
+      (_) => _turnPageFromWheel(event),
+    );
+  }
+
+  void _turnPageFromWheel(PointerScrollEvent event) {
+    _pauseAdjacentPreparationForInteraction();
     final double delta =
         event.scrollDelta.dy.abs() >= event.scrollDelta.dx.abs()
         ? event.scrollDelta.dy

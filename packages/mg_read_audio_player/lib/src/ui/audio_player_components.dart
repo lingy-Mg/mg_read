@@ -181,30 +181,42 @@ final class AudioPlayerMetadata extends StatelessWidget {
   }
 }
 
-final class AudioProgressControl extends StatelessWidget {
+/// A preview belongs to one track. A cancelled drag, including one interrupted
+/// by a track change, must not commit its position to the backend.
+final class AudioProgressControl extends StatefulWidget {
   const AudioProgressControl({
     required this.position,
     required this.duration,
     required this.enabled,
-    required this.dragging,
-    required this.onChanged,
-    required this.onChangeEnd,
+    required this.onSeek,
     super.key,
   });
 
   final Duration position;
   final Duration duration;
   final bool enabled;
-  final bool dragging;
-  final ValueChanged<double> onChanged;
-  final ValueChanged<double> onChangeEnd;
+  final ValueChanged<Duration> onSeek;
+
+  @override
+  State<AudioProgressControl> createState() => _AudioProgressControlState();
+}
+
+class _AudioProgressControlState extends State<AudioProgressControl> {
+  double? _preview;
+  bool _active = false;
+
+  void _clear() {
+    _active = false;
+    if (_preview != null) setState(() => _preview = null);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final duration = widget.duration;
     final durationMs = duration.inMilliseconds.clamp(1, 1 << 62).toDouble();
-    final currentMs = position.inMilliseconds
-        .clamp(0, durationMs.round())
-        .toDouble();
+    final currentMs = (_preview ?? widget.position.inMilliseconds.toDouble())
+        .clamp(0.0, durationMs);
+    final position = Duration(milliseconds: currentMs.round());
     return Column(
       children: <Widget>[
         Semantics(
@@ -220,18 +232,33 @@ final class AudioProgressControl extends StatelessWidget {
               overlayColor: AudioPlayerColors.accentSoft,
               thumbShape: AudioPlayerProgressThumbShape(
                 pulse: 0,
-                dragging: dragging,
+                dragging: _preview != null,
               ),
               overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
             ),
-            child: MotionSlider(
-              key: const Key('audio-progress-slider'),
-              padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 4),
-              min: 0,
-              max: durationMs,
-              value: currentMs,
-              onChanged: enabled ? onChanged : null,
-              onChangeEnd: enabled ? onChangeEnd : null,
+            child: Listener(
+              onPointerCancel: (_) => _clear(),
+              child: MotionSlider(
+                key: const Key('audio-progress-slider'),
+                padding: const EdgeInsets.symmetric(
+                  vertical: 20,
+                  horizontal: 4,
+                ),
+                min: 0,
+                max: durationMs,
+                value: currentMs,
+                onChangeStart: (_) => _active = true,
+                onChanged: widget.enabled
+                    ? (value) => setState(() => _preview = value)
+                    : null,
+                onChangeEnd: (value) {
+                  if (!_active) return;
+                  _clear();
+                  if (widget.enabled) {
+                    widget.onSeek(Duration(milliseconds: value.round()));
+                  }
+                },
+              ),
             ),
           ),
         ),
