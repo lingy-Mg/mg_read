@@ -3,6 +3,7 @@
 #pragma once
 
 #include <libtorrent/add_torrent_params.hpp>
+#include <libtorrent/announce_entry.hpp>
 #include <libtorrent/ip_filter.hpp>
 #include <libtorrent/settings_pack.hpp>
 #include <libtorrent/torrent_info.hpp>
@@ -29,6 +30,21 @@ inline constexpr char const* trackers[] = {
 };
 
 namespace tracker_detail {
+// One failed interface (e.g. IPv6 without a route) does not mean the tracker
+// has been tried on IPv4. Leave active and successful announces alone.
+inline bool untried(lt::announce_entry const& tracker, lt::info_hash_t const& hashes) {
+  bool fresh = tracker.endpoints.empty();
+  for (auto const& ep : tracker.endpoints) {
+    for (auto const version : lt::all_versions) {
+      if (!hashes.has(version)) continue;
+      auto const& h = ep.info_hashes[version];
+      if (h.start_sent || h.updating) return false;
+      if (!h.fails) fresh = true;
+    }
+  }
+  return fresh;
+}
+
 inline bool alpha(char c) { return c >= 'a' && c <= 'z'; }
 inline bool digit(char c) { return c >= '0' && c <= '9'; }
 
@@ -118,6 +134,8 @@ class PublicTrackers {
   std::vector<std::string> selected_;
   std::vector<std::string> source_urls_;
   std::vector<int> source_tiers_;
+  std::vector<std::string> standby_;
+  std::size_t next_ = 0;
 
   // Many public torrents put each UDP tracker in its own tier. One empty
   // reply can then hide every other peer source. Race up to six consecutive
@@ -144,6 +162,16 @@ class PublicTrackers {
       if (batch == 6) batch = 0;
     }
     if (source_tiers_.empty()) return;
+    // A successful announce can return only unreachable peers. Keep a bounded
+    // fallback drawn exclusively from this torrent's public UDP endpoints.
+    if (enabled_) {
+      for (std::size_t i = 0; i < tiers.size() && standby_.size() < 18; ++i) {
+        if (tiers[i] != tiers.front() &&
+            std::find(p.trackers.begin(), p.trackers.begin() + i, p.trackers[i]) == p.trackers.begin() + i &&
+            tracker_detail::canonical_url(p.trackers[i]).compare(0, 6, "udp://") == 0)
+          standby_.push_back(p.trackers[i]);
+      }
+    }
     settings.set_bool(lt::settings_pack::announce_to_all_trackers, true);
     settings.set_bool(lt::settings_pack::prefer_udp_trackers, false);
     settings.set_int(lt::settings_pack::stop_tracker_timeout, 1);
@@ -160,6 +188,14 @@ public:
   void seal() { sealed_ = true; }
   bool injected() const { return injected_; }
   bool using_selection() const { return injected_ && !selected_.empty(); }
+
+  bool has_standby() const { return next_ < standby_.size(); }
+
+  template<class Announce>
+  void try_standby(Announce announce) {
+    for (int i = 0; i < 6 && has_standby(); ++i)
+      announce(standby_[next_++]);
+  }
 
   bool configure(lt::add_torrent_params const& p, bool restoring, char const* data, int length) {
     if (sealed_) return false;

@@ -42,7 +42,7 @@ void check_udp_batch(lt::add_torrent_params plan, lt::settings_pack settings, st
   plan.flags = lt::torrent_flags::disable_dht | lt::torrent_flags::disable_lsd;
   plan.save_path = dir;
   lt::session session(settings);
-  session.add_torrent(plan);
+  auto handle = session.add_torrent(plan);
   auto const until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
   for (std::size_t i = 0; i < sockets.size(); ++i) {
     while (i < 6 && !sockets[i].available() && std::chrono::steady_clock::now() < until)
@@ -50,9 +50,32 @@ void check_udp_batch(lt::add_torrent_params plan, lt::settings_pack settings, st
     if (bool(sockets[i].available()) != (i < 6))
       throw std::runtime_error("wrong initial UDP announce at index " + std::to_string(i));
   }
+  handle.force_reannounce(0, plan.trackers[6]);
+  auto const deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+  while (!sockets[6].available() && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  check(sockets[6].available() && !sockets[7].available(), "targeted standby announce failed");
 }
 
 void tracker_input() {
+  lt::announce_entry tracker;
+  lt::sha1_hash hash;
+  hash[0] = 1;
+  lt::info_hash_t hashes(hash);
+  using mg::tracker_detail::untried;
+  tracker.endpoints.resize(2);
+  auto& a = tracker.endpoints[0].info_hashes[lt::protocol_version::V1];
+  auto& b = tracker.endpoints[1].info_hashes[lt::protocol_version::V1];
+  a.fails = 1;
+  check(untried(tracker, hashes), "one failed interface suppressed a fresh one");
+  b.updating = true;
+  check(!untried(tracker, hashes), "repeated an in-flight request");
+  b.updating = false;
+  b.start_sent = true;
+  check(!untried(tracker, hashes), "repeated a successful announce");
+  b.start_sent = false;
+  b.fails = 1;
+  check(!untried(tracker, hashes), "repeated failed endpoints");
   using mg::tracker_detail::parse;
   auto const urls = [](std::string const& raw) { return parse(raw.data(), int(raw.size())); };
   auto const canonical = urls("UDP://OpEn.Demonii.com:01337\nhttp://tracker.dler.com:80/announce\nudp://tracker.dler.com:80/");
@@ -158,6 +181,35 @@ void metadata(std::string const& dir, lt::create_flags_t flags, bool priv = fals
     mg::PublicTrackers policy(true);
     S config;
     check(!policy.apply(plan, config) && !policy.injected(), "source trackers treated as injected");
+    std::vector<std::string> backup;
+    policy.try_standby([&](auto const& url) { backup.push_back(url); });
+    if (priv) check(backup.empty(), "private fallback");
+    else check(backup == std::vector<std::string>{plan.trackers[6], plan.trackers[7], plan.trackers[9], plan.trackers[10]},
+               "standby must skip first batch and token URLs");
+    check(!policy.has_standby(), "standby replayed");
+    auto disabled_plan = source;
+    mg::PublicTrackers disabled(false);
+    S disabled_config;
+    disabled.apply(disabled_plan, disabled_config);
+    check(!disabled.has_standby(), "standby used without public tracker opt-in");
+    if (!priv) {
+      auto many = source;
+      for (int i = 11; i < 40; ++i) {
+        many.trackers.push_back("udp://tracker" + std::to_string(i) + ".example.com:6969/announce");
+        many.tracker_tiers.push_back(i);
+      }
+      mg::PublicTrackers bounded(true);
+      many.trackers[12] = many.trackers[11];
+      S many_config;
+      bounded.apply(many, many_config);
+      std::vector<std::string> attempted;
+      for (int round = 1; round <= 4; ++round) {
+        bounded.try_standby([&](auto const& url) { attempted.push_back(url); });
+        check(int(attempted.size()) == std::min(18, 6 * round), "unexpected tracker retry volume");
+      }
+      std::sort(attempted.begin(), attempted.end());
+      check(std::adjacent_find(attempted.begin(), attempted.end()) == attempted.end(), "duplicate standby");
+    }
     check(plan.trackers == source.trackers && config.get_bool(S::announce_to_all_trackers) == !priv &&
           !config.get_bool(S::announce_to_all_tiers), "changed tracker URL or unexpected fanout");
     if (!priv) {

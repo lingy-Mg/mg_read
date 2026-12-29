@@ -122,6 +122,7 @@ struct Session {
   int lookups = 0;
   mg::discovery::Bootstrap bootstrap;
   std::chrono::steady_clock::time_point last_lookup;
+  std::chrono::steady_clock::time_point next_tracker_batch;
   lt::add_torrent_params params;
   std::unique_ptr<lt::session> network;
   lt::torrent_handle handle;
@@ -293,6 +294,7 @@ struct Session {
     }
     handle = network->add_torrent(params);
     last_lookup = std::chrono::steady_clock::now();
+    next_tracker_batch = last_lookup + std::chrono::seconds(5);
     params = {};
   }
 
@@ -642,6 +644,17 @@ static int poll_session(Session* s, std::int64_t* stats, bool extended) noexcept
     s->update_downloads(state);
     s->counters(stats);
     auto const now = std::chrono::steady_clock::now();
+    if (!s->local && allow_dht && !s->readers.empty() && state.total_payload_download == 0 &&
+        s->public_trackers.has_standby() && now >= s->next_tracker_batch) {
+      s->next_tracker_batch = now + std::chrono::seconds(5);
+      // Target only the unused backup URLs. Keep normal minimum intervals.
+      auto const trackers = s->handle.trackers();
+      s->public_trackers.try_standby([&](std::string const& url) {
+        auto it = std::find_if(trackers.begin(), trackers.end(), [&](auto const& t) { return t.url == url; });
+        if (it != trackers.end() && mg::tracker_detail::untried(*it, state.info_hashes))
+          s->handle.force_reannounce(0, url);
+      });
+    }
     if (s->bootstrap.fallback(now, stats[8], allow_dht)) {
       lt::settings_pack fallback;
       fallback.set_str(Opt::dht_bootstrap_nodes, mg::discovery::Bootstrap::routers);
