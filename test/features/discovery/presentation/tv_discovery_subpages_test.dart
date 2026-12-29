@@ -37,14 +37,17 @@ void main() {
 
   for (final size in [const Size(1280, 720), const Size(640, 360)]) {
     testWidgets('TV search opens detail and restores its result focus at $size', (tester) async {
-      await tester.binding.setSurfaceSize(size);
-      addTearDown(() => tester.binding.setSurfaceSize(null));
+      // Keep layout constraints and the view used by MediaQuery in sync.
+      tester.view.devicePixelRatio = 3;
+      tester.view.physicalSize = size * tester.view.devicePixelRatio;
+      addTearDown(tester.view.reset);
       final history = _History();
       await tester.pumpWidget(
         ProviderScope(
           overrides: [sourceContentGatewayProvider.overrideWithValue(_Gateway()), searchHistoryStoreProvider.overrideWithValue(history)],
           child: _app(
             SearchPage(onVideoEpisodeRequested: ({required detail, required firstCatalogPage, required chapter}) async {}),
+            viewport: size,
             scale: size.width == 640 ? 1.6 : 1,
           ),
         ),
@@ -435,6 +438,64 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final (size, kind, scale) in const [
+    (Size(640, 360), PluginContentKind.novel, 1.0),
+    (Size(840, 390), PluginContentKind.manga, 1.0),
+    (Size(640, 360), PluginContentKind.audio, 1.6),
+    (Size(1024, 768), PluginContentKind.audio, 1.0),
+    (Size(1280, 720), PluginContentKind.novel, 1.0),
+  ]) {
+    testWidgets('TV detail recommendations keep cover, title and remote focus inside the catalog at $size ($kind)', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      String? opened;
+      final detail = PluginContentDetail(
+        pluginId: _source.id,
+        sourceName: _source.displayName,
+        summary: _content(0, kind: kind),
+        aliases: const [],
+        catalogUrl: null,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          child: _app(const Scaffold(), viewport: size, scale: scale),
+        ),
+      );
+      await tester.pumpAndSettle();
+      showSourceContentDetailSheet(
+        tester.element(find.byType(Scaffold)),
+        gateway: _Gateway(),
+        pluginId: detail.pluginId,
+        id: detail.summary.id,
+        initialDetail: detail,
+        initialCatalog: PluginChaptersResult(pluginId: _source.id, sourceName: _source.displayName, items: [tvCatalogFixture.items.first]),
+        refreshInitialContent: false,
+        relatedContents: [for (var i = 1; i <= 5; i++) _content(i, kind: kind, title: '第 $i 本 · 漫长的旅途与夏日回声')],
+        onRecommendationRequested: (item) async => opened = item.id,
+      );
+      await tester.pumpAndSettle();
+      final first = find.byKey(const ValueKey('tv-detail-recommendation-show-1'));
+      final second = find.byKey(const ValueKey('tv-detail-recommendation-show-2'));
+      await tester.ensureVisible(first);
+      await _focus(tester, first);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      final pane = tester.getRect(find.byKey(const Key('tv-detail-catalog-scroll')));
+      final card = tester.getRect(second);
+      final cover = tester.getSize(find.descendant(of: second, matching: find.byType(DiscoveryBookCover)));
+      expect(card.top, closeTo(tester.getTopLeft(first).dy, 1));
+      expect(card.top, greaterThanOrEqualTo(pane.top - 1));
+      expect(card.bottom, lessThanOrEqualTo(pane.bottom + 1));
+      expect(cover.height, lessThanOrEqualTo(pane.height * .5 + 1));
+      expect(cover.height / cover.width, closeTo(kind == PluginContentKind.audio ? 1 : AppSpacing.discoveryCoverAspectRatio, .01));
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(opened, 'show-2');
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   for (final kind in [PluginContentKind.novel, PluginContentKind.manga, PluginContentKind.audio, PluginContentKind.video]) {
     testWidgets('TV $kind detail keeps its reader callback and catalog', (tester) async {
       String? opened;
@@ -491,9 +552,9 @@ void main() {
   }
 }
 
-Widget _app(Widget home, {double scale = 1}) => MaterialApp(
+Widget _app(Widget home, {double scale = 1, Size? viewport}) => MaterialApp(
   debugShowCheckedModeBanner: false,
-  theme: appTvTheme(AppTheme.dark()),
+  theme: appTvTheme(AppTheme.dark(), viewport: viewport),
   builder: (context, child) => MediaQuery(
     data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
     child: TvModeScope(

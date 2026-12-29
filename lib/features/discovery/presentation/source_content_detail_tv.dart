@@ -196,29 +196,35 @@ class _TvContentDetail extends StatelessWidget {
           ],
         ],
       ),
-      child: ListView(
-        key: const Key('tv-detail-catalog-scroll'),
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-        children: [
-          _DetailCatalogSection(
-            catalog: catalog,
-            gateway: body.gateway,
-            contentId: content.id,
-            contentKind: content.contentKind,
-            isRefreshing: body.isRefreshing,
-            chapterTotal: _chapterTotal(detailTotal: content.chapterCount, loadedCount: catalog.items.length),
-            visibleChapterCount: body.visibleChapterCount,
-            onLoadMore: body.onLoadMore,
-            onChapterSelected: play,
-            onOpenUrl: body._openUrl,
-          ),
-          if (recommendations.isNotEmpty && body.onRecommendationRequested != null) ...[
-            const SizedBox(height: 28),
-            Text('相关推荐', style: theme.textTheme.titleLarge),
-            const SizedBox(height: 16),
-            _TvDetailRecommendations(items: recommendations, onSelected: (item) => unawaited(body.onRecommendationRequested!(item))),
+      child: LayoutBuilder(
+        builder: (context, pane) => ListView(
+          key: const Key('tv-detail-catalog-scroll'),
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          children: [
+            _DetailCatalogSection(
+              catalog: catalog,
+              gateway: body.gateway,
+              contentId: content.id,
+              contentKind: content.contentKind,
+              isRefreshing: body.isRefreshing,
+              chapterTotal: _chapterTotal(detailTotal: content.chapterCount, loadedCount: catalog.items.length),
+              visibleChapterCount: body.visibleChapterCount,
+              onLoadMore: body.onLoadMore,
+              onChapterSelected: play,
+              onOpenUrl: body._openUrl,
+            ),
+            if (recommendations.isNotEmpty && body.onRecommendationRequested != null) ...[
+              const SizedBox(height: 28),
+              Text('相关推荐', style: theme.textTheme.titleLarge),
+              const SizedBox(height: 16),
+              _TvDetailRecommendations(
+                items: recommendations,
+                paneHeight: pane.maxHeight,
+                onSelected: (item) => unawaited(body.onRecommendationRequested!(item)),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -374,29 +380,39 @@ class _TvDetailEpisodes extends StatelessWidget {
 
 /// Recommendations size against the detail pane, preserving remote readability.
 class _TvDetailRecommendations extends StatelessWidget {
-  const _TvDetailRecommendations({required this.items, required this.onSelected});
+  const _TvDetailRecommendations({required this.items, required this.paneHeight, required this.onSelected});
   final List<PluginContentSummary> items;
+  final double paneHeight;
   final ValueChanged<PluginContentSummary> onSelected;
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
-      final columns = (constraints.maxWidth / (220 * MediaQuery.textScalerOf(context).scale(1))).floor().clamp(1, 6);
-      final width = (constraints.maxWidth - (columns - 1) * 16) / columns;
+      // Use the actual scrolling pane, after the header and sidebar. Keep
+      // even the tallest cover within half a pane so its title and focus
+      // outline stay visible together on short landscape displays.
+      final compact = paneHeight < 440;
+      final gap = compact ? 8.0 : 16.0;
+      final inset = compact ? 8.0 : 12.0;
+      final tallest = items.map((item) => _tvCoverHeightFactor(item.coverOrientation)).reduce(math.max);
+      final maxWidth = math.min(280 * MediaQuery.textScalerOf(context).scale(1), paneHeight * .5 / tallest + inset * 2);
+      final columns = math.max(1, ((constraints.maxWidth + gap) / (maxWidth + gap)).ceil());
+      final width = (constraints.maxWidth - (columns - 1) * gap) / columns;
       return Wrap(
-        spacing: 16,
-        runSpacing: 16,
+        spacing: gap,
+        runSpacing: gap,
         children: [
           for (final item in items)
             SizedBox(
               width: width,
               child: TvFocusable(
                 key: ValueKey('tv-detail-recommendation-${item.id}'),
+                padding: EdgeInsets.all(inset),
                 onPressed: () => onSelected(item),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _tvDetailCover(item, width - 24),
-                    const SizedBox(height: 12),
+                    _tvDetailCover(item, width - inset * 2),
+                    SizedBox(height: inset),
                     Text(item.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodyLarge),
                   ],
                 ),

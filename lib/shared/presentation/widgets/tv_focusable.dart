@@ -170,6 +170,10 @@ class _TvFocusableState extends State<TvFocusable> with AutomaticKeepAliveClient
     super.build(context);
     final tokens = AppThemeTokens.of(context);
     final layout = TvLayout.of(context);
+    // Move part of a short label's padding outside its painted surface, still
+    // inside the opaque gesture target. Explicit card insets stay untouched.
+    final inset = 12 * layout.insetFactor;
+    final margin = widget._padding == null && widget.child is Text ? 4 * layout.compactness : 0.0;
     final duration = AppMotion.effectiveDuration(context, AppMotion.short);
     final enabled = widget.onPressed != null;
     final hover = enabled && _hovered;
@@ -240,8 +244,9 @@ class _TvFocusableState extends State<TvFocusable> with AutomaticKeepAliveClient
                 child: AnimatedContainer(
                   duration: duration,
                   curve: Curves.easeOutCubic,
-                  padding: widget._padding ?? EdgeInsets.all(12 * layout.insetFactor),
-                  constraints: BoxConstraints(minHeight: layout.controlHeight, minWidth: layout.compactness > 0 ? 44 : 0),
+                  margin: EdgeInsets.symmetric(vertical: margin),
+                  padding: widget._padding ?? EdgeInsets.symmetric(horizontal: inset, vertical: inset - margin),
+                  constraints: BoxConstraints(minHeight: layout.controlHeight - 2 * margin, minWidth: layout.compactness > 0 ? 44 : 0),
                   decoration: BoxDecoration(
                     color: widget.backgroundColor ?? (widget.selected ? tokens.accentSoft : tokens.surface),
                     borderRadius: AppRadii.detailControl,

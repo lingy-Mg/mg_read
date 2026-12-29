@@ -228,11 +228,13 @@ class _TvVideoHero extends StatelessWidget {
     final theme = Theme.of(context);
     final tokens = AppThemeTokens.of(context);
     final base = tokens.pageBackground;
-    final minHeight = (viewportHeight * .46).clamp(200.0, 530.0);
+    final minHeight = (viewportHeight * .46).clamp(184.0, 530.0);
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
         final artWidth = width * .44;
+        final tvTitle = (width * .041).clamp(35.0, 76.0);
+        final titleSize = tvTitle + (22 - tvTitle) * TvLayout.of(context).compactness;
         return ConstrainedBox(
           key: const Key('tv-video-detail-summary'),
           constraints: BoxConstraints(minHeight: minHeight),
@@ -302,11 +304,7 @@ class _TvVideoHero extends StatelessWidget {
                             content.title,
                             maxLines: compact ? 1 : 2,
                             overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.headlineLarge?.copyWith(
-                              fontSize: compact ? 27 : (width * .041).clamp(35.0, 76.0),
-                              fontWeight: FontWeight.w800,
-                              height: 1.1,
-                            ),
+                            style: theme.textTheme.headlineLarge?.copyWith(fontSize: titleSize, fontWeight: FontWeight.w800, height: 1.1),
                           ),
                           const SizedBox(height: 7),
                           Text(

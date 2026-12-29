@@ -133,6 +133,7 @@ void main() {
     await settings.set(AppSettingKeys.sourceAutoUpdateCheckEnabled, false);
     final gateway = TvDiscoveryTestGateway()
       ..autoComplete = true
+      ..extraCategories = const {'theater': '剧场版', 'classics': '经典动漫', 'comedy': '喜剧'}
       ..includeLibrary = true;
     final capture = GlobalKey();
     await tester.pumpWidget(
@@ -189,7 +190,8 @@ void main() {
     // edge without activating either of them.
     final outer = find.byKey(const Key('tv-outer-navigation'));
     final tabs = [
-      for (final id in ['library', 'today', 'hot', 'week', 'new']) find.byKey(ValueKey<Object>(('tv-source-tab', 'sakura', id))),
+      for (final id in ['library', 'today', 'hot', 'week', 'new', ...gateway.extraCategories.keys])
+        find.byKey(ValueKey<Object>(('tv-source-tab', 'sakura', id))),
       find.byKey(const Key('app-nav-discover')),
       find.byKey(const Key('app-nav-profile')),
     ];

@@ -13,6 +13,7 @@ class TvDiscoveryTestGateway implements SourceContentGateway, CancellableSourceC
   final cancellations = <PluginInvocationCancellation>[];
   bool autoComplete = false;
   bool includeLibrary = false;
+  Map<String, String> extraCategories = const {};
   Completer<void>? homeGate;
   int active = 0;
   int maxActive = 0;
@@ -49,7 +50,7 @@ class TvDiscoveryTestGateway implements SourceContentGateway, CancellableSourceC
         active--;
       }
     }
-    return tvDiscoveryDocument(pluginId: pluginId, target: target, includeLibrary: includeLibrary);
+    return tvDiscoveryDocument(pluginId: pluginId, target: target, includeLibrary: includeLibrary, extraCategories: extraCategories);
   }
 
   void complete(String target, {String source = 'sakura'}) => gates['$source/$target']!.complete();
@@ -70,60 +71,71 @@ class TvDiscoveryTestSelection implements DiscoverySourceSelectionStore {
   Future<void> setPinned(String sourceId, {required bool pinned}) async {}
 }
 
-PluginDiscoveryDocumentResult tvDiscoveryDocument({String pluginId = 'sakura', String? target, bool includeLibrary = false}) =>
-    PluginDiscoveryDocumentResult(
-      pluginId: pluginId,
-      sourceName: pluginId == 'sakura' ? '樱花动漫' : '备用动漫',
-      document: PluginDiscoveryDocument(
-        components: [
-          if (target?.startsWith('library') == true) _libraryFilters(target!),
-          PluginDiscoverySectionComponent(
-            id: 'content-${target ?? 'home'}',
-            title: target == null
-                ? '首页全部推荐'
-                : target.startsWith('library')
-                ? '动漫库'
-                : '分类 $target',
-            subtitle: null,
-            children: [
-              PluginDiscoveryContentCollectionComponent(
-                id: target ?? 'featured',
-                layout: PluginDiscoveryContentLayout.coverGrid,
-                items: List.generate(target == null ? 15 : 3, (i) => _item('${target ?? 'home'}-$i')),
-                continuation: null,
-              ),
-            ],
+PluginDiscoveryDocumentResult tvDiscoveryDocument({
+  String pluginId = 'sakura',
+  String? target,
+  bool includeLibrary = false,
+  Map<String, String> extraCategories = const {},
+}) => PluginDiscoveryDocumentResult(
+  pluginId: pluginId,
+  sourceName: pluginId == 'sakura' ? '樱花动漫' : '备用动漫',
+  document: PluginDiscoveryDocument(
+    components: [
+      if (target?.startsWith('library') == true) _libraryFilters(target!),
+      PluginDiscoverySectionComponent(
+        id: 'content-${target ?? 'home'}',
+        title: target == null
+            ? '首页全部推荐'
+            : target.startsWith('library')
+            ? '动漫库'
+            : '分类 $target',
+        subtitle: null,
+        children: [
+          PluginDiscoveryContentCollectionComponent(
+            id: target ?? 'featured',
+            layout: PluginDiscoveryContentLayout.coverGrid,
+            items: List.generate(target == null ? 15 : 3, (i) => _item('${target ?? 'home'}-$i')),
+            continuation: null,
           ),
-          if (target == null) ...[
-            PluginDiscoverySectionComponent(
-              id: 'navigation',
-              title: '动漫分类',
-              subtitle: null,
-              children: [
-                PluginDiscoveryCategoryCollectionComponent(
-                  id: 'categories',
-                  layout: PluginDiscoveryCategoryLayout.chips,
-                  categories: [
-                    for (final entry
-                        in (includeLibrary && pluginId == 'other'
-                                ? {'other-feed': '其他栏目'}
-                                : {if (includeLibrary) 'library': '动漫库', 'today': '今日更新', 'hot': '热榜', 'week': '本周追番', 'new': '新片上线'})
-                            .entries)
-                      PluginDiscoveryCategory(id: entry.key, title: entry.value, target: entry.key, count: null, url: null),
-                  ],
-                ),
-              ],
-            ),
-            if (!includeLibrary)
-              PluginDiscoveryTabsComponent(
-                id: 'duplicate-tab',
-                selectedTabId: 'today',
-                tabs: const [PluginDiscoveryTab(id: 'today', label: '今日更新', target: 'today')],
-              ),
-          ],
         ],
       ),
-    );
+      if (target == null) ...[
+        PluginDiscoverySectionComponent(
+          id: 'navigation',
+          title: '动漫分类',
+          subtitle: null,
+          children: [
+            PluginDiscoveryCategoryCollectionComponent(
+              id: 'categories',
+              layout: PluginDiscoveryCategoryLayout.chips,
+              categories: [
+                for (final entry
+                    in (includeLibrary && pluginId == 'other'
+                            ? {'other-feed': '其他栏目'}
+                            : {
+                                if (includeLibrary) 'library': '动漫库',
+                                'today': '今日更新',
+                                'hot': '热榜',
+                                'week': '本周追番',
+                                'new': '新片上线',
+                                ...extraCategories,
+                              })
+                        .entries)
+                  PluginDiscoveryCategory(id: entry.key, title: entry.value, target: entry.key, count: null, url: null),
+              ],
+            ),
+          ],
+        ),
+        if (!includeLibrary)
+          PluginDiscoveryTabsComponent(
+            id: 'duplicate-tab',
+            selectedTabId: 'today',
+            tabs: const [PluginDiscoveryTab(id: 'today', label: '今日更新', target: 'today')],
+          ),
+      ],
+    ],
+  ),
+);
 
 PluginDiscoveryFiltersComponent _libraryFilters(String target) {
   final parts = target.split(':').toSet();

@@ -164,46 +164,48 @@ void main() {
     expect(find.descendant(of: outer, matching: find.text('备用动漫')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
-  testWidgets('short TV keeps the first row of covers visible while filtering by remote', (tester) async {
-    final gateway = TvDiscoveryTestGateway()
-      ..autoComplete = true
-      ..includeLibrary = true;
-    await _mount(tester, gateway, size: const Size(640, 360));
-    final container = ProviderScope.containerOf(tester.element(find.byType(TvLibraryShell)));
-    await container.read(discoveryPageControllerProvider.notifier).selectTvTab('library');
-    container.read(appRouterProvider).go('/discover?tv=content');
-    await tester.pumpAndSettle();
-
-    Finder type(String id) => find.byKey(ValueKey(('discovery-filter', 'type', id)));
-    final open = find.byKey(const Key('tv-open-filters'));
-    final reset = find.byKey(const Key('tv-reset-filters'));
-    final row = tester.getRect(type('all'));
-    for (final item in [find.text('类型'), type('cn'), type('jp'), type('us'), open, reset]) {
-      expect(item.hitTestable(), findsOneWidget);
-      expect(tester.getCenter(item).dy, closeTo(row.center.dy, 1));
-    }
-    expect(tester.getRect(type('us')).right, lessThanOrEqualTo(tester.getRect(open).left));
-    final cover = tester.getRect(find.byKey(const Key('runtime-discovery-cover-library-0')));
-    expect(cover.top, greaterThan(row.bottom));
-    expect(cover.bottom, lessThanOrEqualTo(360));
-    _focus(tester, type('jp')).requestFocus();
-    await tester.pumpAndSettle();
-    for (final item in [type('us'), open, reset]) {
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+  for (final size in [const Size(640, 360), const Size(1024, 768), const Size(1138, 640)]) {
+    testWidgets('TV keeps the first row of covers visible while filtering by remote at $size', (tester) async {
+      final gateway = TvDiscoveryTestGateway()
+        ..autoComplete = true
+        ..includeLibrary = true;
+      await _mount(tester, gateway, size: size);
+      final container = ProviderScope.containerOf(tester.element(find.byType(TvLibraryShell)));
+      await container.read(discoveryPageControllerProvider.notifier).selectTvTab('library');
+      container.read(appRouterProvider).go('/discover?tv=content');
       await tester.pumpAndSettle();
-      expect(FocusManager.instance.primaryFocus, _focus(tester, item));
-    }
-    expect(container.read(discoveryPageControllerProvider).target, 'library:us');
-    await tester.sendKeyEvent(LogicalKeyboardKey.select);
-    await tester.pumpAndSettle();
-    expect(container.read(discoveryPageControllerProvider).target, 'library');
-    await tester.tap(open);
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey(('discovery-filter', 'order', 'time'))).hitTestable(), findsOneWidget);
-    expect(find.text('重置全部').hitTestable(), findsOneWidget);
-    expect(find.text('完成').hitTestable(), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
+
+      Finder type(String id) => find.byKey(ValueKey(('discovery-filter', 'type', id)));
+      final open = find.byKey(const Key('tv-open-filters'));
+      final reset = find.byKey(const Key('tv-reset-filters'));
+      final row = tester.getRect(type('all'));
+      for (final item in [find.text('类型'), type('cn'), type('jp'), type('us'), open, reset]) {
+        expect(item.hitTestable(), findsOneWidget);
+        expect(tester.getCenter(item).dy, closeTo(row.center.dy, 1));
+      }
+      expect(tester.getRect(type('us')).right, lessThanOrEqualTo(tester.getRect(open).left));
+      final cover = tester.getRect(find.byKey(const Key('runtime-discovery-cover-library-0')));
+      expect(cover.top, greaterThan(row.bottom));
+      expect(cover.bottom, lessThanOrEqualTo(size.height));
+      _focus(tester, type('jp')).requestFocus();
+      await tester.pumpAndSettle();
+      for (final item in [type('us'), open, reset]) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pumpAndSettle();
+        expect(FocusManager.instance.primaryFocus, _focus(tester, item));
+      }
+      expect(container.read(discoveryPageControllerProvider).target, 'library:us');
+      await tester.sendKeyEvent(LogicalKeyboardKey.select);
+      await tester.pumpAndSettle();
+      expect(container.read(discoveryPageControllerProvider).target, 'library');
+      await tester.tap(open);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey(('discovery-filter', 'order', 'time'))).hitTestable(), findsOneWidget);
+      expect(find.text('重置全部').hitTestable(), findsOneWidget);
+      expect(find.text('完成').hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('all genre options remain reachable by remote on a short large-text screen', (tester) async {
     final gateway = TvDiscoveryTestGateway()

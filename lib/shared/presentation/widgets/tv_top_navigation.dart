@@ -5,6 +5,7 @@ library;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:mg_read/app/app_tv_theme.dart';
 import '../app_navigation_destination.dart';
 import '../tv_source_navigation_scope.dart';
 import 'tv_destination_action.dart';
@@ -33,6 +34,8 @@ class TvTopNavigation extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final source = TvSourceNavigationScope.maybeOf(context);
+    final layout = TvLayout.of(context);
+    final gap = 12 - 6 * layout.compactness;
     Widget destination(AppNavigationDestination value, String label) {
       final active = value == AppNavigationDestination.home && homeSelected != null
           ? homeSelected!
@@ -60,19 +63,19 @@ class TvTopNavigation extends StatelessWidget {
       top: false,
       bottom: false,
       child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: MediaQuery.sizeOf(context).width < 600 ? 8 : 24),
+        padding: EdgeInsets.symmetric(horizontal: MediaQuery.sizeOf(context).width < 600 ? 8 : 2 * gap),
         child: Row(
           children: [
-            if (MediaQuery.sizeOf(context).width >= 900) ...[
+            if (MediaQuery.sizeOf(context).width >= 900 && MediaQuery.sizeOf(context).height >= 600) ...[
               Text('MgRead TV', style: Theme.of(context).textTheme.headlineSmall),
-              const SizedBox(width: 24),
+              SizedBox(width: 2 * gap),
             ],
             Expanded(
               child: _TabStrip(
                 child: Row(
                   // Keep one direct child per entry so focus can measure the
                   // next two tabs, including their actual inter-item spacing.
-                  spacing: 12,
+                  spacing: gap,
                   children: [
                     destination(AppNavigationDestination.home, '首页'),
                     if (source?.entries.isEmpty == true && (source!.loading || source.onRetry != null)) ...[

@@ -37,6 +37,8 @@ void main() {
     await settings.set(AppSettingKeys.sourceAutoUpdateCheckEnabled, false);
     final gateway = TvDiscoveryTestGateway()
       ..autoComplete = true
+      // Keep header drag coverage when all the original short labels fit.
+      ..extraCategories = const {'theater': '剧场版', 'classics': '经典动漫', 'comedy': '喜剧'}
       ..includeLibrary = true;
     await tester.pumpWidget(testMgReadApp(settings, sourceGateway: gateway));
     await _settle(tester);
@@ -51,6 +53,7 @@ void main() {
     final center = tester.getCenter(outer);
     final content = Offset(size.width * .7, size.height * .72);
     final focus = FocusManager.instance.primaryFocus;
+    if (size.width <= 720) expect(scroll.position.maxScrollExtent, greaterThan(0));
     if (scroll.position.maxScrollExtent > 0) {
       await tester.dragFrom(center, const Offset(-220, 0), kind: PointerDeviceKind.mouse);
       await _settle(tester);

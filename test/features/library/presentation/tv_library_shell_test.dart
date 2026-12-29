@@ -213,8 +213,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byWidgetPredicate((widget) => widget is AlertDialog), findsOneWidget);
     expect(tester.takeException(), isNull);
+    final cancel = find.ancestor(of: find.text('取消'), matching: find.byType(TvFocusable));
+    expect(cancel.hitTestable(), findsOneWidget);
+    final visible = tester.getRect(find.ancestor(of: cancel, matching: find.byType(Scrollable)).first);
+    expect(tester.getRect(cancel).bottom, lessThanOrEqualTo(visible.bottom));
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/tv_library_menu_large_text.png'));
-    // Reach Cancel by remote; the dialog must scroll with focus.
+    // The remote can still move through all five actions to Cancel.
     for (var i = 0; i < 4; i++) {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
@@ -321,6 +325,79 @@ void main() {
     await tester.tap(find.byKey(const Key('tv-nav-all')), kind: PointerDeviceKind.mouse);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('tv-card-video-0')).hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final (size, scale, columns) in [
+    (const Size(640, 360), 1.0, 3),
+    (const Size(640, 360), 1.6, 3),
+    (const Size(840, 390), 1.0, 4),
+    (const Size(840, 390), 1.6, 4),
+    (const Size(1024, 768), 1.0, 4),
+    (const Size(1280, 720), 1.0, 4),
+  ]) {
+    testWidgets('populated TV shelf fits a complete row and its actions at $size × $scale', (tester) async {
+      await _mount(tester, size: size, textScale: scale, data: _videoShelf());
+      final shelf = find.byType(CustomScrollView);
+      final first = find.byKey(const ValueKey('video-0'));
+      await tester.scrollUntilVisible(
+        first,
+        120,
+        scrollable: find.descendant(of: shelf, matching: find.byType(Scrollable)).first,
+      );
+      await tester.pumpAndSettle();
+      final viewport = tester.getRect(shelf);
+      final row = tester.getRect(first);
+      expect(row.top, greaterThanOrEqualTo(viewport.top - 1));
+      expect(row.bottom, lessThanOrEqualTo(viewport.bottom + 1));
+      expect(tester.getTopLeft(find.byKey(ValueKey('video-${columns - 1}'))).dy, closeTo(row.top, 1));
+      expect(tester.getTopLeft(find.byKey(ValueKey('video-$columns'))).dy, greaterThan(row.bottom));
+      final image = tester.getSize(find.descendant(of: first, matching: find.byType(TvLibraryCover)));
+      expect(image.aspectRatio, closeTo(16 / 9, .01));
+      final card = find.byKey(const Key('tv-card-video-0'));
+      final more = find.byKey(const Key('tv-more-video-0'));
+      expect(card.hitTestable(), findsOneWidget);
+      expect(more.hitTestable(), findsOneWidget);
+      expect(tester.getSize(more).height, greaterThanOrEqualTo(44));
+      FocusNode focus(Finder item) => tester.widget<Focus>(find.descendant(of: item, matching: find.byType(Focus)).first).focusNode!;
+      focus(card).requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(focus(more).hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      final next = find.byKey(Key('tv-card-video-$columns'));
+      expect(focus(next).hasPrimaryFocus, isTrue);
+      expect(next.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('resizing a focused TV shelf to a short phone respects the cutout and gesture inset', (tester) async {
+    final data = _videoShelf();
+    await _mount(tester, size: const Size(1024, 768), data: data);
+    final item = find.byKey(const ValueKey('video-0'));
+    final card = find.byKey(const Key('tv-card-video-0'));
+    await tester.ensureVisible(item);
+    final focus = tester.widget<Focus>(find.descendant(of: card, matching: find.byType(Focus)).first).focusNode!;
+    focus.requestFocus();
+    await tester.pumpAndSettle();
+    const insets = FakeViewPadding(left: 28, bottom: 20);
+    tester.view.viewPadding = insets;
+    tester.view.padding = insets;
+    addTearDown(tester.view.resetPadding);
+    addTearDown(tester.view.resetViewPadding);
+    await _mount(tester, size: const Size(686, 309), data: data);
+    expect(focus.hasPrimaryFocus, isTrue);
+    expect(card.hitTestable(), findsOneWidget);
+    final viewport = tester.getRect(find.byType(CustomScrollView));
+    expect(viewport.bottom, lessThanOrEqualTo(309 - insets.bottom));
+    expect(tester.getRect(item).left, greaterThanOrEqualTo(insets.left));
+    expect(tester.getSize(item).height, lessThanOrEqualTo(viewport.height));
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('tv-more-video-0')).hitTestable(), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

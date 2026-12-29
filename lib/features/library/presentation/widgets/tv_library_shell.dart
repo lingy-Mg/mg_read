@@ -198,7 +198,8 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
   }
 
   Widget _dialogAction(BuildContext context, String label, String value, {bool autofocus = false}) => Padding(
-    padding: const EdgeInsets.only(bottom: 10),
+    // Compact text actions already leave space inside their touch targets.
+    padding: EdgeInsets.only(bottom: 10 * (1 - TvLayout.of(context).compactness)),
     child: TvFocusable(
       autofocus: autofocus,
       onPressed: () => Navigator.pop(context, value),
@@ -229,7 +230,8 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
               builder: (context, constraints) {
                 final short = constraints.maxHeight < 450;
                 final layout = TvLayout.of(context);
-                final margin = constraints.maxWidth >= 900 ? 40.0 : 16 * layout.insetFactor;
+                final compactness = layout.compactness;
+                final margin = constraints.maxWidth >= 900 ? 40 - 24 * compactness : 16 * layout.insetFactor;
                 final hintWidth = constraints.maxWidth * 16 / MediaQuery.textScalerOf(context).scale(16);
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -253,7 +255,12 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
                           key: const PageStorageKey('tv-library-scroll'),
                           slivers: [
                             SliverPadding(
-                              padding: EdgeInsets.fromLTRB(margin, 8, margin, 24),
+                              padding: EdgeInsets.fromLTRB(
+                                margin,
+                                8 - 4 * compactness,
+                                margin,
+                                entries.isEmpty ? 24 : 24 * (1 - compactness),
+                              ),
                               sliver: SliverList.list(
                                 children: [
                                   ?widget.errorNotice,
@@ -263,7 +270,7 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
                                       onPlay: () => _run(() => widget.onPlay(hero.book)),
                                       onDetail: () => _run(() => widget.onDetail(hero.book)),
                                     ),
-                                    const SizedBox(height: 24),
+                                    SizedBox(height: 24 - 16 * compactness),
                                   ],
                                   Wrap(
                                     spacing: 16 - 10 * layout.compactness,
@@ -290,7 +297,7 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
                                         _nav('观看与阅读记录', 'history', widget.callbacks.onReadingHistory!),
                                     ],
                                   ),
-                                  SizedBox(height: short ? 8 : 18),
+                                  SizedBox(height: 18 - 10 * compactness),
                                   if (entries.isEmpty)
                                     Padding(
                                       padding: EdgeInsets.symmetric(vertical: short ? 4 : 40),
@@ -322,11 +329,20 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
                                 padding: EdgeInsets.fromLTRB(margin, 0, margin, 24),
                                 sliver: SliverLayoutBuilder(
                                   builder: (context, shelf) {
-                                    const spacing = 20.0;
+                                    final spacing = 20 - 10 * compactness;
                                     final titleSize = theme.textTheme.titleLarge!.fontSize!;
                                     final scale = math.max(1.0, MediaQuery.textScalerOf(context).scale(titleSize) / titleSize);
-                                    final targetWidth = 280 * math.min(scale, 1.6);
-                                    final columns = math.max(1, ((shelf.crossAxisExtent + spacing) / (targetWidth + spacing)).round());
+                                    final details = TvLibraryCard.detailsHeight(context, layout, scale);
+                                    final targetWidth =
+                                        (280 - 88 * compactness) * (1 + (math.min(scale, 1.6) - 1) * (1 - .75 * compactness));
+                                    final available = shelf.crossAxisExtent + spacing;
+                                    // The sliver viewport already excludes the navigation, hints and safe area.
+                                    // Keep the 16:9 image and both actions together without shrinking the font.
+                                    final fitWidth = math.max(148.0, (shelf.viewportMainAxisExtent - details) * 16 / 9 + 12);
+                                    final columns = math.max(
+                                      (available / (targetWidth + spacing)).round(),
+                                      compactness > 0 ? (available / (fitWidth + spacing)).ceil() : 1,
+                                    );
                                     final width = (shelf.crossAxisExtent - (columns - 1) * spacing) / columns;
                                     final indices = {for (var i = 0; i < entries.length; i++) entries[i].book.id: i};
                                     return SliverGrid.builder(
@@ -335,8 +351,8 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
                                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                                         crossAxisCount: columns,
                                         crossAxisSpacing: spacing,
-                                        mainAxisSpacing: 24,
-                                        mainAxisExtent: (width - 12) * 9 / 16 + 160 * scale,
+                                        mainAxisSpacing: 24 - 14 * compactness,
+                                        mainAxisExtent: (width - 12) * 9 / 16 + details,
                                       ),
                                       itemBuilder: (context, index) {
                                         final entry = entries[index];

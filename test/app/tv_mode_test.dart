@@ -23,11 +23,21 @@ void main() {
     await settings.set(AppSettingKeys.tvMode, true);
     const screens = [
       // Physical pixels, DPR, logical left cutout and bottom gesture inset.
+      // Two different phone resolutions share the same 640 x 360 canvas.
+      (Size(1920, 1080), 3.0, 0.0, 0.0),
+      (Size(2560, 1440), 4.0, 0.0, 0.0),
+      (Size(1600, 900), 2.0, 0.0, 0.0),
+      (Size(1280, 720), 2.0, 0.0, 0.0),
       (Size(1600, 720), 2.0, 28.0, 16.0),
       (Size(2400, 1080), 3.0, 32.0, 20.0),
       (Size(2400, 1080), 3.5, 28.0, 16.0),
       (Size(2712, 1220), 3.25, 32.0, 20.0),
       (Size(3200, 1440), 4.0, 32.0, 20.0),
+      (Size(1280, 720), 1.5, 0.0, 0.0),
+      (Size(1600, 900), 1.5, 0.0, 0.0),
+      (Size(1920, 1080), 1.75, 0.0, 0.0),
+      (Size(2560, 1440), 2.25, 0.0, 0.0),
+      (Size(2048, 1536), 2.0, 0.0, 24.0),
       (Size(2560, 1600), 2.0, 0.0, 24.0),
       (Size(1280, 720), 1.0, 0.0, 0.0),
       (Size(1920, 1080), 1.5, 0.0, 0.0),
@@ -36,6 +46,7 @@ void main() {
       (Size(3840, 2160), 1.0, 0.0, 0.0),
     ];
     final titles = <Size, double>{};
+    final bars = <Size, double>{};
     for (final (pixels, ratio, left, bottom) in screens) {
       tester.view.devicePixelRatio = ratio;
       tester.view.physicalSize = pixels;
@@ -48,8 +59,14 @@ void main() {
       final history = find.byKey(const Key('tv-nav-history'));
       final size = pixels / ratio;
       final description = '$pixels @ $ratio';
-      final title = Theme.of(tester.element(home)).textTheme.titleLarge!.fontSize!;
+      final title = tester.widget<Text>(find.descendant(of: home, matching: find.text('首页'))).style!.fontSize!;
+      final barHeight = tester.getSize(find.byKey(const Key('tv-outer-navigation'))).height;
       expect(title, closeTo(titles.putIfAbsent(size, () => title), .01), reason: description);
+      expect(barHeight, closeTo(bars.putIfAbsent(size, () => barHeight), .01), reason: description);
+      if (size.height <= 400) {
+        expect(title, inInclusiveRange(14, 15.5), reason: description);
+        expect(barHeight, inInclusiveRange(44, 48), reason: description);
+      }
       for (final target in [home, history, find.byKey(const Key('app-nav-profile'))]) {
         final bounds = tester.getRect(target);
         expect(target.hitTestable(), findsOneWidget, reason: description);
@@ -61,7 +78,10 @@ void main() {
       expect(tester.takeException(), isNull, reason: description);
     }
     expect(titles[const Size(3840, 2160)]!, greaterThan(titles[const Size(1920, 1080)]!));
-    expect(titles[const Size(800, 360)]!, lessThan(titles[const Size(1280, 720)]!));
+    for (final sizes in [bars, titles]) {
+      expect(sizes[const Size(800, 360)]!, lessThan(sizes[const Size(1024, 768)]!));
+      expect(sizes[const Size(1024, 768)]!, lessThan(sizes[const Size(1280, 720)]!));
+    }
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('discovery-search-action')).hitTestable(), findsOneWidget);
@@ -94,11 +114,18 @@ void main() {
     final all = find.byKey(const Key('tv-nav-all'));
     final compactHeight = tester.getSize(bar).height;
     final compactText = Theme.of(tester.element(home)).textTheme.titleLarge!.fontSize!;
-    expect(compactHeight, inInclusiveRange(44, 54));
+    expect(compactHeight, inInclusiveRange(44, 48));
     expect(tester.getSize(all).height, greaterThanOrEqualTo(44));
     expect(tester.getCenter(history).dy, closeTo(tester.getCenter(all).dy, 1));
     expect(history.hitTestable(), findsOneWidget);
-    await tester.tap(find.byKey(const Key('tv-nav-reading')));
+    final reading = find.byKey(const Key('tv-nav-reading'));
+    final touch = tester.getRect(reading);
+    final painted = tester.getRect(find.descendant(of: reading, matching: find.byType(DecoratedBox)).first);
+    expect(touch.height, greaterThanOrEqualTo(44));
+    expect(painted.height, inInclusiveRange(34, 38));
+    expect(painted.center.dy, closeTo(touch.center.dy, .5));
+    // The clear space above the visible label remains tappable.
+    await tester.tapAt(touch.topCenter + const Offset(0, 1));
     await tester.pumpAndSettle();
     expect(find.text('暂无阅读内容'), findsOneWidget);
     final focus = FocusManager.instance.primaryFocus;

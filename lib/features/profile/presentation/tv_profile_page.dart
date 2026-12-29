@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/app/app_tv_theme.dart';
 import 'package:mg_read/features/profile/presentation/profile_general_setting_page.dart';
 import 'package:mg_read/features/profile/presentation/profile_settings_catalog.dart';
 import 'package:mg_read/features/profile/presentation/profile_video_settings.dart';
@@ -167,24 +168,33 @@ class _TvProfilePageState extends State<TvProfilePage> {
   Widget _link(ProfileSettingsItemViewData item) =>
       ProfileSettingsRow(item: item, tvActionKey: Key('tv-setting-${item.id}'), onPressed: () => widget.onSettingRequested(item));
 
+  // Reflow the existing tiles so a rotation keeps the current remote target.
+  // A second column can use shorter lines. Reserve the third for wide desktops.
+  Widget _links(List<Widget> links, {bool reading = false}) => LayoutBuilder(
+    builder: (context, bounds) {
+      final fontSize = Theme.of(context).textTheme.bodyMedium?.fontSize ?? AppTypography.secondary;
+      final scaledSize = MediaQuery.textScalerOf(context).scale(fontSize);
+      final gap = reading ? 0.0 : AppSpacing.compact * TvLayout.of(context).insetFactor;
+      final columns = links.length >= 3 && bounds.maxWidth >= 3 * 33 * scaledSize + 2 * gap
+          ? 3
+          : links.length >= 2 && bounds.maxWidth >= 2 * 24 * scaledSize + gap
+          ? 2
+          : 1;
+      final width = (bounds.maxWidth - gap * (columns - 1)) / columns;
+      return Wrap(
+        spacing: gap,
+        runSpacing: gap,
+        crossAxisAlignment: reading ? WrapCrossAlignment.center : WrapCrossAlignment.start,
+        children: [for (final link in links) SizedBox(width: width, child: link)],
+      );
+    },
+  );
+
   List<Widget> _panel(ProfileSettingsItemViewData category) {
     final items = ProfileSettingsCatalog.children(category.id) ?? ProfileSettingsCatalog.support(widget.appVersion);
     if (category.id == 'reading-settings') {
       final links = items.where((item) => item.id != 'video-settings').map(_link).toList();
-      return [
-        LayoutBuilder(
-          builder: (context, constraints) {
-            // Reflow the same tiles so rotating a tablet keeps the current remote target.
-            final wide = constraints.maxWidth >= MediaQuery.textScalerOf(context).scale(720);
-            final width = wide ? constraints.maxWidth / links.length : constraints.maxWidth;
-            return Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [for (final link in links) SizedBox(width: width, child: link)],
-            );
-          },
-        ),
-        const ProfileVideoSettings(),
-      ];
+      return [_links(links, reading: true), const ProfileVideoSettings()];
     }
     return [
       if (category.id == 'support' && widget.accountHeader != null)
@@ -197,25 +207,11 @@ class _TvProfilePageState extends State<TvProfilePage> {
           icon: Icons.person_outline_rounded,
           onPressed: widget.onEditRequested,
         ),
-      LayoutBuilder(
-        builder: (context, bounds) {
-          final links = [
-            for (final item in items)
-              if (item.id == 'source-updates') const ProfileSourceUpdates(key: Key('tv-setting-source-updates')) else _link(item),
-            if (category.id == 'data-storage' && widget.showDownloads) _link(ProfileSettingsCatalog.downloads),
-          ];
-          final fontSize = Theme.of(context).textTheme.bodyMedium?.fontSize ?? AppTypography.secondary;
-          final scaledSize = MediaQuery.textScalerOf(context).scale(fontSize);
-          final columns = (bounds.maxWidth / (33 * scaledSize)).floor().clamp(1, links.length.clamp(1, 3));
-          const gap = AppSpacing.compact;
-          final width = (bounds.maxWidth - gap * (columns - 1)) / columns;
-          return Wrap(
-            spacing: gap,
-            runSpacing: gap,
-            children: [for (final link in links) SizedBox(width: width, child: link)],
-          );
-        },
-      ),
+      _links([
+        for (final item in items)
+          if (item.id == 'source-updates') const ProfileSourceUpdates(key: Key('tv-setting-source-updates')) else _link(item),
+        if (category.id == 'data-storage' && widget.showDownloads) _link(ProfileSettingsCatalog.downloads),
+      ]),
     ];
   }
 
@@ -268,13 +264,16 @@ class _TvProfilePageState extends State<TvProfilePage> {
   }
 
   Widget _categoryRail({required bool compact, required bool narrow}) {
-    const gap = AppSpacing.compact;
     return LayoutBuilder(
       builder: (context, space) {
+        final layout = TvLayout.of(context);
+        final gap = AppSpacing.compact - AppSpacing.unit * layout.compactness;
         final theme = Theme.of(context).textTheme.titleMedium;
         final muted = AppThemeTokens.of(context).mutedText;
         final line = MediaQuery.textScalerOf(context).scale(theme?.fontSize ?? 16);
-        final rowHeight = compact ? (line * 1.5 + 24).clamp(52.0, double.infinity) : null;
+        final rowHeight = compact
+            ? (line * (theme?.height ?? 1.3) + 24 * layout.insetFactor).ceilToDouble().clamp(layout.controlHeight, double.infinity)
+            : null;
         // Keep an integral number of rows in view on short displays, without reserving
         // space for the infrequently used mode switch.
         final height = rowHeight == null || space.maxHeight < rowHeight
@@ -295,8 +294,8 @@ class _TvProfilePageState extends State<TvProfilePage> {
                       height: rowHeight,
                       child: _category(context, i, compact: compact, narrow: narrow),
                     ),
-                  SizedBox(
-                    height: rowHeight,
+                  ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: rowHeight ?? 0),
                     child: TvFocusable(
                       key: const Key('tv-settings-exit-mode'),
                       focusNode: _rail.last,
@@ -308,7 +307,7 @@ class _TvProfilePageState extends State<TvProfilePage> {
                         children: [
                           Icon(Icons.exit_to_app_rounded, color: muted),
                           if (!narrow) ...[
-                            const SizedBox(width: gap),
+                            SizedBox(width: gap),
                             Expanded(
                               child: Text(compact ? '普通模式' : '切换到普通模式', style: theme?.copyWith(color: muted)),
                             ),
@@ -328,9 +327,14 @@ class _TvProfilePageState extends State<TvProfilePage> {
 
   @override
   Widget build(BuildContext context) {
+    final layout = TvLayout.of(context);
     final category = _sections[_section];
     final panel = _panel(category);
-    final navigation = AppBottomNavigation(selected: AppNavigationDestination.profile, onSelected: widget.onDestinationRequested);
+    final navigation = AppBottomNavigation(
+      selected: AppNavigationDestination.profile,
+      onSelected: widget.onDestinationRequested,
+      height: layout.navigationHeight,
+    );
     return TvFocusRegion(
       child: MotionScaffold(
         key: const Key('tv-settings-page'),
@@ -354,23 +358,24 @@ class _TvProfilePageState extends State<TvProfilePage> {
               final scale = (constraints.maxWidth / 1440).clamp(1.0, 1.25);
               final theme = Theme.of(context);
               final text = scale == 1 ? theme.textTheme : theme.textTheme.apply(fontSizeFactor: scale);
-              final compact =
-                  constraints.maxWidth < 860 || (constraints.maxWidth < 1440 && MediaQuery.textScalerOf(context).scale(1) > 1.3);
-              final gap = compact ? AppSpacing.compact : AppSpacing.section;
+              final labelSize = MediaQuery.textScalerOf(context).scale(text.titleMedium?.fontSize ?? AppTypography.itemTitle);
+              final fullRail = (constraints.maxWidth * .2).clamp(204.0, 240.0) * scale;
+              final compact = constraints.maxWidth < 860 || layout.compactness >= .75 || 6 * labelSize + 80 > fullRail;
+              final railWidth = compact ? (4 * labelSize + 52).clamp(144 - 24 * layout.compactness, 168.0) : fullRail;
+              final gap = compact
+                  ? AppSpacing.compact
+                  : ((constraints.maxWidth - 512) / 32).clamp(AppSpacing.comfortable, AppSpacing.section);
+              final inset = layout.insetFactor;
               final narrow = constraints.maxWidth < 520;
               return Theme(
                 data: scale == 1 ? theme : theme.copyWith(textTheme: text),
                 child: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: gap, vertical: scale > 1 ? AppSpacing.comfortable : AppSpacing.compact),
+                  padding: EdgeInsets.symmetric(horizontal: gap, vertical: scale > 1 ? AppSpacing.comfortable : AppSpacing.compact * inset),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       SizedBox(
-                        width: narrow
-                            ? 68
-                            : compact
-                            ? 144
-                            : 240 * scale,
+                        width: narrow ? 68 : railWidth,
                         child: Focus(
                           canRequestFocus: false,
                           onKeyEvent: _moveRail,
@@ -387,15 +392,15 @@ class _TvProfilePageState extends State<TvProfilePage> {
                             child: SingleChildScrollView(
                               key: ValueKey('tv-settings-panel-$_section'),
                               primary: false,
-                              padding: const EdgeInsets.fromLTRB(4, 4, 4, AppSpacing.section),
+                              padding: EdgeInsets.fromLTRB(4, 4, 4, AppSpacing.section * inset),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   Padding(
-                                    padding: const EdgeInsets.only(left: AppSpacing.regular, bottom: AppSpacing.regular),
+                                    padding: EdgeInsets.only(left: AppSpacing.regular * inset, bottom: AppSpacing.regular * inset),
                                     child: Semantics(header: true, child: Text(category.title, style: text.titleLarge)),
                                   ),
-                                  for (final item in panel) ...[item, const SizedBox(height: AppSpacing.compact)],
+                                  for (final item in panel) ...[item, SizedBox(height: AppSpacing.compact * inset)],
                                 ],
                               ),
                             ),

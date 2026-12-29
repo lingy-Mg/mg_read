@@ -4,6 +4,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/app/app_tv_theme.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 
 class TvSettingTile extends StatelessWidget {
@@ -29,13 +30,15 @@ class TvSettingTile extends StatelessWidget {
     final tokens = AppThemeTokens.of(context);
     final theme = Theme.of(context);
     final active = selected == true;
+    final layout = TvLayout.of(context);
+    final gap = AppSpacing.regular * layout.insetFactor;
     return TvFocusable(
       selected: active,
       onPressed: onPressed,
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.comfortable, vertical: AppSpacing.regular),
+      padding: EdgeInsets.symmetric(horizontal: AppSpacing.comfortable * layout.insetFactor, vertical: gap),
       child: Row(
         children: [
-          if (icon != null) ...[Icon(icon, color: tokens.accent), const SizedBox(width: AppSpacing.regular)],
+          if (icon != null) ...[Icon(icon, color: tokens.accent), SizedBox(width: gap)],
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -49,13 +52,13 @@ class TvSettingTile extends StatelessWidget {
               ],
             ),
           ),
-          const SizedBox(width: AppSpacing.regular),
+          SizedBox(width: gap),
           if (toggle)
             Icon(
               active ? Icons.toggle_on_rounded : Icons.toggle_off_outlined,
               semanticLabel: active ? '已开启' : '已关闭',
               color: active ? tokens.accent : tokens.mutedText,
-              size: 36,
+              size: 36 - 6 * layout.compactness,
             )
           else if (selected != null)
             Icon(active ? Icons.check_circle : Icons.radio_button_unchecked, color: active ? tokens.accent : tokens.mutedText)

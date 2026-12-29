@@ -274,18 +274,19 @@ void main() {
     )..addFont(rootBundle.load('packages/novel_reader_ui/assets/fonts/MiSansVF.ttf'))).load();
     await (FontLoader('MaterialIcons')..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
   });
-  for (final size in [const Size(960, 540), const Size(640, 360)]) {
-    testWidgets('TV video detail offers compact viewing actions at $size', (tester) async {
-      await tester.binding.setSurfaceSize(size);
-      addTearDown(() => tester.binding.setSurfaceSize(null));
+  for (final (size, scale) in const [(Size(960, 540), 1.0), (Size(640, 360), 1.0), (Size(640, 360), 1.6)]) {
+    testWidgets('TV video detail offers compact viewing actions at $size scale $scale', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
       String? episode;
       await tester.pumpWidget(
         ProviderScope(
           child: MaterialApp(
             debugShowCheckedModeBanner: false,
-            theme: appTvTheme(AppTheme.dark()),
+            theme: appTvTheme(AppTheme.dark(), viewport: size),
             builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(size.width == 640 ? 1.6 : 1)),
+              data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
               child: TvModeScope(
                 enabled: true,
                 onChanged: (_) {},
@@ -300,6 +301,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('tv-video-detail-summary')), findsOneWidget);
+      if (scale == 1) {
+        final last = find.byKey(const ValueKey('source-detail-episode-a-a-11'));
+        expect(tester.getRect(last).bottom, lessThanOrEqualTo(size.height));
+      }
       expect(find.text('字数'), findsNothing);
       expect(find.textContaining('作者未知'), findsNothing);
       expect(find.text('加入收藏'), findsOneWidget);

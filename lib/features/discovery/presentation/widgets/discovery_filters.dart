@@ -98,7 +98,7 @@ class DiscoveryFilters extends StatelessWidget {
   }
 }
 
-bool _compactFilters(BuildContext context) => TvLayout.of(context).compactness >= .5;
+bool _compactFilters(BuildContext context) => TvLayout.of(context).compactness > 0;
 
 String _summary(Iterable<PluginDiscoveryFilterGroup> groups) {
   final selected = <String>[];

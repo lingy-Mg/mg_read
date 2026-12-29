@@ -95,34 +95,26 @@ class TvLibraryHero extends StatelessWidget {
               Container(
                 alignment: Alignment.centerLeft,
                 constraints: BoxConstraints(minHeight: wide ? bannerHeight : 0),
-                padding: EdgeInsets.all(
-                  compact
-                      ? 12
-                      : wide
-                      ? 32
-                      : 16,
-                ),
+                padding: EdgeInsets.all(wide ? 32 - 24 * layout.compactness : 16 - 8 * layout.compactness),
                 child: SizedBox(
                   width: wide ? math.min(constraints.maxWidth * .54, 900) : constraints.maxWidth,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(entry.hasHistory ? '继续观看' : '我的影视', style: theme.textTheme.titleLarge),
-                      SizedBox(height: compact ? 4 : 12),
+                      if (!compact || entry.hasHistory) ...[
+                        Text(entry.hasHistory ? '继续观看' : '我的影视', style: theme.textTheme.titleLarge),
+                        SizedBox(height: 12 - 8 * layout.compactness),
+                      ],
                       Text(
                         entry.book.title,
                         maxLines: compact ? 1 : 2,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.headlineLarge?.copyWith(
-                          fontSize: compact
-                              ? 24
-                              : wide
-                              ? 40 + 8 * layout.expansion
-                              : 28,
+                          fontSize: wide ? 40 - 18 * layout.compactness + 8 * layout.expansion : 28 - 6 * layout.compactness,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                      SizedBox(height: compact ? 4 : 12),
+                      SizedBox(height: 12 - 8 * layout.compactness),
                       Text(
                         [entry.kindLabel, ?entry.summary?.sourceName, entry.progressLabel].join(' · '),
                         maxLines: 2,
@@ -130,13 +122,13 @@ class TvLibraryHero extends StatelessWidget {
                         style: theme.textTheme.titleMedium?.copyWith(color: tokens.mutedText),
                       ),
                       if (entry.summary?.description case final description?) ...[
-                        SizedBox(height: compact ? 4 : 12),
+                        SizedBox(height: 12 - 8 * layout.compactness),
                         Text(description, maxLines: compact ? 1 : 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyLarge),
                       ],
-                      SizedBox(height: compact ? 8 : 24),
+                      SizedBox(height: 24 - 18 * layout.compactness),
                       Wrap(
-                        spacing: 16,
-                        runSpacing: 12,
+                        spacing: 16 - 8 * layout.compactness,
+                        runSpacing: 12 - 8 * layout.compactness,
                         children: [
                           TvFocusable(
                             key: const Key('tv-continue'),
@@ -146,7 +138,7 @@ class TvLibraryHero extends StatelessWidget {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                const Icon(Icons.play_arrow_rounded, size: 30),
+                                Icon(Icons.play_arrow_rounded, size: 30 - 8 * layout.compactness),
                                 const SizedBox(width: 8),
                                 Flexible(child: Text(entry.hasHistory ? '继续播放' : '立即播放', style: theme.textTheme.titleLarge)),
                               ],
@@ -178,51 +170,73 @@ class TvLibraryCard extends StatelessWidget {
   final VoidCallback onOpen;
   final VoidCallback onMore;
 
+  static double _labelInset(TvLayout layout) => 10 - 6 * layout.compactness;
+  static double _labelGap(TvLayout layout) => 6 - 4 * layout.compactness;
+
+  // Reserve the two actual line heights and the separate More target. Scaling
+  // all the desktop whitespace with the system font clips a row on phones.
+  static double detailsHeight(BuildContext context, TvLayout layout, double scale) {
+    final text = Theme.of(context).textTheme;
+    final scaler = MediaQuery.textScalerOf(context);
+    double line(TextStyle style) => (scaler.scale(style.fontSize!) * (style.height ?? 1.5)).ceilToDouble();
+    final more = math.max(layout.controlHeight, line(text.bodyMedium!) + 24 * layout.insetFactor);
+    final labels = line(text.titleLarge!) + line(text.bodyLarge!) + 2 * _labelInset(layout) + _labelGap(layout);
+    final required = labels + more + 6 + 4 + 2; // Focus inset, button gap and pixel rounding.
+    return required + math.max(0.0, 160 * scale - required) * (1 - layout.compactness);
+  }
+
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: width,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        TvFocusable(
-          key: Key('tv-card-${entry.book.id}'),
-          label: entry.book.title,
-          onPressed: onOpen,
-          onMore: onMore,
-          padding: const EdgeInsets.all(3),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ClipRRect(
-                borderRadius: AppRadii.detailControl,
-                child: TvLibraryCover(entry: entry, width: width - 12, height: (width - 12) * 9 / 16, showPlaceholderLabels: false),
-              ),
-              Padding(
-                padding: const EdgeInsets.all(10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(entry.book.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleLarge),
-                    const SizedBox(height: 6),
-                    Text(
-                      '${entry.kindLabel} · ${entry.progressLabel}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: AppThemeTokens.of(context).mutedText),
-                    ),
-                  ],
+  Widget build(BuildContext context) {
+    final layout = TvLayout.of(context);
+    return SizedBox(
+      width: width,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TvFocusable(
+            key: Key('tv-card-${entry.book.id}'),
+            label: entry.book.title,
+            onPressed: onOpen,
+            onMore: onMore,
+            padding: const EdgeInsets.all(3),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                ClipRRect(
+                  borderRadius: AppRadii.detailControl,
+                  child: TvLibraryCover(entry: entry, width: width - 12, height: (width - 12) * 9 / 16, showPlaceholderLabels: false),
                 ),
-              ),
-            ],
+                Padding(
+                  padding: EdgeInsets.all(_labelInset(layout)),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(entry.book.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleLarge),
+                      SizedBox(height: _labelGap(layout)),
+                      Text(
+                        '${entry.kindLabel} · ${entry.progressLabel}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: AppThemeTokens.of(context).mutedText),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: 4),
-        TvFocusable(
-          key: Key('tv-more-${entry.book.id}'),
-          onPressed: onMore,
-          child: const Text('更多', textAlign: TextAlign.center),
-        ),
-      ],
-    ),
-  );
+          const SizedBox(height: 4),
+          // On resize the grid changes immediately while the button's previous
+          // minimum height is still animating. Let it fit the reserved space.
+          Flexible(
+            child: TvFocusable(
+              key: Key('tv-more-${entry.book.id}'),
+              onPressed: onMore,
+              child: const Text('更多', textAlign: TextAlign.center),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
