@@ -2,6 +2,7 @@
 /// Native renderer preferences are stubbed; no restart or network is invoked.
 library;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -69,6 +70,35 @@ void main() {
           ),
     ),
   );
+
+  testWidgets('wide TV settings accept mouse clicks and keep vertical focus in the same column', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1920, 1080));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final opened = <String>[];
+    await tester.pumpWidget(host(onSetting: opened.add));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('tv-settings-section-2')), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    final source = find.byKey(const Key('tv-setting-source-management'));
+    final update = find.byKey(const Key('source-auto-update-check'));
+    expect(tester.getTopLeft(source).dy, tester.getTopLeft(update).dy);
+    expect(tester.getTopRight(source).dx, lessThan(tester.getTopLeft(update).dx));
+    final before = settings.get(AppSettingKeys.sourceAutoUpdateCheckEnabled);
+    _focus(tester, 'source-auto-update-check').requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(_focus(tester, 'tv-setting-import-export').hasFocus, isTrue);
+    expect(settings.get(AppSettingKeys.sourceAutoUpdateCheckEnabled), before);
+    await tester.tap(source, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(opened, ['source-management']);
+    await tester.binding.setSurfaceSize(const Size(2560, 1440));
+    await tester.pumpAndSettle();
+    expect(_focus(tester, 'tv-setting-source-management').hasFocus, isTrue);
+    expect(tester.getTopLeft(find.byKey(const Key('tv-setting-downloads-cache'))).dy, tester.getTopLeft(source).dy);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('returning from a child page restores the exact setting action', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1280, 720));

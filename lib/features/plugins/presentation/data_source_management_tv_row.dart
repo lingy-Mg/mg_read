@@ -102,6 +102,7 @@ class TvDataSourceManagementRow extends StatelessWidget {
                   const SizedBox(width: 16),
                   Expanded(
                     child: Column(
+                      mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(source.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleLarge),

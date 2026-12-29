@@ -1,6 +1,7 @@
-/// Remote hold regressions: release, repeats, cancellation and menu handoff.
+/// Pointer feedback, menu actions and remote hold cancellation.
 library;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +10,52 @@ import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 
 void main() {
+  testWidgets('hover highlights the target without moving focus, and a cancelled press resets', (tester) async {
+    var opened = 0;
+    await _mount(tester, onPressed: () => opened++, onMore: null);
+    final focus = FocusManager.instance.primaryFocus;
+    final next = find.text('下一项');
+    final rest = tester.getTopLeft(next);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(500, 400));
+    await mouse.moveTo(tester.getCenter(next));
+    await tester.pumpAndSettle();
+    expect(tester.binding.mouseTracker.debugDeviceActiveCursor(1), SystemMouseCursors.click);
+    expect(tester.getTopLeft(next).dx, lessThan(rest.dx));
+    expect(FocusManager.instance.primaryFocus, same(focus));
+    await mouse.down(tester.getCenter(next));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(next).dx, greaterThan(rest.dx));
+    await mouse.cancel();
+    await mouse.moveTo(const Offset(500, 400));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(next), rest);
+    expect(opened, 0);
+    expect(FocusManager.instance.primaryFocus, same(focus));
+    await mouse.removePointer();
+  });
+
+  testWidgets('right click opens only the menu and disabled actions ignore both buttons', (tester) async {
+    var opened = 0;
+    var menus = 0;
+    await _mount(tester, onPressed: () => opened++, onMore: () => menus++);
+    final card = find.text('影片');
+    await tester.tap(card, kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+    await tester.pumpAndSettle();
+    expect(menus, 1);
+    expect(opened, 0);
+    await tester.tap(card, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(opened, 1);
+    await _mount(tester, onPressed: null, onMore: () => menus++);
+    await tester.tap(card, kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+    await tester.tap(card, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(tester.binding.mouseTracker.debugDeviceActiveCursor(1), isNot(SystemMouseCursors.click));
+    expect(menus, 1);
+    expect(opened, 1);
+  });
+
   testWidgets('ActivateIntent Actions invokes the focused control callback', (tester) async {
     var activated = 0;
     await _mount(tester, onPressed: () => activated++, onMore: null);

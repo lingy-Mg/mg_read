@@ -7,6 +7,8 @@
 /// Caller-supplied focus nodes remain caller-owned.
 /// Actions with a menu defer OK until release; holding OK opens the menu once.
 /// Losing focus, disabling or disposing cancels a pending remote hold.
+/// Hover never requests focus: moving the pointer over TV navigation must not
+/// activate a destination. Secondary clicks share the remote menu action.
 library;
 
 import 'dart:async';
@@ -49,6 +51,8 @@ class TvFocusable extends StatefulWidget {
 class _TvFocusableState extends State<TvFocusable> with AutomaticKeepAliveClientMixin {
   late FocusNode _node = widget.focusNode ?? FocusNode();
   bool _focused = false;
+  bool _hovered = false;
+  bool _pressed = false;
   Timer? _holdTimer;
   LogicalKeyboardKey? _heldKey;
 
@@ -58,6 +62,7 @@ class _TvFocusableState extends State<TvFocusable> with AutomaticKeepAliveClient
   @override
   void didUpdateWidget(covariant TvFocusable oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.onPressed == null) _pressed = false;
     if (widget.onPressed == null || widget.onMore == null || oldWidget.focusNode != widget.focusNode) _cancelHold();
     if (oldWidget.focusNode == widget.focusNode) return;
     if (oldWidget.focusNode == null) _node.dispose();
@@ -78,11 +83,23 @@ class _TvFocusableState extends State<TvFocusable> with AutomaticKeepAliveClient
   }
 
   void _confirm() {
+    if (widget.onPressed == null) return;
     if (widget.activateOnFocus) {
       widget.onConfirmed?.call();
     } else {
       _activate();
     }
+  }
+
+  void _release() {
+    if (_pressed) setState(() => _pressed = false);
+  }
+
+  void _openMenu() {
+    _cancelHold();
+    _release();
+    if (!widget.activateOnFocus) _node.requestFocus();
+    widget.onMore?.call();
   }
 
   void _cancelHold() {
@@ -130,6 +147,9 @@ class _TvFocusableState extends State<TvFocusable> with AutomaticKeepAliveClient
     super.build(context);
     final tokens = AppThemeTokens.of(context);
     final duration = AppMotion.effectiveDuration(context, AppMotion.short);
+    final enabled = widget.onPressed != null;
+    final hover = enabled && _hovered;
+    final hasMenu = enabled && widget.onMore != null;
     return Actions(
       actions: <Type, Action<Intent>>{
         ActivateIntent: CallbackAction<ActivateIntent>(
@@ -160,33 +180,61 @@ class _TvFocusableState extends State<TvFocusable> with AutomaticKeepAliveClient
             }
           },
           onKeyEvent: _onKeyEvent,
-          child: GestureDetector(
-            onTap: widget.onPressed == null
-                ? null
-                : () {
-                    _node.requestFocus();
-                    _confirm();
-                  },
-            onLongPress: widget.onMore,
-            child: AnimatedScale(
-              scale: _focused ? 1 : .98,
-              duration: duration,
-              curve: Curves.easeOutCubic,
-              child: AnimatedContainer(
+          child: MouseRegion(
+            cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+            onEnter: (_) => setState(() => _hovered = true),
+            onExit: (_) => setState(() => _hovered = false),
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTapDown: enabled ? (_) => setState(() => _pressed = true) : null,
+              onTapCancel: enabled ? _release : null,
+              onTap: enabled
+                  ? () {
+                      _release();
+                      _node.requestFocus();
+                      _confirm();
+                    }
+                  : null,
+              onLongPress: hasMenu ? _openMenu : null,
+              onSecondaryTap: hasMenu ? _openMenu : null,
+              child: AnimatedScale(
+                scale: _pressed
+                    ? .96
+                    : _focused || hover
+                    ? 1
+                    : .98,
                 duration: duration,
                 curve: Curves.easeOutCubic,
-                padding: widget.padding,
-                constraints: const BoxConstraints(minHeight: 52),
-                decoration: BoxDecoration(
-                  color: widget.backgroundColor ?? (widget.selected ? tokens.accentSoft : tokens.surface),
-                  borderRadius: AppRadii.detailControl,
-                  boxShadow: _focused ? [BoxShadow(color: tokens.accent.withValues(alpha: .25), blurRadius: 12)] : null,
+                child: AnimatedContainer(
+                  duration: duration,
+                  curve: Curves.easeOutCubic,
+                  padding: widget.padding,
+                  constraints: const BoxConstraints(minHeight: 52),
+                  decoration: BoxDecoration(
+                    color: widget.backgroundColor ?? (widget.selected ? tokens.accentSoft : tokens.surface),
+                    borderRadius: AppRadii.detailControl,
+                    boxShadow: _focused ? [BoxShadow(color: tokens.accent.withValues(alpha: .25), blurRadius: 12)] : null,
+                  ),
+                  foregroundDecoration: BoxDecoration(
+                    borderRadius: AppRadii.detailControl,
+                    color: tokens.accent.withValues(
+                      alpha: _pressed
+                          ? .18
+                          : hover
+                          ? .09
+                          : 0,
+                    ),
+                    border: Border.all(
+                      color: _focused
+                          ? tokens.accent
+                          : hover
+                          ? tokens.accent.withValues(alpha: .8)
+                          : Colors.transparent,
+                      width: _focused ? 3 : 2,
+                    ),
+                  ),
+                  child: widget.child,
                 ),
-                foregroundDecoration: BoxDecoration(
-                  borderRadius: AppRadii.detailControl,
-                  border: Border.all(color: _focused ? tokens.accent : Colors.transparent, width: 3),
-                ),
-                child: widget.child,
               ),
             ),
           ),

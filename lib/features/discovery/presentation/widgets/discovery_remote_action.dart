@@ -15,11 +15,20 @@ import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
   if (!TvModeScope.isEnabled(context)) return null;
   final height = MediaQuery.sizeOf(context).height;
   final gap = math.max(AppSpacing.discoveryComponentGap, height / 60);
-  // At 360 dp a 112 dp column (including its gap) leaves the section title
-  // visible during focus changes. Grow more slowly on tall TVs to add columns.
-  final pitch = math.min(height * 112 / 360, 80 + height * 0.15);
+  final pitch = _tvPosterPitch(height);
   final target = math.max(gap + 2 * DiscoveryRemoteAction.coverInset, pitch * (landscape ? 2 : 1));
   return (columns: ((availableWidth + gap) / target).ceil(), gap: gap);
+}
+
+// Keep the heading visible on short screens and add columns gradually on tall TVs.
+double _tvPosterPitch(double height) => math.min(height * 112 / 360, 80 + height * .15);
+
+/// Shelves follow the grid's growth above 720p. Limit tall windows by their
+/// width so a portrait window keeps several covers in view.
+double discoveryTvShelfScale(BuildContext context) {
+  final size = MediaQuery.sizeOf(context);
+  final height = math.min(size.height, size.width * 9 / 16);
+  return math.max(1.0, _tvPosterPitch(height) / _tvPosterPitch(720));
 }
 
 double discoveryRemoteMetadataExtent(BuildContext context) {

@@ -88,7 +88,9 @@ class _TvSearchResults extends StatelessWidget {
         else
           LayoutBuilder(
             builder: (context, constraints) {
-              final columns = (constraints.maxWidth / (230 * MediaQuery.textScalerOf(context).scale(1))).floor().clamp(1, 5);
+              // Keep the compact layout in short windows and narrow results panes.
+              final wide = constraints.maxWidth >= 840 && MediaQuery.sizeOf(context).height >= 720;
+              final columns = (constraints.maxWidth / (230 * MediaQuery.textScalerOf(context).scale(1))).floor().clamp(1, 6);
               final width = (constraints.maxWidth - (columns - 1) * 16) / columns;
               return Wrap(
                 key: const Key('source-search-results'),
@@ -99,7 +101,12 @@ class _TvSearchResults extends StatelessWidget {
                     SizedBox(
                       key: ValueKey(item.key),
                       width: width,
-                      child: _TvSearchCard(item: item, inShelf: owner.isInBookshelf(item), onPressed: () => owner.onContentPressed(item)),
+                      child: _TvSearchCard(
+                        item: item,
+                        wide: wide,
+                        inShelf: owner.isInBookshelf(item),
+                        onPressed: () => owner.onContentPressed(item),
+                      ),
                     ),
                 ],
               );
@@ -119,15 +126,22 @@ class _TvSearchResults extends StatelessWidget {
 }
 
 class _TvSearchCard extends StatelessWidget {
-  const _TvSearchCard({required this.item, required this.inShelf, required this.onPressed});
+  const _TvSearchCard({required this.item, required this.wide, required this.inShelf, required this.onPressed});
   final AggregatedSearchItem item;
+  final bool wide;
   final bool inShelf;
   final VoidCallback onPressed;
   @override
   Widget build(BuildContext context) {
     final hit = item.primary;
     final content = hit.content;
-    final muted = Theme.of(context).textTheme.bodySmall?.copyWith(color: AppThemeTokens.of(context).mutedText);
+    final text = Theme.of(context).textTheme;
+    final muted = (wide ? text.bodyMedium : text.bodySmall)?.copyWith(color: AppThemeTokens.of(context).mutedText);
+    final heightRatio = switch (content.coverOrientation) {
+      PluginCoverOrientation.portrait when wide => AppSpacing.discoveryCoverAspectRatio,
+      PluginCoverOrientation.square when wide => 1.0,
+      _ => AppSpacing.discoveryLandscapeCoverAspectRatio,
+    };
     return BookCoverSourceScope(
       pluginId: hit.pluginId,
       pluginVersion: hit.source.pluginVersion,
@@ -148,7 +162,7 @@ class _TvSearchCard extends StatelessWidget {
                 coverBytes: content.coverBytes,
                 presentation: discoveryCoverPresentation(content.coverOrientation),
                 width: constraints.maxWidth,
-                height: constraints.maxWidth * 9 / 16,
+                height: constraints.maxWidth * heightRatio,
               ),
               const SizedBox(height: 12),
               Text(content.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium),

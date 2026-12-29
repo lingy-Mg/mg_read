@@ -1,6 +1,7 @@
 /// TV 搜索到详情、来源版本与长简介的遥控回归；固定本地网关，不访问网络或正式数据。
 library;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -65,6 +66,59 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('wide TV search preserves both poster and album shapes and opens the clicked result', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1920, 1080);
+    addTearDown(tester.view.reset);
+    final hits = [
+      SourceSearchHit(source: _source, content: _content(0), sourceIndex: 0, sourceRank: 0),
+      SourceSearchHit(
+        source: _source,
+        content: _content(1, kind: PluginContentKind.audio),
+        sourceIndex: 0,
+        sourceRank: 1,
+      ),
+    ];
+    final result = AggregatedSearchResult(
+      query: '故事',
+      items: [
+        for (final hit in hits) AggregatedSearchItem(key: hit.content.id, primary: hit, variants: [hit], score: 1),
+      ],
+      sourceStates: [
+        BatchSearchSourceState(source: _source, status: BatchSearchSourceStatus.success, hits: hits, nextCursor: null, totalCount: 2),
+      ],
+    );
+    String? opened;
+    await tester.pumpWidget(
+      _app(
+        Scaffold(
+          body: TvDiscoveryWorkspace(
+            sidebar: const SizedBox.shrink(),
+            child: SearchResultsSection(
+              result: result,
+              status: SearchPageStatus.loaded,
+              query: result.query,
+              error: null,
+              sortOrder: SearchResultSortOrder.relevance,
+              onSortOrderChanged: (_) {},
+              onContentPressed: (item) => opened = item.primary.content.id,
+              onRetry: () {},
+              onLoadMore: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Finder card(int index) => find.byKey(ValueKey('search-result-show-$index'));
+    Size cover(int index) => tester.getSize(find.descendant(of: card(index), matching: find.byType(DiscoveryBookCover)));
+    expect(cover(0).height / cover(0).width, closeTo(AppSpacing.discoveryCoverAspectRatio, .01));
+    expect(cover(1).aspectRatio, closeTo(1, .01));
+    await tester.tap(card(1), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(opened, hits[1].content.id);
+  });
 
   testWidgets('TV result sort, partial retry and paging use their existing callbacks', (tester) async {
     await tester.binding.setSurfaceSize(const Size(960, 540));

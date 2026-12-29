@@ -2,6 +2,8 @@
 /// Display only real source metadata; focus and commands are explicit inputs.
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/features/library/presentation/tv_library_data.dart';
@@ -44,15 +46,20 @@ class TvLibraryHero extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 700;
+        final bannerHeight = math.min(constraints.maxWidth * .19, MediaQuery.sizeOf(context).height * .32).clamp(0.0, 440.0);
         return ClipRRect(
           borderRadius: AppRadii.detailCard,
           child: Stack(
             children: [
               if (wide)
-                Positioned.fill(
-                  child: Align(
-                    alignment: Alignment.centerRight,
-                    child: TvLibraryCover(entry: entry, width: constraints.maxWidth * .62, height: 340, showPlaceholderLabels: false),
+                Positioned(
+                  top: 0,
+                  bottom: 0,
+                  right: 0,
+                  width: constraints.maxWidth * .56,
+                  child: LayoutBuilder(
+                    builder: (_, box) =>
+                        TvLibraryCover(entry: entry, width: box.maxWidth, height: box.maxHeight, showPlaceholderLabels: false),
                   ),
                 ),
               Positioned.fill(
@@ -64,15 +71,30 @@ class TvLibraryHero extends StatelessWidget {
                         tokens.pageBackground.withValues(alpha: .93),
                         tokens.pageBackground.withValues(alpha: .12),
                       ],
-                      stops: const [0, .38, 1],
+                      stops: const [.44, .5, 1],
                     ),
                   ),
                 ),
               ),
-              Padding(
+              // The banner artwork shares the play action without adding a
+              // second remote or accessibility stop for the same command.
+              if (wide)
+                Positioned(
+                  top: 0,
+                  bottom: 0,
+                  right: 0,
+                  width: constraints.maxWidth * .44,
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(canRequestFocus: false, excludeFromSemantics: true, onTap: onPlay),
+                  ),
+                ),
+              Container(
+                alignment: Alignment.centerLeft,
+                constraints: BoxConstraints(minHeight: wide ? bannerHeight : 0),
                 padding: EdgeInsets.all(wide ? 32 : 16),
                 child: SizedBox(
-                  width: wide ? constraints.maxWidth * .6 : constraints.maxWidth,
+                  width: wide ? math.min(constraints.maxWidth * .54, 900) : constraints.maxWidth,
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -87,6 +109,8 @@ class TvLibraryHero extends StatelessWidget {
                       const SizedBox(height: 12),
                       Text(
                         [entry.kindLabel, ?entry.summary?.sourceName, entry.progressLabel].join(' · '),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.titleMedium?.copyWith(color: tokens.mutedText),
                       ),
                       if (entry.summary?.description case final description?) ...[
@@ -108,7 +132,7 @@ class TvLibraryHero extends StatelessWidget {
                               children: [
                                 const Icon(Icons.play_arrow_rounded, size: 30),
                                 const SizedBox(width: 8),
-                                Text(entry.hasHistory ? '继续播放' : '立即播放', style: theme.textTheme.titleLarge),
+                                Flexible(child: Text(entry.hasHistory ? '继续播放' : '立即播放', style: theme.textTheme.titleLarge)),
                               ],
                             ),
                           ),
@@ -155,7 +179,7 @@ class TvLibraryCard extends StatelessWidget {
             children: [
               ClipRRect(
                 borderRadius: AppRadii.detailControl,
-                child: TvLibraryCover(entry: entry, width: width - 12, height: (width - 12) * 9 / 16),
+                child: TvLibraryCover(entry: entry, width: width - 12, height: (width - 12) * 9 / 16, showPlaceholderLabels: false),
               ),
               Padding(
                 padding: const EdgeInsets.all(10),
@@ -164,7 +188,12 @@ class TvLibraryCard extends StatelessWidget {
                   children: [
                     Text(entry.book.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleLarge),
                     const SizedBox(height: 6),
-                    Text('${entry.kindLabel} · ${entry.progressLabel}', style: Theme.of(context).textTheme.bodyLarge),
+                    Text(
+                      '${entry.kindLabel} · ${entry.progressLabel}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: AppThemeTokens.of(context).mutedText),
+                    ),
                   ],
                 ),
               ),

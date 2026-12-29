@@ -5,6 +5,7 @@ library;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focus_traversal.dart';
+import 'package:mg_read/shared/presentation/widgets/tv_scroll_behavior.dart';
 
 class TvModeScope extends InheritedWidget {
   const TvModeScope({required this.enabled, required this.onChanged, required super.child, super.key});
@@ -51,7 +52,7 @@ class TvRemoteShortcuts extends StatelessWidget {
       child: enabled
           ? FocusTraversalGroup(
               policy: ReadingOrderTraversalPolicy(requestFocusCallback: requestTvFocus),
-              child: child,
+              child: ScrollConfiguration(behavior: TvScrollBehavior.of(context), child: child),
             )
           : child,
     ),

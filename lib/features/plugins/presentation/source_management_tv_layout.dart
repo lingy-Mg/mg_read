@@ -21,7 +21,12 @@ class TvSourceWorkspace extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SizedBox(width: (constraints.maxWidth * .28).clamp(180.0, 320.0), child: sidebar),
+            SizedBox(
+              width: constraints.maxWidth <= 1280
+                  ? (constraints.maxWidth * .28).clamp(180.0, 320.0)
+                  : (constraints.maxWidth * .25).clamp(320.0, 448.0),
+              child: sidebar,
+            ),
             const SizedBox(width: 20),
             Expanded(child: child),
           ],

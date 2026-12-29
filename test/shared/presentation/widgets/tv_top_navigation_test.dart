@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
+import 'package:mg_read/shared/presentation/motion/app_motion_scope.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/tv_source_navigation_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/app_bottom_navigation.dart';
@@ -61,6 +62,47 @@ void main() {
       expect(selections, ['tab-13']);
     });
   }
+
+  testWidgets('desktop hover and wheel browse tabs without navigation even with motion disabled', (tester) async {
+    final selections = <Object?>[];
+    await tester.pumpWidget(
+      host(
+        AppMotionScope(
+          disabled: true,
+          child: TvRemoteShortcuts(
+            child: TvSourceNavigationScope(
+              sourceId: 'audio',
+              target: null,
+              showContent: false,
+              entries: [for (var i = 0; i < 16; i++) TvSourceNavigationEntry(label: '分类 $i', target: 'tab-$i')],
+              onSelected: selections.add,
+              child: Scaffold(
+                appBar: AppBottomNavigation(selected: AppNavigationDestination.home, onSelected: selections.add),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final focus = FocusManager.instance.primaryFocus;
+    final tab = find.text('分类 3');
+    final before = tester.getCenter(tab);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: const Offset(30, 350));
+    await mouse.moveTo(before);
+    await tester.pumpAndSettle();
+    await tester.sendEventToBinding(PointerScrollEvent(position: before, scrollDelta: const Offset(0, 120)));
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(tab).dx, lessThan(before.dx - 100));
+    expect(FocusManager.instance.primaryFocus, same(focus));
+    expect(selections, isEmpty);
+    await mouse.down(tester.getCenter(tab));
+    await mouse.up();
+    await tester.pumpAndSettle();
+    expect(selections, ['tab-3']);
+    await mouse.removePointer();
+  });
 
   testWidgets('TV app bar clears the status bar and reserves its full content height', (tester) async {
     await tester.pumpWidget(

@@ -85,15 +85,15 @@ class DiscoveryLandscapeCoverShelf extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (items.isEmpty) return const SizedBox.shrink();
-    const itemWidth = 224.0;
-    const coverHeight = itemWidth * AppSpacing.discoveryLandscapeCoverAspectRatio;
+    final tv = TvModeScope.isEnabled(context);
+    final itemWidth = 224.0 * (tv ? discoveryTvShelfScale(context) : 1);
+    final coverHeight = itemWidth * AppSpacing.discoveryLandscapeCoverAspectRatio;
     return SizedBox(
       key: const Key('runtime-discovery-landscape-cover-shelf'),
-      height:
-          coverHeight + (TvModeScope.isEnabled(context) ? discoveryRemoteMetadataExtent(context) : AppSpacing.discoveryCoverMetadataExtent),
+      height: coverHeight + (tv ? discoveryRemoteMetadataExtent(context) : AppSpacing.discoveryCoverMetadataExtent),
       child: ScrollConfiguration(
         behavior: discoveryDragScrollBehavior(context),
-        child: TvModeScope.isEnabled(context)
+        child: tv
             ? SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(

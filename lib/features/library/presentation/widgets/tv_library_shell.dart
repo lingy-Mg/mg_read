@@ -5,7 +5,9 @@
 /// Navigation selects on focus; Search and content commands require OK.
 library;
 
-import 'package:mg_read_motion/mg_read_motion.dart';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/features/library/presentation/library_book_list_view_data.dart';
@@ -15,6 +17,7 @@ import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focus_region.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_top_navigation.dart';
+import 'package:mg_read_motion/mg_read_motion.dart';
 import 'tv_library_cards.dart';
 
 class TvLibraryShell extends StatefulWidget {
@@ -166,6 +169,10 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
               builder: (context, constraints) {
                 final short = constraints.maxHeight < 450;
                 final margin = constraints.maxWidth >= 900 ? 40.0 : 16.0;
+                final desktop = switch (defaultTargetPlatform) {
+                  TargetPlatform.windows || TargetPlatform.macOS || TargetPlatform.linux => true,
+                  _ => false,
+                };
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -211,8 +218,18 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
                                         TvLibraryFilter.series => '剧集收藏',
                                         TvLibraryFilter.reading => '阅读与听书',
                                       }, style: theme.textTheme.headlineSmall),
+                                      _nav('全部影视', 'all', () => _select(TvLibraryFilter.all), selected: _filter == TvLibraryFilter.all),
+                                      _nav(
+                                        '阅读与听书',
+                                        'reading',
+                                        () => _select(TvLibraryFilter.reading),
+                                        selected: _filter == TvLibraryFilter.reading,
+                                      ),
                                       _nav(_busy ? '正在处理…' : '刷新收藏', 'refresh', () => _run(widget.onRefresh)),
-                                      if (_filter != TvLibraryFilter.reading) _nav('全部影视', 'all', () => _select(TvLibraryFilter.all)),
+                                      if (widget.callbacks.onManageSources != null)
+                                        _nav('管理数据源', 'sources', widget.callbacks.onManageSources!),
+                                      if (widget.callbacks.onReadingHistory != null)
+                                        _nav('观看与阅读记录', 'history', widget.callbacks.onReadingHistory!),
                                     ],
                                   ),
                                   SizedBox(height: short ? 8 : 18),
@@ -244,20 +261,24 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
                             ),
                             if (entries.isNotEmpty)
                               SliverPadding(
-                                padding: EdgeInsets.symmetric(horizontal: margin),
+                                padding: EdgeInsets.fromLTRB(margin, 0, margin, 24),
                                 sliver: SliverLayoutBuilder(
                                   builder: (context, shelf) {
-                                    final columns = (shelf.crossAxisExtent / 250).floor().clamp(1, 5);
-                                    final width = (shelf.crossAxisExtent - (columns - 1) * 20) / columns;
+                                    const spacing = 20.0;
+                                    final titleSize = theme.textTheme.titleLarge!.fontSize!;
+                                    final scale = math.max(1.0, MediaQuery.textScalerOf(context).scale(titleSize) / titleSize);
+                                    final targetWidth = 280 * math.min(scale, 1.6);
+                                    final columns = math.max(1, ((shelf.crossAxisExtent + spacing) / (targetWidth + spacing)).round());
+                                    final width = (shelf.crossAxisExtent - (columns - 1) * spacing) / columns;
                                     final indices = {for (var i = 0; i < entries.length; i++) entries[i].book.id: i};
                                     return SliverGrid.builder(
                                       itemCount: entries.length,
                                       findChildIndexCallback: (key) => key is ValueKey<String> ? indices[key.value] : null,
                                       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                                         crossAxisCount: columns,
-                                        crossAxisSpacing: 20,
+                                        crossAxisSpacing: spacing,
                                         mainAxisSpacing: 24,
-                                        mainAxisExtent: (width - 12) * 9 / 16 + 160 * MediaQuery.textScalerOf(context).scale(1),
+                                        mainAxisExtent: (width - 12) * 9 / 16 + 160 * scale,
                                       ),
                                       itemBuilder: (context, index) {
                                         final entry = entries[index];
@@ -273,30 +294,6 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
                                   },
                                 ),
                               ),
-                            SliverPadding(
-                              padding: EdgeInsets.fromLTRB(margin, 0, margin, 24),
-                              sliver: SliverList.list(
-                                children: [
-                                  const SizedBox(height: 28),
-                                  Wrap(
-                                    spacing: 16,
-                                    runSpacing: 12,
-                                    children: [
-                                      _nav(
-                                        '阅读与听书',
-                                        'reading',
-                                        () => _select(TvLibraryFilter.reading),
-                                        selected: _filter == TvLibraryFilter.reading,
-                                      ),
-                                      if (widget.callbacks.onManageSources != null)
-                                        _nav('管理数据源', 'sources', widget.callbacks.onManageSources!),
-                                      if (widget.callbacks.onReadingHistory != null)
-                                        _nav('观看与阅读记录', 'history', widget.callbacks.onReadingHistory!),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
                           ],
                         ),
                       ),
@@ -304,7 +301,9 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
                       child: Text(
-                        '方向键 移动    OK 打开    长按 OK / 菜单键 更多    返回键 返回',
+                        desktop && constraints.maxWidth >= 1100
+                            ? '单击 打开    右键 更多    方向键 移动    OK 打开    长按 OK / 菜单键 更多    返回键 返回'
+                            : '方向键 移动    OK 打开    长按 OK / 菜单键 更多    返回键 返回',
                         textAlign: TextAlign.center,
                         style: theme.textTheme.bodyLarge?.copyWith(color: tokens.mutedText),
                       ),

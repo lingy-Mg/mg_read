@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:mg_read/app/app_theme.dart';
+import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
 
 void main() {
@@ -59,6 +60,19 @@ void main() {
     await tester.pumpWidget(_host(topInset: 24));
 
     expect(tester.getRect(find.byKey(_contentKey)).top, 24);
+  });
+
+  testWidgets('TV secondary pages use wide displays while regular pages keep their reading width', (tester) async {
+    await _setViewport(tester, const Size(1920, 1080));
+    await tester.pumpWidget(_host());
+    expect(tester.getSize(find.byKey(_contentKey)).width, AppSpacing.contentMaxWidth);
+    await tester.pumpWidget(TvModeScope(enabled: true, onChanged: (_) {}, child: _host()));
+    await tester.pumpAndSettle();
+    final bounds = tester.getRect(find.byKey(_contentKey));
+    expect(bounds.width, greaterThan(1500));
+    expect(bounds.center.dx, closeTo(960, .01));
+    await _setViewport(tester, const Size(3840, 2160));
+    expect(tester.getSize(find.byKey(_contentKey)).width, inInclusiveRange(bounds.width, 1920));
   });
 
   testWidgets('retains the eight-dp rhythm outside Android', (WidgetTester tester) async {

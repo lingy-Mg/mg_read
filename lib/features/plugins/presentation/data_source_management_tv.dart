@@ -132,7 +132,12 @@ class _TvDataSourceContent extends StatelessWidget {
                     : Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          SizedBox(width: (constraints.maxWidth * .23).clamp(156.0, 224.0), child: _categories(context)),
+                          SizedBox(
+                            width: constraints.maxWidth <= 1200
+                                ? (constraints.maxWidth * .23).clamp(156.0, 224.0)
+                                : (constraints.maxWidth * .18).clamp(224.0, 320.0),
+                            child: _categories(context),
+                          ),
                           const SizedBox(width: 20),
                           Expanded(
                             child: Column(
@@ -148,15 +153,7 @@ class _TvDataSourceContent extends StatelessWidget {
                                   ),
                                 ),
                                 Expanded(
-                                  child: visibleCount == 0
-                                      ? _TvSourceEmpty(onReset: onReset)
-                                      : ListView.builder(
-                                          controller: listScroll,
-                                          padding: const EdgeInsets.all(4),
-                                          itemCount: visibleCount,
-                                          itemBuilder: sourceBuilder,
-                                          findChildIndexCallback: sourceIndex,
-                                        ),
+                                  child: visibleCount == 0 ? _TvSourceEmpty(onReset: onReset) : LayoutBuilder(builder: _sources),
                                 ),
                               ],
                             ),
@@ -180,6 +177,37 @@ class _TvDataSourceContent extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+
+  Widget _sources(BuildContext context, BoxConstraints bounds) {
+    final text = Theme.of(context).textTheme;
+    final scaler = MediaQuery.textScalerOf(context);
+    final titleSize = scaler.scale(text.titleLarge?.fontSize ?? AppTypography.sectionTitle);
+    final columns = (bounds.maxWidth / (24 * titleSize)).floor().clamp(1, 3);
+    if (columns == 1) {
+      return ListView.builder(
+        controller: listScroll,
+        padding: const EdgeInsets.all(4),
+        itemCount: visibleCount,
+        itemBuilder: sourceBuilder,
+        findChildIndexCallback: sourceIndex,
+      );
+    }
+    // Keep both lines inside the focus ring as system text scaling changes.
+    final titleHeight = titleSize * (text.titleLarge?.height ?? 1.25);
+    final statusHeight = scaler.scale(text.bodyMedium?.fontSize ?? AppTypography.secondary) * (text.bodyMedium?.height ?? 1.45);
+    return GridView.builder(
+      controller: listScroll,
+      padding: const EdgeInsets.all(4),
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: columns,
+        crossAxisSpacing: AppSpacing.regular,
+        mainAxisExtent: (titleHeight + statusHeight + 48).clamp(96.0, double.infinity),
+      ),
+      itemCount: visibleCount,
+      itemBuilder: sourceBuilder,
+      findChildIndexCallback: sourceIndex,
     );
   }
 

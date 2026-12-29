@@ -3,6 +3,7 @@
 library;
 
 import 'dart:async';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -24,6 +25,28 @@ void main() {
       'packages/novel_reader_ui/MiSans',
     )..addFont(rootBundle.load('packages/novel_reader_ui/assets/fonts/MiSansVF.ttf'))).load();
     await (FontLoader('MaterialIcons')..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
+  });
+
+  testWidgets('wide TV sources keep their own details and context menus in a multi-column layout', (tester) async {
+    _viewport(tester, const Size(1920, 1080));
+    final opened = <String>[];
+    await tester.pumpWidget(_host(onDetail: opened.add));
+    await tester.pumpAndSettle();
+    final first = find.byKey(const Key('data-source-open-org.mgread.qidian'));
+    final second = find.byKey(const Key('data-source-open-org.mgread.fanqie'));
+    expect(tester.getTopLeft(first).dy, tester.getTopLeft(second).dy);
+    expect(tester.getTopRight(first).dx, lessThan(tester.getTopLeft(second).dx));
+    await tester.tap(second, kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('data-source-detail-org.mgread.fanqie')), findsOneWidget);
+    expect(opened, isEmpty);
+    await _key(tester, LogicalKeyboardKey.escape);
+    await tester.tap(first, kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(opened, ['org.mgread.qidian']);
+    await _key(tester, LogicalKeyboardKey.arrowDown);
+    expect(_focus(tester, 'data-source-open-org.mgread.qimao').hasFocus, isTrue);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('empty TV library focuses add and hides irrelevant filters', (tester) async {

@@ -153,11 +153,14 @@ class AppSecondaryPageContent extends StatelessWidget {
     child: LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final double horizontalPadding = constraints.maxWidth >= AppSpacing.compactLayoutBreakpoint ? AppSpacing.widePagePadding : 0;
+        final maxWidth = TvModeScope.isEnabled(context)
+            ? (constraints.maxWidth * .84).clamp(AppSpacing.contentMaxWidth, 1840.0)
+            : AppSpacing.contentMaxWidth;
         return Padding(
           padding: EdgeInsets.fromLTRB(horizontalPadding, AppSpacing.pageHeaderTopPaddingFor(context), horizontalPadding, 0),
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: AppSpacing.contentMaxWidth),
+              constraints: BoxConstraints(maxWidth: maxWidth),
               child: SizedBox(width: double.infinity, child: child),
             ),
           ),

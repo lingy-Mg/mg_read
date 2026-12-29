@@ -2,6 +2,7 @@
 /// Uses the full page so header/footer space participates in the checks.
 library;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -119,6 +120,40 @@ void main() {
     });
   }
 
+  for (final orientation in PluginCoverOrientation.values) {
+    testWidgets('TV $orientation shelf grows on large screens and accepts mouse drags and clicks', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 720);
+      addTearDown(tester.view.reset);
+      String? selected;
+      await tester.pumpWidget(
+        _host(
+          layout: PluginDiscoveryContentLayout.shelf,
+          orientation: orientation,
+          scale: 1,
+          onPressed: (content) => selected = content.id,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final covers = find.byType(DiscoveryBookCover);
+      final initial = tester.getSize(covers.first);
+      tester.view.physicalSize = const Size(2560, 1440);
+      await tester.pumpAndSettle();
+      final enlarged = tester.getSize(covers.first);
+      expect(enlarged.width, greaterThan(initial.width * 1.3));
+      expect(enlarged.aspectRatio, closeTo(initial.aspectRatio, .01));
+      final cover = find.ancestor(of: covers.at(3), matching: find.byType(TvFocusable)).first;
+      final start = tester.getCenter(cover);
+      await tester.drag(cover, const Offset(-230, 0), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(cover).dx, lessThan(start.dx - 100));
+      expect(selected, isNull);
+      await tester.tap(cover, kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      expect(selected, 'video-3');
+    });
+  }
+
   testWidgets('TV resizing reflows the focused poster and uses the new row length', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1280, 720);
@@ -161,6 +196,7 @@ Finder _tile(int index) => find.byKey(ValueKey('runtime-discovery-cover-video-$i
 
 Widget _host({
   bool tvMode = true,
+  PluginDiscoveryContentLayout layout = PluginDiscoveryContentLayout.coverGrid,
   PluginCoverOrientation orientation = PluginCoverOrientation.portrait,
   required double scale,
   required ValueChanged<PluginContentSummary> onPressed,
@@ -189,7 +225,7 @@ Widget _host({
               children: [
                 PluginDiscoveryContentCollectionComponent(
                   id: 'posters',
-                  layout: PluginDiscoveryContentLayout.coverGrid,
+                  layout: layout,
                   items: List.generate(
                     21,
                     (index) => PluginDiscoveryContentItem(

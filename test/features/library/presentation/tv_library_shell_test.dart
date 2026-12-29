@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +11,7 @@ import 'package:mg_read/features/library/domain/library_item_summary.dart';
 import 'package:mg_read/features/library/presentation/library_book_list_view_data.dart';
 import 'package:mg_read/features/library/presentation/library_home_view_data.dart';
 import 'package:mg_read/features/library/presentation/tv_library_data.dart';
+import 'package:mg_read/features/library/presentation/widgets/tv_library_cards.dart';
 import 'package:mg_read/features/library/presentation/widgets/tv_library_shell.dart';
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
@@ -241,21 +243,43 @@ void main() {
     expect(find.byKey(const Key('tv-nav-mode')), findsNothing);
   });
 
+  testWidgets('mouse can play the banner and switch shelves without scrolling past the collection', (tester) async {
+    final played = <String>[];
+    await _mount(tester, size: const Size(1920, 1080), data: _videoShelf(), onPlay: (book) async => played.add(book.id));
+    final cover = find.descendant(of: find.byType(TvLibraryHero), matching: find.byType(TvLibraryCover));
+    await tester.tapAt(tester.getCenter(cover), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(played, ['video-0']);
+    await tester.tap(find.byKey(const Key('tv-nav-reading')), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(find.text('暂无阅读内容'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('tv-nav-all')), kind: PointerDeviceKind.mouse);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('tv-card-video-0')).hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('wide shelves use extra columns and keep titles readable with larger text', (tester) async {
+    final data = _videoShelf();
+    Future<int> firstRow(double width, {double scale = 1}) async {
+      await _mount(tester, size: Size(width, 1080), textScale: scale, data: data);
+      final cards = find.byType(TvLibraryCard);
+      final top = tester.getTopLeft(cards.first).dy;
+      final cardWidth = tester.getSize(cards.first).width;
+      expect(cardWidth, inInclusiveRange(240 * scale, 340 * scale));
+      expect(tester.takeException(), isNull);
+      return cards.evaluate().where((element) => (element.renderObject! as RenderBox).localToGlobal(Offset.zero).dy == top).length;
+    }
+
+    final laptop = await firstRow(1600);
+    final desktop = await firstRow(1920);
+    expect(desktop, greaterThan(laptop));
+    expect(await firstRow(2560), greaterThan(desktop));
+    expect(await firstRow(1920, scale: 1.5), lessThan(desktop));
+  });
+
   testWidgets('large TV shelves build visible cards lazily and reach later videos', (tester) async {
-    final books = List.generate(
-      100,
-      (i) => LibraryBookListItemViewData(
-        id: 'video-$i',
-        title: '影片 $i',
-        contentKind: ContentKind.video,
-        coverVariant: LibraryCoverVariant.ocean,
-        status: LibraryBookStatus.local,
-      ),
-    );
-    await _mount(
-      tester,
-      data: TvLibraryData(LibraryHomeViewData(isPresentationFixture: true, continueReading: null, books: books), const []),
-    );
+    await _mount(tester, data: _videoShelf());
     expect(find.byKey(const Key('tv-card-video-50')), findsNothing);
     await tester.scrollUntilVisible(
       find.byKey(const Key('tv-card-video-50')),
@@ -337,6 +361,24 @@ FocusNode _navFocus(WidgetTester tester, String id) => tester
           .first,
     )
     .focusNode!;
+
+TvLibraryData _videoShelf() => TvLibraryData(
+  LibraryHomeViewData(
+    isPresentationFixture: true,
+    continueReading: null,
+    books: List.generate(
+      100,
+      (i) => LibraryBookListItemViewData(
+        id: 'video-$i',
+        title: '影片 $i',
+        contentKind: ContentKind.video,
+        coverVariant: LibraryCoverVariant.ocean,
+        status: LibraryBookStatus.local,
+      ),
+    ),
+  ),
+  const [],
+);
 
 TvLibraryData _data() {
   final items = [

@@ -97,18 +97,19 @@ class DiscoveryBookShelf extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (items.isEmpty) return const SizedBox.shrink();
+    final tv = TvModeScope.isEnabled(context);
+    final itemWidth = AppSpacing.discoveryShelfItemWidth * (tv ? 1.5 * discoveryTvShelfScale(context) : 1);
+    final coverHeight = (itemWidth - (tv ? 2 * DiscoveryRemoteAction.coverInset : 0)) * coverHeightRatio;
     return SizedBox(
       key: const Key('runtime-discovery-book-shelf'),
-      height: TvModeScope.isEnabled(context)
-          ? (AppSpacing.discoveryShelfItemWidth * 1.5 - 2 * DiscoveryRemoteAction.coverInset) * coverHeightRatio +
-                discoveryRemoteMetadataExtent(context) +
-                2 * DiscoveryRemoteAction.coverInset
+      height: tv
+          ? coverHeight + discoveryRemoteMetadataExtent(context) + 2 * DiscoveryRemoteAction.coverInset
           : coverHeightRatio == 1
           ? AppSpacing.discoveryShelfItemWidth + AppSpacing.discoveryCoverMetadataExtent
           : AppSpacing.discoveryShelfHeight,
       child: ScrollConfiguration(
         behavior: discoveryDragScrollBehavior(context),
-        child: TvModeScope.isEnabled(context)
+        child: tv
             ? SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 child: Row(
@@ -119,12 +120,11 @@ class DiscoveryBookShelf extends StatelessWidget {
                         key: ValueKey(item.content.id),
                         padding: const EdgeInsets.only(right: AppSpacing.discoveryComponentGap),
                         child: SizedBox(
-                          width: AppSpacing.discoveryShelfItemWidth * 1.5,
+                          width: itemWidth,
                           child: _CoverTile(
                             item: item,
-                            width: AppSpacing.discoveryShelfItemWidth * 1.5,
-                            coverHeight:
-                                (AppSpacing.discoveryShelfItemWidth * 1.5 - 2 * DiscoveryRemoteAction.coverInset) * coverHeightRatio,
+                            width: itemWidth,
+                            coverHeight: coverHeight,
                             inBookshelf: isInBookshelf(item.content),
                             onPressed: () => onPressed(item.content),
                           ),
@@ -142,11 +142,11 @@ class DiscoveryBookShelf extends StatelessWidget {
                 itemBuilder: (context, index) {
                   final item = items[index];
                   return SizedBox(
-                    width: AppSpacing.discoveryShelfItemWidth,
+                    width: itemWidth,
                     child: _CoverTile(
                       item: item,
-                      width: AppSpacing.discoveryShelfItemWidth,
-                      coverHeight: AppSpacing.discoveryShelfItemWidth * coverHeightRatio,
+                      width: itemWidth,
+                      coverHeight: coverHeight,
                       inBookshelf: isInBookshelf(item.content),
                       onPressed: () => onPressed(item.content),
                     ),
