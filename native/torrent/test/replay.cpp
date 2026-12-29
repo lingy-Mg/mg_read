@@ -126,6 +126,205 @@ void save_movie(std::filesystem::path const& dir) {
   fs::remove(published);
 }
 
+void resume_movie(std::filesystem::path const& dir) {
+  namespace fs = std::filesystem;
+  auto const path = (dir / "resume.tmp").u8string();
+  constexpr int offset = 57, size = 12 * page + 135, total = 14 * page, piece = 4 * page;
+  std::vector<char> input(total), output(total);
+  for (int i = 0; i < total; ++i) input[i] = char((i * 31 + i / 65536) % 251);
+  auto save = [&](mg::Cache& cache, int p) {
+    cache.write(p * piece, input.data() + p * piece, std::min(piece, total - p * piece));
+    cache.persist_piece(offset, p, piece, total, "test");
+  };
+  {
+    mg::Cache cache(dir.u8string(), 2 * page, 32 * page);
+    check(cache.begin_save(offset, size, path), "cannot create checkpoint");
+    for (int p : {3, 0, 2}) save(cache, p);
+    auto const bytes = cache.written.load();
+    cache.persist_piece(offset, 0, piece, total, "test");
+    check(cache.written == bytes, "rewrote an already committed piece");
+  }
+  {
+    mg::Cache cache(dir.u8string(), 2 * page, 32 * page);
+    check(cache.begin_save(offset, size, path, true), "cannot inspect checkpoint");
+    check(cache.restore_pieces(offset, piece, total, "other").empty(), "accepted another torrent's checkpoint");
+  }
+  {
+    mg::Cache cache(dir.u8string(), 2 * page, 32 * page);
+    check(cache.begin_save(offset, size, path, true), "cannot resume");
+    check(cache.restore_pieces(offset, piece, total, "test") == std::vector<int>({0, 2, 3}), "wrong recovered pieces");
+    check(!cache.resident && !cache.written, "resume copied the movie to RAM or disk");
+    cache.read(3 * piece, output.data() + 3 * piece, total - 3 * piece);
+    check(std::equal(output.begin() + 3 * piece, output.end(), input.begin() + 3 * piece), "shared bytes were lost");
+  }
+  {
+    std::fstream file(fs::u8path(path), std::ios::in | std::ios::out | std::ios::binary);
+    file.seekp(2 * piece - offset);
+    file.put(char(input[2 * piece] ^ 1));
+  }
+  {
+    mg::Cache cache(dir.u8string(), 2 * page, 32 * page);
+    check(cache.begin_save(offset, size, path, true), "cannot reopen damaged movie");
+    check(cache.restore_pieces(offset, piece, total, "test") == std::vector<int>({0, 3}), "did not isolate a bad piece");
+    save(cache, 1);
+    save(cache, 2);
+    check(cache.written <= 2 * piece + page, "downloaded ranges were written again");
+  }
+  {
+    mg::Cache cache(dir.u8string(), 2 * page, 32 * page);
+    check(cache.begin_save(offset, size, path, true), "cannot restore repaired movie");
+    check(cache.restore_pieces(offset, piece, total, "test") == std::vector<int>({0, 1, 2, 3}), "repair was lost");
+    for (int i = 0; !cache.finish_save(offset); ++i) check(i < 5, "resume never finished");
+    check(cache.written <= 2 * page, "publishing rewrote the movie interior");
+  }
+  std::ifstream file(fs::u8path(path), std::ios::binary);
+  check(fs::file_size(fs::u8path(path)) == size && file.read(output.data(), size) &&
+        std::equal(output.begin(), output.begin() + size, input.begin() + offset), "published the wrong bytes");
+  file.close();
+  fs::remove(fs::u8path(path));
+  fs::remove(fs::u8path(path + ".resume"));
+}
+
+void retarget_movie(std::filesystem::path const& dir) {
+  namespace fs = std::filesystem;
+  constexpr int offset = 57, size = 7 * page + 271, piece = 3 * page, total = 3 * piece;
+  std::vector<char> input(total), output(total);
+  for (int i = 0; i < total; ++i) input[i] = char((i + i / page) % 241);
+  auto const first = dir / "first", next = dir / "next", last = dir / "last";
+  auto const published = dir / "previous.mp4";
+  for (auto const& folder : {first, next, last}) fs::create_directory(folder);
+  auto path = [](fs::path const& folder) { return (folder / "save.tmp").u8string(); };
+  {
+    // The original files are larger than the cache. Switching destinations
+    // must not drop the only backing for a cold movie or journal page.
+    mg::Cache cache(dir.u8string(), 2 * page, 8 * page);
+    auto persist = [&](int p) { cache.persist_piece(offset, p, piece, total, "retry"); };
+    check(cache.begin_save(offset, size, path(first)), "cannot create first job");
+    for (int p : {0, 2}) {
+      cache.write(p * piece, input.data() + p * piece, piece);
+      persist(p);
+    }
+    check(!cache.begin_save(offset, size, path(next)), "replaced an active job");
+    cache.cancel_save(offset);
+#ifndef _WIN32
+    fs::remove(fs::u8path(path(first)));
+    fs::remove(fs::u8path(path(first) + ".resume"));
+    fs::remove(first);
+#endif
+    check(!cache.begin_save(offset, size, path(dir / "missing")), "reused a cancelled destination");
+    check(cache.begin_save(offset, size, path(next)), "cannot switch destination");
+    cache.read(0, output.data(), piece);
+    check(std::equal(output.begin(), output.begin() + piece, input.begin()), "retry lost evicted bytes");
+    persist(2);
+    cache.cancel_save(offset);
+    auto const before = cache.written.load();
+    check(cache.begin_save(offset, size, path(next)), "cannot continue second job");
+    persist(2);
+    check(cache.written == before, "same-path retry repeated a durable write");
+    persist(0);
+    cache.write(piece, input.data() + piece, piece);
+    persist(1);
+    check(cache.finish_save(offset) && cache.link_save(offset, published.u8string()), "retry failed to publish");
+    // Recreate a published download while the player still owns the session.
+    check(cache.begin_save(offset, size, path(last)), "cannot replace a published job");
+    for (int p : {2, 0, 1}) persist(p);
+    cache.read(0, output.data(), total);
+    check(output == input, "switching backing changed playback bytes");
+  }
+  {
+    mg::Cache cache(dir.u8string(), 2 * page, 8 * page);
+    check(cache.begin_save(offset, size, path(last), true), "cannot reopen replacement");
+    std::atomic<bool> cancelled{true};
+    check(cache.restore_pieces(offset, piece, total, "retry", &cancelled).empty(), "ignored recovery cancellation");
+    cancelled = false;
+    check(cache.restore_pieces(offset, piece, total, "retry", &cancelled) == std::vector<int>({0, 1, 2}),
+          "replacement did not get independent recovery data");
+    check(cache.finish_save(offset), "cannot publish replacement");
+  }
+  for (auto const& file : {published, fs::u8path(path(last))}) {
+    std::ifstream stream(file, std::ios::binary);
+    check(fs::file_size(file) == size && stream.read(output.data(), size) &&
+          std::equal(output.begin(), output.begin() + size, input.begin() + offset), "bad replacement bytes");
+  }
+  fs::remove(published);
+  for (auto const& folder : {first, next, last}) {
+    fs::remove(fs::u8path(path(folder)));
+    fs::remove(fs::u8path(path(folder) + ".resume"));
+    fs::remove(folder);
+  }
+}
+
+void resume_small_pieces(std::filesystem::path const& dir) {
+  namespace fs = std::filesystem;
+  constexpr int block = 16384, size = 3 * page, first = 300000;
+  constexpr std::int64_t offset = std::int64_t(first) * block, total = offset + size;
+  auto const path = (dir / "small.tmp").u8string();
+  std::vector<char> bytes(block), output(block);
+  {
+    mg::Cache cache(dir.u8string(), 2 * page, 8 * page);
+    check(cache.begin_save(offset, size, path), "cannot create small-piece checkpoint");
+    for (int p : {3, 0, 31, 1, 47}) {
+      std::fill(bytes.begin(), bytes.end(), char(p + 1));
+      cache.write(offset + p * block, bytes.data(), block);
+      cache.persist_piece(offset, first + p, block, total, "small");
+    }
+    cache.cancel_save(offset);
+    // A viewer keeps streaming into other blocks of a paused page. Evict it
+    // to force a write while the next downloader could own the same file.
+    std::fill(bytes.begin(), bytes.end(), char(3));
+    for (int p : {2, 16, 32}) cache.write(offset + p * block, bytes.data(), block);
+    cache.read(offset + 2 * block, output.data(), block);
+    check(output == bytes, "pause discarded playback bytes");
+  }
+  {
+    std::ifstream file(fs::u8path(path), std::ios::binary);
+    file.seekg(2 * block);
+    check(file.read(output.data(), block) && std::all_of(output.begin(), output.end(), [](char c) { return c == 0; }),
+          "playback wrote to a paused download");
+  }
+  // A killed process may leave the last commit partially written.
+  fs::resize_file(fs::u8path(path + ".resume"), 47 * 32 + 11);
+  {
+    mg::Cache cache(dir.u8string(), 2 * page, 8 * page);
+    check(cache.begin_save(offset, size, path, true), "cannot restore small pieces");
+    auto good = cache.restore_pieces(offset, block, total, "small");
+    check(good == std::vector<int>({first, first + 1, first + 3, first + 31}), "wrong torn-slot recovery");
+    std::fill(bytes.begin(), bytes.end(), char(3));
+    cache.write(offset + 2 * block, bytes.data(), block);
+    cache.persist_piece(offset, first + 2, block, total, "small");
+    cache.read(offset + 3 * block, output.data(), block);
+    check(std::all_of(output.begin(), output.end(), [](char c) { return c == 4; }), "a repaired hole overwrote a sibling");
+    check(cache.written == block + 32, "small piece rewrote a page");
+  }
+  fs::remove(fs::u8path(path));
+  fs::remove(fs::u8path(path + ".resume"));
+}
+
+void resume_padding(std::filesystem::path const& dir) {
+  namespace fs = std::filesystem;
+  constexpr int size = page + 1387, piece = 8 * page;
+  auto const path = (dir / "padding.tmp").u8string();
+  std::vector<char> input(size, 17), output(piece, 41);
+  {
+    mg::Cache cache(dir.u8string(), 2 * page, 8 * page);
+    check(cache.begin_save(0, size, path), "cannot create padded file");
+    cache.write(0, input.data(), size); // no disk writes arrive for v2 pad files
+    cache.persist_piece(0, 0, piece, piece, "padding");
+    check(cache.written < 2 * page, "materialized implicit padding");
+  }
+  {
+    mg::Cache cache(dir.u8string(), 2 * page, page);
+    check(cache.begin_save(0, size, path, true), "preflight ignored existing allocation");
+    check(cache.restore_pieces(0, piece, piece, "padding") == std::vector<int>({0}), "lost padded piece");
+    cache.read(0, output.data(), piece);
+    check(std::equal(input.begin(), input.end(), output.begin()) &&
+          std::all_of(output.begin() + size, output.end(), [](char c) { return c == 0; }), "wrong v2 padding");
+    check(cache.finish_save(0) && fs::file_size(fs::u8path(path)) == size, "padding leaked into movie");
+  }
+  fs::remove(fs::u8path(path));
+  fs::remove(fs::u8path(path + ".resume"));
+}
+
 void replay(std::string const& dir) {
   mg::Cache low(dir, 8 * MiB, 0), old(dir, 64 * MiB, 0), next(dir, 256 * MiB, 0);
   check(!low.replay_limit() && old.replay_limit() == 32 * MiB &&
@@ -159,8 +358,12 @@ int main() try {
   metadata(dir.u8string(), {}, true);
   replay(dir.u8string());
   save_movie(dir);
+  resume_movie(dir);
+  retarget_movie(dir);
+  resume_small_pieces(dir);
+  resume_padding(dir);
   fs::remove(dir);
-  std::cout << "PASS offline discovery, resident replay and movie publication\n";
+  std::cout << "PASS offline discovery, resident replay, durable piece recovery and movie publication\n";
   return 0;
 } catch (std::exception const& e) {
   std::cerr << e.what() << '\n';

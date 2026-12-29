@@ -11,6 +11,7 @@
 #include <libtorrent/peer_request.hpp>
 #include <libtorrent/storage_defs.hpp>
 #include <algorithm>
+#include <array>
 #include <cstring>
 #include <filesystem>
 #include <stdexcept>
@@ -19,6 +20,7 @@
 #include <windows.h>
 #include <winioctl.h>
 #else
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -82,13 +84,22 @@ void Cache::seek(std::FILE* file, std::int64_t offset) {
 
 void Cache::flush(std::int64_t key, Page& p) {
   if (p.dirty) {
+    if (p.movie && (!p.movie->active || p.movie->sealed)) {
+      // A paused download may already have been reopened by another worker.
+      // Never flush later playback writes into its file or journal.
+      p.dirty |= (1u << ((p.saved + block - 1) / block)) - 1;
+      p.movie.reset();
+      p.edge = false;
+      p.backing = -1;
+      p.saved = 0;
+    }
     if (p.backing == -1 && !movies_.empty()) {
       auto const offset = key * page;
       auto it = movies_.upper_bound(offset);
       if (it != movies_.begin()) {
         auto& movie = (--it)->second;
-        if (movie.active && !movie.sealed && offset + page <= movie.end) {
-          p.movie = &movie;
+        if (movie->active && !movie->sealed && offset + page <= movie->end) {
+          p.movie = movie;
           p.backing = offset - it->first;
         }
       }
@@ -115,7 +126,7 @@ void Cache::flush(std::int64_t key, Page& p) {
       }
       int stop = start + 1;
       while (stop < 16 && (p.dirty & (1u << stop))) ++stop;
-      auto* output = p.movie ? p.movie->file : file_;
+      auto* output = p.stream(file_);
       seek(output, p.backing + start * block);
       auto count = std::size_t((stop - start) * block);
       check(std::fwrite(p.data.data() + start * block, 1, count, output) == count);
@@ -153,7 +164,7 @@ void Cache::write(std::int64_t offset, char const* input, int count) {
       if (resident > memory_) evict();
       p.data.resize(page);
       if (p.saved) {
-        auto* input_file = p.movie ? p.movie->file : file_;
+        auto* input_file = p.stream(file_);
         seek(input_file, p.backing);
         check(std::fread(p.data.data(), 1, p.saved, input_file) == std::size_t(p.saved));
       }
@@ -166,13 +177,6 @@ void Cache::write(std::int64_t offset, char const* input, int count) {
     int const start = int(offset % page);
     int const n = std::min(count, page - start);
     if (start + n > p.saved || std::memcmp(p.data.data() + start, input, n) != 0) {
-      if (p.movie && p.movie->sealed) {
-        // Published files are immutable even if a later recheck invalidates a piece.
-        p.movie = nullptr;
-        p.backing = -1;
-        p.saved = 0;
-        p.dirty = 0xffff;
-      }
       std::memcpy(p.data.data() + start, input, n);
       for (int i = start / block; i <= (start + n - 1) / block; ++i) p.dirty |= 1u << i;
     }
@@ -187,7 +191,7 @@ void Cache::read(std::int64_t offset, char* output, int count) {
   read_locked(offset, output, count);
 }
 
-void Cache::read_locked(std::int64_t offset, char* output, int count) {
+void Cache::read_locked(std::int64_t offset, char* output, int count, bool touch) {
   while (count > 0) {
     auto const it = pages_.find(offset / page);
     int const start = int(offset % page);
@@ -199,12 +203,12 @@ void Cache::read_locked(std::int64_t offset, char* output, int count) {
     } else {
       auto& p = it->second;
       if (!p.data.empty()) {
-        order_.splice(order_.begin(), order_, p.position);
+        if (touch) order_.splice(order_.begin(), order_, p.position);
         std::memcpy(output, p.data.data() + start, n);
       } else {
         int const saved = std::clamp(p.saved - start, 0, n);
         if (saved) {
-          auto* input = p.movie ? p.movie->file : file_;
+          auto* input = p.stream(file_);
           seek(input, p.backing + start);
           check(std::fread(output, 1, saved, input) == std::size_t(saved));
         }
@@ -217,71 +221,289 @@ void Cache::read_locked(std::int64_t offset, char* output, int count) {
   }
 }
 
-bool Cache::begin_save(std::int64_t offset, std::int64_t size, std::string const& path) {
+namespace {
+// A sparse file's logical length can include a multi-GiB gap after a seek.
+// Only discount blocks already allocated on this volume.
+std::int64_t allocated_bytes(std::filesystem::path const& path) {
+#ifdef _WIN32
+  DWORD high = 0;
+  auto const low = GetCompressedFileSizeW(path.c_str(), &high);
+  if (low == INVALID_FILE_SIZE && GetLastError() != NO_ERROR) return 0;
+  return std::int64_t(high) * (std::int64_t(1) << 32) + low;
+#else
+  struct stat64 info{};
+  return ::stat64(path.c_str(), &info) == 0 ? std::int64_t(info.st_blocks) * 512 : 0;
+#endif
+}
+
+std::FILE* open_sparse(std::filesystem::path const& path, bool reopen) {
+  auto const status = std::filesystem::symlink_status(path);
+  if (std::filesystem::exists(status) && !std::filesystem::is_regular_file(status)) return nullptr;
+#ifdef _WIN32
+  auto* file = _wfopen(path.c_str(), reopen ? L"r+b" : L"w+b");
+  if (file && !reopen) {
+    auto const handle = reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(file)));
+    DWORD returned = 0;
+    DeviceIoControl(handle, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &returned, nullptr);
+  }
+  return file;
+#else
+  return std::fopen(path.c_str(), reopen ? "r+b" : "w+b");
+#endif
+}
+} // namespace
+
+bool Cache::begin_save(std::int64_t offset, std::int64_t size, std::string const& path, bool resume) {
   std::lock_guard<std::mutex> lock(mutex_);
+  if (offset < 0 || size <= 0 || offset > INT64_MAX - size) return false;
+  auto const file = std::filesystem::u8path(path);
+  auto const regular = std::filesystem::is_regular_file(std::filesystem::symlink_status(file));
   auto it = movies_.find(offset);
-  if (it == movies_.end()) {
+  if (it != movies_.end() && it->second->end != offset + size) return false;
+  if (it == movies_.end() || it->second->path != path || !regular) {
+    if (it != movies_.end() && it->second->active) return false;
     // The support directory may live on a different volume from the cache.
     std::error_code error;
-    auto const space = std::filesystem::space(std::filesystem::u8path(path).parent_path(), error);
-    if (!error && space.available < std::uintmax_t(size) + 128 * 1024 * 1024) return false;
-    std::int64_t needed = size;
-    for (auto const& [base, other] : movies_) needed += other.end - base;
+    auto const reopen = resume && regular;
+    if (reopen && std::filesystem::file_size(file) > std::uintmax_t(size)) return false;
+    auto const existing = reopen ? std::min(size, allocated_bytes(file)) : 0;
+    std::int64_t needed = size - existing;
+    auto const space = std::filesystem::space(file.parent_path(), error);
+    if (!error && space.available < std::uintmax_t(needed) + 128 * 1024 * 1024) return false;
+    for (auto const& [base, other] : movies_)
+      if (other->active && !other->sealed) needed += other->end - base - other->existing_bytes;
     if (disk_ >= 0 && needed > disk_) return false;
-    auto& movie = movies_[offset];
-    movie.path = path;
-    movie.end = offset + size;
-#ifdef _WIN32
-    movie.file = _wfopen(std::filesystem::u8path(path).c_str(), L"w+b");
-    if (movie.file) {
-      // An early tail probe can evict a page many GiB beyond the prefix.
-      // On NTFS, leave this gap unallocated until its real pieces arrive.
-      auto const handle = reinterpret_cast<HANDLE>(_get_osfhandle(_fileno(movie.file)));
-      DWORD returned = 0;
-      DeviceIoControl(handle, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &returned, nullptr);
-    }
-#else
-    movie.file = std::fopen(path.c_str(), "w+b");
-#endif
-    if (!movie.file) {
-      movies_.erase(offset);
-      return false;
-    }
+    // A new job for the same video gets a fresh progress bitmap and files.
+    // Leave the previous backing untouched if opening the new one fails.
+    auto next = std::make_shared<Movie>();
+    next->path = path;
+    next->end = offset + size;
+    next->existing_bytes = existing;
+    next->reopening = reopen;
+    next->file = open_sparse(file, reopen);
+    if (!next->file) return false;
+    movies_[offset] = std::move(next);
   }
-  auto& movie = movies_.at(offset);
-#ifndef _WIN32
-  // If the user removed a published download while still playing, rebuild it
-  // from the original open file. No network transfer is needed for a retry.
-  if (movie.sealed && !movie.replacement && !std::filesystem::exists(movie.path)) {
-    movie.replacement = std::fopen(movie.path.c_str(), "w+b");
-    if (!movie.replacement) return false;
-  }
-#endif
+  auto& movie = *movies_.at(offset);
   movie.cursor = offset;
   movie.active = true;
   return true;
 }
 
+// One fixed-size digest slot per intersecting piece, followed by the pages
+// outside the movie's full-page interior. This also preserves the bytes of a
+// neighbouring file needed to serve a shared v1 piece. No paths or URLs are
+// serialized. A torn slot or a short read invalidates only its own piece.
+struct Cache::Layout {
+  static constexpr int digest = 32;
+  int first, count;
+  std::int64_t head, inner, tail, journal_size;
+  std::string stamp;
+
+  Layout(std::int64_t offset, std::int64_t end, int piece_size, std::int64_t total,
+         std::string const& identity) {
+    if (piece_size <= 0 || end > total || total > std::int64_t(piece_size) * 524288 ||
+        identity.empty() || identity.size() > 128) throw std::invalid_argument("invalid piece layout");
+    first = int(offset / piece_size);
+    count = int((end - 1) / piece_size) + 1 - first;
+    head = std::int64_t(first) * piece_size / page * page;
+    inner = (offset + page - 1) / page * page;
+    tail = std::max(inner, end / page * page);
+    auto const limit = std::min(total, std::int64_t(first + count) * piece_size);
+    journal_size = std::int64_t(count) * digest + (limit - head) - (tail - inner);
+    stamp = "mg-bt-1:" + identity + ":" + std::to_string(offset) + ":" + std::to_string(end) +
+            ":" + std::to_string(piece_size) + ":" + std::to_string(total) + ":";
+  }
+
+  bool edge(std::int64_t pos) const { return pos < inner || pos >= tail; }
+
+  std::int64_t edge_position(std::int64_t pos) const {
+    return std::int64_t(count) * digest + pos - head - (pos >= tail ? tail - inner : 0);
+  }
+
+  lt::hasher256 hasher(int piece) const {
+    auto const label = stamp + std::to_string(piece) + ":";
+    return lt::hasher256(label.data(), int(label.size()));
+  }
+};
+
+void Cache::open_journal(Movie& movie, Layout const& layout) {
+  if (movie.journal) {
+    if (movie.layout != layout.stamp) throw std::invalid_argument("changed piece layout");
+    return;
+  }
+  auto const path = std::filesystem::u8path(movie.path + ".resume");
+  bool const existing = movie.reopening && std::filesystem::is_regular_file(std::filesystem::symlink_status(path));
+  movie.layout = layout.stamp;
+  movie.durable.resize(layout.count);
+  movie.journal = open_sparse(path, existing);
+  if (!movie.journal) throw std::runtime_error("cannot open BT progress");
+  movie.reopening = existing;
+  if (!existing && layout.journal_size > std::int64_t(layout.count) * Layout::digest) {
+    // v2 padding has no write callback. A sparse tail gives those absent
+    // bytes their correct value without writing up to a full piece of zeros.
+    seek(movie.journal, layout.journal_size - 1);
+    check(std::fputc(0, movie.journal) != EOF);
+    ++written;
+  }
+}
+
+void Cache::persist_piece(std::int64_t offset, int piece, int piece_size,
+                          std::int64_t total_size, std::string const& identity) {
+  std::unique_lock<std::mutex> lock(mutex_);
+  auto const owner = movies_.at(offset);
+  auto& movie = *owner;
+  if (!movie.active || movie.sealed) return;
+  Layout const layout(offset, movie.end, piece_size, total_size, identity);
+  if (piece < layout.first || piece >= layout.first + layout.count)
+    throw std::out_of_range("piece outside selected file");
+  open_journal(movie, layout);
+  int const slot = piece - layout.first;
+  if (movie.durable[slot]) return;
+  auto hash = layout.hasher(piece);
+  std::unique_ptr<char[]> buffer(new char[page]);
+  auto const end = std::min(total_size, std::int64_t(piece + 1) * piece_size);
+  for (auto pos = std::int64_t(piece) * piece_size; pos < end;) {
+    auto const key = pos / page;
+    auto const base = key * page;
+    int const n = int(std::min(base + page, end) - pos);
+    auto const edge = layout.edge(pos);
+    auto* file = edge ? movie.journal : movie.file;
+    auto const backing = edge ? layout.edge_position(base) : base - offset;
+    auto it = pages_.find(key);
+    // A page may already be owned by another selected file in the same
+    // session. Retain that backing when copying its shared boundary bytes.
+    if (it != pages_.end() && (!edge || !it->second.movie || it->second.movie->end == movie.end)) {
+      auto& p = it->second;
+      if (p.stream(nullptr) != file) {
+        if (p.saved && p.data.empty()) {
+          // The user opted in after this page spilled to temporary storage.
+          read_locked(base, buffer.get(), p.saved, false);
+          seek(file, backing);
+          check(std::fwrite(buffer.get(), 1, p.saved, file) == std::size_t(p.saved));
+          written += p.saved;
+        } else if (p.saved) {
+          p.dirty |= (1u << ((p.saved + block - 1) / block)) - 1;
+        }
+        p.movie = owner;
+        p.edge = edge;
+        p.backing = backing;
+      }
+    }
+    if (it != pages_.end() && it->second.stream(nullptr) == file) flush(key, it->second);
+    read_locked(pos, buffer.get(), n, false);
+    bool const shared = it != pages_.end() && it->second.stream(nullptr) != file;
+    if (shared || it == pages_.end() || it->second.saved < pos - base + n) {
+      check(edge);
+      if (shared || movie.reopening) {
+        // Replace stale bytes if this is a repair of a damaged journal.
+        int const skip = shared || it == pages_.end() ? 0 : std::max(0, it->second.saved - int(pos - base));
+        auto const count = std::size_t(n - skip);
+        seek(file, backing + pos - base + skip);
+        check(std::fwrite(buffer.get() + skip, 1, count, file) == count);
+        written += count;
+      }
+    }
+    // Hash on the persistence worker without holding the playback cache lock.
+    lock.unlock();
+    hash.update({buffer.get(), n});
+    pos += n;
+    lock.lock();
+    if (!movie.active || movie.sealed) return;
+  }
+  if (movie.durable[slot]) return;
+  // Flush stdio before publishing the digest. A process kill can lose the
+  // unfinished slot but cannot make us trust a hole or a half-written block.
+  auto const value = hash.final();
+  check(std::fflush(movie.file) == 0);
+  seek(movie.journal, std::int64_t(slot) * Layout::digest);
+  check(std::fwrite(value.data(), 1, Layout::digest, movie.journal) == Layout::digest);
+  check(std::fflush(movie.journal) == 0);
+  written += Layout::digest;
+  movie.durable[slot] = true;
+}
+
+std::vector<int> Cache::restore_pieces(std::int64_t offset, int piece_size,
+                                      std::int64_t total_size, std::string const& identity,
+                                      std::atomic<bool> const* cancelled) {
+  std::unique_lock<std::mutex> lock(mutex_);
+  auto const owner = movies_.at(offset);
+  auto& movie = *owner;
+  auto stopped = [&] { return !movie.active || (cancelled && cancelled->load(std::memory_order_relaxed)); };
+  if (stopped()) return {};
+  Layout const layout(offset, movie.end, piece_size, total_size, identity);
+  open_journal(movie, layout);
+  std::vector<int> verified;
+  std::array<char, 256 * Layout::digest> slots;
+  std::unique_ptr<char[]> buffer(new char[page]);
+  for (int batch = 0; batch < layout.count; batch += 256) {
+    seek(movie.journal, std::int64_t(batch) * Layout::digest);
+    int const count = int(std::fread(slots.data(), Layout::digest, std::min(256, layout.count - batch), movie.journal));
+    if (!count) break;
+    for (int i = 0; i < count; ++i) {
+      if (stopped()) return verified;
+      lt::sha256_hash const expected(slots.data() + i * Layout::digest);
+      if (expected.is_all_zeros()) continue;
+      auto const piece = layout.first + batch + i;
+      auto const start = std::int64_t(piece) * piece_size;
+      auto const end = std::min(total_size, start + piece_size);
+      auto hash = layout.hasher(piece);
+      auto pos = start;
+      while (pos < end) {
+        int const n = int(std::min((pos / page + 1) * page, end) - pos);
+        bool const edge = layout.edge(pos);
+        auto* file = edge ? movie.journal : movie.file;
+        seek(file, edge ? layout.edge_position(pos) : pos - offset);
+        if (std::fread(buffer.get(), 1, n, file) != std::size_t(n)) {
+          std::clearerr(file);
+          break;
+        }
+        lock.unlock();
+        hash.update({buffer.get(), n});
+        pos += n;
+        lock.lock();
+        if (stopped()) return verified;
+      }
+      if (pos != end || hash.final() != expected) continue;
+      // Install only proven pages. Even a multi-GiB recovery retains no extra
+      // video buffers; a small piece can share a page with another valid slot.
+      for (auto base = start / page * page; base < end; base += page) {
+        auto& p = pages_[base / page];
+        if (layout.edge(base) && p.movie && p.movie->end != movie.end) continue;
+        p.movie = owner;
+        p.edge = layout.edge(base);
+        p.backing = p.edge ? layout.edge_position(base) : base - offset;
+        p.saved = std::max(p.saved, int(std::min(base + page, end) - base));
+      }
+      movie.durable[batch + i] = true;
+      verified.push_back(piece);
+    }
+  }
+  return verified;
+}
+
 void Cache::cancel_save(std::int64_t offset) {
   std::lock_guard<std::mutex> lock(mutex_);
   auto it = movies_.find(offset);
-  if (it != movies_.end()) it->second.active = false;
+  if (it != movies_.end()) it->second->active = false;
 }
 
 // Only called after libtorrent has verified every overlapping piece. Bound
 // work per turn so finalizing a large RAM window cannot starve Range reads.
 bool Cache::finish_save(std::int64_t offset) {
   std::lock_guard<std::mutex> lock(mutex_);
-  auto& movie = movies_.at(offset);
-  if (movie.sealed && !movie.replacement) return true;
-  auto* output = movie.replacement ? movie.replacement : movie.file;
+  auto const& owner = movies_.at(offset);
+  auto& movie = *owner;
+  if (movie.sealed) return true;
+  if (!movie.active) return false;
+  auto* output = movie.file;
   std::vector<char> scratch;
   int budget = 8;
   for (int scanned = 0; movie.cursor < movie.end && budget > 0 && scanned < 512; ++scanned) {
     auto const key = movie.cursor / page;
     auto& p = pages_.at(key);
     int const n = int(std::min(movie.end, (key + 1) * page) - movie.cursor);
-    if (p.movie == &movie && !movie.replacement) {
+    if (p.movie == owner && !p.edge) {
       if (p.dirty) {
         flush(key, p);
         --budget;
@@ -295,7 +517,8 @@ bool Cache::finish_save(std::int64_t offset) {
       check(std::fwrite(scratch.data(), 1, n, output) == std::size_t(n));
       written += n;
       if (n == page) {
-        p.movie = &movie;
+        p.movie = owner;
+        p.edge = false;
         p.backing = movie.cursor - offset;
         p.saved = page;
         p.dirty = 0;
@@ -306,11 +529,6 @@ bool Cache::finish_save(std::int64_t offset) {
   }
   if (movie.cursor < movie.end) return false;
   check(std::fflush(output) == 0);
-  if (movie.replacement) {
-    std::fclose(movie.file);
-    movie.file = movie.replacement;
-    movie.replacement = nullptr;
-  }
   movie.sealed = true;
   movie.active = false;
   return true;
@@ -318,7 +536,7 @@ bool Cache::finish_save(std::int64_t offset) {
 
 bool Cache::link_save(std::int64_t offset, std::string const& destination) {
   std::lock_guard<std::mutex> lock(mutex_);
-  auto& movie = movies_.at(offset);
+  auto& movie = *movies_.at(offset);
   if (!movie.sealed) throw std::logic_error("unverified movie");
   auto const src = std::filesystem::u8path(movie.path);
   auto const dst = std::filesystem::u8path(destination);

@@ -3,17 +3,18 @@
 library;
 
 import 'dart:async';
-import 'dart:io';
 
 import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read_video_player/mg_read_video_player.dart';
 
-import '../data/source_video_transfer.dart';
-import '../data/torrent_range_server.dart';
 import 'source_video_cache.dart';
 import 'torrent_video_session.dart';
 
 const _torrentGroupId = 'files';
+
+/// Explicit prefetch does not change the user's automatic-save preference.
+Future<void> cacheTorrentVideo(SourceVideoCache cache, TorrentVideoSession session, TorrentVideoFile file) =>
+    cache.enqueueTorrent(session, file, session.files.where((item) => item.name == file.name).length > 1 ? file.path : file.name);
 
 final class TorrentVideoDataSource implements VideoEpisodeDataSource {
   TorrentVideoDataSource(this._session, {this.cache, this.autoDownload = false});
@@ -22,6 +23,43 @@ final class TorrentVideoDataSource implements VideoEpisodeDataSource {
   final SourceVideoCache? cache;
   final bool autoDownload;
   late final _episodes = _catalog(_session.files);
+  int _selection = 0;
+  bool _disposed = false;
+  TorrentVideoSession? _active;
+  TorrentVideoSession? get activeSession => _active;
+  Completer<void>? _release;
+  Future<void>? _lease;
+
+  // The route owns the original session. A restored download may instead own
+  // this episode's loopback server, which must outlive its final disk write.
+  Future<Uri> _borrow(TorrentVideoSession worker, int index) {
+    final release = _release = Completer<void>();
+    final opened = Completer<Uri>();
+    _lease = worker
+        .withPlayback(() {
+          opened.complete(worker.play(index));
+          return release.future;
+        })
+        .catchError((Object error, StackTrace stack) {
+          if (!opened.isCompleted) opened.completeError(error, stack);
+        });
+    return opened.future;
+  }
+
+  Future<void> _releaseEpisode() {
+    _active = null;
+    _release?.complete();
+    _release = null;
+    final lease = _lease;
+    _lease = null;
+    return lease ?? Future<void>.value();
+  }
+
+  Future<void> dispose() {
+    _disposed = true;
+    ++_selection;
+    return _releaseEpisode();
+  }
 
   SourceVideoCacheKey _key(String episodeId) =>
       (pluginId: torrentVideoDownloadSource, contentId: _session.id, groupId: _torrentGroupId, episodeId: episodeId);
@@ -53,53 +91,49 @@ final class TorrentVideoDataSource implements VideoEpisodeDataSource {
   @override
   Future<VideoEpisode> loadEpisode(String contentId, {required String groupId, required String episodeId}) async {
     final episode = _episodes[episodeId];
-    if (contentId != _session.id || groupId != _torrentGroupId || episode == null) throw _invalidSelection;
+    if (_disposed || contentId != _session.id || groupId != _torrentGroupId || episode == null) throw _invalidSelection;
+    final selection = ++_selection;
+    unawaited(_releaseEpisode());
+    final key = _key(episodeId);
+    final downloads = cache;
+    VideoEpisode localEpisode(Uri uri) => VideoEpisode(id: episode.id, title: episode.title, uri: uri.toString());
+    var opened = false;
     try {
-      final downloads = cache;
-      final local = await downloads?.findPlaybackUri(_key(episodeId));
-      if (local != null) return VideoEpisode(id: episode.id, title: episode.title, uri: local.toString());
+      final local = await downloads?.findPlaybackUri(key);
+      if (selection != _selection) throw _invalidSelection;
+      if (local != null) return localEpisode(local);
+      final worker = await downloads?.playableTorrent(key);
+      if (worker == null && downloads != null && downloads.entryOf(key)?.status == SourceVideoCacheStatus.completed) {
+        final completed = await downloads.findPlaybackUri(key);
+        if (selection != _selection) throw _invalidSelection;
+        if (completed != null) return localEpisode(completed);
+      }
+      if (selection != _selection) throw _invalidSelection;
       final index = int.parse(episode.id);
+      final active = _active = worker ?? _session;
       // Select first so a .torrent starts its network before the save command.
-      final stream = _session.play(index);
-      final status = downloads?.entryOf(_key(episodeId))?.status;
+      final stream = identical(active, _session) ? active.play(index) : _borrow(active, index);
+      final status = downloads?.entryOf(key)?.status;
       if (autoDownload && downloads != null && (status == null || status == SourceVideoCacheStatus.failed)) {
-        unawaited(_download(downloads, episode, _session.files.firstWhere((file) => file.index == index)));
+        // Failure to enqueue must never prevent the stream from opening.
+        unawaited(
+          downloads
+              .enqueueTorrent(active, active.files.firstWhere((file) => file.index == index), episode.title, foreground: true)
+              .catchError((Object _) {}),
+        );
       }
       final uri = await stream;
-      if (uri.scheme != 'http' || uri.host != '127.0.0.1' || uri.userInfo.isNotEmpty) throw _invalidSelection;
+      if (selection != _selection || uri.scheme != 'http' || uri.host != '127.0.0.1' || uri.userInfo.isNotEmpty) throw _invalidSelection;
+      opened = true;
       return VideoEpisode(id: episode.id, title: episode.title, uri: uri.toString());
     } on TorrentVideoException catch (error) {
+      final completed = await downloads?.findPlaybackUri(key);
+      if (completed != null && selection == _selection) return localEpisode(completed);
       throw VideoPlayerLoadException(code: 'torrent_video_unavailable', location: '打开 BT 视频', message: error.message);
-    }
-  }
-
-  Future<void> _download(SourceVideoCache downloads, VideoEpisode episode, TorrentVideoFile file) async {
-    try {
-      await _session.withDownload((save) async {
-        await downloads.downloadFile(
-          key: _key(episode.id),
-          title: _session.title,
-          episodeTitle: episode.title,
-          transfer: (stage, progress, cancellation) async {
-            final extension = file.name.split('.').last.toLowerCase();
-            final mimeType = torrentVideoMimeTypes[extension];
-            if (mimeType == null) throw const SourceVideoTransferException('不支持此视频格式。');
-            final directory = await stage();
-            final target = File('${directory.path}${Platform.pathSeparator}video.$extension');
-            progress(0, file.size);
-            try {
-              await save(file.index, target, (bytes) => progress(bytes, file.size), cancellation, downloads.createTransferWorkspace);
-            } on TorrentVideoException catch (error) {
-              throw SourceVideoTransferException(error.message);
-            }
-            if (await target.length() != file.size) throw const SourceVideoTransferException('BT 视频文件不完整。');
-            return SourceVideoTransferResult(file: target, extension: extension, mimeType: mimeType);
-          },
-        );
-      });
-    } on Object {
-      // A closing session or unavailable download directory must not interrupt
-      // streaming. Once enqueued, failures are reported in the download list.
+    } on SourceVideoCacheException catch (error) {
+      throw VideoPlayerLoadException(code: 'torrent_video_unavailable', location: '打开 BT 视频', message: error.message);
+    } finally {
+      if (!opened && selection == _selection) unawaited(_releaseEpisode());
     }
   }
 
@@ -113,6 +147,10 @@ final class TorrentVideoDataSource implements VideoEpisodeDataSource {
 /// Each import starts with the user's explicit choice. A late checkpoint for
 /// another episode may restore that episode on a future import, never this one.
 final class TorrentVideoPlaybackStateStore implements VideoPlaybackStateStore {
+  TorrentVideoPlaybackStateStore.offline({required this._contentId, required int fileIndex, required this._openLibrary})
+    : _initialIndex = fileIndex,
+      _indices = {'$fileIndex': fileIndex};
+
   TorrentVideoPlaybackStateStore({required TorrentVideoSession session, required int selectedFileIndex, required this._openLibrary})
     : _contentId = session.id,
       _initialIndex = selectedFileIndex,

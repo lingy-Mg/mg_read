@@ -31,6 +31,14 @@ class _Native {
     'mg_bt_name',
   );
   late final size = lib.lookupFunction<Int64 Function(Pointer<Void>, Int32), int Function(Pointer<Void>, int)>('mg_bt_size');
+  late final plan = lib
+      .lookupFunction<Int32 Function(Pointer<Void>, Pointer<Uint8>, Int32), int Function(Pointer<Void>, Pointer<Uint8>, int)>('mg_bt_plan');
+  late final limits = lib.lookupFunction<Void Function(Pointer<Void>, Int32, Int32, Int32), void Function(Pointer<Void>, int, int, int)>(
+    'mg_bt_limits',
+  );
+  late final uploaded = lib.lookupFunction<Int64 Function(Pointer<Void>), int Function(Pointer<Void>)>('mg_bt_uploaded');
+  late final payload = lib.lookupFunction<Int64 Function(Pointer<Void>), int Function(Pointer<Void>)>('mg_bt_payload');
+  late final uploadRate = lib.lookupFunction<Int32 Function(Pointer<Void>), int Function(Pointer<Void>)>('mg_bt_up_rate');
   late final restore = lib
       .lookupFunction<Int32 Function(Pointer<Void>, Pointer<Uint8>, Int32), int Function(Pointer<Void>, Pointer<Uint8>, int)>(
         'mg_bt_restore',
@@ -95,10 +103,11 @@ Future<void> serveTorrent(TorrentStart input, {String? libraryPath, bool loopbac
       if (source is String) {
         return api.create(source.toNativeUtf8(allocator: temp).cast(), 0, path, memory, window, disk, mode);
       }
-      final bytes = (source as TransferableTypedData).materialize().asUint8List();
+      final resume = source is (String, TransferableTypedData);
+      final bytes = (resume ? source.$2 : source as TransferableTypedData).materialize().asUint8List();
       final buffer = temp<Uint8>(bytes.length);
       buffer.asTypedList(bytes.length).setAll(0, bytes);
-      return api.create(buffer, bytes.length, path, memory, window, disk, mode);
+      return api.create(buffer, resume ? -bytes.length : bytes.length, path, memory, window, disk, mode);
     });
     if (handle == nullptr) {
       events.send(source is String ? '磁力链接无效，请检查链接是否完整。' : '种子损坏或超出安全限制。');
@@ -123,6 +132,7 @@ Future<void> serveTorrent(TorrentStart input, {String? libraryPath, bool loopbac
     final names = <int, String>{};
     final elapsed = Stopwatch()..start();
     bool ready = false;
+    bool reportTraffic = false;
     bool foundPeers = false;
     int? selected;
     void stopSave(int index) {
@@ -143,6 +153,12 @@ Future<void> serveTorrent(TorrentStart input, {String? libraryPath, bool loopbac
       var previous = -1;
       void step() {
         final count = api.saveProgress(handle, index);
+        if (count == -3) {
+          // Existing pieces are being rechecked by the disk worker. Do not
+          // publish a playable session before its verified map is installed.
+          saves[index] = Timer(const Duration(milliseconds: 40), step);
+          return;
+        }
         if (count == -2) {
           // Flush a bounded batch of resident pages between range requests.
           saves[index] = Timer(const Duration(milliseconds: 2), step);
@@ -210,10 +226,15 @@ Future<void> serveTorrent(TorrentStart input, {String? libraryPath, bool loopbac
         }
       }
       events.send((stats[0], stats[1], stats[2], stats[3], stats[4], stats[5], stats[6], stats[7]));
+      if (reportTraffic) events.send(('traffic', api.uploaded(handle), api.uploadRate(handle)));
       // A restored magnet usually becomes ready on the next network tick.
       // Keep ordinary playback statistics at two samples per second.
       timer = Timer(
-        !ready && elapsed.elapsedMilliseconds < 2000 ? const Duration(milliseconds: 75) : const Duration(milliseconds: 500),
+        !ready && elapsed.elapsedMilliseconds < 2000
+            ? const Duration(milliseconds: 75)
+            : saves.isNotEmpty
+            ? const Duration(milliseconds: 180)
+            : const Duration(milliseconds: 500),
         poll,
       );
     }
@@ -222,6 +243,19 @@ Future<void> serveTorrent(TorrentStart input, {String? libraryPath, bool loopbac
     await for (final command in commands) {
       if (command == 'close') break;
       if (command == 'pressure') api.pressure(handle);
+      if (command == 'payload' && loopbackOnly) events.send(('payload', api.payload(handle)));
+      if (command == 'plan') {
+        final size = api.plan(handle, nullptr, 0);
+        using((temp) {
+          final buffer = temp<Uint8>(size > 0 ? size : 1);
+          final valid = size > 0 && api.plan(handle, buffer, size) == size;
+          events.send(('plan', TransferableTypedData.fromList([buffer.asTypedList(valid ? size : 0)])));
+        });
+      }
+      if (command case ('limits', int down, int up, int peers)) {
+        api.limits(handle, down, up, peers);
+        reportTraffic = true;
+      }
       if (command == 'detach') {
         startup?.cancel();
         pending = null;

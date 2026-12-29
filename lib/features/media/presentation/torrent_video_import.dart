@@ -1,8 +1,10 @@
-/// User-initiated BT playback. The dialog owns a resolving session until a
-/// selection is handed to the player. Cancelling also interrupts metadata IO.
+/// The import route owns the resolving session until the player exits or
+/// the selected download is accepted by the app queue.
 part of 'source_video_downloads_page.dart';
 
 const _maxTorrentBytes = 8 * 1024 * 1024;
+
+typedef _TorrentSelection = ({TorrentVideoFile file, bool cacheOnly});
 
 Future<bool> _usesMeteredNetwork() async {
   if (!Platform.isAndroid) return false;
@@ -20,6 +22,7 @@ Future<bool> _usesMeteredNetwork() async {
 Future<void> showTorrentVideoImport(
   BuildContext context, {
   required SourceTorrentVideoPlay onPlay,
+  Future<void> Function(SourceVideoCache, TorrentVideoSession, TorrentVideoFile) onCache = cacheTorrentVideo,
   ({String magnet, String title})? source,
   TorrentVideoSession Function()? createSession,
   Future<LocalImportInput?> Function()? pickTorrent,
@@ -32,7 +35,7 @@ Future<void> showTorrentVideoImport(
   }
   TorrentVideoSession? session;
   try {
-    final file = await showDialog<TorrentVideoFile>(
+    final selection = await showDialog<_TorrentSelection>(
       context: context,
       animationStyle: AppMotion.overlayStyle(context),
       builder: _downloadDialogBuilder(
@@ -40,15 +43,26 @@ Future<void> showTorrentVideoImport(
         (_) => _TorrentVideoImport(
           source: source,
           settings: container.read(appSettingsProvider),
-          createSession: (trackers) =>
-              session = createSession?.call() ?? (trackers ? TorrentVideoSession.withPublicTrackers() : TorrentVideoSession()),
+          createSession: (trackers) {
+            final active = session = createSession?.call() ?? (trackers ? TorrentVideoSession.withPublicTrackers() : TorrentVideoSession());
+            // Apply the limits before the worker starts fetching magnet metadata.
+            container.read(sourceVideoCacheProvider).configureTorrentSession(active);
+            return active;
+          },
           pickTorrent: pickTorrent ?? LocalImportIngress.instance.pickTorrent,
           hasVideoProxy: hasVideoProxy,
         ),
       ),
     );
-    if (file == null || !context.mounted) return;
-    await onPlay(context, session!, file);
+    if (selection == null || !context.mounted) return;
+    if (selection.cacheOnly) {
+      await onCache(container.read(sourceVideoCacheProvider), session!, selection.file);
+      if (context.mounted) _showMessage(context, '已加入「视频下载」，可随时继续观看。');
+    } else {
+      await onPlay(context, session!, selection.file);
+    }
+  } on SourceVideoCacheException catch (error) {
+    if (context.mounted) _showMessage(context, error.message);
   } on TorrentVideoException catch (error) {
     if (context.mounted) _showMessage(context, error.message);
   } on Object {
@@ -184,7 +198,6 @@ final class _TorrentVideoImportState extends State<_TorrentVideoImport> {
       return;
     }
     FocusScope.of(context).unfocus();
-    final navigator = Navigator.of(context);
     if (!_confirmMetered) {
       setState(() => _busy = '正在检查网络…');
       final metered = await _usesMeteredNetwork();
@@ -217,10 +230,7 @@ final class _TorrentVideoImportState extends State<_TorrentVideoImport> {
         await session.openTorrent(torrent.bytes);
       }
       if (!_active) return;
-      if (session.files.length == 1 && widget.source == null) {
-        navigator.pop(session.files.single);
-        return;
-      }
+      // Even a single-file torrent must allow caching without starting playback.
       if (session.files.isNotEmpty) {
         setState(() {
           _busy = null;
@@ -249,7 +259,7 @@ final class _TorrentVideoImportState extends State<_TorrentVideoImport> {
       return MotionAlertDialog(
         scrollable: true,
         title: const Text('允许使用移动流量？'),
-        content: const Text('当前网络可能按流量计费。BT 会持续下载和上传数据，可能产生额外费用。'),
+        content: const Text('当前网络可能按流量计费。BT 下载、上传及下次启动后的自动续传都可能产生额外费用。'),
         actions: [
           cancel,
           FilledButton(onPressed: _open, child: const Text('继续连接')),
@@ -261,21 +271,40 @@ final class _TorrentVideoImportState extends State<_TorrentVideoImport> {
       final files = session.files;
       return MotionAlertDialog(
         title: Text('选择视频（${files.length}）'),
-        content: SizedBox(
-          width: 460,
-          height: (files.length * 76.0).clamp(0.0, 400.0),
-          child: ListView.builder(
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 460, maxWidth: 460, maxHeight: 400),
+          child: ListView.separated(
+            shrinkWrap: true,
             itemCount: files.length,
+            separatorBuilder: (_, _) => const Divider(height: 1),
             itemBuilder: (context, index) {
               final file = files[index];
               final parent = file.path.substring(0, file.path.length - file.name.length);
-              return MotionListTile(
+              final play = MotionListTile(
                 autofocus: index == 0,
                 contentPadding: EdgeInsets.zero,
-                title: Text(file.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+                title: Text(file.name, maxLines: 3, overflow: TextOverflow.ellipsis),
                 subtitle: Text('${formatVideoBytes(file.size)}  $parent', maxLines: 1, overflow: TextOverflow.ellipsis),
                 trailing: const Icon(Icons.play_arrow_rounded),
-                onTap: () => Navigator.pop(context, file),
+                onTap: () => Navigator.pop(context, (file: file, cacheOnly: false)),
+              );
+              final cache = TextButton.icon(
+                icon: const Icon(Icons.download_rounded),
+                label: const Text('提前缓存'),
+                onPressed: () => Navigator.pop(context, (file: file, cacheOnly: true)),
+              );
+              return LayoutBuilder(
+                builder: (context, constraints) {
+                  if (constraints.maxWidth < 20 * MediaQuery.textScalerOf(context).scale(16)) {
+                    return Column(crossAxisAlignment: CrossAxisAlignment.end, children: [play, cache]);
+                  }
+                  return Row(
+                    children: [
+                      Expanded(child: play),
+                      cache,
+                    ],
+                  );
+                },
               );
             },
           ),
@@ -358,9 +387,9 @@ final class _TorrentVideoImportState extends State<_TorrentVideoImport> {
                 value: _autoDownload,
                 onChanged: _savingSetting ? null : _changeAutoDownload,
                 title: const Text('自动保存完整视频'),
-                subtitle: const Text('记住此设置。仅下载选中播放的视频，退出播放器后继续下载，可在「视频下载」中管理。'),
+                subtitle: const Text('记住此设置，播放时下载所选视频。关闭后仍可在选片时点「提前缓存」。'),
               ),
-              Text('BT 会直连其他节点，对方可看到你的 IP 地址。传输时可能上传已下载的分片，并消耗流量和存储空间。', style: theme.textTheme.bodySmall),
+              Text('BT 节点可看到你的 IP 地址。连接时可能自动打洞、临时映射端口，并向其他节点上传已校验分片。未完成的下载会在下次启动时自动续传，可能消耗移动流量和存储空间。', style: theme.textTheme.bodySmall),
               if (_error case final error?) ...[
                 const SizedBox(height: AppSpacing.compact),
                 Text(error, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error)),

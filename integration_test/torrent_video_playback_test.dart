@@ -21,6 +21,87 @@ import 'package:mg_read_video_player/mg_read_video_player.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized().framePolicy = LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
+  testWidgets('BT prefetch resumes without opening the source and plays from Downloads', (tester) async {
+    expect(const String.fromEnvironment('MGREAD_APPLICATION_ID_SUFFIX'), 'btqa');
+    final root = await Directory.systemTemp.createTemp('bt-resume-integration-');
+    SourceVideoCache openCache() =>
+        SourceVideoCache(supportDirectory: () async => root, createTorrent: (_) => TorrentVideoSession.loopback());
+    final original = TorrentVideoSession.loopback();
+    final http = HttpClient();
+    var cache = openCache();
+    final direct = await readSourceVideoDirectSurfacePreference();
+    Future<void> until(bool Function() done) async {
+      final started = Stopwatch()..start();
+      while (!done() && started.elapsed < const Duration(seconds: 75)) {
+        await tester.pump(const Duration(milliseconds: 100));
+        for (final entry in cache.entries) {
+          expect(entry.status, isNot(SourceVideoCacheStatus.failed), reason: entry.error);
+        }
+      }
+      expect(done(), isTrue);
+    }
+
+    try {
+      final request = await http.getUrl(Uri.http('127.0.0.1:38789', '/test.torrent'));
+      final response = await request.close();
+      final bytes = await response.fold<List<int>>([], (data, chunk) => data..addAll(chunk));
+      await original.openTorrent(Uint8List.fromList(bytes));
+      await cacheTorrentVideo(cache, original, original.files.single);
+      await original.close();
+      await until(() => cache.entries.single.receivedBytes > 6 * 1024 * 1024);
+      final before = cache.entries.single;
+      expect(before.status, SourceVideoCacheStatus.downloading);
+      cache.dispose();
+      await original.stopped.timeout(const Duration(seconds: 10));
+      cache = openCache();
+      await cache.ready;
+      expect(cache.entries.single.key, before.key);
+      await until(() => cache.entries.single.receivedBytes > 0);
+      final after = cache.entries.single.receivedBytes;
+      expect(after, greaterThanOrEqualTo(before.receivedBytes));
+      expect(
+        await cache.watchTorrent(before.key, (session, file) async {
+          final player = VideoPlayerController();
+          try {
+            await tester.pumpWidget(
+              MaterialApp(
+                home: VideoPlayerView(
+                  contentId: session.id,
+                  dataSource: TorrentVideoDataSource(session, cache: cache),
+                  stateStore: _FreshStore(),
+                  controller: player,
+                  backendFactory: () => createMediaKitVideoPlaybackBackend(
+                    preferAndroidSurface: direct,
+                    loopbackReadTimeout: TorrentRangeServer.defaultReadTimeout,
+                  ),
+                ),
+              ),
+            );
+            await until(() => player.snapshot.firstFrameReady && player.snapshot.position.inMilliseconds > 750);
+            await player.seek(const Duration(seconds: 36));
+            await until(() => player.snapshot.position.inSeconds > 36 && player.snapshot.playing);
+          } finally {
+            await tester.pumpWidget(const SizedBox.shrink());
+            player.dispose();
+          }
+        }),
+        isTrue,
+      );
+      await until(() => cache.entries.single.status == SourceVideoCacheStatus.completed);
+      final uri = await cache.findPlaybackUri(before.key);
+      final checksum = await sha256.bind(File.fromUri(uri!).openRead()).first;
+      const expected = String.fromEnvironment('BT_QA_SOURCE_SHA256');
+      if (expected.isNotEmpty) expect(checksum.toString(), expected.toLowerCase());
+      debugPrint(
+        'BT_RESUME_OK before=${before.receivedBytes} restored=$after completed=${cache.entries.single.receivedBytes} sha256=$checksum',
+      );
+    } finally {
+      http.close(force: true);
+      await original.close();
+      cache.dispose();
+      await root.delete(recursive: true);
+    }
+  });
   for (final magnet in [true, false]) {
     testWidgets('BT native video starts and seeks using ${magnet ? 'magnet' : '.torrent'}', (tester) async {
       expect(const String.fromEnvironment('MGREAD_APPLICATION_ID_SUFFIX'), 'btqa');

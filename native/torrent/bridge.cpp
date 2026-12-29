@@ -4,6 +4,10 @@
 #include "storage.hpp"
 #include "discovery.hpp"
 #include "trackers.hpp"
+#include <boost/asio/post.hpp>
+#include <boost/asio/thread_pool.hpp>
+#include <libtorrent/read_resume_data.hpp>
+#include <libtorrent/write_resume_data.hpp>
 #include <libtorrent/alert_types.hpp>
 #include <libtorrent/peer_info.hpp>
 #include <libtorrent/session_stats.hpp>
@@ -46,10 +50,34 @@ struct Window {
   lt::download_priority_t priority = lt::default_priority;
 };
 
+struct Transfer {
+  std::atomic<std::int64_t> stored{0};
+  std::atomic<bool> failed{false}, cancelled{false}, checking{false};
+  std::atomic<int> pending{0};
+  std::vector<int> restored;
+};
+
 struct Download {
   int gap;
-  std::int64_t verified = 0;
+  std::vector<bool> queued;
+  std::shared_ptr<Transfer> transfer = std::make_shared<Transfer>();
 };
+
+// Save only torrent metadata, hash layers and the original announce list.
+// Never trust persisted file paths, flags, peers or piece ownership. Only
+// Cache::restore_pieces can establish ownership in a new process.
+lt::add_torrent_params metadata_only(lt::add_torrent_params data) {
+  lt::add_torrent_params result;
+  result.ti = std::move(data.ti);
+  if (!result.ti) throw std::invalid_argument("missing torrent metadata");
+  result.info_hashes = result.ti->info_hashes();
+  result.trackers = std::move(data.trackers);
+  result.tracker_tiers = std::move(data.tracker_tiers);
+  result.merkle_trees = std::move(data.merkle_trees);
+  result.merkle_tree_mask = std::move(data.merkle_tree_mask);
+  result.verified_leaf_hashes = std::move(data.verified_leaf_hashes);
+  return result;
+}
 
 // A new Range starts at the demuxer's byte offset, not at a piece boundary.
 // If its small probe straddles two large pieces, the first piece alone may
@@ -86,6 +114,9 @@ struct Session {
   bool pressured = false;
   bool local = false;
   bool public_trackers = false;
+  int down_limit = 0, up_limit = 0, peer_limit = 0;
+  std::int64_t uploaded = 0;
+  int upload_rate = 0;
   int lookups = 0;
   std::chrono::steady_clock::time_point last_lookup;
   lt::add_torrent_params params;
@@ -99,6 +130,10 @@ struct Session {
   std::map<int, int> deadlines;
   std::vector<Window> windows;
   std::map<int, Download> downloads;
+  std::unique_ptr<boost::asio::thread_pool> writer;
+  std::vector<char> plan;
+  std::int64_t total_size = 0;
+  bool restoring = false;
   std::deque<int> recently_read;
 
   void resume() {
@@ -115,6 +150,8 @@ struct Session {
   }
 
   ~Session() noexcept {
+    for (auto const& item : downloads) item.second.transfer->cancelled = true;
+    if (writer) writer->join();
     if (!network || local || pressured || files.empty() || cache->failed) return;
     mg::remember(handle, *network, false);
     try {
@@ -145,14 +182,18 @@ struct Session {
     } catch (...) {} // teardown must also succeed under memory pressure
   }
 
+  void configure_limits(lt::settings_pack& settings) const {
+    settings.set_int(Opt::connections_limit, peer_limit ? peer_limit : (cache->constrained() ? 48 : 160));
+    settings.set_int(Opt::download_rate_limit, down_limit);
+    settings.set_int(Opt::upload_rate_limit, up_limit);
+  }
+
   void connect() {
     if (network) return;
     lt::session_params options;
     auto& settings = options.settings;
     bool const priv = params.ti && params.ti->priv();
     settings.set_bool(Opt::enable_lsd, false);
-    settings.set_bool(Opt::enable_upnp, false);
-    settings.set_bool(Opt::enable_natpmp, false);
     // A temporary empty request window (metadata, seeking or switching
     // episodes) is not the end of playback. Keep our existing seeds.
     settings.set_bool(Opt::close_redundant_connections, false);
@@ -162,15 +203,21 @@ struct Session {
     // Connection capacity is a device constraint. A short prefetch window
     // (e.g. a low bitrate video) must not artificially shrink the peer pool.
     bool const constrained = cache->constrained();
-    settings.set_int(Opt::connections_limit, constrained ? 48 : 160);
+    configure_limits(settings);
     settings.set_int(Opt::connection_speed, constrained ? 30 : 60);
     settings.set_int(Opt::torrent_connect_boost, constrained ? 30 : 60);
+    // Bound the send buffers per unchoked peer. An active download can
+    // upload verified blocks without starting a second session or seeder.
+    settings.set_int(Opt::unchoke_slots_limit, constrained ? 4 : 12);
+    settings.set_int(Opt::send_buffer_low_watermark, constrained ? 32 * 1024 : 64 * 1024);
+    settings.set_int(Opt::send_buffer_watermark, constrained ? 256 * 1024 : MiB);
     settings.set_int(Opt::peer_connect_timeout, 7);
     // A single slow 16 KiB block holds the entire (often multi-MiB) piece.
     // Reassign stalled requests before the player's range request times out.
     settings.set_int(Opt::request_timeout, 5);
     settings.set_int(Opt::piece_timeout, 8);
     settings.set_int(Opt::request_queue_time, 1);
+    settings.set_int(Opt::max_out_request_queue, constrained ? 512 : 2048);
     settings.set_bool(Opt::strict_end_game_mode, false);
     settings.set_int(Opt::whole_pieces_threshold, 0);
     settings.set_int(Opt::max_metadata_size, mg::discovery::max_metadata);
@@ -183,15 +230,22 @@ struct Session {
     };
     if (local) {
       // Local integration fixtures serve several distinct peers on loopback.
+      params.flags |= flags::disable_dht | flags::disable_pex;
       settings.set_bool(Opt::allow_multiple_connections_per_ip, true);
       settings.set_bool(Opt::enable_outgoing_utp, false);
+      settings.set_bool(Opt::enable_incoming_utp, false);
       settings.set_str(Opt::outgoing_interfaces, "127.0.0.1");
       settings.set_str(Opt::dht_bootstrap_nodes, "");
       block("0.0.0.0", "126.255.255.255");
       block("128.0.0.0", "255.255.255.255");
       block("::", "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff");
     } else {
-      // Keep uTP-only seeds reachable and fall back to TCP sooner.
+      // Keep libtorrent's default ut_pex plugin and ut_holepunch negotiation.
+      // A failed direct connection can rendezvous through a mutual peer.
+      settings.set_bool(Opt::enable_incoming_tcp, true);
+      settings.set_bool(Opt::enable_outgoing_tcp, true);
+      settings.set_bool(Opt::enable_incoming_utp, true);
+      settings.set_bool(Opt::enable_outgoing_utp, true);
       settings.set_int(Opt::utp_connect_timeout, 1000);
       settings.set_int(Opt::utp_syn_resends, 1);
       settings.set_int(Opt::dht_search_branching, 12);
@@ -211,13 +265,26 @@ struct Session {
     if (priv) params.flags |= flags::disable_dht | flags::disable_lsd | flags::disable_pex;
     if (!local && !pressured) {
       mg::recall(params, options, local);
-      resume();
+      if (!restoring) resume();
     }
+    // A magnet with unknown privacy must wait for its metadata. libtorrent
+    // owns both router mappings and removes them with this session.
+    bool const map_ports = !local && params.ti && !params.ti->priv();
+    settings.set_bool(Opt::enable_upnp, map_ports);
+    settings.set_bool(Opt::enable_natpmp, map_ports);
     if (public_trackers) public_trackers = mg::add_public_trackers(params, settings);
     options.disk_io_constructor = [store = cache](lt::io_context& io, lt::settings_interface const&, lt::counters&) {
       return mg::make_storage(io, store);
     };
     network = std::make_unique<lt::session>(std::move(options));
+    if (local) {
+      // libtorrent exempts loopback peers from global limits by default.
+      // Exercise the same rate and unchoke policy as a public swarm in QA.
+      lt::ip_filter classes;
+      classes.add_rule(lt::make_address("127.0.0.0"), lt::make_address("127.255.255.255"),
+                       1u << static_cast<std::uint32_t>(lt::session::global_peer_class_id));
+      network->set_peer_class_filter(classes);
+    }
     handle = network->add_torrent(params);
     last_lookup = std::chrono::steady_clock::now();
     params = {};
@@ -229,6 +296,7 @@ struct Session {
       throw std::invalid_argument("torrent too large");
     title = info.name();
     piece_size = fs.piece_length();
+    total_size = fs.total_size();
     std::ostringstream id;
     auto const& hashes = info.info_hashes();
     if (hashes.has_v2()) id << hashes.v2;
@@ -296,10 +364,19 @@ struct Session {
       auto const& file = files[index];
       auto const end = int((file.offset + file.size - 1) / piece_size) + 1;
       if (job.gap >= end) continue;
-      int const count = std::max(2, std::min(ahead, 64 * MiB) / piece_size);
-      wanted.push_back({job.gap, std::min(end, job.gap + count), lt::low_priority});
+      // Keep nearby writes clustered. If the first gap is rare or slow,
+      // allow idle peers to fetch other pieces of this file only. Both
+      // priorities stay below the reader and its short deadline window.
+      int const bytes = pressured ? 4 * MiB : cache->constrained() ? 24 * MiB
+                                    : std::clamp(ahead, 96 * MiB, 192 * MiB);
+      int const near_end = std::min(end, job.gap + std::max(2, bytes / piece_size));
+      wanted.push_back({job.gap, near_end, lt::download_priority_t{2}});
       boundaries.push_back(job.gap);
-      boundaries.push_back(wanted.back().end);
+      boundaries.push_back(near_end);
+      if (near_end < end) {
+        wanted.push_back({near_end, end, lt::low_priority});
+        boundaries.push_back(end);
+      }
     }
     // Apply only changed intervals. Advancing by one small piece must not
     // resubmit the whole prefetch window to libtorrent on each HTTP read.
@@ -344,17 +421,34 @@ struct Session {
       auto const last = int((end - 1) / piece_size);
       if (state.pieces.size() <= last) continue;
       int gap = last + 1;
-      std::int64_t verified = 0;
       for (int p = int(file.offset / piece_size); p <= last; ++p) {
         if (!state.pieces[Piece(p)]) {
           gap = std::min(gap, p);
           continue;
         }
+        if (job.queued[p]) continue;
+        // Backpressure on the journal queue, independent of network speed.
+        // Unscheduled pieces stay eligible on the next poll.
+        if (job.transfer->pending >= 256 || job.transfer->failed) continue;
         auto const start = std::int64_t(p) * piece_size;
-        verified += std::min(end, start + piece_size) - std::max(file.offset, start);
+        auto const count = std::min(end, start + piece_size) - std::max(file.offset, start);
+        job.queued[p] = true;
+        ++job.transfer->pending;
+        // One bounded, serialized disk writer per active session. The network
+        // thread and the Range isolate never wait for journal writes.
+        boost::asio::post(*writer, [store = cache, active = job.transfer, offset = file.offset,
+                                   p, count, piece = piece_size, total = total_size, id = identity] {
+          if (!active->cancelled && !active->failed) {
+            try {
+              store->persist_piece(offset, p, piece, total, id);
+              active->stored += count;
+            } catch (...) { active->failed = true; }
+          }
+          --active->pending;
+        });
       }
       moved |= job.gap != gap;
-      job = {gap, verified};
+      job.gap = gap;
     }
     if (moved) schedule();
   }
@@ -421,7 +515,14 @@ API Session* mg_bt_create(char const* data, int length, char const* directory, i
     limits.max_decode_depth = 50;
     limits.max_directory_depth = 40;
     limits.max_decode_tokens = 500000;
-    p = lt::load_torrent_buffer({data, length}, limits);
+    if (length < 0) {
+      if (length < -32 * MiB) return nullptr;
+      limits.max_buffer_size = 32 * MiB;
+      p = metadata_only(lt::read_resume_data(lt::span<char const>(data, -length), limits));
+      s->restoring = true;
+    } else {
+      p = lt::load_torrent_buffer({data, length}, limits);
+    }
     s->catalog(*p.ti);
   }
   if (p.trackers.size() > 128 || p.peers.size() > 128) return nullptr;
@@ -456,6 +557,26 @@ API int mg_bt_info(Session* s, char* bytes, int capacity) noexcept try {
   return int(info.size());
 } catch (...) { return 0; }
 
+// Keep limits when metadata is still being prepared. Changes made after
+// connect are applied to the existing session, without dropping connections.
+API void mg_bt_limits(Session* s, int down_kib, int up_kib, int peers) noexcept try {
+  auto bytes = [](int kib) { return std::clamp(kib, 0, 2097151) * 1024; };
+  s->down_limit = bytes(down_kib);
+  s->up_limit = bytes(up_kib);
+  s->peer_limit = peers <= 0 ? 0 : std::clamp(peers, 16, 256);
+  if (s->network) {
+    lt::settings_pack limits;
+    s->configure_limits(limits);
+    s->network->apply_settings(limits);
+  }
+} catch (...) {}
+
+API std::int64_t mg_bt_uploaded(Session* s) noexcept { return s->uploaded; }
+API int mg_bt_up_rate(Session* s) noexcept { return s->upload_rate; }
+API std::int64_t mg_bt_payload(Session* s) noexcept try {
+  return s->network ? s->handle.status({}).total_payload_download : 0;
+} catch (...) { return -1; }
+
 API int mg_bt_poll(Session* s, std::int64_t* stats) noexcept try {
   if (s->cache->failed) return -2;
   if (s->pressured) s->cache->pressure();
@@ -469,11 +590,23 @@ API int mg_bt_poll(Session* s, std::int64_t* stats) noexcept try {
         if (info->priv()) {
           if (s->public_trackers) s->handle.replace_trackers({});
           s->handle.set_flags(flags::disable_dht | flags::disable_lsd | flags::disable_pex);
+          // The privacy flag may only become known after magnet resolution.
+          // Stop session-wide DHT traffic for the rest of this private task.
+          lt::settings_pack private_settings;
+          private_settings.set_bool(Opt::enable_dht, false);
+          s->network->apply_settings(private_settings);
+        } else if (!s->local) {
+          lt::settings_pack mappings;
+          mappings.set_bool(Opt::enable_upnp, true);
+          mappings.set_bool(Opt::enable_natpmp, true);
+          s->network->apply_settings(mappings);
         }
         s->catalog(*info);
       }
     }
     stats[0] = state.download_payload_rate;
+    s->uploaded = state.total_payload_upload;
+    s->upload_rate = state.upload_payload_rate;
     stats[1] = state.num_peers;
     stats[2] = state.total_done;
     stats[3] = s->cache->written;
@@ -506,33 +639,93 @@ API std::int64_t mg_bt_size(Session* s, int index) noexcept {
   return index >= 0 && index < int(s->files.size()) ? s->files[index].size : 0;
 }
 
+// This transient restart descriptor lives only in the app-private job folder.
+API int mg_bt_plan(Session* s, char* bytes, int capacity) noexcept try {
+  if (!bytes) {
+    auto data = s->network ? s->handle.get_resume_data(lt::torrent_handle::save_info_dict) : s->params;
+    s->plan = lt::write_resume_data_buf(metadata_only(std::move(data)));
+    if (s->plan.size() > 32 * MiB) { s->plan.clear(); return 0; }
+    return int(s->plan.size());
+  }
+  if (capacity < int(s->plan.size())) return 0;
+  auto const n = int(s->plan.size());
+  std::copy(s->plan.begin(), s->plan.end(), bytes);
+  std::vector<char>().swap(s->plan);
+  return n;
+} catch (...) { return 0; }
+
 // Paths are generated exclusively by the host. No torrent path goes to disk.
 API int mg_bt_save(Session* s, int index, char const* temporary) noexcept try {
-  if (!s->network || !temporary || mg_bt_size(s, index) <= 0 || s->downloads.count(index)) return 0;
+  if (!temporary || mg_bt_size(s, index) <= 0 || s->downloads.count(index)) return 0;
   auto const& file = s->files[index];
-  if (!s->cache->begin_save(file.offset, file.size, temporary)) return -1;
-  s->downloads.emplace(index, Download{int(file.offset / s->piece_size)});
-  s->schedule();
+  bool const restore = s->restoring && !s->network;
+  if (!s->cache->begin_save(file.offset, file.size, temporary, restore)) return -1;
+  auto const first = int(file.offset / s->piece_size);
+  int const pieces = int((s->total_size - 1) / s->piece_size + 1);
+  if (!s->writer) s->writer = std::make_unique<boost::asio::thread_pool>(1);
+  auto& job = s->downloads.emplace(index, Download{first, std::vector<bool>(pieces)}).first->second;
+  if (restore) {
+    // Only the disk worker touches the restored list until checking clears.
+    // Do not connect or publish the session before rechecking the journal.
+    job.transfer->checking = true;
+    boost::asio::post(*s->writer, [active = job.transfer, store = s->cache, offset = file.offset,
+                                  piece = s->piece_size, total = s->total_size, id = s->identity] {
+      try {
+        active->restored = store->restore_pieces(offset, piece, total, id, &active->cancelled);
+      } catch (...) { active->failed = true; }
+      active->checking = false;
+    });
+  } else if (s->network) {
+    s->schedule();
+  }
   return 1;
 } catch (...) { return 0; }
 
 API std::int64_t mg_bt_save_progress(Session* s, int index) noexcept try {
-  auto const& job = s->downloads.at(index);
+  auto& job = s->downloads.at(index);
   auto const& file = s->files[index];
-  if (s->cache->failed) return -1;
-  if (job.verified == file.size && !s->cache->finish_save(file.offset)) return -2;
-  return job.verified;
+  if (job.transfer->checking) return -3;
+  if (s->cache->failed || job.transfer->failed || job.transfer->cancelled) return -1;
+  if (!s->network && job.transfer->stored < file.size) {
+    if (!job.transfer->restored.empty()) {
+      auto const pieces = int(job.queued.size());
+      s->params.have_pieces.resize(pieces, false);
+      std::int64_t verified = 0;
+      for (int p : job.transfer->restored) {
+        if (p < job.gap || p > (file.offset + file.size - 1) / s->piece_size || job.queued[p]) continue;
+        s->params.have_pieces.set_bit(Piece(p));
+        job.queued[p] = true;
+        auto const start = std::int64_t(p) * s->piece_size;
+        verified += std::min(file.offset + file.size, start + s->piece_size) - std::max(file.offset, start);
+      }
+      std::vector<int>().swap(job.transfer->restored);
+      job.transfer->stored = verified;
+      while (job.gap < pieces && job.queued[job.gap]) ++job.gap;
+    }
+    if (job.transfer->stored < file.size) {
+      s->params.piece_priorities.assign(job.gap + 1, lt::dont_download);
+      s->params.piece_priorities[job.gap] = lt::default_priority;
+      s->connect();
+      s->schedule();
+    }
+  }
+  auto const stored = job.transfer->stored.load();
+  if (stored == file.size && !s->cache->finish_save(file.offset)) return -2;
+  return stored;
 } catch (...) { return -1; }
 
 API int mg_bt_save_link(Session* s, int index, char const* destination) noexcept try {
-  if (!destination || s->downloads.at(index).verified != s->files.at(index).size) return -1;
+  if (!destination || s->downloads.at(index).transfer->stored != s->files.at(index).size) return -1;
   return s->cache->link_save(s->files[index].offset, destination) ? 1 : 0;
 } catch (...) { return -1; }
 
 API void mg_bt_save_stop(Session* s, int index) noexcept try {
-  if (!s->downloads.erase(index)) return;
+  auto const job = s->downloads.find(index);
+  if (job == s->downloads.end()) return;
+  job->second.transfer->cancelled = true;
+  s->downloads.erase(job);
   s->cache->cancel_save(s->files.at(index).offset);
-  s->schedule();
+  if (s->network) s->schedule();
 } catch (...) {}
 
 API int mg_bt_select(Session* s, int index) noexcept try {

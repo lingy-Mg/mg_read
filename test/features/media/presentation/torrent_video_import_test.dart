@@ -10,6 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read/core/settings/settings.dart';
+import 'package:mg_read/features/media/application/source_video_cache.dart';
+import 'package:mg_read/features/media/application/torrent_video_playback.dart';
 import 'package:mg_read/features/media/application/torrent_video_session.dart';
 import 'package:mg_read/features/media/presentation/source_video_downloads_page.dart';
 import 'package:mg_read/features/network_proxy/application/network_proxy_settings.dart';
@@ -23,6 +25,28 @@ const _episode = TorrentVideoFile(index: 8, path: 'season/episode2.mkv', size: 1
 const _next = TorrentVideoFile(index: 3, path: 'season/episode10.mkv', size: 2048);
 
 void main() {
+  test('live limits follow the session and enabling a video proxy closes direct traffic', () async {
+    final settings = AppSettingsManager(store: FakeSettingsStore(), registry: AppSettingKeys.registry);
+    await settings.initialize();
+    addTearDown(settings.close);
+    final container = ProviderContainer(overrides: [appSettingsProvider.overrideWithValue(settings)]);
+    addTearDown(container.dispose);
+    final cache = container.read(sourceVideoCacheProvider);
+    final session = _Session([_episode]);
+    cache.configureTorrentSession(session);
+    await settings.set(AppSettingKeys.torrentUpKiB, 726);
+    cache.applyTorrentNetworkSettings();
+    expect(session.limits?.$2, 726);
+    expect(session.closed, isFalse);
+    await saveNetworkProxySettings(
+      settings,
+      NetworkProxySettings(protocol: NetworkProxyProtocol.http, host: '127.0.0.1', port: 9000, enabled: {NetworkProxyTraffic.video: true}),
+    );
+    await container.pump();
+    expect(session.closed, isTrue);
+    expect(() => cache.configureTorrentSession(_Session([])), throwsA(isA<SourceVideoCacheException>()));
+  });
+
   testWidgets('automatic saving is opt-in and shared across manual and source imports', (tester) async {
     final store = FakeSettingsStore();
     final settings = AppSettingsManager(store: store, registry: AppSettingKeys.registry);
@@ -109,11 +133,90 @@ void main() {
     expect(session.magnet, isNull);
     await _tap(tester, '同意并打开');
     expect(session.magnet, _magnet);
+    expect(selected, isNull);
+    expect(find.text('提前缓存'), findsOneWidget);
+    await _tap(tester, 'episode2.mkv');
     expect(selected, same(_episode));
     expect(session.closed, isFalse);
     exit.complete();
     await tester.pumpAndSettle();
     expect(session.closed, isTrue);
+  });
+
+  testWidgets('a single-file magnet can be cached on a narrow screen without starting the player or enabling auto-save', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    final settings = AppSettingsManager(store: FakeSettingsStore(), registry: AppSettingKeys.registry);
+    await settings.initialize();
+    addTearDown(settings.close);
+    await settings.set(AppSettingKeys.torrentDownKiB, 500);
+    await settings.set(AppSettingKeys.torrentUpKiB, 30);
+    await settings.set(AppSettingKeys.torrentPeers, 32);
+    const file = TorrentVideoFile(index: 9, path: 'season/a-very-long-file-name-that-does-not-fit-on-one-line.1080p.mkv', size: 8 << 30);
+    final session = _Session([file]);
+    final queued = Completer<void>();
+    var plays = 0;
+    final selections = <TorrentVideoFile>[];
+    await _show(
+      tester,
+      () => session,
+      settings: settings,
+      onPlay: (_, _, _) async {
+        plays++;
+      },
+      onCache: (_, active, selected) async {
+        expect(active, same(session));
+        selections.add(selected);
+        await queued.future;
+      },
+    );
+    expect(find.textContaining('自动续传'), findsOneWidget);
+    await tester.enterText(find.byType(EditableText), _magnet);
+    expect(session.limits, isNull);
+    await _tap(tester, '同意并打开');
+    expect(session.limits, (500, 30, 32));
+    expect(selections, isEmpty);
+    expect(find.textContaining('8.0 GB'), findsOneWidget);
+    await _tap(tester, '提前缓存');
+    expect(selections, [file]);
+    expect(find.text('选择视频（1）'), findsNothing);
+    expect(session.closed, isFalse);
+    queued.complete();
+    await tester.pumpAndSettle();
+    expect(plays, 0);
+    expect(session.closed, isTrue);
+    expect(settings.get(AppSettingKeys.videoTorrentAutoDownload), isFalse);
+    expect(find.textContaining('已加入「视频下载」'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('pre-caching a torrent sends only the selected original index and reports a rejected enqueue', (tester) async {
+    final session = _Session([_episode, _next]);
+    final indices = <int>[];
+    var plays = 0;
+    await _show(
+      tester,
+      () => session,
+      pick: () async => LocalImportInput(fileName: 'show.torrent', openRead: () => Stream.value([1, 2])),
+      onPlay: (_, _, _) async {
+        plays++;
+      },
+      onCache: (_, _, selected) async {
+        indices.add(selected.index);
+        throw const SourceVideoCacheException('无法保存缓存任务。');
+      },
+    );
+    await _tap(tester, '选择 .torrent 文件');
+    await _tap(tester, '同意并打开');
+    expect(find.text('提前缓存'), findsNWidgets(2));
+    await tester.tap(find.text('提前缓存').last);
+    await tester.pumpAndSettle();
+    expect(plays, 0);
+    expect(indices, [_next.index]);
+    expect(session.closed, isTrue);
+    expect(find.text('无法保存缓存任务。'), findsOneWidget);
   });
 
   testWidgets('torrent picker streams bytes and returns the selected original file index', (tester) async {
@@ -215,6 +318,8 @@ void main() {
     expect(first.closed, isTrue);
     await _tap(tester, '重试');
     expect(second.magnet, _magnet);
+    expect(played, isFalse);
+    await _tap(tester, 'episode2.mkv');
     expect(played, isTrue);
     expect(second.closed, isTrue);
   });
@@ -239,6 +344,7 @@ Future<void> _show(
   WidgetTester tester,
   TorrentVideoSession Function() create, {
   SourceTorrentVideoPlay? onPlay,
+  Future<void> Function(SourceVideoCache, TorrentVideoSession, TorrentVideoFile) onCache = cacheTorrentVideo,
   ({String magnet, String title})? source,
   Future<LocalImportInput?> Function()? pick,
   NetworkProxySettings? proxy,
@@ -266,6 +372,7 @@ Future<void> _show(
                 source: source,
                 createSession: create,
                 pickTorrent: pick,
+                onCache: onCache,
                 onPlay: onPlay ?? (_, _, _) async {},
               ),
               child: const Text('打开'),
@@ -293,6 +400,19 @@ class _Session extends Fake implements TorrentVideoSession {
   String? magnet;
   Uint8List? bytes;
   bool closed = false;
+  final _stopped = Completer<void>();
+  @override
+  Future<void> get stopped => _stopped.future;
+  @override
+  void stopForProxy() => unawaited(close());
+  (int, int, int)? limits;
+
+  @override
+  void configureNetwork({required int downKiB, required int upKiB, required int peers}) {
+    expect(magnet, isNull);
+    expect(bytes, isNull);
+    limits = (downKiB, upKiB, peers);
+  }
 
   @override
   Future<void> openMagnet(String magnet) async {
@@ -308,5 +428,6 @@ class _Session extends Fake implements TorrentVideoSession {
   @override
   Future<void> close() async {
     closed = true;
+    if (!_stopped.isCompleted) _stopped.complete();
   }
 }

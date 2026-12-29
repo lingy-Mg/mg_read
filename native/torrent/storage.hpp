@@ -24,9 +24,18 @@ class Cache {
   void read(std::int64_t offset, char* output, int count);
   void pressure();
 
-  // Only full interior pages can use the movie as their eviction backing.
-  // Unaligned edges may contain bytes of other files and stay in pieces.tmp.
-  bool begin_save(std::int64_t offset, std::int64_t size, std::string const& path);
+  // Full interior pages can use the movie as their eviction backing.
+  // A verified cross-file page can be read directly from the journal.
+  bool begin_save(std::int64_t offset, std::int64_t size, std::string const& path, bool resume = false);
+  // The network supplies only verified pieces. Recovery runs before connecting
+  // and returns the pieces which still match their durable bytes.
+  void persist_piece(std::int64_t offset, int piece, int piece_size,
+                     std::int64_t total_size, std::string const& identity);
+  // Cancellation returns only the already verified subset. The caller must
+  // check the flag before handing these pieces to a network session.
+  std::vector<int> restore_pieces(std::int64_t offset, int piece_size,
+                                  std::int64_t total_size, std::string const& identity,
+                                  std::atomic<bool> const* cancelled = nullptr);
   bool finish_save(std::int64_t offset);
   bool link_save(std::int64_t offset, std::string const& destination);
   void cancel_save(std::int64_t offset);
@@ -49,14 +58,17 @@ class Cache {
   struct Movie {
     std::string path;
     std::int64_t end, cursor;
+    std::int64_t existing_bytes = 0;
     std::FILE* file = nullptr;
-    // Only needed for an explicit second save after the first was renamed.
-    std::FILE* replacement = nullptr;
+    std::FILE* journal = nullptr;
+    bool reopening = false;
+    std::string layout;
+    std::vector<bool> durable;
     bool active = true;
     bool sealed = false;
     ~Movie() {
       if (file) std::fclose(file);
-      if (replacement) std::fclose(replacement);
+      if (journal) std::fclose(journal);
     }
   };
   struct Page {
@@ -65,12 +77,20 @@ class Cache {
     unsigned dirty = 0;
     int saved = 0;
     std::int64_t backing = -1;
-    Movie* movie = nullptr;
+    // Keep an old file/journal readable after a retry changes directories.
+    // Each page releases that handle as it moves to the new destination.
+    std::shared_ptr<Movie> movie;
+    bool edge = false;
+    std::FILE* stream(std::FILE* spool) const {
+      return movie ? (edge ? movie->journal : movie->file) : spool;
+    }
   };
+  struct Layout;
+  void open_journal(Movie& movie, Layout const& layout);
   void evict();
   void flush(std::int64_t key, Page& p);
   void seek(std::FILE* file, std::int64_t offset);
-  void read_locked(std::int64_t offset, char* output, int count);
+  void read_locked(std::int64_t offset, char* output, int count, bool touch = true);
   void check(bool ok);
   std::mutex mutex_;
   std::string directory_;
@@ -78,9 +98,7 @@ class Cache {
   int memory_;
   const std::int64_t disk_;
   std::int64_t end_ = 0;
-  // Stable addresses: cancellation only stops new writes, never invalidates
-  // previously evicted pages that the running player may still seek to.
-  std::map<std::int64_t, Movie> movies_;
+  std::map<std::int64_t, std::shared_ptr<Movie>> movies_;
   std::map<std::int64_t, Page> pages_;
   std::list<std::int64_t> order_;
 };
