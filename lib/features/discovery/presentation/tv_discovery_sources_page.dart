@@ -4,14 +4,19 @@ library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
-import '../application/discovery_page_state.dart';
+import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
+
+import 'package:mg_read/app/app_theme.dart';
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
 import 'package:mg_read/shared/presentation/widgets/app_bottom_navigation.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focus_region.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
+
+import '../application/discovery_page_state.dart';
+import 'widgets/tv_source_filters.dart';
 import 'widgets/tv_source_summary.dart';
 
-class TvDiscoverySourcesPage extends StatelessWidget {
+class TvDiscoverySourcesPage extends StatefulWidget {
   const TvDiscoverySourcesPage({
     required this.state,
     required this.onSelected,
@@ -29,59 +34,116 @@ class TvDiscoverySourcesPage extends StatelessWidget {
   final VoidCallback? onManage;
 
   @override
-  Widget build(BuildContext context) => TvFocusRegion(
-    child: MotionScaffold(
-      key: const Key('tv-discovery-sources'),
-      appBar: AppBottomNavigation(selected: AppNavigationDestination.discover, onSelected: onDestinationRequested),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(28),
-          children: [
-            Row(
-              children: [
-                Expanded(child: Text('选择数据源', style: Theme.of(context).textTheme.headlineMedium)),
-                if (onSearch != null) TvDiscoverySearchAction(onPressed: onSearch!),
-              ],
-            ),
-            const SizedBox(height: 16),
-            if (state.status == DiscoveryPageStatus.loadingSources || state.status == DiscoveryPageStatus.loadingContent)
-              const MotionLinearProgressIndicator(),
-            if (state.error != null) ...[const Text('数据源加载失败，请重试。'), TvFocusable(onPressed: onRefresh, child: const Text('重试'))],
-            const SizedBox(height: 16),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final columns = (constraints.maxWidth / 300).floor().clamp(1, 6);
-                final width = (constraints.maxWidth - (columns - 1) * 16) / columns;
-                return Wrap(
-                  spacing: 16,
-                  runSpacing: 16,
-                  children: [
-                    for (final source in state.sources)
-                      SizedBox(
-                        width: width,
-                        child: TvFocusable(
-                          key: ValueKey('tv-source-choice-${source.id}'),
-                          selected: source.id == state.selectedSourceId,
-                          onPressed: () => onSelected(source.id),
-                          child: TvSourceSummary(source: source, selected: source.id == state.selectedSourceId),
+  State<TvDiscoverySourcesPage> createState() => _TvDiscoverySourcesPageState();
+}
+
+class _TvDiscoverySourcesPageState extends State<TvDiscoverySourcesPage> {
+  PluginContentKind? _kind;
+
+  @override
+  Widget build(BuildContext context) {
+    final state = widget.state;
+    final kind = _kind;
+    final visible = kind == null
+        ? state.sources
+        : state.sources.where((source) => source.contentKinds.contains(kind)).toList(growable: false);
+    final loading = state.status == DiscoveryPageStatus.loadingSources || state.status == DiscoveryPageStatus.loadingContent;
+    final theme = Theme.of(context);
+    final tokens = AppThemeTokens.of(context);
+    return TvFocusRegion(
+      child: MotionScaffold(
+        key: const Key('tv-discovery-sources'),
+        appBar: AppBottomNavigation(selected: AppNavigationDestination.discover, onSelected: widget.onDestinationRequested),
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 32),
+            child: CustomScrollView(
+              slivers: [
+                SliverToBoxAdapter(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const SizedBox(height: 20),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text('选择数据源', style: theme.textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w600)),
+                          ),
+                          if (widget.onManage != null) ...[
+                            TvFocusable(
+                              onPressed: widget.onManage,
+                              child: MediaQuery.sizeOf(context).width >= 800
+                                  ? const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [Icon(Icons.tune_rounded), SizedBox(width: 8), Text('管理数据源')],
+                                    )
+                                  : const Icon(Icons.tune_rounded, semanticLabel: '管理数据源'),
+                            ),
+                            const SizedBox(width: 12),
+                          ],
+                          if (widget.onSearch != null) TvDiscoverySearchAction(onPressed: widget.onSearch!),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      TvSourceFilters(sources: state.sources, selected: kind, onChanged: (value) => setState(() => _kind = value)),
+                      const SizedBox(height: 12),
+                      if (loading) const MotionLinearProgressIndicator() else Divider(height: 4, color: tokens.divider),
+                      const SizedBox(height: 20),
+                      if (state.error != null) ...[
+                        const Text('数据源加载失败，请重试。'),
+                        TvFocusable(onPressed: widget.onRefresh, child: const Text('重试')),
+                      ],
+                      if (visible.isEmpty && !loading && state.error == null)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 40),
+                          child: Text(
+                            '暂无${kind?.label ?? ''}数据源',
+                            textAlign: TextAlign.center,
+                            style: theme.textTheme.titleMedium?.copyWith(color: tokens.mutedText),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                // 只为视口附近的行加载图标。每行按实际内容增高，留出大字号和多类型标签的空间。
+                SliverLayoutBuilder(
+                  builder: (context, constraints) {
+                    const gap = 16.0;
+                    final columns = ((constraints.crossAxisExtent + gap) / 340).floor().clamp(1, 6);
+                    final width = (constraints.crossAxisExtent - (columns - 1) * gap) / columns;
+                    return SliverList.builder(
+                      itemCount: (visible.length / columns).ceil(),
+                      itemBuilder: (context, index) => Padding(
+                        padding: const EdgeInsets.only(bottom: gap),
+                        child: Row(
+                          spacing: gap,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            for (final source in visible.skip(index * columns).take(columns))
+                              SizedBox(
+                                key: ValueKey(source.id),
+                                width: width,
+                                child: TvFocusable(
+                                  key: ValueKey('tv-source-choice-${source.id}'),
+                                  selected: source.id == state.selectedSourceId,
+                                  padding: EdgeInsets.zero,
+                                  onPressed: () => widget.onSelected(source.id),
+                                  child: TvSourceSummary(source: source, selected: source.id == state.selectedSourceId),
+                                ),
+                              ),
+                          ],
                         ),
                       ),
-                  ],
-                );
-              },
+                    );
+                  },
+                ),
+              ],
             ),
-            if (onManage != null) ...[
-              const SizedBox(height: 24),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TvFocusable(onPressed: onManage, child: const Text('管理数据源')),
-              ),
-            ],
-          ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// Search remains available even while the TV source list is empty or loading.

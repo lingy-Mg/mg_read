@@ -18,10 +18,13 @@ import 'package:mg_read/features/discovery/application/discovery_page_state.dart
 import 'package:mg_read/features/discovery/application/source_content_gateway.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
+import '../../../support/tv_discovery_test_fixture.dart';
+
 void main() {
   testWidgets('TV source grid shows the declared icon, kinds and rating even with a long title', (tester) async {
     const iconUrl = 'https://icons.example/mixed.png';
     final requests = <BookCoverRequest>[];
+    final selections = <String>[];
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -35,7 +38,9 @@ void main() {
           theme: appTvTheme(AppTheme.dark()).copyWith(platform: TargetPlatform.windows),
           builder: (_, child) => TvModeScope(enabled: true, onChanged: (_) {}, child: child!),
           home: TvDiscoverySourcesPage(
-            state: DiscoveryPageState.loadingContent(
+            state: DiscoveryPageState.resolved(
+              result: tvDiscoveryDocument(pluginId: 'mixed'),
+              isEmpty: false,
               sources: [
                 PluginSourceDescriptor(
                   id: 'mixed',
@@ -52,7 +57,7 @@ void main() {
               navigationDepth: 0,
               target: null,
             ),
-            onSelected: (_) {},
+            onSelected: selections.add,
             onDestinationRequested: (_) {},
             onRefresh: () {},
           ),
@@ -70,7 +75,71 @@ void main() {
     expect(find.text('R18'), findsOneWidget);
     expect(find.text('备'), findsOneWidget);
     expect(find.text('--'), findsOneWidget);
+    Finder filter(String code) => find.byKey(ValueKey('tv-source-filter-$code'));
+    final other = find.byKey(const ValueKey('tv-source-choice-other'));
+    expect(tester.widget<TvFocusable>(filter('all')).selected, isTrue);
+    expect(find.descendant(of: filter('audio'), matching: find.text('2')), findsOneWidget);
+    await tester.tap(filter('all'));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(other, findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TvFocusable>(filter('novel')).selected, isTrue);
+    expect(other, findsNothing);
+    for (final code in ['manga', 'audio', 'video', 'all']) {
+      await tester.tap(filter(code));
+      await tester.pumpAndSettle();
+      expect(mixed, findsOneWidget);
+      expect(other, code == 'audio' || code == 'all' ? findsOneWidget : findsNothing);
+    }
+    expect(selections, isEmpty);
+    await tester.tap(other);
+    await tester.pumpAndSettle();
+    expect(selections, ['other']);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('TV picker combines type and text filtering and can leave an empty category', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 720));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: appTvTheme(AppTheme.dark()),
+        builder: (_, child) => TvModeScope(enabled: true, onChanged: (_) {}, child: child!),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: FilledButton(
+              onPressed: () => showDiscoverySourcePicker(
+                context,
+                sources: [
+                  PluginSourceDescriptor(id: 'a', displayName: '听书', contentKinds: const [PluginContentKind.audio]),
+                  PluginSourceDescriptor(id: 'b', displayName: '影院', contentKinds: const [PluginContentKind.video]),
+                ],
+                selectedSourceId: 'a',
+              ),
+              child: const Text('打开'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('tv-source-filter-video')));
+    await tester.pumpAndSettle();
+    expect(find.text('影院'), findsOneWidget);
+    expect(find.text('听书'), findsNothing);
+    await tester.tap(find.byKey(const Key('discovery-source-picker-search-toggle')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('discovery-source-picker-search')), '听书');
+    await tester.pumpAndSettle();
+    expect(find.text('暂无视频数据源'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('tv-source-filter-all')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('discovery-source-picker-a')), findsOneWidget);
+    expect(find.text('影院'), findsNothing);
   });
 
   testWidgets('pinning and unpinning keeps the same source control focused and visible', (tester) async {

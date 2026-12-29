@@ -7,6 +7,7 @@
 library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
+import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart' show PluginContentKind;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -21,6 +22,7 @@ import 'package:mg_read/shared/presentation/widgets/tv_text_input_navigation.dar
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focus_region.dart';
 import 'widgets/tv_discovery_workspace.dart';
+import 'widgets/tv_source_filters.dart';
 import 'widgets/tv_source_summary.dart';
 
 part 'source_picker_tv.dart';
@@ -128,6 +130,7 @@ class _DiscoverySourcePickerSheet extends StatefulWidget {
 }
 
 class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet> {
+  PluginContentKind? _tvKind;
   bool _searchExpanded = false;
   String _query = '';
   late final TextEditingController _searchController;
@@ -182,6 +185,8 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
 
   void _setTvQuery(String value) => setState(() => _query = value);
 
+  void _setTvKind(PluginContentKind? value) => setState(() => _tvKind = value);
+
   void _clearQuery() {
     _searchController.clear();
     setState(() => _query = '');
@@ -215,6 +220,9 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
     final visibleSources = _visibleSources.toList(growable: false);
     final tokens = AppThemeTokens.of(context);
     final tv = TvModeScope.isEnabled(context);
+    final filtered = tv && _tvKind != null
+        ? visibleSources.where((source) => source.contentKinds.contains(_tvKind)).toList()
+        : visibleSources;
     final header = _SourcePickerHeader(
       sourceCount: widget.sources.length,
       selectedSourceLabel: _selectedSourceLabel,
@@ -233,7 +241,7 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
     );
     final sourceList = _SourcePickerList(
       asSliver: tv,
-      sources: visibleSources,
+      sources: filtered,
       selectedSourceId: widget.selectedSourceId,
       pinnedSourceIds: _pinnedSourceIds,
       query: _query,
@@ -244,7 +252,7 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
       onWebViewAction: (sourceId, action) =>
           Navigator.of(context).pop(DiscoverySourceWebViewActionRequested(sourceId: sourceId, action: action)),
     );
-    if (tv) return _buildTvPicker(sourceList);
+    if (tv) return _buildTvPicker(sourceList, visibleSources, emptyCategory: filtered.isEmpty && visibleSources.isNotEmpty);
     final footer = _SourcePickerFooter(
       onManagePressed: () => Navigator.of(context).pop(const DiscoverySourceManagementRequested()),
       onAddPressed: () => Navigator.of(context).pop(const DiscoverySourceManagementRequested()),
