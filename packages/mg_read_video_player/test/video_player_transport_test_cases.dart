@@ -4,6 +4,112 @@ part of 'video_player_layout_test.dart';
 
 void _registerTransportTests() {
   testWidgets(
+    'transport speed picker keeps controls open and applies one choice',
+    (tester) async {
+      final backend = _Backend();
+      final controller = VideoPlayerController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        _playerApp(
+          backend: backend,
+          controller: controller,
+          controlsDelay: const Duration(seconds: 1),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final button = find.byKey(const Key('video-player-rate-quick'));
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 3));
+      expect(controller.snapshot.controlsVisible, isTrue);
+      expect(
+        find.byKey(const Key('video-player-settings-sheet')),
+        findsNothing,
+      );
+      await tester.tap(find.byKey(const Key('video-player-rate-2-5')));
+      await tester.pumpAndSettle();
+      expect(backend.rates, [2.5]);
+      expect(backend.state.value.playing, isTrue);
+      expect(
+        find.descendant(of: button, matching: find.text('2.5×')),
+        findsOneWidget,
+      );
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<ChoiceChip>(find.byKey(const Key('video-player-rate-2-5')))
+            .selected,
+        isTrue,
+      );
+      await tester.tap(find.byKey(const Key('video-player-rate-close')));
+      await tester.pumpAndSettle();
+      expect(backend.rates, [2.5]);
+      await tester.pump(const Duration(seconds: 2));
+      expect(controller.snapshot.controlsVisible, isFalse);
+    },
+    variant: TargetPlatformVariant({
+      TargetPlatform.android,
+      TargetPlatform.windows,
+    }),
+  );
+
+  testWidgets('transport cannot seek until the duration is available', (
+    tester,
+  ) async {
+    final backend = _Backend();
+    await tester.pumpWidget(_playerApp(backend: backend));
+    await tester.pumpAndSettle();
+    backend.state.value = backend.state.value.copyWith(duration: Duration.zero);
+    await tester.pump();
+    final timeline = find.byKey(const Key('video-player-slider'));
+    expect(tester.widget<Slider>(timeline).onChanged, isNull);
+    expect(find.text('0:00 / --:--'), findsOneWidget);
+    await tester.tap(timeline);
+    await tester.tap(find.byKey(const Key('video-player-forward')));
+    await tester.pump();
+    expect(backend.seeks, isEmpty);
+    backend.state.value = backend.state.value.copyWith(
+      duration: const Duration(minutes: 1),
+    );
+    await tester.pump();
+    await tester.tap(timeline);
+    await tester.pumpAndSettle();
+    expect(backend.seeks.single, const Duration(seconds: 30));
+  });
+
+  for (final reduced in [false, true]) {
+    testWidgets(
+      'transport cancels scrubbing without a seek (reduced motion $reduced)',
+      (tester) async {
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            FakeAccessibilityFeatures(disableAnimations: reduced);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        final backend = _Backend();
+        await tester.pumpWidget(_playerApp(backend: backend));
+        await tester.pumpAndSettle();
+        final timeline = find.byKey(const Key('video-player-slider'));
+        final gesture = await tester.startGesture(tester.getCenter(timeline));
+        await gesture.moveBy(const Offset(70, 0));
+        await gesture.moveBy(const Offset(90, 0));
+        await tester.pump();
+        final preview = find.byKey(const Key('video-player-seek-preview'));
+        expect(preview, findsOneWidget);
+        await gesture.cancel();
+        await tester.pumpAndSettle();
+        expect(preview, findsNothing);
+        expect(backend.seeks, isEmpty);
+        expect(tester.widget<Slider>(timeline).value, 0);
+        await tester.drag(timeline, const Offset(80, 0));
+        await tester.pumpAndSettle();
+        expect(backend.seeks, hasLength(1));
+      },
+    );
+  }
+
+  testWidgets(
     'desktop transport stays visible while the pointer rests on a control',
     (tester) async {
       final backend = _Backend();
@@ -184,6 +290,7 @@ void _registerTransportTests() {
           'rewind',
           'forward',
           'slider',
+          'rate-quick',
           'episodes',
           'settings',
           'fullscreen',
@@ -226,7 +333,13 @@ void _registerTransportTests() {
       await tester.tapAt(const Offset(160, 180));
       await tester.pump(const Duration(milliseconds: 400));
       expect(backend.state.value.playing, isFalse);
-      for (final key in ['play-pause', 'episodes', 'settings', 'fullscreen']) {
+      for (final key in [
+        'play-pause',
+        'rate-quick',
+        'episodes',
+        'settings',
+        'fullscreen',
+      ]) {
         expect(
           find.byKey(Key('video-player-$key')).hitTestable(),
           findsOneWidget,

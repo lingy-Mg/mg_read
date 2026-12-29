@@ -138,11 +138,14 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
   late VideoPlayerHostBridge _hostBridge;
   final FocusNode _focusNode = FocusNode(debugLabel: 'mg-read-video-player');
   final FocusNode _tvPlayFocus = FocusNode(debugLabel: 'video-tv-play');
-  late final _tvSeekGesture = VideoTvSeekGesture(
+  final _keyFeedback = ValueNotifier<VideoKeySeekFeedback?>(null);
+  Timer? _keyFeedbackTimer;
+  late final _keySeekGesture = VideoTvSeekGesture(
     readPosition: () => _backendState.position,
     readDuration: () => _backendState.duration,
     onSeek: seek,
     onActivity: _showControls,
+    onFeedback: _setKeyFeedback,
   );
 
   VideoContent? _content;
@@ -159,6 +162,10 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
   bool _pointerOverControls = false;
   late bool _fullscreenRequested;
   bool _controlsLocked = false;
+  // Remount only the interactive overlays when a gesture loses its session.
+  Key _interactionKey = UniqueKey();
+  int _seekRevision = 0;
+  double? _rateBeforeHold;
   late bool _autoAdvance;
   late bool _playbackDesired;
   AppLifecycleState? _lifecycleState;
@@ -184,7 +191,7 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
   void initState() {
     super.initState();
     _fullscreenRequested = widget.initiallyFullscreen;
-    _focusNode.addListener(_handleTvSeekFocus);
+    _focusNode.addListener(_handleSeekFocus);
     _ownsController = widget.controller == null;
     _controller = widget.controller ?? VideoPlayerController();
     _controller.attach(this, this);
@@ -224,8 +231,7 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
     super.didUpdateWidget(oldWidget);
     _hostBridge.observer = widget.observer;
     if (oldWidget.tvMode != widget.tvMode) {
-      _tvSeekGesture.cancel();
-      _pointerOverControls = false;
+      _cancelSurfaceInput();
     }
     if (oldWidget.controller != widget.controller) {
       _controller.detach(this);
@@ -257,7 +263,7 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
   }
 
   Future<void> _reloadSession() async {
-    _tvSeekGesture.cancel();
+    _cancelSurfaceInput();
     final generation = ++_reloadGeneration;
     _loadGeneration++;
     _episodeGeneration++;
@@ -504,6 +510,7 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
       _scheduleProgressSave();
     }
     if (previous.playing && !next.playing) {
+      _holdRate(null);
       unawaited(_flushProgress(force: true));
     }
     if (next.playing != previous.playing) _scheduleControlsHide();
@@ -626,7 +633,7 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
 
   void _setFailure(VideoPlayerFailure failure) {
     if (_disposed) return;
-    _tvSeekGesture.cancel();
+    _cancelSurfaceInput();
     _playbackDesired = false;
     _hostBridge.reportPlaybackActive(false);
     _cancelFirstFrameTimeout();
@@ -728,7 +735,9 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
   @override
   void dispose() {
     _hostBridge.dispose();
-    _tvSeekGesture.dispose();
+    _keySeekGesture.dispose();
+    _keyFeedbackTimer?.cancel();
+    _keyFeedback.dispose();
     _disposed = true;
     _loadGeneration++;
     _episodeGeneration++;
@@ -736,7 +745,7 @@ final class _VideoPlayerViewState extends State<VideoPlayerView>
     _controlsTimer?.cancel();
     _firstFrameTimer?.cancel();
     _lifecycleListener.dispose();
-    _focusNode.removeListener(_handleTvSeekFocus);
+    _focusNode.removeListener(_handleSeekFocus);
     _focusNode.dispose();
     _tvPlayFocus.dispose();
     _controller.detach(this);

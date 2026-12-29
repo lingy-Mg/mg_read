@@ -86,13 +86,12 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
         (loadGeneration != null && !_isCurrentLoad(loadGeneration))) {
       return null;
     }
-    _tvSeekGesture.cancel();
+    _cancelSurfaceInput();
     final int generation = ++_episodeGeneration;
     _cancelFirstFrameTimeout();
     _completionGeneration = 0;
     _reportedFirstFrameSelection = null;
     _reportedBackendError = null;
-    if (widget.tvMode) _pointerOverControls = false;
     _update(() {
       _status = VideoPlayerStatus.loading;
       _failure = null;
@@ -171,23 +170,71 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
     }
   }
 
-  Future<void> _actionSeek(Duration position) async {
+  Future<void> _actionSeek(
+    Duration position, {
+    bool fromSurface = false,
+  }) async {
+    if (fromSurface &&
+        (_status != VideoPlayerStatus.ready ||
+            _exitRequested ||
+            _controlsLocked ||
+            !_lifecycleAllowsPlayback ||
+            _backendState.duration <= Duration.zero)) {
+      return;
+    }
     final generation = _episodeGeneration;
+    final revision = ++_seekRevision;
     final target = _clampPosition(position, _backendState.duration);
-    await _runPlaybackCommand(
-      (backend) => backend.seek(target),
-      code: 'seek_failed',
-    );
-    if (_disposed || generation != _episodeGeneration) return;
+    await _runPlaybackCommand((backend) async {
+      // A newer touch target supersedes any still waiting in the command queue.
+      if (fromSurface && revision != _seekRevision) return;
+      await backend.seek(target);
+    }, code: 'seek_failed');
+    if (!_isCurrentEpisode(generation) || revision != _seekRevision) return;
     _progressDirty = true;
     _scheduleProgressSave();
-    _showControls();
+    if (!fromSurface) _showControls();
   }
 
-  Future<void> _actionSetRate(double rate) => _runPlaybackCommand(
-    (backend) => backend.setRate(rate.clamp(.25, 3).toDouble()),
-    code: 'rate_failed',
-  );
+  void _cancelSurfaceInput() {
+    _keySeekGesture.cancel();
+    _interactionKey = UniqueKey();
+    _seekRevision++;
+    _pointerOverControls = false;
+    _holdRate(null);
+  }
+
+  // MediaKit carries its rate across open(). Restore it in the same queue,
+  // before the next open, even when the old gesture layer is already unmounted.
+  void _holdRate(double? rate) {
+    if (rate != null) {
+      if (!_backendState.playing || _controlsLocked || _exitRequested) return;
+      _rateBeforeHold ??= _backendState.rate;
+      unawaited(
+        _runPlaybackCommand((b) => b.setRate(rate), code: 'rate_failed'),
+      );
+      return;
+    }
+    final previous = _rateBeforeHold;
+    if (previous == null) return;
+    _rateBeforeHold = null;
+    unawaited(
+      _runPlaybackCommand(
+        (b) => b.setRate(previous),
+        code: 'rate_failed',
+        allowWithoutEpisode: true,
+      ),
+    );
+  }
+
+  Future<void> _actionSetRate(double rate) {
+    _rateBeforeHold = null;
+    _showControls();
+    return _runPlaybackCommand(
+      (backend) => backend.setRate(rate.clamp(.25, 3).toDouble()),
+      code: 'rate_failed',
+    );
+  }
 
   Future<void> _actionSetVolume(double volume) async {
     final target = volume.clamp(0, 100).toDouble();
@@ -218,6 +265,7 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
   }
 
   Future<void> _actionSetControlsLocked(bool locked) async {
+    if (_controlsLocked != locked) _cancelSurfaceInput();
     _update(() {
       _controlsLocked = locked;
       _controlsVisible = true;
@@ -298,6 +346,7 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
   }
 
   Future<void> _actionRequestFullscreen(bool fullscreen) async {
+    if (_fullscreenRequested != fullscreen) _cancelSurfaceInput();
     _update(() {
       _fullscreenRequested = fullscreen;
       if (!fullscreen) _controlsLocked = false;
@@ -315,12 +364,12 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
 
   Future<void> _actionRequestExit({required bool leaveFullscreenFirst}) async {
     if (_exitRequested) return;
-    _tvSeekGesture.cancel();
     if (leaveFullscreenFirst && _fullscreenRequested) {
       await _actionRequestFullscreen(false);
       return;
     }
     _exitRequested = true;
+    _cancelSurfaceInput();
     // An exit invalidates pending resolution/open even before the route pops.
     _reloadGeneration++;
     _loadGeneration++;
@@ -460,6 +509,9 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
 
   void _actionLifecycle(AppLifecycleState state) {
     _lifecycleState = state;
+    if (state != AppLifecycleState.resumed && !widget.tvMode) {
+      _update(_cancelSurfaceInput);
+    }
     if (pausesVideoForLifecycle(state)) {
       unawaited(_actionPauseForBackground());
       return;
@@ -496,6 +548,7 @@ extension _VideoPlayerViewActions on _VideoPlayerViewState {
     if (!_backendState.playing ||
         !_controlsVisible ||
         _disposed ||
+        _rateBeforeHold != null ||
         _pointerOverControls) {
       return;
     }

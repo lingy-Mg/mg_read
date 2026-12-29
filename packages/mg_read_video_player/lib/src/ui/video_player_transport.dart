@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../api/controller.dart';
 import '../api/models.dart';
+import 'video_player_rate.dart';
 import 'video_player_visuals.dart';
 
 class VideoPlayerTransport extends StatelessWidget {
@@ -23,6 +24,7 @@ class VideoPlayerTransport extends StatelessWidget {
     required this.onInteractionStart,
     required this.onInteractionEnd,
     required this.onEpisodes,
+    required this.onRate,
     required this.onSettings,
     required this.onFullscreen,
     super.key,
@@ -33,15 +35,16 @@ class VideoPlayerTransport extends StatelessWidget {
   final Duration position;
   final ValueChanged<Duration> onPreview, onCommit;
   final VoidCallback onInteractionStart, onInteractionEnd;
-  final VoidCallback onEpisodes, onSettings, onFullscreen;
+  final VoidCallback onEpisodes, onRate, onSettings, onFullscreen;
 
   @override
   Widget build(BuildContext context) {
     final pointer = videoPlayerUsesPointerControls(context);
-    final max = snapshot.duration.inMilliseconds > 0
-        ? snapshot.duration.inMilliseconds.toDouble()
-        : 1.0;
-    final value = position.inMilliseconds.clamp(0, max.toInt()).toDouble();
+    final canSeek = snapshot.duration.inMilliseconds > 0;
+    final max = canSeek ? snapshot.duration.inMilliseconds.toDouble() : 1.0;
+    final value = canSeek
+        ? position.inMilliseconds.clamp(0, max.toInt()).toDouble()
+        : 0.0;
     return Container(
       key: const Key('video-player-bottom-band'),
       padding: const EdgeInsets.fromLTRB(12, 28, 12, 4),
@@ -56,14 +59,44 @@ class VideoPlayerTransport extends StatelessWidget {
         top: false,
         child: LayoutBuilder(
           builder: (context, constraints) {
+            final textSize = MediaQuery.textScalerOf(context).scale(14);
             final roomy =
                 pointer &&
-                constraints.maxWidth >= 600 &&
-                MediaQuery.textScalerOf(context).scale(14) <= 22;
+                constraints.maxWidth >= 464 + textSize * 12 &&
+                textSize <= 22;
+            // Keep a full-size speed target above the five compact desktop
+            // controls when the row is too narrow to fit the current rate.
+            final rateAbove =
+                pointer && constraints.maxWidth < 258 + textSize * 4;
+            final rateLabel = videoPlayerRateLabel(snapshot.rate);
+            final rateButton = Tooltip(
+              message: '播放速度',
+              child: TextButton(
+                key: const Key('video-player-rate-quick'),
+                onPressed: onRate,
+                style: TextButton.styleFrom(
+                  foregroundColor: videoPlayerForeground,
+                  minimumSize: const Size(48, 44),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                ),
+                child: Text(
+                  rateLabel,
+                  semanticsLabel: '播放速度 $rateLabel',
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            );
             final time = Text(
-              '${videoPlayerTime(position)} / ${videoPlayerTime(snapshot.duration)}',
+              '${videoPlayerTime(position)} / ${canSeek ? videoPlayerTime(snapshot.duration) : '--:--'}',
               key: const Key('video-player-time'),
               maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: const TextStyle(
                 color: Colors.white,
                 fontSize: 13,
@@ -97,14 +130,15 @@ class VideoPlayerTransport extends StatelessWidget {
                       max: max,
                       semanticFormatterCallback: (v) =>
                           videoPlayerTime(Duration(milliseconds: v.round())),
-                      secondaryTrackValue: snapshot
-                          .bufferedPosition
-                          .inMilliseconds
-                          .clamp(value.toInt(), max.toInt())
-                          .toDouble(),
+                      secondaryTrackValue: canSeek
+                          ? snapshot.bufferedPosition.inMilliseconds
+                                .clamp(value.toInt(), max.toInt())
+                                .toDouble()
+                          : null,
                       onChangeStart: (_) => onInteractionStart(),
-                      onChanged: (v) =>
-                          onPreview(Duration(milliseconds: v.round())),
+                      onChanged: canSeek
+                          ? (v) => onPreview(Duration(milliseconds: v.round()))
+                          : null,
                       onChangeEnd: (v) {
                         onCommit(Duration(milliseconds: v.round()));
                         onInteractionEnd();
@@ -113,11 +147,13 @@ class VideoPlayerTransport extends StatelessWidget {
                   ),
                 ),
                 if (!roomy)
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 6),
-                      child: time,
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Row(
+                      children: [
+                        Expanded(child: time),
+                        if (rateAbove) rateButton,
+                      ],
                     ),
                   ),
                 Row(
@@ -179,9 +215,10 @@ class VideoPlayerTransport extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 12),
-                      time,
-                    ],
-                    const Spacer(),
+                      Expanded(child: time),
+                    ] else
+                      const Spacer(),
+                    if (!rateAbove) rateButton,
                     if (roomy)
                       videoPlayerControl(
                         'video-player-fit-quick',

@@ -21,6 +21,7 @@ import 'package:flutter/material.dart';
 import '../api/controller.dart';
 import '../api/models.dart';
 import 'video_player_details_sheet.dart';
+import 'video_player_rate.dart';
 import 'video_player_settings_sheet.dart';
 import 'video_player_visuals.dart';
 import 'video_player_transport.dart';
@@ -79,10 +80,25 @@ final class VideoPlayerChrome extends StatefulWidget {
 }
 
 final class _VideoPlayerChromeState extends State<VideoPlayerChrome> {
+  // A canceled pointer can still produce Slider.onChangeEnd. Only a live
+  // preview may be committed, including by keyboard and accessibility actions.
+  bool _scrubbing = false;
+
+  @override
+  void didUpdateWidget(covariant VideoPlayerChrome oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.snapshot.activeGroupId != widget.snapshot.activeGroupId ||
+        oldWidget.snapshot.activeEpisodeId != widget.snapshot.activeEpisodeId ||
+        widget.snapshot.duration.inMilliseconds <= 0) {
+      _scrubbing = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final snapshot = widget.snapshot;
     final pointer = videoPlayerUsesPointerControls(context);
+    final canSeek = snapshot.duration.inMilliseconds > 0;
     return IgnorePointer(
       ignoring: !snapshot.controlsVisible,
       child: ExcludeFocus(
@@ -91,7 +107,10 @@ final class _VideoPlayerChromeState extends State<VideoPlayerChrome> {
           onPointerDown: (_) => widget.onInteractionStart(),
           onPointerUp: (_) => widget.onInteractionEnd(),
           onPointerCancel: (_) {
-            widget.onSeekPreviewCanceled();
+            if (_scrubbing) {
+              _scrubbing = false;
+              widget.onSeekPreviewCanceled();
+            }
             widget.onInteractionEnd();
           },
           child: AnimatedOpacity(
@@ -191,11 +210,13 @@ final class _VideoPlayerChromeState extends State<VideoPlayerChrome> {
                           'video-player-rewind',
                           '后退 10 秒',
                           Icons.replay_10_rounded,
-                          () => unawaited(
-                            widget.controller.skip(
-                              const Duration(seconds: -10),
-                            ),
-                          ),
+                          canSeek
+                              ? () => unawaited(
+                                  widget.controller.skip(
+                                    const Duration(seconds: -10),
+                                  ),
+                                )
+                              : null,
                           size: 32,
                         ),
                         const SizedBox(width: 28),
@@ -223,9 +244,13 @@ final class _VideoPlayerChromeState extends State<VideoPlayerChrome> {
                           'video-player-forward',
                           '前进 10 秒',
                           Icons.forward_10_rounded,
-                          () => unawaited(
-                            widget.controller.skip(const Duration(seconds: 10)),
-                          ),
+                          canSeek
+                              ? () => unawaited(
+                                  widget.controller.skip(
+                                    const Duration(seconds: 10),
+                                  ),
+                                )
+                              : null,
                           size: 32,
                         ),
                       ],
@@ -240,11 +265,19 @@ final class _VideoPlayerChromeState extends State<VideoPlayerChrome> {
                       controller: widget.controller,
                       snapshot: snapshot,
                       position: widget.seekPreviewPosition ?? snapshot.position,
-                      onPreview: widget.onSeekPreviewChanged,
-                      onCommit: widget.onSeekPreviewEnded,
+                      onPreview: (position) {
+                        _scrubbing = true;
+                        widget.onSeekPreviewChanged(position);
+                      },
+                      onCommit: (position) {
+                        if (!_scrubbing) return;
+                        _scrubbing = false;
+                        widget.onSeekPreviewEnded(position);
+                      },
                       onInteractionStart: widget.onInteractionStart,
                       onInteractionEnd: widget.onInteractionEnd,
                       onEpisodes: widget.onEpisodes,
+                      onRate: _showRatePicker,
                       onSettings: () => _showSettings(context),
                       onFullscreen: () =>
                           widget.onFullscreen(!snapshot.fullscreenRequested),
@@ -257,6 +290,21 @@ final class _VideoPlayerChromeState extends State<VideoPlayerChrome> {
         ),
       ),
     );
+  }
+
+  Future<void> _showRatePicker() async {
+    widget.onInteractionStart();
+    try {
+      final rate = await showVideoPlayerRatePicker(
+        context,
+        widget.snapshot.rate,
+      );
+      if (mounted && rate != null && widget.snapshot.rate != rate) {
+        await widget.onRate(rate);
+      }
+    } finally {
+      if (mounted) widget.onInteractionEnd();
+    }
   }
 
   void _showDetails(BuildContext context) {

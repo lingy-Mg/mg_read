@@ -124,41 +124,48 @@ class _CompanionRemoteState extends State<CompanionRemote> {
     }
   }
 
-  Widget _direction(String key, IconData icon, String label, bool enabled) => GestureDetector(
-    onLongPressStart: !enabled || key == 'confirm'
-        ? null
-        : (_) {
-            _holdTimer?.cancel();
-            final generation = ++_holdGeneration;
-            final interaction = _beginInteraction();
-            _holdTimer = Timer.periodic(const Duration(milliseconds: 200), (_) async {
-              if (_sendingHold || !service.hasControl) return;
-              _sendingHold = true;
-              try {
-                await _sendInteraction(interaction, CompanionCommandType.navigate, {
-                  'key': key,
-                }, isCurrent: () => generation == _holdGeneration && _holdTimer?.isActive == true);
-              } finally {
-                _sendingHold = false;
-              }
-            });
-          },
-    onLongPressEnd: (_) {
-      _holdGeneration++;
-      _holdTimer?.cancel();
-    },
-    onLongPressCancel: () {
-      _holdGeneration++;
-      _holdTimer?.cancel();
-    },
-    child: SizedBox(
-      width: 72,
-      height: 64,
-      child: MotionIconButtonSurface(
-        child: IconButton.filledTonal(
-          tooltip: label,
-          onPressed: enabled ? () => _send(CompanionCommandType.navigate, {'key': key}) : null,
-          icon: Icon(icon),
+  void _stopDirectionHold() {
+    _holdGeneration++;
+    _holdTimer?.cancel();
+    _holdTimer = null;
+  }
+
+  Widget _direction(String key, IconData icon, String label, bool enabled) => Listener(
+    onPointerCancel: (_) => _stopDirectionHold(),
+    child: GestureDetector(
+      onLongPressStart: !enabled || key == 'confirm'
+          ? null
+          : (_) {
+              _holdTimer?.cancel();
+              final generation = ++_holdGeneration;
+              final interaction = _beginInteraction();
+              _holdTimer = Timer.periodic(const Duration(milliseconds: 200), (_) async {
+                if (_sendingHold || !service.hasControl) return;
+                _sendingHold = true;
+                try {
+                  await _sendInteraction(interaction, CompanionCommandType.navigate, {
+                    'key': key,
+                  }, isCurrent: () => generation == _holdGeneration && _holdTimer?.isActive == true);
+                } finally {
+                  _sendingHold = false;
+                }
+              });
+            },
+      onLongPressEnd: (_) => _stopDirectionHold(),
+      onLongPressCancel: _stopDirectionHold,
+      // The default IconButton tooltip competes for the same long press.
+      child: Tooltip(
+        triggerMode: key == 'confirm' ? TooltipTriggerMode.longPress : TooltipTriggerMode.manual,
+        message: label,
+        child: SizedBox(
+          width: 72,
+          height: 64,
+          child: MotionIconButtonSurface(
+            child: IconButton.filledTonal(
+              onPressed: enabled ? () => _send(CompanionCommandType.navigate, {'key': key}) : null,
+              icon: Icon(icon),
+            ),
+          ),
         ),
       ),
     ),
@@ -364,7 +371,7 @@ class _CompanionRemoteState extends State<CompanionRemote> {
                 Text('方向遥控', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
                 const SizedBox(height: AppSpacing.unit),
                 Text(
-                  '轻点移动焦点，长按连续移动',
+                  '画面上按左右键跳转 10 秒，长按连续快退或快进。进入菜单后，方向键移动焦点。',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
                 ),
                 const SizedBox(height: AppSpacing.comfortable),

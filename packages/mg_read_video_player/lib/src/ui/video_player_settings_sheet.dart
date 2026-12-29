@@ -16,9 +16,11 @@ import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
 
 import '../api/models.dart';
+import 'video_player_rate.dart';
 import 'video_player_visuals.dart';
 import 'video_player_modal.dart';
 import 'video_player_compact_panel.dart';
+import 'video_player_input_guide.dart';
 
 Future<void> showVideoPlayerSettingsSheet({
   required BuildContext context,
@@ -128,45 +130,7 @@ final class _VideoPlayerSettingsSheetState
                 style: TextStyle(color: videoPlayerSecondary, fontSize: 11),
               ),
             ),
-            Wrap(
-              spacing: 4,
-              runSpacing: 4,
-              children: [
-                for (final rate in _rates)
-                  MotionChoiceChip(
-                    chipAnimationStyle: motionChipAnimationStyle(context),
-                    key: Key('video-player-rate-${_rateKey(rate)}'),
-                    label: Text('${_trimRate(rate)}×'),
-                    selected: _rate == rate,
-                    showCheckmark: false,
-                    selectedColor: videoPlayerAccent.withValues(alpha: .18),
-                    backgroundColor: const Color(0x0AFFFFFF),
-                    side: BorderSide(
-                      color: _rate == rate
-                          ? videoPlayerAccent.withValues(alpha: .65)
-                          : const Color(0x14FFFFFF),
-                      width: .5,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(5),
-                    ),
-                    visualDensity: VisualDensity.compact,
-                    materialTapTargetSize: pointer
-                        ? MaterialTapTargetSize.shrinkWrap
-                        : MaterialTapTargetSize.padded,
-                    padding: EdgeInsets.zero,
-                    labelPadding: const EdgeInsets.symmetric(horizontal: 9),
-                    labelStyle: TextStyle(
-                      color: _rate == rate
-                          ? Colors.white
-                          : videoPlayerSecondary,
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                    ),
-                    onSelected: (_) => _setRate(rate),
-                  ),
-              ],
-            ),
+            VideoPlayerRateChoices(rate: _rate, onSelected: _setRate),
             const _MenuDivider(),
             _SettingsRow(
               icon: Icons.repeat_rounded,
@@ -211,6 +175,20 @@ final class _VideoPlayerSettingsSheetState
                 key: const Key('video-player-anime4k'),
                 value: _enhancementMode != VideoEnhancementMode.off,
                 onChanged: _setEnhancementMode,
+              ),
+            ),
+            const _MenuDivider(),
+            _SettingsRow(
+              icon: pointer
+                  ? Icons.keyboard_outlined
+                  : Icons.touch_app_outlined,
+              label: pointer ? '鼠标与快捷键' : '手势指南',
+              detail: pointer ? '点击、滚轮和键盘操作' : '双击快进、长按调速等操作',
+              onTap: () => showVideoPlayerInputGuide(context),
+              trailing: const Icon(
+                Icons.chevron_right_rounded,
+                color: videoPlayerSecondary,
+                size: 18,
               ),
             ),
             const _MenuDivider(),
@@ -382,13 +360,8 @@ final class _SettingsRow extends StatelessWidget {
   );
 }
 
-const List<double> _rates = <double>[.5, .75, 1, 1.25, 1.5, 2];
 String _fitLabel(VideoFitMode mode) => switch (mode) {
   VideoFitMode.contain => '适应',
   VideoFitMode.cover => '填充',
   VideoFitMode.stretch => '拉伸',
 };
-String _trimRate(double rate) => rate == rate.roundToDouble()
-    ? rate.toStringAsFixed(0)
-    : rate.toStringAsFixed(2).replaceFirst(RegExp(r'0+$'), '');
-String _rateKey(double rate) => _trimRate(rate).replaceAll('.', '-');

@@ -17,6 +17,7 @@ import '../api/contracts.dart';
 import '../api/controller.dart';
 import '../api/models.dart';
 import 'video_tv_shortcuts.dart';
+import 'video_player_rate.dart';
 import 'video_player_visuals.dart';
 
 part 'video_player_tv_input.dart';
@@ -70,9 +71,6 @@ class VideoPlayerTvChrome extends StatelessWidget {
         size.width < 1100 &&
         MediaQuery.textScalerOf(context).scale(16) <= 20;
     final pointer = videoPlayerUsesPointerControls(context);
-    final hint = pointer
-        ? '单击播放或暂停 · 双击全屏 · 滚轮调音量 · Esc 返回'
-        : '方向键选择 · OK 确认 · 返回收起';
     return VideoTvShortcuts(
       child: Stack(
         children: [
@@ -116,16 +114,28 @@ class VideoPlayerTvChrome extends StatelessWidget {
                           _TvTimeline(snapshot: snapshot, onSeek: onSeek),
                           _actions(context, compact: compact, pointer: pointer),
                           if (!compact) const SizedBox(height: 12),
-                          Text(
-                            compact
-                                ? '${snapshot.rate}× · 音量 ${snapshot.volume.round()}%   $hint'
-                                : hint,
-                            maxLines: compact ? 1 : null,
-                            overflow: compact ? TextOverflow.ellipsis : null,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              color: Colors.white70,
-                            ),
+                          ListenableBuilder(
+                            listenable: stageFocus,
+                            builder: (context, _) {
+                              final hint = !stageFocus.hasPrimaryFocus
+                                  ? '方向键选择 · OK 确认 · 返回收起'
+                                  : pointer
+                                  ? '长按左右键快退或快进 · 单击播放或暂停 · 双击全屏 · 滚轮调音量 · Esc 返回'
+                                  : '左右跳 10 秒，长按加速 · 上下打开控制栏 · OK 播放或暂停';
+                              return Text(
+                                compact
+                                    ? '${snapshot.rate}× · 音量 ${snapshot.volume.round()}%   $hint'
+                                    : hint,
+                                maxLines: compact ? 1 : null,
+                                overflow: compact
+                                    ? TextOverflow.ellipsis
+                                    : null,
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  color: Colors.white70,
+                                ),
+                              );
+                            },
                           ),
                         ],
                       ),
@@ -309,7 +319,7 @@ class VideoPlayerTvChrome extends StatelessWidget {
                 spacing: 12,
                 runSpacing: 12,
                 children: [
-                  for (final value in [.5, 1.0, 1.25, 1.5, 2.0])
+                  for (final value in videoPlayerRates)
                     TextButton(
                       autofocus: value == snapshot.rate,
                       onPressed: () => Navigator.pop(context, value),

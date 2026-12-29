@@ -3,6 +3,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:mg_read/features/tv_companion/presentation/video_tv_picker_sheet.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
@@ -62,11 +63,46 @@ void main() {
       );
       await tester.pumpAndSettle();
       await captureVisualEvidence(tester, 'video-$name-content-controls');
+      if (tvMode || platform == TargetPlatform.windows) {
+        if (tvMode) {
+          await controller.handleRemoteKey(VideoRemoteKey.back);
+          await tester.pumpAndSettle();
+        }
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pump(const Duration(milliseconds: 650));
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pump();
+        expect(backend.state.value.position, const Duration(minutes: 2, seconds: 47));
+        await captureVisualEvidence(tester, 'video-$name-key-seek');
+        await tester.pump(const Duration(seconds: 1));
+      }
       if (!tvMode) {
+        if (platform == TargetPlatform.android) {
+          final right = Offset(size.width * .82, size.height * .38);
+          await tester.tapAt(right);
+          await tester.pump(const Duration(milliseconds: 80));
+          await tester.tapAt(right);
+          await tester.pump();
+          expect(backend.state.value.position, const Duration(minutes: 2, seconds: 27));
+          await captureVisualEvidence(tester, 'video-$name-quick-seek');
+          await tester.pump(const Duration(seconds: 1));
+        }
+        await tester.tap(find.byKey(const Key('video-player-rate-quick')));
+        await tester.pumpAndSettle();
+        await captureVisualEvidence(tester, 'video-$name-rate-picker');
+        await tester.tap(find.byKey(const Key('video-player-rate-close')));
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('video-player-settings')));
         await tester.pumpAndSettle();
         expect(find.byType(platform == TargetPlatform.windows ? Dialog : BottomSheet), findsOneWidget);
         await captureVisualEvidence(tester, 'video-$name-settings');
+        final guide = find.text(platform == TargetPlatform.windows ? '鼠标与快捷键' : '手势指南');
+        await tester.ensureVisible(guide);
+        await tester.tap(guide);
+        await tester.pumpAndSettle();
+        await captureVisualEvidence(tester, 'video-$name-guide');
+        await tester.tap(find.byKey(const Key('video-player-guide-close')));
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('video-player-settings-close')));
         await tester.pumpAndSettle();
       }

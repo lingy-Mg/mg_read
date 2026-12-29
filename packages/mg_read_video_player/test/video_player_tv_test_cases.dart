@@ -3,6 +3,140 @@ part of 'video_player_view_test.dart';
 
 void _registerTvTests() {
   testWidgets(
+    'phone remote seeks once on the picture and never seeks at a toolbar edge',
+    (tester) async {
+      final controller = VideoPlayerController();
+      final backend = _FakeVideoBackend();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: VideoPlayerView(
+            tvMode: true,
+            contentId: 'show',
+            dataSource: const _ImmediateDataSource(),
+            stateStore: _RecordingStore(),
+            controller: controller,
+            backendFactory: () => backend,
+            controlsAutoHideDelay: const Duration(seconds: 3),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<void> press(VideoRemoteKey key) async {
+        await controller.handleRemoteKey(key);
+        await tester.pumpAndSettle();
+      }
+
+      await press(VideoRemoteKey.right);
+      await tester.pump(const Duration(seconds: 1));
+      expect(backend.seekCalls, [const Duration(seconds: 10)]);
+      expect(find.textContaining('长按加速'), findsOneWidget);
+      await press(VideoRemoteKey.confirm);
+      expect(controller.snapshot.playing, isFalse);
+      await press(VideoRemoteKey.confirm);
+      expect(controller.snapshot.playing, isTrue);
+      await press(VideoRemoteKey.up);
+      final play = tester.widget<FilledButton>(
+        find.byKey(const Key('tv-video-play')),
+      );
+      expect(play.focusNode!.hasPrimaryFocus, isTrue);
+      expect(find.textContaining('方向键选择'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+      await press(VideoRemoteKey.left);
+      await tester.pump(const Duration(seconds: 2));
+      expect(controller.snapshot.controlsVisible, isTrue);
+      expect(backend.seekCalls, hasLength(1));
+      await press(VideoRemoteKey.right);
+      expect(backend.seekCalls, hasLength(1));
+      await press(VideoRemoteKey.confirm);
+      expect(backend.seekCalls, [const Duration(seconds: 10), Duration.zero]);
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.controlsVisible, isFalse);
+      backend.state.value = backend.state.value.copyWith(
+        duration: Duration.zero,
+      );
+      await tester.pump();
+      await press(VideoRemoteKey.right);
+      expect(backend.seekCalls, hasLength(2));
+    },
+  );
+
+  testWidgets(
+    'phone remote navigates an overlay above a hidden toolbar and backs out one layer at a time',
+    (tester) async {
+      final controller = VideoPlayerController();
+      final observer = _RecordingObserver();
+      final backend = _FakeVideoBackend();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: VideoPlayerView(
+            tvMode: true,
+            contentId: 'show',
+            dataSource: const _ImmediateDataSource(),
+            stateStore: _RecordingStore(),
+            controller: controller,
+            observer: observer,
+            backendFactory: () => backend,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<void> press(VideoRemoteKey key) async {
+        await controller.handleRemoteKey(key);
+        await tester.pumpAndSettle();
+      }
+
+      var choice = 0;
+      unawaited(
+        showDialog<void>(
+          context: tester.element(find.byType(VideoPlayerView)),
+          builder: (context) => AlertDialog(
+            actions: [
+              TextButton(
+                autofocus: true,
+                onPressed: () => choice = 1,
+                child: const Text('第一项'),
+              ),
+              TextButton(onPressed: () => choice = 2, child: const Text('第二项')),
+            ],
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.controlsVisible, isFalse);
+      await press(VideoRemoteKey.right);
+      await press(VideoRemoteKey.confirm);
+      expect(choice, 2);
+      expect(backend.seekCalls, isEmpty);
+      expect(controller.snapshot.playing, isTrue);
+      await press(VideoRemoteKey.back);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(observer.exitCount, 0);
+
+      await press(VideoRemoteKey.confirm);
+      expect(controller.snapshot.playing, isFalse);
+      await press(VideoRemoteKey.down);
+      for (var index = 0; index < 3; index++) {
+        await press(VideoRemoteKey.right);
+      }
+      await press(VideoRemoteKey.confirm);
+      final menu = find.byKey(const Key('video-player-episode-sheet'));
+      expect(menu, findsOneWidget);
+      await press(VideoRemoteKey.back);
+      expect(menu, findsNothing);
+      expect(controller.snapshot.controlsVisible, isTrue);
+      await press(VideoRemoteKey.back);
+      expect(controller.snapshot.controlsVisible, isFalse);
+      expect(observer.exitCount, 0);
+      expect(backend.seekCalls, isEmpty);
+      await press(VideoRemoteKey.back);
+      expect(observer.exitCount, 1);
+    },
+  );
+
+  testWidgets(
     'TV compact landscape keeps controls on one row and reaches episodes after three rights',
     (tester) async {
       tester.view.physicalSize = const Size(1920, 1080);

@@ -1,36 +1,32 @@
-/// Direct-manipulation gestures and compact feedback for the video surface.
-///
-/// Responsibilities:
-/// - Map horizontal distance to bounded seek previews and commits.
-/// - Adjust left-side brightness, right-side system volume, double-tap playback and
-///   hold-to-2x without owning playback or host platform state.
-///
-/// Notes:
-/// - Brightness is route-scoped by the host and reset when the route closes.
-/// - Long press always restores the rate that was active when the hold began.
+/// Touch-only gestures on the picture. The session owns playback, temporary
+/// rate restoration and invalidation when switching episodes or locking input.
 library;
 
-// Cross-file UI helpers are intentionally package-private despite Dart naming.
+// Internal UI, not exported by the package.
 // ignore_for_file: public_member_api_docs
 
-import 'package:mg_read_motion/mg_read_motion.dart';
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../api/models.dart';
+import 'video_player_feedback.dart';
+import 'video_player_rate.dart';
 import 'video_player_visuals.dart';
+import 'video_seek_target.dart';
 
 final class VideoPlayerGestureLayer extends StatefulWidget {
   const VideoPlayerGestureLayer({
     required this.snapshot,
     required this.onToggleControls,
     required this.onPlayOrPause,
+    required this.onQuickSeek,
     required this.onSeekPreviewChanged,
     required this.onSeekPreviewEnded,
     required this.onSeekPreviewCanceled,
-    required this.onRate,
+    required this.onHoldRate,
     required this.onReadSystemVolume,
     required this.onSystemVolume,
     required this.onReadBrightness,
@@ -44,10 +40,11 @@ final class VideoPlayerGestureLayer extends StatefulWidget {
   final VideoPlayerSnapshot snapshot;
   final VoidCallback onToggleControls;
   final VoidCallback onPlayOrPause;
+  final Future<void> Function(Duration) onQuickSeek;
   final ValueChanged<Duration> onSeekPreviewChanged;
   final ValueChanged<Duration> onSeekPreviewEnded;
   final VoidCallback onSeekPreviewCanceled;
-  final ValueChanged<double> onRate;
+  final ValueChanged<double?> onHoldRate;
   final Future<double?> Function() onReadSystemVolume;
   final Future<void> Function(double) onSystemVolume;
   final Future<double?> Function() onReadBrightness;
@@ -64,344 +61,368 @@ final class VideoPlayerGestureLayer extends StatefulWidget {
 final class _VideoPlayerGestureLayerState
     extends State<VideoPlayerGestureLayer> {
   Timer? _hudTimer;
-  _GestureHud? _hud;
+  VideoPlayerFeedback? _hud;
+  Timer? _singleTap;
+  Offset _lastTap = Offset.zero;
+  int _skipSide = 0;
+  Duration _skipOrigin = Duration.zero;
+  Duration _skipTarget = Duration.zero;
+  Future<void>? _pendingSeek;
   Duration _seekBase = Duration.zero;
   Duration? _seekPreview;
   double _horizontalDistance = 0;
   bool _brightnessGesture = false;
   bool _verticalGestureActive = false;
   double _verticalDistance = 0;
-  double? _systemVolumeBase;
-  double? _brightnessBase;
+  double? _verticalBase;
   int _verticalReadGeneration = 0;
-  bool _longPressActive = false;
-  double _rateBeforeLongPress = 1;
+  double? _holdSpeed;
+  double _defaultHoldSpeed = 2;
 
   @override
   void didUpdateWidget(covariant VideoPlayerGestureLayer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.snapshot.activeEpisodeId != widget.snapshot.activeEpisodeId) {
+    if (!widget.snapshot.playing) _finishLongPress();
+    if (widget.snapshot.duration <= Duration.zero) {
+      if (_seekPreview != null) widget.onInteractionEnd();
       _seekPreview = null;
-      _horizontalDistance = 0;
-    }
-    if (_longPressActive &&
-        (!widget.snapshot.playing || (!oldWidget.locked && widget.locked))) {
-      _finishLongPress();
+      _pendingSeek = null;
+      if (_skipSide != 0) _clearFeedback();
     }
   }
 
-  void _showHud(_GestureHud hud, {bool persistent = false}) {
+  void _showHud(
+    IconData icon,
+    String title, {
+    String? detail,
+    double? progress,
+  }) {
     _hudTimer?.cancel();
-    setState(() => _hud = hud);
-    if (!persistent) {
-      _hudTimer = Timer(const Duration(milliseconds: 650), () {
-        if (mounted) setState(() => _hud = null);
+    setState(() {
+      _hud = VideoPlayerFeedback(
+        key: const Key('video-player-gesture-hud'),
+        icon: icon,
+        title: title,
+        detail: detail,
+        progress: progress,
+      );
+    });
+  }
+
+  void _finishHudSoon() {
+    _hudTimer?.cancel();
+    _hudTimer = Timer(const Duration(milliseconds: 750), _clearFeedback);
+  }
+
+  void _clearFeedback() {
+    _hudTimer?.cancel();
+    _skipSide = 0;
+    if (_hud != null) setState(() => _hud = null);
+  }
+
+  int _side(Offset point) {
+    final third = (context.size?.width ?? 0) / 3;
+    if (point.dx < third) return -1;
+    if (point.dx > third * 2) return 1;
+    return 0;
+  }
+
+  // Disambiguate the first two taps only. Later taps on the same side take
+  // effect on release, including the third tap of an odd-length sequence.
+  void _tap(TapUpDetails details) {
+    final point = details.localPosition;
+    final side = _side(point);
+    if (_skipSide != 0 && side == _skipSide) {
+      _singleTap?.cancel();
+      _skip(side);
+      return;
+    }
+    final doubleTap =
+        _singleTap?.isActive == true &&
+        _side(_lastTap) == side &&
+        (point - _lastTap).distance <= kDoubleTapSlop;
+    _singleTap?.cancel();
+    if (!doubleTap) {
+      _lastTap = point;
+      _singleTap = Timer(kDoubleTapTimeout, () {
+        _clearFeedback();
+        widget.onToggleControls();
       });
+      return;
+    }
+    _verticalReadGeneration++;
+    if (side == 0) {
+      _clearFeedback();
+      widget.onPlayOrPause();
+      unawaited(HapticFeedback.selectionClick());
+      return;
+    }
+    // A reverse double tap should undo one step even if MediaKit is still
+    // reporting the position before the original forward jump.
+    if (_skipSide == 0 && _pendingSeek == null) {
+      _skipTarget = widget.snapshot.position;
+    }
+    _skipOrigin = _skipTarget;
+    _skip(side);
+  }
+
+  void _skip(int side) {
+    final duration = widget.snapshot.duration;
+    if (duration <= Duration.zero) {
+      _showHud(Icons.timer_off_outlined, '暂时无法跳转');
+      _finishHudSoon();
+      return;
+    }
+    _skipSide = side;
+    final next = _skipTarget + Duration(seconds: side * 10);
+    final target = next < Duration.zero
+        ? Duration.zero
+        : next > duration
+        ? duration
+        : next;
+    if (target != _skipTarget) {
+      _skipTarget = target;
+      unawaited(_submitSkip(target));
+      unawaited(HapticFeedback.selectionClick());
+    }
+    final delta = (target - _skipOrigin).abs();
+    final title = delta.inSeconds == 0
+        ? (side < 0 ? '已到开头' : '已到结尾')
+        : '${side < 0 ? '后退' : '快进'} ${delta.inSeconds} 秒';
+    _showHud(
+      side < 0 ? Icons.fast_rewind_rounded : Icons.fast_forward_rounded,
+      title,
+      detail: videoPlayerTime(target),
+    );
+    _finishHudSoon();
+    widget.onInteractionEnd();
+  }
+
+  Future<void> _submitSkip(Duration target) async {
+    final request = _pendingSeek = widget.onQuickSeek(target);
+    try {
+      await request;
+    } finally {
+      if (identical(_pendingSeek, request)) _pendingSeek = null;
+    }
+  }
+
+  void _beginGesture({bool showControls = false}) {
+    _singleTap?.cancel();
+    _verticalReadGeneration++;
+    _clearFeedback();
+    if (showControls || widget.snapshot.controlsVisible) {
+      widget.onInteractionStart();
     }
   }
 
   void _startSeek(DragStartDetails details) {
-    widget.onInteractionStart();
-    _hudTimer?.cancel();
+    _beginGesture(showControls: true);
     _horizontalDistance = 0;
-    _seekBase = widget.snapshot.position;
+    _seekBase = _pendingSeek == null ? widget.snapshot.position : _skipTarget;
     _seekPreview = _seekBase;
-    _showSeekHud();
+    widget.onSeekPreviewChanged(_seekBase);
   }
 
   void _updateSeek(DragUpdateDetails details) {
+    if (_seekPreview == null) return;
     _horizontalDistance += details.primaryDelta ?? 0;
-    final width = context.size?.width ?? 1;
-    final duration = widget.snapshot.duration;
-    final spanSeconds = (duration.inSeconds * .12).clamp(60, 600).toDouble();
-    final deltaSeconds = (_horizontalDistance / width * spanSeconds).round();
-    final target = _clampDuration(
-      _seekBase + Duration(seconds: deltaSeconds),
-      duration,
+    final target = videoDragTarget(
+      base: _seekBase,
+      duration: widget.snapshot.duration,
+      distance: _horizontalDistance,
+      width: context.size?.width ?? 0,
     );
-    setState(() => _seekPreview = target);
-    _showSeekHud();
-  }
-
-  void _showSeekHud() {
-    final preview = _seekPreview ?? _seekBase;
-    widget.onSeekPreviewChanged(preview);
+    _seekPreview = target;
+    widget.onSeekPreviewChanged(target);
   }
 
   void _finishSeek(DragEndDetails details) {
     final target = _seekPreview;
-    if (target != null) widget.onSeekPreviewEnded(target);
+    if (target == null) return;
     _seekPreview = null;
+    if (target != _seekBase) {
+      widget.onSeekPreviewEnded(target);
+    } else {
+      widget.onSeekPreviewCanceled();
+    }
     widget.onInteractionEnd();
   }
 
   void _cancelSeek() {
+    if (_seekPreview == null) return;
     _seekPreview = null;
     widget.onSeekPreviewCanceled();
     widget.onInteractionEnd();
   }
 
-  void _startVertical(DragStartDetails details) {
-    widget.onInteractionStart();
-    _hudTimer?.cancel();
+  Future<void> _startVertical(DragStartDetails details) async {
+    _beginGesture();
     _verticalGestureActive = true;
     _verticalDistance = 0;
+    _verticalBase = null;
     _brightnessGesture =
         details.localPosition.dx < (context.size?.width ?? 0) / 2;
-    final generation = ++_verticalReadGeneration;
-    if (_brightnessGesture) {
-      _brightnessBase = null;
-      unawaited(
-        widget.onReadBrightness().then((value) {
-          if (!mounted || generation != _verticalReadGeneration) return;
-          setState(() => _brightnessBase = (value ?? .5).clamp(0.05, 1));
-          _applyVertical();
-          if (!_verticalGestureActive) _finishHudSoon();
-        }),
-      );
-      _showHud(
-        const _GestureHud(
-          icon: Icons.brightness_6_rounded,
-          title: '亮度',
-          detail: '读取中',
-        ),
-        persistent: true,
-      );
-      return;
+    final generation = _verticalReadGeneration;
+    final icon = _brightnessGesture
+        ? Icons.brightness_6_rounded
+        : Icons.volume_up_rounded;
+    final label = _brightnessGesture ? '亮度' : '系统音量';
+    _showHud(icon, label, detail: '读取中');
+    final value = _brightnessGesture
+        ? await widget.onReadBrightness()
+        : await widget.onReadSystemVolume();
+    if (!mounted || generation != _verticalReadGeneration) return;
+    if (value == null) {
+      _showHud(icon, label, detail: '当前设备不支持');
+    } else {
+      _verticalBase = _brightnessGesture ? value : value / 100;
+      _applyVertical();
     }
-    _systemVolumeBase = null;
-    unawaited(
-      widget.onReadSystemVolume().then((value) {
-        if (!mounted || generation != _verticalReadGeneration) return;
-        setState(() => _systemVolumeBase = (value ?? 50).clamp(0, 100));
-        _applyVertical();
-        if (!_verticalGestureActive) _finishHudSoon();
-      }),
-    );
-    _showHud(
-      const _GestureHud(
-        icon: Icons.volume_up_rounded,
-        title: '系统音量',
-        detail: '读取中',
-      ),
-      persistent: true,
-    );
+    if (!_verticalGestureActive) _finishHudSoon();
   }
 
   void _updateVertical(DragUpdateDetails details) {
+    if (!_verticalGestureActive) return;
     _verticalDistance += details.primaryDelta ?? 0;
     _applyVertical();
   }
 
   void _applyVertical() {
-    final height = context.size?.height ?? 1;
-    final normalizedDelta = -_verticalDistance / height;
-    if (_brightnessGesture) {
-      final base = _brightnessBase;
-      if (base == null) return;
-      final value = (base + normalizedDelta).clamp(0.05, 1).toDouble();
-      widget.onBrightness(value);
-      _showHud(
-        _GestureHud(
-          icon: Icons.brightness_6_rounded,
-          title: '亮度',
-          detail: '${(value * 100).round()}%',
-          progress: value,
-        ),
-        persistent: true,
-      );
-      return;
-    }
-    final base = _systemVolumeBase;
+    final base = _verticalBase;
     if (base == null) return;
-    final value = (base + normalizedDelta * 100).clamp(0, 100).toDouble();
-    unawaited(widget.onSystemVolume(value));
+    final delta = -_verticalDistance / (context.size?.height ?? 1);
+    final value = (base + delta).clamp(_brightnessGesture ? .05 : 0.0, 1.0);
+    if (_brightnessGesture) {
+      widget.onBrightness(value);
+    } else {
+      unawaited(widget.onSystemVolume(value * 100));
+    }
     _showHud(
-      _GestureHud(
-        icon: value == 0 ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-        title: '系统音量',
-        detail: '${value.round()}%',
-        progress: value / 100,
-      ),
-      persistent: true,
+      _brightnessGesture
+          ? Icons.brightness_6_rounded
+          : value == 0
+          ? Icons.volume_off_rounded
+          : Icons.volume_up_rounded,
+      '${_brightnessGesture ? '亮度' : '系统音量'} ${(value * 100).round()}%',
+      progress: value,
     );
   }
 
   void _finishVertical(DragEndDetails details) {
+    if (!_verticalGestureActive) return;
     _verticalGestureActive = false;
     _finishHudSoon();
     widget.onInteractionEnd();
   }
 
   void _cancelVertical() {
+    if (!_verticalGestureActive) return;
     _verticalGestureActive = false;
     _verticalReadGeneration++;
-    _finishHudSoon();
-    widget.onInteractionEnd();
-  }
-
-  void _togglePlayback() {
-    widget.onInteractionStart();
-    widget.onPlayOrPause();
-    unawaited(HapticFeedback.selectionClick());
+    _clearFeedback();
     widget.onInteractionEnd();
   }
 
   void _startLongPress(LongPressStartDetails details) {
-    if (!widget.snapshot.playing || _longPressActive) return;
-    _longPressActive = true;
-    widget.onInteractionStart();
-    _rateBeforeLongPress = widget.snapshot.rate;
-    widget.onRate(2);
+    if (!widget.snapshot.playing || _holdSpeed != null) return;
+    _beginGesture();
+    _defaultHoldSpeed = widget.snapshot.rate >= 2 ? 3 : 2;
+    _setHoldSpeed(_defaultHoldSpeed);
+  }
+
+  void _moveLongPress(LongPressMoveUpdateDetails details) {
+    if (_holdSpeed == null) return;
+    final dy = details.offsetFromOrigin.dy;
+    _setHoldSpeed(
+      dy < -48
+          ? 3
+          : dy > 48
+          ? 1.5
+          : _defaultHoldSpeed,
+    );
+  }
+
+  void _setHoldSpeed(double rate) {
+    if (_holdSpeed == rate) return;
+    _holdSpeed = rate;
+    widget.onHoldRate(rate);
     unawaited(HapticFeedback.selectionClick());
     _showHud(
-      const _GestureHud(
-        icon: Icons.fast_forward_rounded,
-        title: '2.0× 快进播放',
-        detail: '松开恢复原速度',
-      ),
-      persistent: true,
+      Icons.fast_forward_rounded,
+      '${videoPlayerRateLabel(rate)} 快进播放',
+      detail: '上下滑动调速 · 松开恢复',
     );
   }
 
   void _finishLongPress() {
-    if (!_longPressActive) return;
-    _longPressActive = false;
-    widget.onRate(_rateBeforeLongPress);
+    if (_holdSpeed == null) return;
+    _holdSpeed = null;
+    widget.onHoldRate(null);
     unawaited(HapticFeedback.selectionClick());
-    _finishHudSoon();
+    _clearFeedback();
     widget.onInteractionEnd();
   }
 
-  void _finishHudSoon() {
-    _hudTimer?.cancel();
-    if (_hud == null) return;
-    _hudTimer = Timer(const Duration(milliseconds: 650), () {
-      if (mounted) setState(() => _hud = null);
-    });
-  }
-
-  void _handleTap() {
-    widget.onToggleControls();
-    if (widget.locked) return;
-    widget.onInteractionEnd();
+  // Flutter may end an accepted drag on pointer cancellation. Discard its
+  // target before the recognizer can turn that cancellation into a commit.
+  void _cancelPointer(PointerCancelEvent event) {
+    _cancelSeek();
+    _cancelVertical();
+    _finishLongPress();
   }
 
   @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: <Widget>[
-      Semantics(
-        label: '视频手势区域',
-        hint: widget.locked
-            ? '播放器手势已锁定，点击显示解锁按钮'
-            : '双击播放暂停，长按二倍速，横滑快进快退，左侧调亮度，右侧调系统音量',
-        child: GestureDetector(
-          key: const Key('video-player-gesture-layer'),
-          behavior: HitTestBehavior.opaque,
-          onTap: _handleTap,
-          onDoubleTap: widget.locked ? null : _togglePlayback,
-          onHorizontalDragStart: widget.locked ? null : _startSeek,
-          onHorizontalDragUpdate: widget.locked ? null : _updateSeek,
-          onHorizontalDragEnd: widget.locked ? null : _finishSeek,
-          onHorizontalDragCancel: widget.locked ? null : _cancelSeek,
-          onVerticalDragStart: widget.locked ? null : _startVertical,
-          onVerticalDragUpdate: widget.locked ? null : _updateVertical,
-          onVerticalDragEnd: widget.locked ? null : _finishVertical,
-          onVerticalDragCancel: widget.locked ? null : _cancelVertical,
-          onLongPressStart: widget.locked ? null : _startLongPress,
-          onLongPressEnd: widget.locked ? null : (_) => _finishLongPress(),
-          onLongPressCancel: widget.locked ? null : _finishLongPress,
+  Widget build(BuildContext context) {
+    final canSeek = !widget.locked && widget.snapshot.duration > Duration.zero;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Semantics(
+          label: '视频手势区域',
+          onTap: widget.onToggleControls,
+          hint: widget.locked
+              ? '播放器手势已锁定，点击显示解锁按钮'
+              : '单击显示或隐藏控制栏。双击左侧后退十秒，中间播放或暂停，右侧快进十秒。长按加速，横滑调整进度，左侧上下滑调亮度，右侧调系统音量。',
+          child: Listener(
+            onPointerCancel: _cancelPointer,
+            child: GestureDetector(
+              key: const Key('video-player-gesture-layer'),
+              behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: true,
+              dragStartBehavior: DragStartBehavior.down,
+              onTap: widget.locked ? widget.onToggleControls : null,
+              onTapUp: widget.locked ? null : _tap,
+              onHorizontalDragStart: canSeek ? _startSeek : null,
+              onHorizontalDragUpdate: canSeek ? _updateSeek : null,
+              onHorizontalDragEnd: canSeek ? _finishSeek : null,
+              onHorizontalDragCancel: canSeek ? _cancelSeek : null,
+              onVerticalDragStart: widget.locked ? null : _startVertical,
+              onVerticalDragUpdate: widget.locked ? null : _updateVertical,
+              onVerticalDragEnd: widget.locked ? null : _finishVertical,
+              onVerticalDragCancel: widget.locked ? null : _cancelVertical,
+              onLongPressStart: widget.locked ? null : _startLongPress,
+              onLongPressMoveUpdate: widget.locked ? null : _moveLongPress,
+              onLongPressEnd: widget.locked ? null : (_) => _finishLongPress(),
+              onLongPressCancel: widget.locked ? null : _finishLongPress,
+            ),
+          ),
         ),
-      ),
-      if (_hud case final hud?)
-        IgnorePointer(
-          child: Center(child: _GestureHudView(hud: hud)),
-        ),
-    ],
-  );
+        if (_hud case final hud?)
+          IgnorePointer(
+            child: Align(
+              alignment: Alignment(_skipSide * .72, -.4),
+              child: SafeArea(minimum: const EdgeInsets.all(8), child: hud),
+            ),
+          ),
+      ],
+    );
+  }
 
   @override
   void dispose() {
+    _singleTap?.cancel();
     _hudTimer?.cancel();
     super.dispose();
   }
-}
-
-final class _GestureHud {
-  const _GestureHud({
-    this.icon,
-    required this.title,
-    this.detail,
-    this.progress,
-  });
-
-  final IconData? icon;
-  final String title;
-  final String? detail;
-  final double? progress;
-}
-
-final class _GestureHudView extends StatelessWidget {
-  const _GestureHudView({required this.hud});
-
-  final _GestureHud hud;
-
-  @override
-  Widget build(BuildContext context) => VideoPlayerTransientFeedbackPanel(
-    key: const Key('video-player-gesture-hud'),
-    borderRadius: BorderRadius.circular(8),
-    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-    child: ConstrainedBox(
-      constraints: const BoxConstraints(minWidth: 96, maxWidth: 180),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              if (hud.icon case final icon?) ...<Widget>[
-                Icon(icon, size: 16, color: videoPlayerForeground),
-                const SizedBox(width: 5),
-              ],
-              Flexible(
-                child: Text(
-                  hud.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: videoPlayerForeground,
-                    fontWeight: FontWeight.w600,
-                    fontSize: 12,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          if (hud.detail case final detail?) ...<Widget>[
-            const SizedBox(height: 3),
-            Text(
-              detail,
-              style: const TextStyle(color: videoPlayerSecondary, fontSize: 10),
-            ),
-          ],
-          if (hud.progress case final progress?) ...<Widget>[
-            const SizedBox(height: 5),
-            MotionLinearProgressIndicator(
-              minHeight: 2,
-              value: progress.clamp(0, 1),
-              backgroundColor: const Color(0x32FFFFFF),
-              color: videoPlayerAccent,
-            ),
-          ],
-        ],
-      ),
-    ),
-  );
-}
-
-Duration _clampDuration(Duration value, Duration duration) {
-  if (value < Duration.zero) return Duration.zero;
-  if (duration > Duration.zero && value > duration) return duration;
-  return value;
 }

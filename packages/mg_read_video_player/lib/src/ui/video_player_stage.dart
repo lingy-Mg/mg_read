@@ -17,6 +17,7 @@ library;
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -26,10 +27,13 @@ import '../api/models.dart';
 import 'video_player_chrome.dart';
 import 'video_player_buffering_indicator.dart';
 import 'video_player_completion_layer.dart';
+import 'video_player_feedback.dart';
 import 'video_player_gestures.dart';
+import 'video_player_pointer.dart';
 import 'video_player_status_layer.dart';
 import 'video_player_visuals.dart';
 import 'video_player_tv_chrome.dart';
+import 'video_tv_seek_gesture.dart';
 import 'video_tv_shortcuts.dart';
 
 const _videoPlayerSystemUiStyle = SystemUiOverlayStyle(
@@ -46,6 +50,8 @@ const _videoPlayerSystemUiStyle = SystemUiOverlayStyle(
 final class VideoPlayerStage extends StatelessWidget {
   const VideoPlayerStage({
     required this.controller,
+    required this.interactionKey,
+    required this.keyFeedback,
     required this.backend,
     required this.snapshot,
     required this.activeEpisode,
@@ -65,6 +71,7 @@ final class VideoPlayerStage extends StatelessWidget {
     required this.onPlayOrPause,
     required this.onSeek,
     required this.onRate,
+    required this.onHoldRate,
     required this.onEnhancementMode,
     required this.onReadSystemVolume,
     required this.onSystemVolume,
@@ -85,6 +92,8 @@ final class VideoPlayerStage extends StatelessWidget {
   });
 
   final VideoPlayerController controller;
+  final Key interactionKey;
+  final ValueListenable<VideoKeySeekFeedback?> keyFeedback;
   final VideoPlaybackBackend backend;
   final VideoPlayerSnapshot snapshot;
   final VideoEpisode? activeEpisode;
@@ -104,6 +113,7 @@ final class VideoPlayerStage extends StatelessWidget {
   final Future<void> Function() onPlayOrPause;
   final Future<void> Function(Duration) onSeek;
   final Future<void> Function(double) onRate;
+  final ValueChanged<double?> onHoldRate;
   final Future<void> Function(VideoEnhancementMode) onEnhancementMode;
   final Future<double?> Function() onReadSystemVolume;
   final Future<void> Function(double) onSystemVolume;
@@ -262,6 +272,7 @@ final class VideoPlayerStage extends StatelessWidget {
                         ),
                       if (snapshot.status == VideoPlayerStatus.ready && !tvMode)
                         _VideoPlayerInteractionLayer(
+                          key: interactionKey,
                           controller: controller,
                           snapshot: snapshot,
                           activeEpisode: activeEpisode,
@@ -273,6 +284,7 @@ final class VideoPlayerStage extends StatelessWidget {
                           onPlayOrPause: onPlayOrPause,
                           onSeek: onSeek,
                           onRate: onRate,
+                          onHoldRate: onHoldRate,
                           onEnhancementMode: onEnhancementMode,
                           onReadSystemVolume: onReadSystemVolume,
                           onSystemVolume: onSystemVolume,
@@ -290,6 +302,33 @@ final class VideoPlayerStage extends StatelessWidget {
                       if (snapshot.status == VideoPlayerStatus.ready)
                         VideoPlayerBufferingIndicator(
                           buffering: snapshot.buffering && !snapshot.completed,
+                        ),
+                      if (snapshot.status == VideoPlayerStatus.ready &&
+                          !snapshot.completed)
+                        ValueListenableBuilder<VideoKeySeekFeedback?>(
+                          valueListenable: keyFeedback,
+                          builder: (context, hint, _) {
+                            if (hint == null) return const SizedBox.shrink();
+                            final back = hint.delta.isNegative;
+                            final delta = hint.delta.abs();
+                            final amount = delta.inMinutes == 0
+                                ? '${delta.inSeconds} 秒'
+                                : videoPlayerTime(delta);
+                            return IgnorePointer(
+                              child: Align(
+                                alignment: const Alignment(0, -.42),
+                                child: VideoPlayerFeedback(
+                                  key: const Key('video-player-key-seek'),
+                                  icon: back
+                                      ? Icons.fast_rewind_rounded
+                                      : Icons.fast_forward_rounded,
+                                  title: '${back ? "快退" : "快进"} $amount',
+                                  detail:
+                                      '${videoPlayerTime(hint.target)} / ${videoPlayerTime(snapshot.duration)}',
+                                ),
+                              ),
+                            );
+                          },
                         ),
                       if (snapshot.status == VideoPlayerStatus.ready &&
                           snapshot.completed &&
@@ -344,6 +383,7 @@ final class VideoPlayerStage extends StatelessWidget {
 
 final class _VideoPlayerInteractionLayer extends StatefulWidget {
   const _VideoPlayerInteractionLayer({
+    super.key,
     required this.controller,
     required this.snapshot,
     required this.activeEpisode,
@@ -354,6 +394,7 @@ final class _VideoPlayerInteractionLayer extends StatefulWidget {
     required this.onPlayOrPause,
     required this.onSeek,
     required this.onRate,
+    required this.onHoldRate,
     required this.onEnhancementMode,
     required this.onReadSystemVolume,
     required this.onSystemVolume,
@@ -380,6 +421,7 @@ final class _VideoPlayerInteractionLayer extends StatefulWidget {
   final Future<void> Function() onPlayOrPause;
   final Future<void> Function(Duration) onSeek;
   final Future<void> Function(double) onRate;
+  final ValueChanged<double?> onHoldRate;
   final Future<void> Function(VideoEnhancementMode) onEnhancementMode;
   final Future<double?> Function() onReadSystemVolume;
   final Future<void> Function(double) onSystemVolume;
@@ -403,29 +445,36 @@ final class _VideoPlayerInteractionLayer extends StatefulWidget {
 final class _VideoPlayerInteractionLayerState
     extends State<_VideoPlayerInteractionLayer> {
   Duration? _seekPreviewPosition;
+  int _previewRevision = 0;
 
   @override
   void didUpdateWidget(covariant _VideoPlayerInteractionLayer oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.snapshot.activeGroupId != widget.snapshot.activeGroupId ||
-        oldWidget.snapshot.activeEpisodeId != widget.snapshot.activeEpisodeId ||
-        widget.snapshot.controlsLocked) {
+    if (widget.snapshot.duration <= Duration.zero) {
+      _previewRevision++;
       _seekPreviewPosition = null;
     }
   }
 
+  bool get _canPreview =>
+      mounted &&
+      !widget.snapshot.controlsLocked &&
+      widget.snapshot.duration > Duration.zero;
+
   void _updateSeekPreview(Duration position) {
-    if (!mounted || widget.snapshot.controlsLocked) return;
+    if (!_canPreview) return;
+    _previewRevision++;
     setState(() => _seekPreviewPosition = position);
   }
 
   Future<void> _commitSeekPreview(Duration position) async {
-    if (!mounted || widget.snapshot.controlsLocked) return;
+    if (!_canPreview) return;
+    final revision = ++_previewRevision;
     setState(() => _seekPreviewPosition = position);
     try {
       await widget.onSeek(position);
     } finally {
-      if (mounted && _seekPreviewPosition == position) {
+      if (mounted && _previewRevision == revision) {
         setState(() => _seekPreviewPosition = null);
       }
     }
@@ -444,11 +493,18 @@ final class _VideoPlayerInteractionLayerState
       fit: StackFit.expand,
       children: <Widget>[
         if (videoPlayerUsesPointerControls(context))
-          GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onTap: () => unawaited(widget.onPlayOrPause()),
-            onDoubleTap: () =>
+          VideoPlayerPointerLayer(
+            controller: widget.controller,
+            snapshot: snapshot,
+            onPlayOrPause: () => unawaited(widget.onPlayOrPause()),
+            onFullscreen: () =>
                 unawaited(widget.onFullscreen(!snapshot.fullscreenRequested)),
+            onSeekPreviewChanged: _updateSeekPreview,
+            onSeekPreviewEnded: (position) =>
+                unawaited(_commitSeekPreview(position)),
+            onSeekPreviewCanceled: _cancelSeekPreview,
+            onInteractionStart: widget.onInteractionStart,
+            onInteractionEnd: widget.onInteractionEnd,
           )
         else
           VideoPlayerGestureLayer(
@@ -459,7 +515,8 @@ final class _VideoPlayerInteractionLayerState
             onSeekPreviewEnded: (position) =>
                 unawaited(_commitSeekPreview(position)),
             onSeekPreviewCanceled: _cancelSeekPreview,
-            onRate: (value) => unawaited(widget.onRate(value)),
+            onQuickSeek: widget.onSeek,
+            onHoldRate: widget.onHoldRate,
             onReadSystemVolume: widget.onReadSystemVolume,
             onSystemVolume: widget.onSystemVolume,
             onReadBrightness: widget.onReadBrightness,
@@ -494,60 +551,23 @@ final class _VideoPlayerInteractionLayerState
             onInteractionEnd: widget.onInteractionEnd,
           ),
         if (_seekPreviewPosition case final position?)
-          _SeekPreviewOverlay(position: position, duration: snapshot.duration),
+          IgnorePointer(
+            child: Center(
+              child: VideoPlayerFeedback(
+                key: const Key('video-player-seek-preview'),
+                icon: position < snapshot.position
+                    ? Icons.fast_rewind_rounded
+                    : Icons.fast_forward_rounded,
+                title: '拖动进度',
+                detail:
+                    '${videoPlayerTime(position)} / ${videoPlayerTime(snapshot.duration)}',
+                detailKey: const Key('video-player-seek-preview-time'),
+                progress:
+                    position.inMicroseconds / snapshot.duration.inMicroseconds,
+              ),
+            ),
+          ),
       ],
     );
   }
-}
-
-final class _SeekPreviewOverlay extends StatelessWidget {
-  const _SeekPreviewOverlay({required this.position, required this.duration});
-
-  final Duration position;
-  final Duration duration;
-
-  @override
-  Widget build(BuildContext context) => IgnorePointer(
-    child: Center(
-      child: VideoPlayerTransientFeedbackPanel(
-        key: const Key('video-player-seek-preview'),
-        borderRadius: BorderRadius.circular(8),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            const Text(
-              '拖动进度',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              '${_formatStageDuration(position)} / ${_formatStageDuration(duration)}',
-              key: const Key('video-player-seek-preview-time'),
-              style: const TextStyle(
-                color: videoPlayerForeground,
-                fontSize: 11,
-                fontFeatures: <FontFeature>[FontFeature.tabularFigures()],
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-}
-
-String _formatStageDuration(Duration duration) {
-  final total = duration.inSeconds.clamp(0, 359999);
-  final hours = total ~/ 3600;
-  final minutes = total.remainder(3600) ~/ 60;
-  final seconds = total.remainder(60);
-  if (hours > 0) {
-    return '$hours:${minutes.toString().padLeft(2, '0')}:${seconds.toString().padLeft(2, '0')}';
-  }
-  return '$minutes:${seconds.toString().padLeft(2, '0')}';
 }

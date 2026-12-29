@@ -15,6 +15,8 @@ mixin _VideoPlayerViewDelegate on State<VideoPlayerView>
   @override
   Widget build(BuildContext context) => VideoPlayerStage(
     controller: _player._controller,
+    interactionKey: _player._interactionKey,
+    keyFeedback: _player._keyFeedback,
     backend: _player._backend,
     snapshot: _player._snapshot,
     activeEpisode: _player._episode,
@@ -33,8 +35,11 @@ mixin _VideoPlayerViewDelegate on State<VideoPlayerView>
     onRetry: _player._retry,
     onExit: requestExit,
     onPlayOrPause: playOrPause,
-    onSeek: seek,
+    onSeek: widget.tvMode
+        ? seek
+        : (target) => _player._actionSeek(target, fromSurface: true),
     onRate: setRate,
+    onHoldRate: _player._holdRate,
     onEnhancementMode: setEnhancementMode,
     onReplay: replay,
     onPreviousEpisode: playPreviousEpisode,
@@ -128,44 +133,58 @@ mixin _VideoPlayerViewDelegate on State<VideoPlayerView>
   Future<void> handleRemoteKey(VideoRemoteKey key) async {
     if (!_player.widget.tvMode || _player._exitRequested) return;
     _player._pointerOverControls = false;
-    if (ModalRoute.of(_player.context)?.isCurrent == false) {
-      switch (key) {
-        case VideoRemoteKey.back:
-          await Navigator.of(_player.context, rootNavigator: true).maybePop();
-        case VideoRemoteKey.confirm:
-          _activateFocusedControl();
-        case VideoRemoteKey.up:
-          _focusTvControl(TraversalDirection.up);
-        case VideoRemoteKey.down:
-          _focusTvControl(TraversalDirection.down);
-        case VideoRemoteKey.left:
-          _focusTvControl(TraversalDirection.left);
-        case VideoRemoteKey.right:
-          _focusTvControl(TraversalDirection.right);
-      }
-      return;
+    _player._keySeekGesture.cancel();
+    final covered = ModalRoute.of(_player.context)?.isCurrent == false;
+    if (key != VideoRemoteKey.back) {
+      // During a route transition the previous route can still own focus.
+      if (covered && _player._focusNode.hasFocus) return;
+      if (!covered && !_player._focusNode.hasFocus) return;
+      if (!covered && _player._controlsVisible) _player._scheduleControlsHide();
     }
+    // A direction at the end of a row is still a navigation command. Whether
+    // traversal succeeds must never decide if a button press seeks the video.
+    final picture =
+        _player._focusNode.hasPrimaryFocus &&
+        _player._status == VideoPlayerStatus.ready;
+    final focus = FocusManager.instance.primaryFocus;
     switch (key) {
       case VideoRemoteKey.up:
-        if (!_focusTvControl(TraversalDirection.up)) _player._tvReveal();
       case VideoRemoteKey.down:
-        if (!_focusTvControl(TraversalDirection.down)) _player._tvReveal();
-      case VideoRemoteKey.left:
-        if (!_focusTvControl(TraversalDirection.left)) {
-          await skip(const Duration(seconds: -10));
+        if (picture) {
+          _player._tvReveal();
+        } else {
+          focus?.focusInDirection(
+            key == VideoRemoteKey.up
+                ? TraversalDirection.up
+                : TraversalDirection.down,
+          );
         }
+      case VideoRemoteKey.left:
       case VideoRemoteKey.right:
-        if (!_focusTvControl(TraversalDirection.right)) {
-          await skip(const Duration(seconds: 10));
+        final left = key == VideoRemoteKey.left;
+        if (!picture) {
+          focus?.focusInDirection(
+            left ? TraversalDirection.left : TraversalDirection.right,
+          );
+        } else if (_player._backendState.duration > Duration.zero) {
+          await skip(Duration(seconds: left ? -10 : 10));
         }
       case VideoRemoteKey.confirm:
-        if (!_activateFocusedControl()) await playOrPause();
+        if (picture) {
+          await playOrPause();
+        } else {
+          _activateFocusedControl();
+        }
       case VideoRemoteKey.back:
-        _player._tvBack();
+        if (covered) {
+          await Navigator.of(_player.context, rootNavigator: true).maybePop();
+        } else {
+          _player._tvBack();
+        }
     }
   }
 
-  bool _activateFocusedControl() {
+  void _activateFocusedControl() {
     final context = FocusManager.instance.primaryFocus?.context;
     if (context == null ||
         Actions.maybeFind<ActivateIntent>(
@@ -173,18 +192,9 @@ mixin _VideoPlayerViewDelegate on State<VideoPlayerView>
               intent: const ActivateIntent(),
             ) ==
             null) {
-      return false;
+      return;
     }
     Actions.invoke(context, const ActivateIntent());
-    return true;
-  }
-
-  bool _focusTvControl(TraversalDirection direction) {
-    if (!_player._controlsVisible || _player._focusNode.hasPrimaryFocus) {
-      return false;
-    }
-    return FocusManager.instance.primaryFocus?.focusInDirection(direction) ??
-        false;
   }
 
   void _handleInteractionStart() {

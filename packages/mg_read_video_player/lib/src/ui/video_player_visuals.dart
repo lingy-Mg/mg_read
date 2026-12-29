@@ -126,7 +126,7 @@ final class VideoPlayerTransientFeedbackPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: const Color(0x26030609),
+      color: const Color(0xC2131313),
       borderRadius: borderRadius,
       border: Border.all(color: const Color(0x1FFFFFFF)),
     ),
