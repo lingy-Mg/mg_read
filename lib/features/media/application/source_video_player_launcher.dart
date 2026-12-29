@@ -792,11 +792,19 @@ class TorrentNetworkStats extends StatelessWidget {
         valueListenable: session.stats,
         builder: (_, value, _) {
           final speed = '下载 ${formatVideoBytes(value.bytesPerSecond)}/s';
-          final peers = value.peers == 0 ? '等待节点' : '${value.peers} 个节点';
+          final peers = value.knownPeers == null
+              ? (value.peers == 0 ? '等待节点' : '${value.peers} 个节点')
+              : '已连接 ${value.peers}/${value.knownPeers} · 做种 ${value.connectedSeeds}';
           if (preparing) {
+            final phase = switch (value) {
+              TorrentVideoStats(firstPieceReady: true) => '首片已就绪',
+              TorrentVideoStats(peers: 0, knownPeers: 0) => '正在寻找节点',
+              TorrentVideoStats(peers: 0) => '正在连接节点',
+              _ => '等待首片完成',
+            };
             return Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: Text('$speed · $peers', textAlign: TextAlign.center),
+              child: Text('$speed · $phase\n$peers', textAlign: TextAlign.center),
             );
           }
           return Container(
@@ -838,6 +846,7 @@ Future<void> _showTorrentStats(BuildContext context, TorrentVideoDataSource sour
             '上传速度  ${formatVideoBytes(value.uploadBytesPerSecond)}/s\n'
             '已上传  ${formatVideoBytes(value.uploadedBytes)}\n'
             '已连接节点  ${value.peers}\n'
+            '${value.knownPeers == null ? '' : '已知节点  ${value.knownPeers}（含未连通）\n已连接做种者  ${value.connectedSeeds}\n'}'
             '并发请求节点  ${value.requestingPeers}\n'
             '已校验数据  ${formatVideoBytes(value.downloadedBytes)}\n'
             '内存缓存  ${formatVideoBytes(value.memoryBytes)}\n'

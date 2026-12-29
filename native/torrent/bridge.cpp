@@ -593,7 +593,7 @@ API std::int64_t mg_bt_payload(Session* s) noexcept try {
   return s->network ? s->handle.status({}).total_payload_download : 0;
 } catch (...) { return -1; }
 
-API int mg_bt_poll(Session* s, std::int64_t* stats) noexcept try {
+static int poll_session(Session* s, std::int64_t* stats, bool extended) noexcept try {
   s->public_trackers.seal();
   if (s->cache->failed) return -2;
   if (s->pressured) s->cache->pressure();
@@ -631,6 +631,10 @@ API int mg_bt_poll(Session* s, std::int64_t* stats) noexcept try {
     s->uploaded = state.total_payload_upload;
     s->upload_rate = state.upload_payload_rate;
     stats[1] = state.num_peers;
+    if (extended) {
+      stats[11] = state.list_peers;
+      stats[12] = state.num_seeds;
+    }
     stats[2] = state.total_done;
     stats[3] = s->cache->written;
     stats[4] = s->cache->resident;
@@ -657,6 +661,15 @@ API int mg_bt_poll(Session* s, std::int64_t* stats) noexcept try {
   }
   return int(s->files.size());
 } catch (...) { return -1; }
+
+// Older workers allocate exactly 11 counters. Keep that ABI for existing hosts.
+API int mg_bt_poll(Session* s, std::int64_t* stats) noexcept {
+  return poll_session(s, stats, false);
+}
+
+API int mg_bt_poll_v2(Session* s, std::int64_t* stats) noexcept {
+  return poll_session(s, stats, true);
+}
 
 API char const* mg_bt_name(Session* s, int index) noexcept {
   if (index == -2) return s->identity.c_str();

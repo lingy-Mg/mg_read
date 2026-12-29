@@ -30,6 +30,9 @@ class TorrentVideoStats {
   const TorrentVideoStats({
     this.bytesPerSecond = 0,
     this.peers = 0,
+    this.knownPeers,
+    this.connectedSeeds,
+    this.firstPieceReady = false,
     this.downloadedBytes = 0,
     this.writtenBytes = 0,
     this.memoryBytes = 0,
@@ -41,6 +44,10 @@ class TorrentVideoStats {
   });
   final int bytesPerSecond;
   final int peers;
+  // The peer list includes connected peers and unreachable candidates.
+  final int? knownPeers;
+  final int? connectedSeeds;
+  final bool firstPieceReady;
   final int downloadedBytes;
   final int writtenBytes;
   final int memoryBytes;
@@ -136,11 +143,14 @@ final class _Session with WidgetsBindingObserver implements TorrentVideoSession 
   int _viewers = 0;
   int _uploaded = 0;
   int _uploadRate = 0;
+  int? _knownPeers;
+  int? _connectedSeeds;
   Completer<Uint8List>? _plan;
   int _downloads = 0;
   bool _detached = false;
   SendPort? _commands;
   int _sequence = 0;
+  int? _primedRequest;
   bool _opening = false;
   bool _closed = false;
   bool _pressured = false;
@@ -250,6 +260,7 @@ final class _Session with WidgetsBindingObserver implements TorrentVideoSession 
               if (url.isEmpty) {
                 pending?.completeError(const TorrentVideoException('无法取得视频首片，请检查可用节点、网络和剩余空间后重试。'));
               } else {
+                _primedRequest = request;
                 pending?.complete(Uri.parse(url));
               }
             case ('plan', TransferableTypedData data):
@@ -260,6 +271,9 @@ final class _Session with WidgetsBindingObserver implements TorrentVideoSession 
                 _plan?.complete(bytes);
               }
               _plan = null;
+            case ('swarm', int known, int seeds):
+              _knownPeers = known;
+              _connectedSeeds = seeds;
             case ('traffic', int total, int speed):
               _uploaded = total;
               _uploadRate = speed;
@@ -273,6 +287,10 @@ final class _Session with WidgetsBindingObserver implements TorrentVideoSession 
               stats.value = TorrentVideoStats(
                 bytesPerSecond: speed,
                 peers: peers,
+                knownPeers: _knownPeers,
+                connectedSeeds: _connectedSeeds,
+                // The worker hands the URL to the player only after a verified read.
+                firstPieceReady: _primedRequest == _sequence,
                 downloadedBytes: downloaded,
                 writtenBytes: written,
                 memoryBytes: memory,

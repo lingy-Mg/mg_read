@@ -262,6 +262,7 @@ Future<String> _exercise(
   var closing = false;
   var peakMemory = 0;
   var connected = 0;
+  var peakSeeds = 0;
   var peakSpeed = 0;
   var peakActive = 0;
   var transferring = 0;
@@ -300,6 +301,9 @@ Future<String> _exercise(
         } else {
           ready.complete(Uri.parse(url));
         }
+      case ('swarm', int known, int seeds):
+        if (known < seeds || seeds < 0) failure = 'Invalid swarm counts: $seeds/$known';
+        if (seeds > peakSeeds) peakSeeds = seeds;
       case (int speed, int peers, int downloaded, int written, int memory, int buffered, int target, int active):
         stats = (downloaded: downloaded, written: written, memory: memory);
         ++samples;
@@ -439,6 +443,7 @@ Future<String> _exercise(
       await _verifyBytes(client, uri, 0, 32 * _mib, bytesPerSecond: 3 * _mib).timeout(_timeout);
       final after = await sample(settle: true);
       _check(peakActive >= 2 && peakActive <= 3 && parallelSpeed > 0, 'No simultaneous payload transfer from distinct peers');
+      _check(peakSeeds >= 2, 'Expected multiple connected seeds, got $peakSeeds');
       _check(bestWindow.buffered > 2 * _mib && bestWindow.target > 0, 'Forward buffer did not grow beyond a header probe');
       _check(after.downloaded >= 32 * _mib && peakMemory <= ramMiB * _mib && after.written == 0, 'Invalid transfer or cache totals');
       stdout.writeln('PASS $label active=$peakActive parallelPeakBytesPerSecond=$parallelSpeed peakBytesPerSecond=$peakSpeed $bestWindow');

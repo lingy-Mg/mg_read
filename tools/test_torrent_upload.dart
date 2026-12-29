@@ -57,6 +57,8 @@ final class _Client {
           if (peers > peakPeers) peakPeers = peers;
           if (active > parallel) parallel = active;
           if (rate > peakSpeed) peakSpeed = rate;
+        case ('swarm', int known, int seeds):
+          if (seeds < 0 || known < seeds) failure = 'Invalid swarm counts: $seeds/$known';
         case ('traffic', int bytes, int rate):
           uploaded = bytes;
           if (rate > peakUp) peakUp = rate;

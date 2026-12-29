@@ -29,8 +29,9 @@ class _Native {
         Pointer<Void> Function(Pointer<Uint8>, Int32, Pointer<Utf8>, Int32, Int32, Int64, Int32),
         Pointer<Void> Function(Pointer<Uint8>, int, Pointer<Utf8>, int, int, int, int)
       >('mg_bt_create');
+  late final hasSwarmStats = lib.providesSymbol('mg_bt_poll_v2');
   late final poll = lib.lookupFunction<Int32 Function(Pointer<Void>, Pointer<Int64>), int Function(Pointer<Void>, Pointer<Int64>)>(
-    'mg_bt_poll',
+    hasSwarmStats ? 'mg_bt_poll_v2' : 'mg_bt_poll',
   );
   late final name = lib.lookupFunction<Pointer<Utf8> Function(Pointer<Void>, Int32), Pointer<Utf8> Function(Pointer<Void>, int)>(
     'mg_bt_name',
@@ -149,7 +150,7 @@ Future<void> serveTorrent(
         api.lib.providesSymbol('mg_bt_trackers')) {
       using((temp) => api.trackers(handle, trackerList.toNativeUtf8(allocator: temp), trackerList.length));
     }
-    final stats = arena<Int64>(11);
+    final stats = arena<Int64>(13);
     const chunk = 128 * 1024;
     final scratch = arena<Uint8>(chunk);
     final names = <int, String>{};
@@ -257,8 +258,9 @@ Future<void> serveTorrent(
           }
         }
       }
-      events.send((stats[0], stats[1], stats[2], stats[3], stats[4], stats[5], stats[6], stats[7]));
+      if (api.hasSwarmStats) events.send(('swarm', stats[11], stats[12]));
       if (reportTraffic) events.send(('traffic', api.uploaded(handle), api.uploadRate(handle)));
+      events.send((stats[0], stats[1], stats[2], stats[3], stats[4], stats[5], stats[6], stats[7]));
       // A restored magnet usually becomes ready on the next network tick.
       // Keep ordinary playback statistics at two samples per second.
       timer = Timer(
