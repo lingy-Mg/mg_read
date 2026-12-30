@@ -13,6 +13,7 @@ class _SourcePickerList extends StatefulWidget {
     required this.pinnedSourceIds,
     required this.query,
     required this.hasAnySources,
+    this.onAdd,
     required this.onClearQuery,
     required this.onSourcePressed,
     required this.onPinPressed,
@@ -25,6 +26,7 @@ class _SourcePickerList extends StatefulWidget {
   final List<String> pinnedSourceIds;
   final String query;
   final bool hasAnySources;
+  final VoidCallback? onAdd;
   final VoidCallback onClearQuery;
   final ValueChanged<String> onSourcePressed;
   final Future<void> Function(String sourceId) onPinPressed;
@@ -120,7 +122,7 @@ class _SourcePickerListState extends State<_SourcePickerList> {
     final onWebViewAction = widget.onWebViewAction;
     final asSliver = widget.asSliver;
     if (sources.isEmpty) {
-      final empty = _SourcePickerEmptyState(query: query, hasAnySources: hasAnySources, onClearQuery: onClearQuery);
+      final empty = _SourcePickerEmptyState(query: query, hasAnySources: hasAnySources, onClearQuery: onClearQuery, onAdd: widget.onAdd);
       return asSliver ? SliverToBoxAdapter(child: empty) : SingleChildScrollView(child: empty);
     }
     final pinned = sources.where((source) => pinnedSourceIds.contains(source.id)).toList(growable: false);
@@ -232,10 +234,11 @@ class _SourcePickerSectionLabel extends StatelessWidget {
 }
 
 class _SourcePickerEmptyState extends StatelessWidget {
-  const _SourcePickerEmptyState({required this.query, required this.hasAnySources, required this.onClearQuery});
+  const _SourcePickerEmptyState({required this.query, required this.hasAnySources, required this.onClearQuery, this.onAdd});
 
   final String query;
   final bool hasAnySources;
+  final VoidCallback? onAdd;
   final VoidCallback onClearQuery;
 
   @override
@@ -275,6 +278,14 @@ class _SourcePickerEmptyState extends StatelessWidget {
             if (hasQuery) ...<Widget>[
               const SizedBox(height: AppSpacing.regular),
               TextButton.icon(onPressed: onClearQuery, icon: const Icon(Icons.close_rounded, size: 18), label: const Text('清除搜索')),
+            ] else if (onAdd != null) ...[
+              const SizedBox(height: AppSpacing.regular),
+              FilledButton.tonalIcon(
+                key: const Key('discovery-source-picker-add'),
+                onPressed: onAdd,
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: const Text('添加数据源'),
+              ),
             ],
           ],
         ),

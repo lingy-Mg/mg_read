@@ -33,6 +33,10 @@ void main() {
     await tester.pumpAndSettle();
 
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/source_picker_compact_dark.png'));
+
+    await tester.tap(find.byKey(const Key('discovery-source-picker-more')));
+    await tester.pumpAndSettle();
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/source_picker_menu_dark.png'));
   });
 }
 

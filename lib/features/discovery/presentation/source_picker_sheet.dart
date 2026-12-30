@@ -17,6 +17,7 @@ import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'package:mg_read/shared/presentation/source_branding.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
+import 'package:mg_read/shared/presentation/widgets/app_action_row.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_text_input_navigation.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_search_shortcuts.dart';
 
@@ -233,7 +234,7 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
       query: _query,
       searchController: _searchController,
       onToggleSearch: _toggleSearch,
-      onDebug: widget.sources.isEmpty ? null : () => Navigator.of(context).pop(const DiscoverySourceDebugRequested()),
+      onMenuSelected: (result) => Navigator.of(context).pop(result),
       onQueryChanged: (value) => setState(() => _query = value),
       onClearQuery: _clearQuery,
       onClose: () => Navigator.of(context).pop(),
@@ -249,6 +250,7 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
       pinnedSourceIds: _pinnedSourceIds,
       query: _query,
       hasAnySources: widget.sources.isNotEmpty,
+      onAdd: tv || widget.sources.isNotEmpty ? null : () => Navigator.of(context).pop(const DiscoverySourceManagementRequested()),
       onClearQuery: _clearQuery,
       onSourcePressed: (sourceId) => Navigator.of(context).pop(DiscoverySourceSelected(sourceId)),
       onPinPressed: _togglePinned,
@@ -266,10 +268,6 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
     }
     final kinds = widget.sources.expand((source) => source.contentKinds).toSet();
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
-    final footer = _SourcePickerFooter(
-      onManagePressed: () => Navigator.of(context).pop(const DiscoverySourceManagementRequested()),
-      onAddPressed: () => Navigator.of(context).pop(const DiscoverySourceManagementRequested()),
-    );
     return Padding(
       padding: EdgeInsets.only(bottom: keyboard),
       child: SafeArea(
@@ -301,7 +299,6 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
                               ? Center(child: Text('暂无${_kind?.label}数据源'))
                               : KeyedSubtree(key: ValueKey(_kind), child: sourceList),
                         ),
-                        if (keyboard == 0) footer,
                       ],
                     ),
                   ),

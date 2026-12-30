@@ -1,4 +1,4 @@
-/// Header and persistent actions for the discovery source picker.
+/// Header, secondary actions and filters for the discovery source picker.
 ///
 /// These controls own only visual and interaction state supplied by the sheet;
 /// source selection and persistence stay with the parent library.
@@ -13,7 +13,7 @@ class _SourcePickerHeader extends StatelessWidget {
     required this.query,
     required this.searchController,
     required this.onToggleSearch,
-    required this.onDebug,
+    required this.onMenuSelected,
     required this.onQueryChanged,
     required this.onClearQuery,
     required this.onClose,
@@ -26,7 +26,7 @@ class _SourcePickerHeader extends StatelessWidget {
   final String query;
   final TextEditingController searchController;
   final VoidCallback onToggleSearch;
-  final VoidCallback? onDebug;
+  final ValueChanged<DiscoverySourcePickerResult> onMenuSelected;
   final ValueChanged<String> onQueryChanged;
   final VoidCallback onClearQuery;
   final VoidCallback onClose;
@@ -79,22 +79,39 @@ class _SourcePickerHeader extends StatelessWidget {
                       ],
                     ),
                   ),
-                  MotionIconButtonSurface(
-                    child: IconButton(
-                      key: const Key('discovery-source-picker-debug'),
-                      tooltip: '检测全部数据源',
-                      onPressed: onDebug,
-                      icon: const Icon(Icons.monitor_heart_outlined, size: 22),
+                  if (sourceCount > 0) ...[
+                    MotionIconButtonSurface(
+                      child: IconButton(
+                        key: const Key('discovery-source-picker-search-toggle'),
+                        tooltip: searchExpanded ? '收起搜索' : '搜索数据源',
+                        onPressed: onToggleSearch,
+                        icon: Icon(searchExpanded ? Icons.search_off_rounded : Icons.search_rounded, size: 22),
+                      ),
                     ),
-                  ),
-                  MotionIconButtonSurface(
-                    child: IconButton(
-                      key: const Key('discovery-source-picker-search-toggle'),
-                      tooltip: searchExpanded ? '收起搜索' : '搜索数据源',
-                      onPressed: onToggleSearch,
-                      icon: Icon(searchExpanded ? Icons.search_off_rounded : Icons.search_rounded, size: 22),
+                    MotionPopupMenuSurface(
+                      child: PopupMenuButton<DiscoverySourcePickerResult>(
+                        key: const Key('discovery-source-picker-more'),
+                        tooltip: '更多数据源操作',
+                        position: PopupMenuPosition.under,
+                        offset: const Offset(0, AppSpacing.comfortable),
+                        popUpAnimationStyle: AppMotion.overlayStyle(context),
+                        icon: Icon(Icons.more_horiz_rounded, size: 22, color: tokens.mutedText),
+                        onSelected: onMenuSelected,
+                        itemBuilder: (_) => const [
+                          PopupMenuItem<DiscoverySourcePickerResult>(
+                            key: Key('discovery-source-picker-manage'),
+                            value: DiscoverySourceManagementRequested(),
+                            child: AppMenuLabel(Icons.tune_rounded, '管理与添加数据源'),
+                          ),
+                          PopupMenuItem<DiscoverySourcePickerResult>(
+                            key: Key('discovery-source-picker-debug'),
+                            value: DiscoverySourceDebugRequested(),
+                            child: AppMenuLabel(Icons.monitor_heart_outlined, '检测全部数据源'),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
+                  ],
                   MotionIconButtonSurface(
                     child: IconButton(
                       key: const Key('discovery-source-picker-close'),
@@ -224,60 +241,6 @@ class _PickerKinds extends StatelessWidget {
           for (final kind in const [PluginContentKind.novel, PluginContentKind.manga, PluginContentKind.audio, PluginContentKind.video])
             if (kinds.contains(kind)) tab(kind),
         ],
-      ),
-    );
-  }
-}
-
-class _SourcePickerFooter extends StatelessWidget {
-  const _SourcePickerFooter({required this.onManagePressed, required this.onAddPressed});
-
-  final VoidCallback onManagePressed;
-  final VoidCallback onAddPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AppThemeTokens.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        border: Border(top: BorderSide(color: tokens.divider)),
-      ),
-      child: SafeArea(
-        top: false,
-        minimum: const EdgeInsets.fromLTRB(AppSpacing.comfortable, AppSpacing.compact, AppSpacing.comfortable, AppSpacing.compact),
-        child: Row(
-          children: <Widget>[
-            Expanded(
-              child: SizedBox(
-                height: AppSpacing.minimumTouchTarget,
-                child: OutlinedButton.icon(
-                  key: const Key('discovery-source-picker-manage'),
-                  onPressed: onManagePressed,
-                  icon: const Icon(Icons.tune_rounded, size: 19),
-                  label: const Text('管理数据源'),
-                  style: OutlinedButton.styleFrom(
-                    side: BorderSide(color: tokens.divider),
-                    shape: const RoundedRectangleBorder(borderRadius: AppRadii.control),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.compact),
-            Expanded(
-              child: SizedBox(
-                height: AppSpacing.minimumTouchTarget,
-                child: FilledButton.icon(
-                  key: const Key('discovery-source-picker-add'),
-                  onPressed: onAddPressed,
-                  icon: const Icon(Icons.add_rounded, size: 20),
-                  label: const Text('添加数据源'),
-                  style: FilledButton.styleFrom(shape: const RoundedRectangleBorder(borderRadius: AppRadii.control)),
-                ),
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

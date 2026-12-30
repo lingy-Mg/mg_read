@@ -182,23 +182,13 @@ void main() {
 
   testWidgets('picker exposes the Runtime-owned management entry point', (tester) async {
     DiscoverySourcePickerResult? result;
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light(),
-        home: Builder(
-          builder: (context) => Scaffold(
-            body: TextButton(
-              onPressed: () async {
-                result = await showDiscoverySourcePicker(context, sources: sources, selectedSourceId: 'org.mgread.aisishuwu');
-              },
-              child: const Text('打开'),
-            ),
-          ),
-        ),
-      ),
-    );
+    await _openPicker(tester, sources, onResult: (value) => result = value);
+    expect(find.byKey(const Key('discovery-source-picker-manage')), findsNothing);
+    expect(find.byKey(const Key('discovery-source-picker-add')), findsNothing);
+    final panel = tester.getRect(find.byKey(const Key('discovery-source-picker-panel')));
+    expect(tester.getRect(find.byKey(const Key('discovery-source-picker-list'))).bottom, panel.bottom);
 
-    await tester.tap(find.text('打开'));
+    await tester.tap(find.byKey(const Key('discovery-source-picker-more')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('discovery-source-picker-manage')));
     await tester.pumpAndSettle();
@@ -206,24 +196,37 @@ void main() {
     expect(result, isA<DiscoverySourceManagementRequested>());
   });
 
-  testWidgets('picker presents management as secondary and add as primary', (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: AppTheme.light(),
-        home: Builder(
-          builder: (context) => TextButton(
-            onPressed: () => showDiscoverySourcePicker(context, sources: sources, selectedSourceId: sources.first.id),
-            child: const Text('打开'),
-          ),
-        ),
-      ),
-    );
-
-    await tester.tap(find.text('打开'));
+  testWidgets('closing the menu preserves the search and does not change the selected source', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.reset);
+    DiscoverySourcePickerResult? result;
+    await _openPicker(tester, sources, onResult: (value) => result = value, scale: 1.6);
+    await tester.tap(find.byKey(const Key('discovery-source-picker-search-toggle')));
     await tester.pumpAndSettle();
+    final search = find.byKey(const Key('discovery-source-picker-search'));
+    await tester.enterText(search, '漫画');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('discovery-source-picker-more')));
+    await tester.pumpAndSettle();
+    expect(find.text('管理与添加数据源').hitTestable(), findsOneWidget);
+    expect(find.text('检测全部数据源').hitTestable(), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(search).controller!.text, '漫画');
+    expect(find.text('爱丽丝书屋'), findsNothing);
+    await tester.tap(find.text('示例漫画源'));
+    await tester.pumpAndSettle();
+    expect(result, isA<DiscoverySourceSelected>().having((s) => s.sourceId, 'id', 'org.example.manga'));
+  });
 
-    expect(find.widgetWithText(OutlinedButton, '管理数据源'), findsOneWidget);
-    expect(find.widgetWithText(FilledButton, '添加数据源'), findsOneWidget);
+  testWidgets('no sources keeps a direct add action without an empty menu', (tester) async {
+    DiscoverySourcePickerResult? result;
+    await _openPicker(tester, const [], onResult: (value) => result = value);
+    expect(find.byKey(const Key('discovery-source-picker-more')), findsNothing);
+    await tester.tap(find.text('添加数据源'));
+    await tester.pumpAndSettle();
+    expect(result, isA<DiscoverySourceManagementRequested>());
   });
 
   testWidgets('picker constrains its width on wide layouts', (tester) async {
@@ -348,4 +351,33 @@ void main() {
     );
     expect(find.byIcon(Icons.push_pin_rounded), findsOneWidget);
   });
+}
+
+Future<void> _openPicker(
+  WidgetTester tester,
+  List<PluginSourceDescriptor> sources, {
+  required ValueChanged<DiscoverySourcePickerResult?> onResult,
+  double scale = 1,
+}) async {
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: AppTheme.light(),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+        child: child!,
+      ),
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: TextButton(
+            onPressed: () async {
+              onResult(await showDiscoverySourcePicker(context, sources: sources, selectedSourceId: sources.firstOrNull?.id));
+            },
+            child: const Text('打开'),
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.tap(find.text('打开'));
+  await tester.pumpAndSettle();
 }

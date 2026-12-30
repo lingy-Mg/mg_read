@@ -12,7 +12,7 @@ import 'package:mg_read/features/discovery/presentation/source_picker_sheet.dart
 import '../fixtures/source_debug_gateway.dart';
 
 void main() {
-  testWidgets('debug is left of search, ignores filtering and opens native detail without duplicate requests', (tester) async {
+  testWidgets('debug from the picker menu ignores filtering and opens native detail without duplicate requests', (tester) async {
     final gateway = DebugTestGateway();
     tester.view.physicalSize = const Size(420, 900);
     tester.view.devicePixelRatio = 1;
@@ -40,13 +40,11 @@ void main() {
     );
     await tester.tap(find.text('选择源'));
     await tester.pumpAndSettle();
-    expect(
-      tester.getCenter(find.byKey(const Key('discovery-source-picker-debug'))).dx,
-      lessThan(tester.getCenter(find.byKey(const Key('discovery-source-picker-search-toggle'))).dx),
-    );
     await tester.tap(find.byKey(const Key('discovery-source-picker-search-toggle')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('discovery-source-picker-search')), '数据源 b');
+    await tester.tap(find.byKey(const Key('discovery-source-picker-more')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('discovery-source-picker-debug')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -111,6 +109,7 @@ void main() {
     );
     await tester.tap(find.text('打开'));
     await tester.pumpAndSettle();
-    expect(tester.widget<IconButton>(find.byKey(const Key('discovery-source-picker-debug'))).onPressed, isNull);
+    expect(find.byKey(const Key('discovery-source-picker-debug')), findsNothing);
+    expect(find.byKey(const Key('discovery-source-picker-more')), findsNothing);
   });
 }
