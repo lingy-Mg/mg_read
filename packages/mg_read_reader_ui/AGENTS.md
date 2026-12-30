@@ -12,6 +12,8 @@ Android 验收规则。
 
 ## 产品与公共 API
 
+- 小说与漫画的菜单、目录和设置复用 `ReaderSettingsTokens` 与当前 `ReaderPalette`。局部修复也要
+  清理控件上重复的粗体、底色与描边，保留当前章标记和日夜对比。不要将界面字重套到正文或分页测量。
 - package 只负责小说/漫画阅读会话、排版、工具栏、语义位置、生命周期和已实现原生能力；不负责网络、
   鉴权、Cookie、数据库、下载、账号、支付、DRM、宿主路由或评论写入。
 - 唯一公共入口是 `package:novel_reader_ui/novel_reader_ui.dart`；未导出的 `lib/src/` 符号均为私有。

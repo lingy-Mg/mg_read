@@ -10,6 +10,7 @@
 | Runtime 生命周期、Facade、Supervisor、WS/HTTP、WebView2/Android WebView、CF、浏览器 Profile、平台宿主 | [Runtime 与平台宿主](../core.md#runtime-与平台宿主) |
 | 插件单文件构建、artifact、安装、开发加载 | [标准插件项目、artifact 与安装](../core.md#标准插件项目artifact-与安装) |
 | 真实数据源插件、fixture/CF mock、发现、搜索、详情、目录、资源代理与源级验证 | [插件内容 API](../core.md#插件内容-api) |
+| 页面或控件的新增、重构和修复涉及视觉层次、字重、间距、弹层或操作可见性 | [清爽界面与存量修复](../core.md#清爽界面与存量修复) |
 | 小说/漫画阅读器、音频/视频播放器的公共 API、会话、进度与 UI | [阅读器](../core.md#阅读器) |
 | 主应用页面、状态、共享组件、主题和异步生命周期 | [UI、状态与组件](../core.md#ui状态与组件) |
 | App/Runtime 日志、span、诊断查看器 | [诊断](../core.md#诊断) |

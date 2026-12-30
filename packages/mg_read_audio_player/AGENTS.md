@@ -2,6 +2,8 @@
 
 根 `AGENTS.md` 始终适用。本 package 独立维护音频播放，不导入小说阅读器或视频播放器。
 
+- 播放页、队列和弹层继承 `audioPlayerTheme` 的文本层级，保留 MiSans 与系统字族各自的字重。
+  矮屏先调整封面与留白，检查安全区内快捷操作是否可见，保留歌词偏好与封面上的文字对比。
 - 公共入口只从 `lib/mg_read_audio_player.dart` 导出不可变 `Audio*` 模型、宿主契约、控制器和
   `AudioPlayerView`；`lib/src/` 其余实现保持私有。
 - 宿主后台播放使用公开 `AudioPlayerEngine` 持有会话，并以 `AudioPlayerView.controlled` 临时连接同一
