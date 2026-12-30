@@ -13,7 +13,7 @@ import 'package:mg_read/features/local_import/application/local_import_controlle
 import 'package:mg_read/features/local_import/presentation/local_document_detail_page.dart';
 
 void main() {
-  testWidgets('cancel keeps the original title through the dialog exit transition', (tester) async {
+  testWidgets('invalid metadata keeps the draft and cancelling preserves the original book', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 568);
     addTearDown(tester.view.reset);
@@ -48,7 +48,22 @@ void main() {
     await tester.pumpAndSettle();
     final fields = find.byType(EditableText);
     expect(tester.getTopLeft(fields.last).dy, greaterThan(tester.getBottomLeft(fields.first).dy));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 265);
+    await tester.pumpAndSettle();
+    await tester.enterText(fields.first, '  ');
+    await tester.testTextInput.receiveAction(TextInputAction.next);
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(fields.last).focusNode.hasFocus, isTrue);
+    await tester.enterText(fields.last, '作者草稿');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(find.text('请输入书名'), findsOneWidget);
+    expect(tester.widget<EditableText>(fields.first).focusNode.hasFocus, isTrue);
+    expect(find.text('作者草稿'), findsOneWidget);
+    expect(find.text('保存').hitTestable(), findsOneWidget);
     await tester.enterText(fields.first, '临时书名');
+    await tester.pumpAndSettle();
+    expect(find.text('请输入书名'), findsNothing);
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
     expect(find.text('编辑书籍信息'), findsNothing);

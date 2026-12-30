@@ -14,6 +14,54 @@ import 'package:mg_read/features/plugins/application/source_collection_import.da
 import 'package:mg_read/features/plugins/presentation/source_collection_import_sheet.dart';
 
 void main() {
+  testWidgets('a collection with no successful installs reports failure without implying a partial install', (tester) async {
+    await tester.pumpWidget(MaterialApp(theme: AppTheme.light(), home: const Scaffold()));
+    showSourceCollectionImportResults(tester.element(find.byType(Scaffold)), const [
+      PluginTransferImportResult(pluginId: 'org.example.new', status: PluginTransferImportStatus.failed, version: '1.0.0'),
+    ], _candidates());
+    await tester.pumpAndSettle();
+    expect(find.text('合集导入失败'), findsOneWidget);
+    expect(find.text('成功 0 项，失败 1 项。'), findsOneWidget);
+    await tester.tap(find.text('知道了'));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('mixed results stay readable above a reachable close action on a short screen', (tester) async {
+    tester.view.physicalSize = const Size(520, 320);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(MaterialApp(theme: AppTheme.dark(), home: const Scaffold()));
+    final candidates = _candidates();
+    showSourceCollectionImportResults(
+      tester.element(find.byType(Scaffold)),
+      [
+        for (final (index, candidate) in candidates.indexed)
+          PluginTransferImportResult(
+            pluginId: candidate.plugin.id,
+            status: index == 1 ? PluginTransferImportStatus.failed : PluginTransferImportStatus.installed,
+            version: candidate.plugin.version,
+          ),
+      ],
+      candidates,
+      onlineRepository: true,
+      updating: true,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('成功 3 项，失败 1 项。'), findsOneWidget);
+    expect(find.text('知道了').hitTestable(), findsOneWidget);
+    final failure = find.text('更新失败或已隔离');
+    await tester.ensureVisible(failure);
+    await tester.pumpAndSettle();
+    expect(failure.hitTestable(), findsOneWidget);
+    expect(find.textContaining('devsync'), findsNothing);
+    await tester.tap(find.text('知道了').hitTestable());
+    await tester.pumpAndSettle();
+    expect(failure, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('TV remote visits every source in a long catalog before reaching the footer', (tester) async {
     tester.view.physicalSize = const Size(960, 540);
     tester.view.devicePixelRatio = 1;
@@ -193,8 +241,9 @@ void main() {
     await tester.tap(find.text('check'));
     await tester.pumpAndSettle();
 
-    expect(find.text('发现 1 个数据源更新'), findsOneWidget);
-    expect(find.text('org.example.upgrade  v1.0.0 → v2.0.0'), findsOneWidget);
+    expect(find.text('更新 1 个数据源？'), findsOneWidget);
+    expect(find.text('org.example.upgrade'), findsOneWidget);
+    expect(find.text('v1.0.0 → v2.0.0'), findsOneWidget);
     expect(confirmed, isFalse);
     await tester.tap(find.byKey(const Key('source-updates-confirm-overwrite')));
     await tester.pumpAndSettle();

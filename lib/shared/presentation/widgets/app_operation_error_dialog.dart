@@ -10,8 +10,8 @@
 library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
-import 'package:mg_read/shared/presentation/theme/app_theme.dart';
-import 'dart:async';
+import 'package:mg_read/shared/presentation/motion/app_motion.dart';
+import 'app_error_report_dialog.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -79,56 +79,14 @@ final class AppOperationErrorDialog extends StatelessWidget {
   final Future<void> Function() onCopy;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return MotionAlertDialog(
-      scrollable: true,
-      icon: Icon(Icons.error_outline_rounded, color: theme.colorScheme.error),
-      title: Text('${details.operation}失败'),
-      content: SelectionArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(guidance ?? '操作未能完成，请稍后重试。', style: theme.textTheme.bodyLarge),
-            const SizedBox(height: AppSpacing.comfortable),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(AppSpacing.regular),
-              decoration: BoxDecoration(color: theme.colorScheme.surfaceContainer, borderRadius: AppRadii.control),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('错误原因', style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
-                  const SizedBox(height: AppSpacing.unit),
-                  SelectableText(details.reason, key: const Key('app-operation-error-reason'), style: theme.textTheme.bodyMedium),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-      actions: <Widget>[
-        TextButton.icon(
-          key: const Key('app-operation-error-copy'),
-          onPressed: () => unawaited(_copySafely()),
-          icon: const Icon(Icons.copy_rounded, size: 18),
-          label: const Text('复制错误原因'),
-        ),
-        FilledButton(
-          key: const Key('app-operation-error-close'),
-          onPressed: () => Navigator.of(context, rootNavigator: true).pop(),
-          child: const Text('关闭'),
-        ),
-      ],
-    );
-  }
-
-  Future<void> _copySafely() async {
-    try {
-      await onCopy();
-    } catch (_) {
-      // Clipboard availability must not prevent dismissing an operation error.
-    }
-  }
+  Widget build(BuildContext context) => AppErrorReportDialog(
+    title: '${details.operation}失败',
+    message: guidance ?? '操作未能完成，请稍后重试。',
+    showReason: true,
+    details: details.reason,
+    reasonKey: const Key('app-operation-error-reason'),
+    copyKey: const Key('app-operation-error-copy'),
+    closeKey: const Key('app-operation-error-close'),
+    onCopy: onCopy,
+  );
 }

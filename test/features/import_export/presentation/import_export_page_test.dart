@@ -85,6 +85,8 @@ void main() {
   testWidgets('conflict selectors do not count as extra books when clearing a group', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 568);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     addTearDown(tester.view.reset);
     final temp = (await tester.runAsync(() => Directory.systemTemp.createTemp('mgread-conflict-')))!;
     addTearDown(() => temp.delete(recursive: true));
@@ -109,6 +111,11 @@ void main() {
     await tap(find.text('从文件导入'));
     expect(find.text('取消全选'), findsNWidgets(2));
     expect(find.text('本地书籍版本冲突'), findsOneWidget);
+    await tap(find.text('保留本机版本'));
+    await tap(find.text('采用备份版本'));
+    expect(find.text('采用备份版本'), findsOneWidget);
+    expect(find.text('智能合并'), findsOneWidget);
+    expect(tester.takeException(), isNull);
     await tap(find.text('取消全选').last);
     expect(find.text('本地书籍版本冲突'), findsNothing);
     await tap(find.text('取消全选'));
@@ -116,6 +123,7 @@ void main() {
     expect(find.text('取消全选'), findsNothing);
     await tap(find.text('全选').last);
     expect(find.text('本地书籍版本冲突'), findsOneWidget);
+    expect(find.text('采用备份版本'), findsOneWidget);
   });
 
   test('capacity failure has explicit local-import user feedback', () {

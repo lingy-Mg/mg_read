@@ -44,11 +44,7 @@ class _LogFilePicker extends StatelessWidget {
                         (file) => PopupMenuItem(
                           key: Key('diagnostics-log-${file.fileId}'),
                           value: file,
-                          child: Text(
-                            file.isLive
-                                ? '本次运行'
-                                : '${_formatFileDate(file.startedAtUtcMicros)} · ${formatTransferBytes(file.storedBytes)}${file.isCurrent ? ' · 当前' : ''}',
-                          ),
+                          child: _LogFileLabel(file: file, selected: file.fileId == selectedFileId),
                         ),
                       )
                       .toList(),
@@ -87,6 +83,44 @@ class _LogFilePicker extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+class _LogFileLabel extends StatelessWidget {
+  const _LogFileLabel({required this.file, required this.selected});
+
+  final DiagnosticsViewerLogFile file;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = AppThemeTokens.of(context);
+    return Semantics(
+      selected: selected,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.compact),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(file.isLive ? '本次运行' : _formatFileDate(file.startedAtUtcMicros), style: theme.textTheme.bodyLarge),
+                  if (!file.isLive)
+                    Text(
+                      '${formatTransferBytes(file.storedBytes)}${file.isCurrent ? ' · 当前文件' : ''}',
+                      style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText),
+                    ),
+                ],
+              ),
+            ),
+            if (selected) ...[const SizedBox(width: AppSpacing.compact), Icon(Icons.check_rounded, size: 20, color: tokens.accent)],
+          ],
+        ),
+      ),
     );
   }
 }

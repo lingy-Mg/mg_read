@@ -6,7 +6,8 @@ import 'package:flutter/services.dart';
 
 import 'package:mg_read/app/app_fatal_error_reporter.dart';
 import 'package:mg_read/app/app_router.dart';
-import 'package:mg_read/shared/presentation/theme/app_theme.dart';
+import 'package:mg_read/shared/presentation/motion/app_motion.dart';
+import 'package:mg_read/shared/presentation/widgets/app_error_report_dialog.dart';
 
 typedef FatalDiagnosticCopy = Future<void> Function(String payload);
 
@@ -79,7 +80,14 @@ final class _AppFatalErrorDialogHostState extends State<AppFatalErrorDialogHost>
         barrierDismissible: false,
         builder: motionOverlayBuilder(
           navigator.context,
-          (BuildContext context) => _FatalErrorDialog(report: report, onCopy: () => widget.copyReport(report.copyPayload)),
+          (BuildContext context) => AppErrorReportDialog(
+            title: '应用遇到严重错误',
+            message: '应用仍可继续使用。若问题持续出现，请复制诊断信息反馈。',
+            details: report.copyPayload,
+            copyKey: const Key('fatal-error-copy'),
+            closeKey: const Key('fatal-error-close'),
+            onCopy: () => widget.copyReport(report.copyPayload),
+          ),
         ),
       );
     } catch (_) {
@@ -98,39 +106,4 @@ final class _AppFatalErrorDialogHostState extends State<AppFatalErrorDialogHost>
 
   @override
   Widget build(BuildContext context) => widget.child;
-}
-
-final class _FatalErrorDialog extends StatelessWidget {
-  const _FatalErrorDialog({required this.report, required this.onCopy});
-
-  final AppFatalDiagnosticReport report;
-  final Future<void> Function() onCopy;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final tokens = theme.extension<AppThemeTokens>();
-    return MotionAlertDialog(
-      title: const Text('应用遇到严重错误'),
-      content: SelectionArea(
-        child: Text(
-          '应用仍可继续使用。若问题持续出现，请复制以下诊断信息反馈。\n\n'
-          '${report.copyPayload}',
-          style: theme.textTheme.bodyMedium?.copyWith(color: tokens?.mutedText),
-        ),
-      ),
-      actions: <Widget>[
-        TextButton(key: const Key('fatal-error-copy'), onPressed: () => unawaited(_copySafely()), child: const Text('复制诊断信息')),
-        FilledButton(key: const Key('fatal-error-close'), onPressed: () => Navigator.of(context).pop(), child: const Text('关闭')),
-      ],
-    );
-  }
-
-  Future<void> _copySafely() async {
-    try {
-      await onCopy();
-    } catch (_) {
-      // Copy support is optional and cannot replace the original failure.
-    }
-  }
 }

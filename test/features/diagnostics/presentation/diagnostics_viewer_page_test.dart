@@ -148,6 +148,38 @@ void main() {
     expect(find.text('<html>safe preview</html>'), findsOneWidget);
   });
 
+  testWidgets('history distinguishes the selected log from the current file on narrow screens', (tester) async {
+    await _setViewport(tester, const Size(320, 640));
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final gateway = _FakeDiagnosticsViewerGateway();
+    await tester.pumpWidget(_host(gateway, _FakeDiagnosticsCapturePreferenceStore(), dark: true));
+    await tester.pumpAndSettle();
+    final history = find.byKey(const Key('diagnostics-history'));
+    Future<void> open() async {
+      await tester.ensureVisible(history);
+      await tester.pumpAndSettle();
+      await tester.tap(history);
+      await tester.pumpAndSettle();
+    }
+
+    final live = find.byKey(const Key('diagnostics-log-live-current'));
+    final saved = find.byKey(const Key('diagnostics-log-log_file_current'));
+    await open();
+    expect(find.descendant(of: live, matching: find.byIcon(Icons.check_rounded)), findsOneWidget);
+    expect(find.descendant(of: saved, matching: find.textContaining('当前文件')), findsOneWidget);
+    expect(gateway.requestedFiles, ['live-current']);
+    await tester.tap(saved);
+    await tester.pumpAndSettle();
+    await open();
+    expect(find.descendant(of: saved, matching: find.byIcon(Icons.check_rounded)), findsOneWidget);
+    expect(find.descendant(of: live, matching: find.byIcon(Icons.check_rounded)), findsNothing);
+    await tester.tap(live);
+    await tester.pumpAndSettle();
+    expect(gateway.requestedFiles.last, 'live-current');
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('refreshing the current log keeps the existing event visible', (tester) async {
     await _setViewport(tester, const Size(800, 1200));
     final gateway = _FakeDiagnosticsViewerGateway();

@@ -94,11 +94,19 @@ void main() {
 
     expect(find.text('数据源系统异常'), findsOneWidget);
     expect(find.textContaining('已自动隔离'), findsOneWidget);
+    expect(find.textContaining('plugin_load_failed'), findsNothing);
+    await tester.tap(find.text('查看诊断信息'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('plugin_load_failed'), findsOneWidget);
+    await tester.tap(find.text('收起诊断信息'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('plugin_load_failed'), findsNothing);
     await tester.tap(find.byKey(const Key('data-source-error-copy')));
     await tester.pump();
     expect(copiedPayload, contains('MgRead 数据源系统诊断报告'));
     expect(copiedPayload, contains('错误代码: plugin_load_failed'));
     expect(copiedPayload, contains('已隔离数据源数量: 2'));
+    expect(find.text('已复制'), findsOneWidget);
     expect(copiedPayload, contains('追踪 ID:'));
 
     await tester.tap(find.byKey(const Key('data-source-error-close')));

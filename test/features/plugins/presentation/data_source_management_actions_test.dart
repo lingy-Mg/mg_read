@@ -122,8 +122,10 @@ void main() {
     await _pumpUntilVisible(tester, find.byKey(const Key('source-updates-confirm-overwrite')));
 
     expect(catalog.readCount, 1);
-    expect(find.text('发现 1 个数据源更新'), findsOneWidget);
-    expect(find.text('起点中文网  v1.0.0 → v1.1.0'), findsOneWidget);
+    expect(find.text('更新 1 个数据源？'), findsOneWidget);
+    final review = find.bySubtype<AlertDialog>();
+    expect(find.descendant(of: review, matching: find.text('起点中文网')), findsOneWidget);
+    expect(find.text('v1.0.0 → v1.1.0'), findsOneWidget);
     expect(gateway.importCalls, 0);
     await tester.tap(find.text('暂不更新'));
     await tester.pumpAndSettle();
@@ -227,7 +229,7 @@ void main() {
     await tester.pumpAndSettle();
     gateway.planFailure = null;
     await tester.tap(find.text('重新检查'));
-    await _pumpUntilVisible(tester, find.text('发现 1 个数据源更新'));
+    await _pumpUntilVisible(tester, find.text('更新 1 个数据源？'));
     expect(catalog.readCount, 2);
     expect(gateway.importCalls, 0);
     await tester.pump(const Duration(seconds: 1));

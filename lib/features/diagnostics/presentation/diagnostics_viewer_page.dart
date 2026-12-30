@@ -307,6 +307,7 @@ class _DiagnosticsViewerPageState extends ConsumerState<DiagnosticsViewerPage> {
       builder: motionOverlayBuilder(
         context,
         (context) => MotionAlertDialog(
+          scrollable: true,
           title: const Text('删除这份记录？'),
           content: Text('${_formatFileDate(file.startedAtUtcMicros)}\n删除后无法恢复。'),
           actions: [

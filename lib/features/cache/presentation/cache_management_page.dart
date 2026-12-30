@@ -200,6 +200,7 @@ class CacheManagementPage extends ConsumerWidget {
         builder: motionOverlayBuilder(
           context,
           (dialogContext) => MotionAlertDialog(
+            scrollable: true,
             title: Text(title),
             content: Text(content),
             actions: <Widget>[

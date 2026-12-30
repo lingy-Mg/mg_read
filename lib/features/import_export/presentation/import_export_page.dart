@@ -200,20 +200,16 @@ class _ImportExportPageState extends ConsumerState<ImportExportPage> {
           ),
           if (_selectedShelfItemIds.contains(item.identity))
             if (_conflictFor(plan, item.identity) case final conflict?)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(AppSpacing.section, 0, AppSpacing.section, AppSpacing.compact),
-                child: MotionDropdownButtonFormField<LanSyncConflictChoice>(
-                  key: Key('import-conflict-${item.identity}'),
-                  initialValue: _conflictChoices[item.identity] ?? LanSyncConflictChoice.smartMerge,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: '书架冲突处理'),
-                  items: const <DropdownMenuItem<LanSyncConflictChoice>>[
-                    DropdownMenuItem(value: LanSyncConflictChoice.smartMerge, child: Text('智能合并')),
-                    DropdownMenuItem(value: LanSyncConflictChoice.useSender, child: Text('采用备份')),
-                    DropdownMenuItem(value: LanSyncConflictChoice.keepLocal, child: Text('保留本机')),
-                  ],
-                  onChanged: _busy ? null : (value) => _setConflictChoice(conflict.identity, value),
-                ),
+              _ConflictMenu(
+                key: Key('import-conflict-${item.identity}'),
+                label: '书架冲突处理',
+                value: _conflictChoices[item.identity] ?? LanSyncConflictChoice.smartMerge,
+                choices: const {
+                  LanSyncConflictChoice.smartMerge: '智能合并',
+                  LanSyncConflictChoice.useSender: '采用备份',
+                  LanSyncConflictChoice.keepLocal: '保留本机',
+                },
+                onChanged: _busy ? null : (value) => _setConflictChoice(conflict.identity, value),
               ),
         ],
       ],
@@ -228,19 +224,13 @@ class _ImportExportPageState extends ConsumerState<ImportExportPage> {
           ),
           if (_selectedLocalDocumentIds.contains(document.documentId))
             if (_localConflictFor(plan, document.documentId) case final conflict?)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(AppSpacing.section, 0, AppSpacing.section, AppSpacing.compact),
-                child: MotionDropdownButtonFormField<LanSyncConflictChoice>(
-                  key: Key('import-local-document-conflict-${document.documentId}'),
-                  initialValue: _conflictChoices[document.documentId] ?? LanSyncConflictChoice.keepLocal,
-                  isExpanded: true,
-                  decoration: const InputDecoration(labelText: '本地书籍版本冲突', helperText: '同时保留所选版本的阅读进度和书签', helperMaxLines: 2),
-                  items: const <DropdownMenuItem<LanSyncConflictChoice>>[
-                    DropdownMenuItem(value: LanSyncConflictChoice.keepLocal, child: Text('保留本机版本')),
-                    DropdownMenuItem(value: LanSyncConflictChoice.useSender, child: Text('采用备份版本')),
-                  ],
-                  onChanged: _busy ? null : (value) => _setConflictChoice(conflict.documentId, value),
-                ),
+              _ConflictMenu(
+                key: Key('import-local-document-conflict-${document.documentId}'),
+                label: '本地书籍版本冲突',
+                description: '同时保留所选版本的阅读进度和书签',
+                value: _conflictChoices[document.documentId] ?? LanSyncConflictChoice.keepLocal,
+                choices: const {LanSyncConflictChoice.keepLocal: '保留本机版本', LanSyncConflictChoice.useSender: '采用备份版本'},
+                onChanged: _busy ? null : (value) => _setConflictChoice(conflict.documentId, value),
               ),
         ],
       ],
@@ -538,6 +528,87 @@ class _SelectionPanel extends StatelessWidget {
   );
 }
 
+/// 不用固定高度的下拉输入框承载长提示。菜单只修改此行的选择，提交仍由页面统一处理。
+class _ConflictMenu extends StatelessWidget {
+  const _ConflictMenu({
+    required super.key,
+    required this.label,
+    required this.value,
+    required this.choices,
+    required this.onChanged,
+    this.description,
+  });
+
+  final String label;
+  final String? description;
+  final LanSyncConflictChoice value;
+  final Map<LanSyncConflictChoice, String> choices;
+  final ValueChanged<LanSyncConflictChoice>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(AppSpacing.comfortable, 0, AppSpacing.comfortable, AppSpacing.regular),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          MotionPopupMenuSurface(
+            child: PopupMenuButton<LanSyncConflictChoice>(
+              tooltip: label,
+              enabled: onChanged != null,
+              onSelected: onChanged,
+              popUpAnimationStyle: motionDisabled(context) ? AnimationStyle.noAnimation : null,
+              itemBuilder: (context) => [
+                for (final entry in choices.entries)
+                  PopupMenuItem(
+                    value: entry.key,
+                    child: Semantics(
+                      selected: entry.key == value,
+                      child: Row(
+                        children: [
+                          Expanded(child: Text(entry.value)),
+                          if (entry.key == value) Icon(Icons.check_rounded, size: 20, color: colors.primary),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+              child: Ink(
+                decoration: BoxDecoration(color: colors.surfaceContainer, borderRadius: AppRadii.control),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.regular, vertical: AppSpacing.compact),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(label, style: theme.textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant)),
+                          const SizedBox(height: AppSpacing.unit),
+                          Text(
+                            choices[value]!,
+                            style: theme.textTheme.labelLarge?.copyWith(color: onChanged == null ? theme.disabledColor : colors.onSurface),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(Icons.expand_more_rounded, color: onChanged == null ? theme.disabledColor : colors.onSurfaceVariant),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          if (description != null) ...[
+            const SizedBox(height: AppSpacing.unit),
+            Text(description!, style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant)),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _GroupCard extends StatelessWidget {
   const _GroupCard({
     required this.title,
@@ -559,12 +630,22 @@ class _GroupCard extends StatelessWidget {
     clipBehavior: Clip.antiAlias,
     child: Column(
       children: <Widget>[
-        MotionListTile(
-          title: Text(title, style: Theme.of(context).textTheme.titleMedium),
-          subtitle: Text('已选择 $count 项', style: Theme.of(context).listTileTheme.subtitleTextStyle),
-          trailing: TextButton(
-            onPressed: total == 0 || onSelectAll == null ? null : () => onSelectAll!(count != total),
-            child: Text(count == total && total > 0 ? '取消全选' : '全选'),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(AppSpacing.comfortable, AppSpacing.regular, AppSpacing.compact, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(title, style: Theme.of(context).textTheme.titleMedium),
+              Row(
+                children: [
+                  Expanded(child: Text('已选择 $count 项', style: Theme.of(context).listTileTheme.subtitleTextStyle)),
+                  TextButton(
+                    onPressed: total == 0 || onSelectAll == null ? null : () => onSelectAll!(count != total),
+                    child: Text(count == total && total > 0 ? '取消全选' : '全选'),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
         const Divider(height: 1),
@@ -600,23 +681,38 @@ class _SelectionActions extends StatelessWidget {
   final VoidCallback onCancel;
 
   @override
-  Widget build(BuildContext context) => Row(
-    children: <Widget>[
-      Expanded(
-        child: OutlinedButton(onPressed: onCancel, child: const Text('取消')),
-      ),
-      const SizedBox(width: AppSpacing.compact),
-      Expanded(
-        flex: 2,
-        child: FilledButton.icon(
-          key: primaryKey,
-          onPressed: primaryEnabled ? onPrimary : null,
-          icon: Icon(primaryIcon),
-          label: Text(primaryLabel),
-        ),
-      ),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final actionSize = MediaQuery.textScalerOf(context).scale(AppTypography.action);
+    final cancel = OutlinedButton(onPressed: onCancel, child: const Text('取消'));
+    final primary = FilledButton.icon(
+      key: primaryKey,
+      onPressed: primaryEnabled ? onPrimary : null,
+      icon: Icon(primaryIcon),
+      label: Text(primaryLabel),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 为图标、按钮内边距及两段文字预留实际缩放后的宽度。
+        if (constraints.maxWidth < (primaryLabel.length + 2) * actionSize + 136) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              cancel,
+              const SizedBox(height: AppSpacing.compact),
+              primary,
+            ],
+          );
+        }
+        return Row(
+          children: [
+            cancel,
+            const SizedBox(width: AppSpacing.compact),
+            Expanded(child: primary),
+          ],
+        );
+      },
+    );
+  }
 }
 
 class _FeedbackCard extends StatelessWidget {

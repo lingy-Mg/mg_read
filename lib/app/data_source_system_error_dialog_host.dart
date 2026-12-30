@@ -5,7 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:mg_read/app/app_router.dart';
-import 'package:mg_read/shared/presentation/theme/app_theme.dart';
+import 'package:mg_read/shared/presentation/motion/app_motion.dart';
+import 'package:mg_read/shared/presentation/widgets/app_error_report_dialog.dart';
 import 'package:mg_read/app/data_source_system_error_reporter.dart';
 
 typedef DataSourceDiagnosticCopy = Future<void> Function(String payload);
@@ -77,7 +78,18 @@ final class _DataSourceSystemErrorDialogHostState extends State<DataSourceSystem
         barrierDismissible: false,
         builder: motionOverlayBuilder(
           navigator.context,
-          (BuildContext context) => _DataSourceSystemErrorDialog(report: report, onCopy: () => widget.copyReport(report.copyPayload)),
+          (BuildContext context) => AppErrorReportDialog(
+            title: '数据源系统异常',
+            message: report.isDevelopmentReload
+                ? '开发数据源构建失败，当前运行版本保持不变。'
+                : report.quarantinedCount > 0
+                ? '发现无法加载的数据源，已自动隔离。其他数据源可以继续使用。'
+                : '数据源加载失败，其他数据源可以继续使用。',
+            details: report.dialogPayload,
+            copyKey: const Key('data-source-error-copy'),
+            closeKey: const Key('data-source-error-close'),
+            onCopy: () => widget.copyReport(report.copyPayload),
+          ),
         ),
       );
     } catch (_) {
@@ -96,43 +108,4 @@ final class _DataSourceSystemErrorDialogHostState extends State<DataSourceSystem
 
   @override
   Widget build(BuildContext context) => widget.child;
-}
-
-final class _DataSourceSystemErrorDialog extends StatelessWidget {
-  const _DataSourceSystemErrorDialog({required this.report, required this.onCopy});
-
-  final DataSourceSystemDiagnosticReport report;
-  final Future<void> Function() onCopy;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final tokens = theme.extension<AppThemeTokens>();
-    return MotionAlertDialog(
-      title: const Text('数据源系统异常'),
-      content: SelectionArea(
-        child: Text(
-          '${report.isDevelopmentReload
-              ? '开发数据源构建失败，当前运行版本保持不变。'
-              : report.quarantinedCount > 0
-              ? '发现无法加载的数据源，已自动隔离。其他数据源可以继续使用。'
-              : '数据源加载失败，其他数据源可以继续使用。'}\n\n'
-          '${report.dialogPayload}',
-          style: theme.textTheme.bodyMedium?.copyWith(color: tokens?.mutedText),
-        ),
-      ),
-      actions: <Widget>[
-        TextButton(key: const Key('data-source-error-copy'), onPressed: () => unawaited(_copySafely()), child: const Text('复制诊断信息')),
-        FilledButton(key: const Key('data-source-error-close'), onPressed: () => Navigator.of(context).pop(), child: const Text('关闭')),
-      ],
-    );
-  }
-
-  Future<void> _copySafely() async {
-    try {
-      await onCopy();
-    } catch (_) {
-      // Clipboard support is optional.
-    }
-  }
 }

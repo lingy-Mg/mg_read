@@ -241,8 +241,12 @@ void main() {
     await tester.pumpAndSettle();
     final Finder completeVersion = find.byKey(const Key('data-source-detail-full-version'));
     expect(completeVersion, findsOneWidget);
-    expect(tester.widget<SelectableText>(completeVersion).maxLines, 1);
-    expect(find.text('关闭'), findsOneWidget);
+    expect(tester.widget<SelectableText>(completeVersion).data, longVersion);
+    expect(tester.getSize(completeVersion).height, greaterThan(tester.getSize(find.byKey(const Key('data-source-detail-version'))).height));
+    expect(tester.getRect(completeVersion).right, lessThan(390));
+    await tester.tap(find.text('关闭').hitTestable());
+    await tester.pumpAndSettle();
+    expect(completeVersion, findsNothing);
   });
 
   testWidgets('keeps detail actions reachable at narrow large text sizes', (WidgetTester tester) async {

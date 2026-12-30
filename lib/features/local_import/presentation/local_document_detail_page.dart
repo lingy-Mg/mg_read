@@ -359,6 +359,7 @@ class _LocalDocumentDetailPageState extends ConsumerState<LocalDocumentDetailPag
       builder: motionOverlayBuilder(
         context,
         (context) => MotionAlertDialog(
+          scrollable: true,
           title: Text(keep ? '移出书架？' : '删除书籍和本地文件？'),
           content: Text(keep ? '原文件和阅读数据会保留，之后可以从本地书库恢复。' : '将移出书架并删除未被其他书籍引用的本地文件。此操作无法撤销。'),
           actions: <Widget>[
@@ -434,43 +435,69 @@ class _MetadataDialog extends StatefulWidget {
 class _MetadataDialogState extends State<_MetadataDialog> {
   late final _title = TextEditingController(text: widget.title);
   late final _author = TextEditingController(text: widget.author);
+  final _titleFocus = FocusNode();
+  final _authorFocus = FocusNode();
+  bool _validate = false;
+
+  // 与 ContentLibrary.updateLocalDocumentMetadata 的 UTF-16 长度约定一致。
+  String? get _titleError => _title.text.trim().isEmpty
+      ? '请输入书名'
+      : _title.text.length > 1024
+      ? '书名过长'
+      : null;
+  String? get _authorError => _author.text.trim().length > 1024 ? '作者名称过长' : null;
+
+  void _submit() {
+    if (_titleError != null || _authorError != null) {
+      setState(() => _validate = true);
+      (_titleError != null ? _titleFocus : _authorFocus).requestFocus();
+      return;
+    }
+    final author = _author.text.trim();
+    Navigator.pop(context, (title: _title.text.trim(), author: author.isEmpty ? null : author));
+  }
+
   @override
   void dispose() {
     // The route keeps the fields mounted until the reverse transition completes.
     _title.dispose();
     _author.dispose();
+    _titleFocus.dispose();
+    _authorFocus.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => MotionAlertDialog(
+    scrollable: true,
+    insetPadding: const EdgeInsets.all(AppSpacing.comfortable),
+    constraints: const BoxConstraints.tightFor(width: 440),
     title: const Text('编辑书籍信息'),
-    content: SingleChildScrollView(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          MotionTextField(
-            controller: _title,
-            autofocus: true,
-            decoration: const InputDecoration(labelText: '书名'),
-          ),
-          const SizedBox(height: 16),
-          MotionTextField(
-            controller: _author,
-            decoration: const InputDecoration(labelText: '作者'),
-          ),
-        ],
-      ),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        MotionTextField(
+          controller: _title,
+          focusNode: _titleFocus,
+          autofocus: true,
+          textInputAction: TextInputAction.next,
+          decoration: InputDecoration(labelText: '书名', errorText: _validate ? _titleError : null),
+          onChanged: _validate ? (_) => setState(() {}) : null,
+        ),
+        const SizedBox(height: AppSpacing.comfortable),
+        MotionTextField(
+          controller: _author,
+          focusNode: _authorFocus,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _submit(),
+          decoration: InputDecoration(labelText: '作者', hintText: '选填', errorText: _validate ? _authorError : null),
+          onChanged: _validate ? (_) => setState(() {}) : null,
+        ),
+      ],
     ),
     actions: [
       TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
-      FilledButton(
-        onPressed: () {
-          final author = _author.text.trim();
-          Navigator.pop(context, (title: _title.text, author: author.isEmpty ? null : author));
-        },
-        child: const Text('保存'),
-      ),
+      FilledButton(onPressed: _submit, child: const Text('保存')),
     ],
   );
 }

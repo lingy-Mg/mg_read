@@ -58,7 +58,16 @@ class SourceManagementDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (!TvModeScope.isEnabled(context)) return MotionAlertDialog(title: title, content: content, actions: actions);
+    if (!TvModeScope.isEnabled(context)) {
+      return MotionAlertDialog(
+        scrollable: true,
+        insetPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.compactPagePadding, vertical: AppSpacing.comfortable),
+        title: title,
+        content: content,
+        actionsOverflowButtonSpacing: AppSpacing.unit,
+        actions: actions,
+      );
+    }
     return MotionDialog(
       backgroundColor: AppThemeTokens.of(context).surface,
       insetPadding: const EdgeInsets.all(16),

@@ -475,22 +475,8 @@ class _DetailField extends StatelessWidget {
     builder: (BuildContext dialogContext) => SourceManagementDialog(
       title: Text(field.label),
       content: TvModeScope.isEnabled(context)
-          ? SingleChildScrollView(child: Text(field.value, key: const Key('data-source-detail-full-version')))
-          : SizedBox(
-              height: 48,
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: SelectableText(
-                    field.value,
-                    key: const Key('data-source-detail-full-version'),
-                    maxLines: 1,
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                ),
-              ),
-            ),
+          ? Text(field.value, key: const Key('data-source-detail-full-version'))
+          : SelectableText(field.value, key: const Key('data-source-detail-full-version'), style: Theme.of(context).textTheme.bodyLarge),
       actions: <Widget>[TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('关闭'))],
     ),
   );
