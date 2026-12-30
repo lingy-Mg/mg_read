@@ -52,9 +52,7 @@ class CompanionDevicesView extends StatelessWidget {
         if (connected || pending) ...[_connection(context, connected: connected), const SizedBox(height: AppSpacing.section)],
         Row(
           children: [
-            Expanded(
-              child: Text(connected ? '其他电视' : '附近的电视', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-            ),
+            Expanded(child: Text(connected ? '其他电视' : '附近的电视', style: theme.textTheme.titleMedium)),
             if (available.isNotEmpty) Text('${available.length} 台', style: theme.textTheme.labelMedium),
             MotionIconButtonSurface(
               child: IconButton(
@@ -84,7 +82,7 @@ class CompanionDevicesView extends StatelessWidget {
                 Text(
                   discovering ? '在同一网络的电视上打开 MgRead TV 模式' : '可刷新搜索，或输入电视地址',
                   textAlign: TextAlign.center,
-                  style: theme.textTheme.bodySmall,
+                  style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                 ),
               ],
             ),
@@ -137,11 +135,9 @@ class CompanionDevicesView extends StatelessWidget {
           const SizedBox(height: AppSpacing.comfortable),
           Row(
             children: [
-              Icon(Icons.connected_tv_rounded, size: 42, color: theme.colorScheme.primary),
+              Icon(Icons.connected_tv_rounded, size: 32, color: theme.colorScheme.onSurfaceVariant),
               const SizedBox(width: AppSpacing.regular),
-              Expanded(
-                child: Text(selectedLabel, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-              ),
+              Expanded(child: Text(selectedLabel, style: theme.textTheme.titleLarge)),
             ],
           ),
           const SizedBox(height: AppSpacing.regular),
@@ -153,7 +149,7 @@ class CompanionDevicesView extends StatelessWidget {
                 : playingTitle != null
                 ? '当前视频 · $playingTitle'
                 : 'TV 已就绪，可以遥控或挑选影片。',
-            style: theme.textTheme.bodyMedium,
+            style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
           ),
           if (connected) ...[
             const SizedBox(height: AppSpacing.comfortable),
@@ -172,7 +168,7 @@ class CompanionDevicesView extends StatelessWidget {
               alignment: Alignment.centerLeft,
               child: TextButton(onPressed: busy ? null : onDisconnect, child: const Text('断开连接')),
             ),
-          if (connected) Text('断开手机连接后，TV 仍会继续播放。', style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+          if (connected) Text('断开手机连接后，TV 仍会继续播放。', style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         ],
       ),
     );

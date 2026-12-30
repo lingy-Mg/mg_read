@@ -46,15 +46,21 @@ class _ShelfActionBarState extends State<_ShelfActionBar> {
   @override
   Widget build(BuildContext context) {
     final tokens = AppThemeTokens.of(context);
+    final colors = Theme.of(context).colorScheme;
     final bool isPrivate = widget.shelfState == SourceDetailShelfState.private;
-    final shape = RoundedRectangleBorder(borderRadius: AppRadii.control);
-    ButtonStyle style(Color foreground, Color border) => OutlinedButton.styleFrom(
-      minimumSize: const Size.fromHeight(50),
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.unit),
-      foregroundColor: _isRunning ? tokens.mutedText : foreground,
-      side: BorderSide(color: _isRunning ? tokens.divider : border),
-      shape: shape,
-    );
+    ButtonStyle style({Color? foreground, Color? background}) =>
+        OutlinedButton.styleFrom(
+          minimumSize: const Size.fromHeight(50),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.unit),
+          foregroundColor: foreground ?? colors.onSurface,
+          backgroundColor: background ?? tokens.mutedSurface,
+          disabledBackgroundColor: tokens.mutedSurface,
+          shape: const RoundedRectangleBorder(borderRadius: AppRadii.control),
+        ).copyWith(
+          side: WidgetStateBorderSide.resolveWith(
+            (states) => states.contains(WidgetState.focused) ? BorderSide(color: tokens.focusRing, width: 3) : BorderSide.none,
+          ),
+        );
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         const int columnCount = 3;
@@ -72,7 +78,7 @@ class _ShelfActionBarState extends State<_ShelfActionBar> {
                     ? const SizedBox.square(dimension: 18, child: MotionCircularProgressIndicator(strokeWidth: 2))
                     : const Icon(Icons.refresh_rounded),
                 label: Text(_isRefreshing ? '刷新中' : '刷新'),
-                style: style(tokens.accent, tokens.accent),
+                style: style(),
               ),
             ),
             SizedBox(
@@ -82,7 +88,7 @@ class _ShelfActionBarState extends State<_ShelfActionBar> {
                 onPressed: _isRunning ? null : () => _run(isPrivate ? SourceShelfAction.cancelPrivate : SourceShelfAction.setPrivate),
                 icon: Icon(isPrivate ? Icons.visibility_outlined : Icons.visibility_off_outlined),
                 label: Text(isPrivate ? '取消隐私' : '隐私'),
-                style: style(tokens.mutedText, tokens.divider),
+                style: style(),
               ),
             ),
             SizedBox(
@@ -92,7 +98,7 @@ class _ShelfActionBarState extends State<_ShelfActionBar> {
                 onPressed: _isRunning ? null : () => _run(SourceShelfAction.toggleCoverBlur),
                 icon: Icon(_isCoverBlurred ? Icons.blur_off_rounded : Icons.blur_on_rounded),
                 label: Text(_isCoverBlurred ? '取消模糊' : '模糊封面'),
-                style: style(tokens.mutedText, tokens.divider),
+                style: style(),
               ),
             ),
             SizedBox(
@@ -102,17 +108,17 @@ class _ShelfActionBarState extends State<_ShelfActionBar> {
                 onPressed: _isRunning ? null : () => _confirmDelete(context),
                 icon: const Icon(Icons.delete_outline_rounded),
                 label: const Text('删除'),
-                style: style(Theme.of(context).colorScheme.error, Theme.of(context).colorScheme.error.withValues(alpha: .58)),
+                style: style(foreground: colors.error),
               ),
             ),
             SizedBox(
-              width: actionWidth,
+              width: actionWidth * 2 + AppSpacing.compact,
               child: OutlinedButton.icon(
                 key: const Key('source-detail-start-reading'),
                 onPressed: _isRunning || !widget.canStartReading ? null : _startReading,
                 icon: const Icon(Icons.menu_book_rounded),
                 label: const Text('开始阅读'),
-                style: style(tokens.accent, tokens.accent),
+                style: style(foreground: colors.onPrimaryContainer, background: tokens.accentSoft),
               ),
             ),
           ],

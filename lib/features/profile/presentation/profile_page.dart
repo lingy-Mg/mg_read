@@ -368,10 +368,7 @@ class _ProfileSectionTitle extends StatelessWidget {
     final ThemeData theme = Theme.of(context);
     return Semantics(
       header: true,
-      child: Text(
-        title,
-        style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurface, fontWeight: FontWeight.w600, height: 1.2),
-      ),
+      child: Text(title, style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
     );
   }
 }
@@ -389,11 +386,7 @@ class _ProfileActionFeedback extends StatelessWidget {
     return Semantics(
       liveRegion: true,
       child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: tokens.accentSoft,
-          borderRadius: AppRadii.control,
-          border: Border.all(color: tokens.accent),
-        ),
+        decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.control),
         child: Padding(
           padding: const EdgeInsets.only(
             left: AppSpacing.regular,
@@ -405,9 +398,7 @@ class _ProfileActionFeedback extends StatelessWidget {
             children: <Widget>[
               Icon(Icons.info_outline_rounded, color: tokens.accent),
               const SizedBox(width: AppSpacing.compact),
-              Expanded(
-                child: Text(message, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onPrimaryContainer)),
-              ),
+              Expanded(child: Text(message, style: theme.textTheme.bodyMedium)),
               MotionIconButtonSurface(
                 child: IconButton(tooltip: '关闭提示', onPressed: onDismiss, icon: const Icon(Icons.close_rounded)),
               ),

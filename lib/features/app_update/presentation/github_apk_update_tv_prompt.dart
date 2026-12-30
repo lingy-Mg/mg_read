@@ -94,9 +94,9 @@ class _GitHubApkUpdateTvPromptState extends State<GitHubApkUpdateTvPrompt> {
                       duration: AppMotion.effectiveDuration(context, AppMotion.short),
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: tokens.pageBackground,
+                        color: tokens.mutedSurface,
                         borderRadius: AppRadii.detailControl,
-                        border: Border.all(color: _notesFocused ? tokens.accent : tokens.divider, width: 2),
+                        border: Border.all(color: _notesFocused ? tokens.focusRing : Colors.transparent, width: 2),
                       ),
                       child: SingleChildScrollView(
                         key: const Key('github-apk-update-notes-scroll'),
@@ -104,13 +104,9 @@ class _GitHubApkUpdateTvPromptState extends State<GitHubApkUpdateTvPrompt> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Text('更新内容 · 上下键滚动', style: theme.textTheme.titleMedium),
+                            Text('更新内容 · 上下键滚动', style: theme.textTheme.bodyLarge?.copyWith(color: tokens.mutedText)),
                             const SizedBox(height: 8),
-                            Text(
-                              widget.notes,
-                              key: const Key('github-apk-update-release-notes'),
-                              style: theme.textTheme.bodyLarge?.copyWith(height: 1.5),
-                            ),
+                            Text(widget.notes, key: const Key('github-apk-update-release-notes'), style: theme.textTheme.bodyLarge),
                           ],
                         ),
                       ),

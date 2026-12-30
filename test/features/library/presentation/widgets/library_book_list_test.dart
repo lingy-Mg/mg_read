@@ -38,6 +38,22 @@ void main() {
     }
   });
 
+  testWidgets('large text keeps the chapter clear of the title and tags on narrow shelves', (tester) async {
+    await _setViewport(tester, const Size(320, 360));
+    tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(_host(presentation: LibraryBookListPresentation.shelf));
+    await tester.pumpAndSettle();
+
+    final title = tester.getRect(find.text(_book.title).last);
+    final chapter = tester.getRect(find.text(_book.subtitle!));
+    final tag = tester.getRect(find.byType(LibraryMetadataTag).first);
+    expect(title.bottom, lessThan(chapter.top));
+    expect(chapter.bottom, lessThan(tag.top));
+    expect(tag.bottom, lessThanOrEqualTo(tester.getRect(find.byType(LibraryBookListItem)).bottom));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('supports explicit compact-row visibility customization', (WidgetTester tester) async {
     await _setViewport(tester, const Size(390, 300));
     await tester.pumpWidget(

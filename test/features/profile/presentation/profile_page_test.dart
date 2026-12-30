@@ -93,11 +93,11 @@ void main() {
     final SemanticsNode profileSemantics = tester.getSemantics(profileNavigation);
 
     expect(pageTitle.style?.fontSize, AppSpacing.pageTitleSize);
-    expect(pageTitle.style?.fontWeight, FontWeight.w600);
-    expect(settingTitle.style?.fontSize, 16);
-    expect(settingTitle.style?.fontWeight, FontWeight.w600);
-    expect(settingDescription.style?.fontSize, 13);
-    expect(settingDescription.style?.fontWeight, FontWeight.w400);
+    expect(pageTitle.style?.fontWeight, AppTypography.heading);
+    expect(settingTitle.style?.fontSize, AppTypography.itemTitle);
+    expect(settingTitle.style?.fontWeight, AppTypography.medium);
+    expect(settingDescription.style?.fontSize, AppTypography.secondary);
+    expect(settingDescription.style?.fontWeight, AppTypography.regular);
     expect(profileSemantics.flagsCollection.isSelected, Tristate.isTrue);
     expect(profileSemantics.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
     semantics.dispose();

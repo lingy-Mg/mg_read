@@ -42,9 +42,16 @@ final class DatabaseCacheSection extends StatelessWidget {
         children: <Widget>[
           _DatabaseCard(
             description: usage.isEmpty ? '未发现可清理的无引用正文对象。' : '预计可清理 ${formatStorageBytes(usage.estimatedReclaimableBytes)}；清理后空间会先供数据库复用。',
-            trailing: value.isRefreshing
-                ? const SizedBox(width: 18, height: 18, child: MotionCircularProgressIndicator(strokeWidth: 2))
-                : null,
+            trailing: MotionIconButtonSurface(
+              child: IconButton(
+                key: const Key('database-cache-refresh'),
+                tooltip: '重新扫描',
+                onPressed: value.isBusy ? null : onRetry,
+                icon: value.isRefreshing
+                    ? const SizedBox.square(dimension: 18, child: MotionCircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.refresh_rounded),
+              ),
+            ),
             details: <Widget>[
               _Metric(label: '无引用正文对象', value: '${usage.orphanContentObjects} 个'),
               _Metric(label: '无引用正文大小', value: formatStorageBytes(usage.reclaimableContentBytes)),
@@ -66,14 +73,6 @@ final class DatabaseCacheSection extends StatelessWidget {
                     ? const SizedBox(width: 16, height: 16, child: MotionCircularProgressIndicator(strokeWidth: 2))
                     : const Icon(Icons.compress_rounded),
                 label: Text(value.isCompacting ? '正在压缩' : '压缩数据库'),
-              ),
-              MotionIconButtonSurface(
-                child: IconButton(
-                  key: const Key('database-cache-refresh'),
-                  tooltip: '重新扫描',
-                  onPressed: value.isBusy ? null : onRetry,
-                  icon: const Icon(Icons.refresh_rounded),
-                ),
               ),
             ],
           ),
@@ -101,24 +100,25 @@ final class _DatabaseCard extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: tokens.surface,
-        borderRadius: AppRadii.profileList,
-        border: Border.all(color: tokens.divider),
+        borderRadius: AppRadii.detailCard,
+        border: Border.all(color: tokens.divider, width: 0.5),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.comfortable),
+        padding: const EdgeInsets.fromLTRB(AppSpacing.comfortable, AppSpacing.unit, AppSpacing.comfortable, AppSpacing.comfortable),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Row(
-              children: <Widget>[
-                Expanded(child: Text('数据库缓存', style: Theme.of(context).textTheme.titleLarge)),
-                ...switch (trailing) {
-                  final Widget widget => <Widget>[widget],
-                  null => const <Widget>[],
-                },
-              ],
+            ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: AppSpacing.minimumTouchTarget),
+              child: Row(
+                children: <Widget>[
+                  Icon(Icons.dns_outlined, size: 20, color: tokens.mutedText),
+                  const SizedBox(width: AppSpacing.compact),
+                  Expanded(child: Text('数据库缓存', style: Theme.of(context).textTheme.titleMedium)),
+                  ?trailing,
+                ],
+              ),
             ),
-            const SizedBox(height: AppSpacing.compact),
             Text(description, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.mutedText)),
             if (details.isNotEmpty) ...<Widget>[const SizedBox(height: AppSpacing.regular), ...details],
             if (actions.isNotEmpty) ...<Widget>[
@@ -143,8 +143,9 @@ final class _Metric extends StatelessWidget {
     padding: const EdgeInsets.only(bottom: AppSpacing.compact),
     child: Row(
       children: <Widget>[
-        Expanded(child: Text(label)),
-        Text(value, style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+        Expanded(child: Text(label, style: Theme.of(context).textTheme.bodyMedium)),
+        const SizedBox(width: AppSpacing.compact),
+        Text(value, style: Theme.of(context).textTheme.labelLarge),
       ],
     ),
   );
@@ -161,11 +162,7 @@ final class _Feedback extends StatelessWidget {
     return Semantics(
       liveRegion: true,
       child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: tokens.accentSoft,
-          borderRadius: AppRadii.control,
-          border: Border.all(color: tokens.divider),
-        ),
+        decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.control),
         child: Padding(padding: const EdgeInsets.all(AppSpacing.regular), child: Text(text)),
       ),
     );

@@ -3,7 +3,7 @@
 library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
-import 'package:mg_read/shared/presentation/motion/app_motion.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -73,6 +73,8 @@ class _LocalDocumentDetailPageState extends ConsumerState<LocalDocumentDetailPag
   @override
   Widget build(BuildContext context) {
     final detail = _details;
+    final theme = Theme.of(context);
+    final secondary = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     return MotionScaffold(
       appBar: MotionAppBarSurface(
         child: AppBar(
@@ -110,64 +112,74 @@ class _LocalDocumentDetailPageState extends ConsumerState<LocalDocumentDetailPag
             )
           : Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 820),
+                constraints: const BoxConstraints(maxWidth: AppSpacing.detailContentMaxWidth),
                 child: ListView(
-                  padding: const EdgeInsets.all(20),
+                  padding: const EdgeInsets.all(AppSpacing.compactPagePadding),
                   children: <Widget>[
-                    if (_cover?.isNotEmpty ?? false)
+                    if (_cover?.isNotEmpty ?? false) ...[
                       Center(
                         child: LocalDocumentImage(_cover!, height: 220, fit: BoxFit.contain, fallback: const SizedBox.shrink()),
                       ),
-                    Text(detail.item.title, style: Theme.of(context).textTheme.headlineSmall),
-                    Text(detail.item.author ?? '作者未知'),
-                    const SizedBox(height: 10),
+                      const SizedBox(height: AppSpacing.comfortable),
+                    ],
+                    Text(detail.item.title, style: theme.textTheme.titleLarge),
+                    const SizedBox(height: AppSpacing.unit),
+                    Text(detail.item.author ?? '作者未知', style: theme.textTheme.bodyLarge),
+                    const SizedBox(height: AppSpacing.compact),
                     Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
+                      spacing: AppSpacing.regular,
+                      runSpacing: AppSpacing.unit,
                       children: <Widget>[
-                        Chip(label: Text(detail.format.name.toUpperCase())),
-                        Chip(label: Text('${detail.chapterCount} 章')),
-                        Chip(label: Text(_formatBytes(detail.originalBytes))),
-                        if (detail.encoding != null) Chip(label: Text(detail.encoding!)),
-                        if (detail.item.state == 'retained') const Chip(label: Text('内容保留中')),
+                        Text(detail.format.name.toUpperCase(), style: secondary),
+                        Text('${detail.chapterCount} 章', style: secondary),
+                        Text(_formatBytes(detail.originalBytes), style: secondary),
+                        if (detail.encoding != null) Text(detail.encoding!, style: secondary),
+                        if (detail.item.state == 'retained') Text('内容保留中', style: secondary?.copyWith(color: theme.colorScheme.primary)),
                       ],
                     ),
                     if (detail.warnings.isNotEmpty)
-                      Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text('解析提示：${detail.warnings.join('、')}')),
-                    const SizedBox(height: 12),
+                      Padding(
+                        padding: const EdgeInsets.only(top: AppSpacing.compact),
+                        child: Text('解析提示：${detail.warnings.join('、')}', style: theme.textTheme.bodyMedium),
+                      ),
+                    const SizedBox(height: AppSpacing.compactPagePadding),
                     FilledButton.icon(
                       onPressed: () => widget.onReaderRequested?.call(widget.itemId),
-                      icon: const Icon(Icons.menu_book),
+                      icon: const Icon(Icons.menu_book_outlined),
                       label: const Text('开始阅读'),
                     ),
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(onPressed: _editMetadata, icon: const Icon(Icons.edit_outlined), label: const Text('编辑书名和作者')),
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(onPressed: _reparse, icon: const Icon(Icons.refresh), label: const Text('重新解析')),
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      onPressed: _updateFile,
-                      icon: const Icon(Icons.drive_file_rename_outline),
-                      label: const Text('用新文件替换'),
+                    const SizedBox(height: AppSpacing.comfortable),
+                    MotionCard(
+                      semanticContainer: false,
+                      clipBehavior: Clip.antiAlias,
+                      child: Column(
+                        children: [
+                          _DocumentAction(icon: Icons.edit_outlined, label: '编辑书名和作者', onTap: _editMetadata),
+                          _DocumentAction(icon: Icons.image_outlined, label: '更换封面', onTap: _replaceCover),
+                          const Divider(height: 1, indent: AppSpacing.comfortable, endIndent: AppSpacing.comfortable),
+                          _DocumentAction(icon: Icons.refresh, label: '重新解析', onTap: _reparse),
+                          _DocumentAction(icon: Icons.drive_file_rename_outline, label: '用新文件替换', onTap: _updateFile),
+                          _DocumentAction(icon: Icons.history, label: '恢复上一版本', onTap: _restorePrevious),
+                          _DocumentAction(icon: Icons.file_download_outlined, label: '导出原文件', onTap: _exportOriginal),
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(onPressed: _replaceCover, icon: const Icon(Icons.image_outlined), label: const Text('更换封面')),
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(onPressed: _restorePrevious, icon: const Icon(Icons.history), label: const Text('恢复上一版本')),
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      onPressed: _exportOriginal,
-                      icon: const Icon(Icons.file_download_outlined),
-                      label: const Text('导出原文件'),
+                    const SizedBox(height: AppSpacing.comfortable),
+                    MotionCard(
+                      semanticContainer: false,
+                      clipBehavior: Clip.antiAlias,
+                      child: Column(
+                        children: [
+                          _DocumentAction(
+                            icon: Icons.inventory_2_outlined,
+                            label: '从书架移除并保留内容',
+                            hint: '移出书架时可以保留正文，之后仍能从本地书库恢复阅读。',
+                            onTap: _removeKeep,
+                          ),
+                          _DocumentAction(icon: Icons.delete_outline, label: '删除书籍和未引用的本地文件', destructive: true, onTap: _removeAll),
+                        ],
+                      ),
                     ),
-                    const Divider(height: 28),
-                    Text('移出书架时可以保留正文，之后仍能从本地书库恢复阅读。', style: Theme.of(context).textTheme.bodySmall),
-                    OutlinedButton.icon(
-                      onPressed: _removeKeep,
-                      icon: const Icon(Icons.inventory_2_outlined),
-                      label: const Text('从书架移除并保留内容'),
-                    ),
-                    TextButton.icon(onPressed: _removeAll, icon: const Icon(Icons.delete_outline), label: const Text('删除书籍和未引用的本地文件')),
                   ],
                 ),
               ),
@@ -380,6 +392,34 @@ class _LocalDocumentDetailPageState extends ConsumerState<LocalDocumentDetailPag
 
   void _show(String message) {
     if (mounted) ScaffoldMessenger.of(context).showMotionSnackBar(context, SnackBar(content: Text(message)));
+  }
+}
+
+class _DocumentAction extends StatelessWidget {
+  const _DocumentAction({required this.icon, required this.label, required this.onTap, this.hint, this.destructive = false});
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final String? hint;
+  final bool destructive;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = destructive ? Theme.of(context).colorScheme.error : null;
+    return MotionListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.comfortable),
+      horizontalTitleGap: AppSpacing.regular,
+      minTileHeight: AppSpacing.minimumTouchTarget,
+      visualDensity: VisualDensity.standard,
+      leading: Icon(icon, size: 21),
+      iconColor: color,
+      textColor: color,
+      title: Text(label),
+      subtitle: hint == null ? null : Text(hint!, style: Theme.of(context).listTileTheme.subtitleTextStyle),
+      onTap: onTap,
+      internalAddSemanticForOnTap: true,
+    );
   }
 }
 

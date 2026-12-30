@@ -181,8 +181,6 @@ class _PortraitContentListItem extends StatelessWidget {
         final coverHeight = content.coverOrientation == PluginCoverOrientation.square
             ? coverWidth
             : coverWidth * AppSpacing.discoveryListCoverAspectRatio;
-        final titleStyle = theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600);
-        final secondaryTextStyle = theme.textTheme.bodySmall;
         final metadataStyle = theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText);
         final rowBackground = isInBookshelf ? tokens.featureSurface.withValues(alpha: 0.48) : tokens.surface;
         return Semantics(
@@ -197,7 +195,7 @@ class _PortraitContentListItem extends StatelessWidget {
                 constraints: BoxConstraints(minHeight: coverHeight),
                 padding: const EdgeInsets.symmetric(vertical: AppSpacing.regular),
                 decoration: BoxDecoration(
-                  border: Border(bottom: BorderSide(color: tokens.divider, width: 0.8)),
+                  border: Border(bottom: BorderSide(color: tokens.divider, width: 0.5)),
                 ),
                 child: IntrinsicHeight(
                   child: Row(
@@ -225,14 +223,14 @@ class _PortraitContentListItem extends StatelessWidget {
                           children: <Widget>[
                             Row(
                               children: <Widget>[
-                                Icon(_kindIcon(kind), size: 16, color: tokens.accent),
+                                Icon(_kindIcon(kind), size: 16, color: tokens.mutedText),
                                 const SizedBox(width: AppSpacing.unit),
                                 Expanded(
                                   child: Text(
                                     content.title,
                                     maxLines: video == null ? 1 : 2,
                                     overflow: TextOverflow.ellipsis,
-                                    style: titleStyle,
+                                    style: theme.textTheme.titleSmall,
                                   ),
                                 ),
                               ],
@@ -244,7 +242,7 @@ class _PortraitContentListItem extends StatelessWidget {
                                   metadataLine,
                                   maxLines: video == null ? 1 : 2,
                                   overflow: TextOverflow.ellipsis,
-                                  style: secondaryTextStyle,
+                                  style: metadataStyle,
                                 ),
                               ),
                             if (tags.isNotEmpty) ...<Widget>[
@@ -257,7 +255,7 @@ class _PortraitContentListItem extends StatelessWidget {
                             ],
                             if (description != null && description.trim().isNotEmpty) ...<Widget>[
                               const SizedBox(height: AppSpacing.unit),
-                              Text(description, maxLines: 2, overflow: TextOverflow.ellipsis, style: secondaryTextStyle),
+                              Text(description, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
                             ],
                             const Spacer(),
                             Row(
@@ -273,11 +271,11 @@ class _PortraitContentListItem extends StatelessWidget {
                                 if (item.metric != null) ...<Widget>[
                                   const SizedBox(width: AppSpacing.compact),
                                   Padding(
-                                    padding: const EdgeInsets.only(right: AppSpacing.comfortable),
+                                    padding: const EdgeInsets.only(right: AppSpacing.unit),
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: <Widget>[
-                                        Icon(Icons.local_fire_department_rounded, size: 16, color: tokens.notification),
+                                        Icon(Icons.local_fire_department_outlined, size: 14, color: tokens.mutedText),
                                         const SizedBox(width: AppSpacing.unit),
                                         Text('${item.metric!.value}${item.metric!.label}', style: metadataStyle),
                                       ],

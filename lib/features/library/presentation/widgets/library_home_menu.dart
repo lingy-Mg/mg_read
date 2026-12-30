@@ -72,17 +72,12 @@ class _ShelfShortcuts extends StatelessWidget {
         final stacked = cellWidth < em * 4 + AppSpacing.comfortable;
 
         Widget shortcut(_ShelfTool tool, VoidCallback onTap) {
-          final ink = switch (tool) {
-            _ShelfTool.importLocal => tokens.accent,
-            _ShelfTool.refresh => tokens.success,
-            _ShelfTool.history => theme.colorScheme.tertiary,
-          };
-          final icon = _ShelfToolIcon(tool: tool, ink: ink);
+          final icon = _ShelfToolIcon(tool: tool, ink: tokens.accent);
           final label = Text(tool.label, style: labelStyle, semanticsLabel: tool == _ShelfTool.importLocal ? '导入本地书籍' : null);
           return Semantics(
             button: true,
             child: MotionMaterial(
-              color: Color.alphaBlend(ink.withValues(alpha: theme.brightness == Brightness.dark ? 0.10 : 0.07), tokens.surface),
+              color: tokens.mutedSurface,
               borderRadius: AppRadii.card,
               child: InkWell(
                 autofocus: tool == actions.first.$1,
@@ -129,7 +124,7 @@ class _ShelfLayoutSelector extends StatelessWidget {
 
     Widget option(LibraryHomeLayoutMode value, IconData icon, String label) {
       final selected = mode == value;
-      final color = selected ? theme.colorScheme.onPrimary : tokens.mutedText;
+      final color = selected ? tokens.accent : tokens.mutedText;
       return Flexible(
         child: Semantics(
           button: true,
@@ -143,7 +138,7 @@ class _ShelfLayoutSelector extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.all(AppSpacing.unit),
                 child: Ink(
-                  decoration: BoxDecoration(color: selected ? tokens.accent : Colors.transparent, borderRadius: AppRadii.discoveryTile),
+                  decoration: BoxDecoration(color: selected ? tokens.surface : Colors.transparent, borderRadius: AppRadii.discoveryTile),
                   padding: const EdgeInsets.symmetric(horizontal: AppSpacing.regular, vertical: AppSpacing.compact),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -171,7 +166,7 @@ class _ShelfLayoutSelector extends StatelessWidget {
         spacing: AppSpacing.regular,
         runSpacing: AppSpacing.compact,
         children: [
-          Text('书架布局', style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w500)),
+          Text('书架布局', style: theme.textTheme.bodyLarge),
           MotionMaterial(
             color: tokens.mutedSurface,
             borderRadius: AppRadii.control,
@@ -204,8 +199,8 @@ class _MenuDestination extends StatelessWidget {
       minTileHeight: AppSpacing.minimumTouchTarget + AppSpacing.unit,
       horizontalTitleGap: AppSpacing.regular,
       minLeadingWidth: AppSpacing.section,
-      leading: Icon(icon, size: AppSpacing.topBarActionIconSize, color: tokens.accent),
-      title: Text(label, style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w500)),
+      leading: Icon(icon, size: AppSpacing.topBarActionIconSize, color: tokens.mutedText),
+      title: Text(label, style: Theme.of(context).textTheme.bodyLarge),
       trailing: Icon(Icons.chevron_right_rounded, size: 20, color: tokens.mutedText),
       onTap: onTap,
     );

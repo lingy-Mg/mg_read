@@ -318,11 +318,9 @@ class _SourceCollectionSelectorState extends State<_SourceCollectionSelector> {
                             : AppThemeTokens.of(context).mutedSurface.withValues(alpha: 0.55),
                         shape: RoundedRectangleBorder(
                           borderRadius: AppRadii.detailCard,
-                          side: BorderSide(
-                            color: checked
-                                ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.38)
-                                : Theme.of(context).colorScheme.outlineVariant.withValues(alpha: 0.45),
-                          ),
+                          side: checked
+                              ? BorderSide(color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.48))
+                              : BorderSide.none,
                         ),
                         clipBehavior: Clip.antiAlias,
                         child: MotionCheckboxListTile(
@@ -341,7 +339,7 @@ class _SourceCollectionSelectorState extends State<_SourceCollectionSelector> {
                                   '${plugin.name}${plugin.r18 == true ? ' · R18' : ''}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                                  style: Theme.of(context).textTheme.titleSmall,
                                 ),
                               ),
                               const SizedBox(width: AppSpacing.compact),
@@ -406,13 +404,10 @@ class _SourceStatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(999)),
+    decoration: BoxDecoration(color: color.withValues(alpha: 0.08), borderRadius: AppRadii.pill),
     child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.compact, vertical: AppSpacing.unit),
-      child: Text(
-        label,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(color: color, fontWeight: FontWeight.w700),
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.compact, vertical: AppSpacing.unit / 2),
+      child: Text(label, style: Theme.of(context).textTheme.labelSmall?.copyWith(color: color)),
     ),
   );
 }
@@ -427,9 +422,8 @@ String _statusLabel(PluginTransferPlanAction action) => switch (action) {
 };
 
 Color _statusColor(PluginTransferPlanAction action, ColorScheme colorScheme) => switch (action) {
-  PluginTransferPlanAction.missing => colorScheme.tertiary,
+  PluginTransferPlanAction.missing || PluginTransferPlanAction.same => colorScheme.onSurfaceVariant,
   PluginTransferPlanAction.upgrade => colorScheme.primary,
-  PluginTransferPlanAction.same => colorScheme.secondary,
   PluginTransferPlanAction.receiverNewer ||
   PluginTransferPlanAction.developmentConflict ||
   PluginTransferPlanAction.unavailable => colorScheme.error,

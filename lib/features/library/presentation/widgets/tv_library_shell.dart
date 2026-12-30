@@ -183,7 +183,14 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
                 content: Text('将《${book.title}》从收藏中移除。'),
                 actions: [
                   TextButton(autofocus: true, onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-                  FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('移除')),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: Theme.of(context).colorScheme.error,
+                      foregroundColor: Theme.of(context).colorScheme.onError,
+                    ),
+                    onPressed: () => Navigator.pop(context, true),
+                    child: const Text('移除'),
+                  ),
                 ],
               ),
             ),
@@ -203,7 +210,13 @@ class _TvLibraryShellState extends State<TvLibraryShell> {
     child: TvFocusable(
       autofocus: autofocus,
       onPressed: () => Navigator.pop(context, value),
-      child: Text(label, style: Theme.of(context).textTheme.titleLarge),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+          fontWeight: AppTypography.medium,
+          color: value == 'remove' ? Theme.of(context).colorScheme.error : null,
+        ),
+      ),
     ),
   );
 

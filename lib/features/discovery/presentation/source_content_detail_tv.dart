@@ -270,7 +270,7 @@ class _TvDetailSummary extends StatelessWidget {
             textAlign: align,
             maxLines: compact ? 2 : 3,
             overflow: TextOverflow.ellipsis,
-            style: (stacked ? text.headlineSmall : text.titleLarge)?.copyWith(fontWeight: FontWeight.w700),
+            style: stacked ? text.headlineSmall : text.titleLarge,
           ),
           const SizedBox(height: 8),
           Text(
@@ -322,9 +322,7 @@ class _TvDetailEpisodes extends StatelessWidget {
       final video = videoTitle != null;
       final scaler = MediaQuery.textScalerOf(context);
       final theme = Theme.of(context).textTheme;
-      final title = (constraints.maxWidth >= AppSpacing.compactLayoutBreakpoint ? theme.titleMedium : theme.bodyLarge)?.copyWith(
-        fontWeight: FontWeight.w500,
-      );
+      final title = constraints.maxWidth >= AppSpacing.compactLayoutBreakpoint ? theme.titleMedium : theme.bodyLarge;
       final fontSize = scaler.scale(title?.fontSize ?? AppTypography.itemTitle);
       const gap = AppSpacing.regular;
       // Keep room for twelve full-width characters inside the focus ring.
@@ -359,7 +357,7 @@ class _TvDetailEpisodes extends StatelessWidget {
                               textAlign: TextAlign.center,
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
-                              style: theme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                              style: theme.titleMedium,
                             ),
                           ),
                         )

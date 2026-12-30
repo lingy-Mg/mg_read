@@ -45,7 +45,7 @@ class TvSettingTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                Text(title, style: theme.textTheme.titleMedium),
                 if (description != null) ...[
                   const SizedBox(height: AppSpacing.unit),
                   Text(description!, style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText)),

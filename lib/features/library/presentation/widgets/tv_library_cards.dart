@@ -102,7 +102,7 @@ class TvLibraryHero extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       if (!compact || entry.hasHistory) ...[
-                        Text(entry.hasHistory ? '继续观看' : '我的影视', style: theme.textTheme.titleLarge),
+                        Text(entry.hasHistory ? '继续观看' : '我的影视', style: theme.textTheme.titleLarge?.copyWith(color: tokens.mutedText)),
                         SizedBox(height: 12 - 8 * layout.compactness),
                       ],
                       Text(
@@ -111,7 +111,7 @@ class TvLibraryHero extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.headlineLarge?.copyWith(
                           fontSize: wide ? 40 - 18 * layout.compactness + 8 * layout.expansion : 28 - 6 * layout.compactness,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: AppTypography.heading,
                         ),
                       ),
                       SizedBox(height: 12 - 8 * layout.compactness),
@@ -119,7 +119,7 @@ class TvLibraryHero extends StatelessWidget {
                         [entry.kindLabel, ?entry.summary?.sourceName, entry.progressLabel].join(' · '),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium?.copyWith(color: tokens.mutedText),
+                        style: theme.textTheme.titleMedium?.copyWith(color: tokens.mutedText, fontWeight: AppTypography.regular),
                       ),
                       if (entry.summary?.description case final description?) ...[
                         SizedBox(height: 12 - 8 * layout.compactness),

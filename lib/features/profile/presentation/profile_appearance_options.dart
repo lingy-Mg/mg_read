@@ -34,60 +34,66 @@ class _AppearanceChoiceGroup extends StatelessWidget {
       );
     }
     final tokens = AppThemeTokens.of(context);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (var i = 0; i < options.length; i++) ...[
-          if (i > 0) const SizedBox(width: AppSpacing.compact),
-          Expanded(
-            child: Semantics(
-              selected: value == options[i].$1,
-              child: AnimatedContainer(
-                duration: AppMotion.effectiveDuration(context, AppMotion.navigationSelection),
-                curve: AppMotion.navigationCurve,
-                decoration: ShapeDecoration(
-                  color: value == options[i].$1 ? tokens.accentSoft : tokens.mutedSurface,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: AppRadii.detailControl,
-                    side: BorderSide(color: value == options[i].$1 ? tokens.accent : tokens.divider),
-                  ),
-                ),
-                child: MotionMaterial(
-                  color: Colors.transparent,
-                  borderRadius: AppRadii.detailControl,
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    key: Key('$keyPrefix-${options[i].$1}'),
-                    onTap: () => onChanged(options[i].$1),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.unit, vertical: AppSpacing.regular),
-                      child: Column(
-                        children: [
-                          AnimatedScale(
-                            scale: value == options[i].$1 ? 1.08 : 1,
-                            duration: AppMotion.effectiveDuration(context, AppMotion.micro),
-                            curve: AppMotion.navigationCurve,
-                            child: Icon(options[i].$3, color: value == options[i].$1 ? tokens.accent : tokens.mutedText),
-                          ),
-                          const SizedBox(height: AppSpacing.compact),
-                          Text(
-                            options[i].$2,
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                              color: value == options[i].$1 ? tokens.accent : null,
-                              fontWeight: value == options[i].$1 ? FontWeight.w700 : FontWeight.w500,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
+    return Container(
+      padding: const EdgeInsets.all(AppSpacing.unit),
+      decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.detailControl),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          // 窄屏大字号下先为最长标签保留完整一行，避免拆开“跟随系统”等选项。
+          final longest = options.fold<int>(0, (length, option) => option.$2.length > length ? option.$2.length : length);
+          final labelWidth = MediaQuery.textScalerOf(context).scale(AppTypography.secondary) * longest;
+          final vertical = constraints.maxWidth / options.length < labelWidth + AppSpacing.profileSettingsIconSize + AppSpacing.section;
+          final choices = [for (final (id, name, icon) in options) _option(context, id, name, icon, vertical: vertical)];
+          if (vertical) {
+            return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: choices);
+          }
+          return Row(children: [for (final choice in choices) Expanded(child: choice)]);
+        },
+      ),
+    );
+  }
+
+  Widget _option(BuildContext context, String id, String name, IconData icon, {required bool vertical}) {
+    final selected = value == id;
+    final tokens = AppThemeTokens.of(context);
+    final color = selected ? tokens.accent : tokens.mutedText;
+    final leading = Icon(selected ? Icons.check_rounded : icon, color: color, size: AppSpacing.profileSettingsIconSize);
+    final label = Text(
+      name,
+      textAlign: TextAlign.center,
+      style: Theme.of(
+        context,
+      ).textTheme.bodyMedium?.copyWith(color: color, fontWeight: selected ? AppTypography.medium : AppTypography.regular),
+    );
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: AnimatedContainer(
+        duration: AppMotion.effectiveDuration(context, AppMotion.navigationSelection),
+        curve: AppMotion.navigationCurve,
+        constraints: const BoxConstraints(minHeight: AppSpacing.minimumTouchTarget),
+        decoration: BoxDecoration(color: selected ? tokens.surface : Colors.transparent, borderRadius: AppRadii.control),
+        child: MotionMaterial(
+          color: Colors.transparent,
+          borderRadius: AppRadii.control,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: Key('$keyPrefix-$id'),
+            onTap: () => onChanged(id),
+            child: Padding(
+              padding: EdgeInsets.symmetric(horizontal: vertical ? AppSpacing.regular : AppSpacing.unit, vertical: AppSpacing.compact),
+              child: Row(
+                mainAxisAlignment: vertical ? MainAxisAlignment.start : MainAxisAlignment.center,
+                children: [
+                  leading,
+                  const SizedBox(width: AppSpacing.compact),
+                  Flexible(child: label),
+                ],
               ),
             ),
           ),
-        ],
-      ],
+        ),
+      ),
     );
   }
 }
@@ -98,5 +104,5 @@ class _AppearanceFieldLabel extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => Text(text, style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600));
+  Widget build(BuildContext context) => Text(text, style: Theme.of(context).textTheme.labelLarge);
 }

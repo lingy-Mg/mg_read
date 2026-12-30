@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../api/models.dart';
+import 'reader_theme.dart';
 
 class ReaderFailureDetails extends StatelessWidget {
   const ReaderFailureDetails({
@@ -56,7 +57,6 @@ class ReaderFailureDetails extends StatelessWidget {
     decoration: BoxDecoration(
       color: color.withValues(alpha: .055),
       borderRadius: BorderRadius.circular(14),
-      border: Border.all(color: color.withValues(alpha: .16)),
     ),
     child: Column(
       mainAxisSize: MainAxisSize.min,
@@ -69,8 +69,9 @@ class ReaderFailureDetails extends StatelessWidget {
               foregroundColor: color,
               padding: const EdgeInsets.symmetric(horizontal: 4),
               textStyle: const TextStyle(
+                fontFamily: readerPackageFontFamily,
                 fontSize: 13,
-                fontWeight: FontWeight.w500,
+                fontWeight: ReaderUiTypography.medium,
               ),
             ),
             key: const Key('reader-copy-error'),
@@ -97,7 +98,13 @@ class ReaderFailureDetails extends StatelessWidget {
         SelectableText(
           _details,
           key: const Key('reader-failure-details'),
-          style: TextStyle(color: color, fontSize: 12, height: 1.6),
+          style: TextStyle(
+            color: color,
+            fontFamily: readerPackageFontFamily,
+            fontWeight: ReaderUiTypography.regular,
+            fontSize: 12,
+            height: 1.6,
+          ),
         ),
       ],
     ),

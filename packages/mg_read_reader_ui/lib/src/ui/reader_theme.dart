@@ -9,6 +9,13 @@ const String readerFontPackageName = 'novel_reader_ui';
 const String readerPackageFontFamily =
     'packages/$readerFontPackageName/$readerDefaultFontFamily';
 
+/// MiSans VF 的界面字重。正文和分页测量继续使用读者的字体偏好。
+abstract final class ReaderUiTypography {
+  static const regular = FontWeight(330);
+  static const medium = FontWeight(380);
+  static const heading = FontWeight(450);
+}
+
 @immutable
 class ReaderPalette {
   const ReaderPalette({
@@ -198,20 +205,26 @@ ThemeData readerThemeData(
       color: palette.panel,
       surfaceTintColor: Colors.transparent,
       position: PopupMenuPosition.under,
-      elevation: 4,
+      elevation: 1,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(color: palette.divider),
       ),
-      textStyle: TextStyle(color: palette.text, fontSize: 14),
+      textStyle: TextStyle(
+        color: palette.text,
+        fontFamily: readerPackageFontFamily,
+        fontSize: 14,
+        fontWeight: ReaderUiTypography.regular,
+      ),
     ),
     dialogTheme: DialogThemeData(
       backgroundColor: palette.panel,
       surfaceTintColor: Colors.transparent,
       titleTextStyle: TextStyle(
         color: palette.text,
+        fontFamily: readerPackageFontFamily,
         fontSize: 18,
-        fontWeight: FontWeight.w600,
+        fontWeight: ReaderUiTypography.heading,
       ),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
     ),

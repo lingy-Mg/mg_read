@@ -113,11 +113,11 @@ class _CompanionCatalogPageState extends State<CompanionCatalogPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text('在手机挑选，在 TV 播放', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+                  Text('在手机挑选，在 TV 播放', style: Theme.of(context).textTheme.titleLarge),
                   const SizedBox(height: AppSpacing.compact),
                   Text(
                     '使用 TV 已安装的来源搜索，找片时不会打断电视画面。',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
                   ),
                   const SizedBox(height: AppSpacing.comfortable),
                   MotionTextField(
@@ -210,7 +210,7 @@ class _CompanionCatalogPageState extends State<CompanionCatalogPage> {
                           Text(
                             _queried ? '试试其他关键词或来源，也可查看 TV 收藏。' : '输入片名搜索，或从 TV 收藏和观看记录中挑选。',
                             textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.bodySmall,
+                            style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
                           ),
                         ],
                       )
@@ -226,7 +226,7 @@ class _CompanionCatalogPageState extends State<CompanionCatalogPage> {
                 child: MotionListTile(
                   contentPadding: const EdgeInsets.all(AppSpacing.regular),
                   shape: const RoundedRectangleBorder(borderRadius: AppRadii.card),
-                  leading: Icon(Icons.movie_outlined, color: Theme.of(context).colorScheme.primary),
+                  leading: Icon(Icons.movie_outlined, color: Theme.of(context).colorScheme.onSurfaceVariant),
                   title: Text(item['title'] as String),
                   subtitle: Text(
                     '${item['sourceName'] ?? item['pluginId']}${variants != null && variants.length > 1 ? ' · ${variants.length} 个来源版本' : ''}',

@@ -152,7 +152,7 @@ class _DetailContent extends ConsumerWidget {
           decoration: BoxDecoration(
             color: tokens.surface,
             borderRadius: AppRadii.profileList,
-            border: Border.all(color: tokens.divider),
+            border: Border.all(color: tokens.divider, width: .5),
           ),
           child: Padding(
             padding: const EdgeInsets.all(AppSpacing.comfortable),
@@ -177,7 +177,7 @@ class _DetailContent extends ConsumerWidget {
                           Text(
                             source.displayName,
                             key: const Key('data-source-detail-name'),
-                            style: Theme.of(context).textTheme.headlineSmall,
+                            style: Theme.of(context).textTheme.titleLarge,
                           ),
                           const SizedBox(height: AppSpacing.unit),
                           Text(
@@ -195,17 +195,17 @@ class _DetailContent extends ConsumerWidget {
                 Container(
                   key: const Key('data-source-detail-description'),
                   width: double.infinity,
-                  decoration: BoxDecoration(color: tokens.featureSurface, borderRadius: AppRadii.discoveryTile),
+                  decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.discoveryTile),
                   child: Padding(
                     padding: const EdgeInsets.all(AppSpacing.regular),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        Text('数据源简介', style: Theme.of(context).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+                        Text('数据源简介', style: Theme.of(context).textTheme.titleSmall),
                         const SizedBox(height: AppSpacing.unit),
                         Text(
                           SourceBranding.description(sourceId: source.id, displayName: source.displayName, value: source.description),
-                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.mutedText, height: 1.45),
+                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
                         ),
                       ],
                     ),
@@ -220,7 +220,7 @@ class _DetailContent extends ConsumerWidget {
           decoration: BoxDecoration(
             color: tokens.surface,
             borderRadius: AppRadii.profileList,
-            border: Border.all(color: tokens.divider),
+            border: Border.all(color: tokens.divider, width: .5),
           ),
           child: Padding(
             padding: const EdgeInsets.all(AppSpacing.comfortable),
@@ -342,10 +342,10 @@ class _InstallationSizeCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: tokens.surface,
         borderRadius: AppRadii.profileList,
-        border: Border.all(color: tokens.divider),
+        border: Border.all(color: tokens.divider, width: .5),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.comfortable, vertical: AppSpacing.compact),
+        padding: const EdgeInsets.all(AppSpacing.comfortable),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
@@ -353,7 +353,7 @@ class _InstallationSizeCard extends StatelessWidget {
             const SizedBox(height: AppSpacing.unit),
             Text(
               '整个数据源插件：${total == null ? '统计中…' : formatStorageBytes(total, gigabyteDigits: 2)}',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.dataSourceAccent, fontWeight: FontWeight.w600),
+              style: Theme.of(context).textTheme.bodyMedium,
             ),
             _InstallationSizeRow(label: '原始安装包', usage: archiveUsage),
             _InstallationSizeRow(label: '数据文件', usage: dataUsage),

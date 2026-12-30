@@ -112,7 +112,7 @@ class _DetailActions extends StatelessWidget {
       decoration: BoxDecoration(
         color: tokens.surface,
         borderRadius: AppRadii.profileList,
-        border: Border.all(color: tokens.divider),
+        border: Border.all(color: tokens.divider, width: .5),
       ),
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.comfortable),

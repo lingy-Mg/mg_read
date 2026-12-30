@@ -59,8 +59,8 @@ class CacheManagementPage extends ConsumerWidget {
                   key: const Key('cache-management-content'),
                   padding: const EdgeInsets.all(AppDetailMetrics.horizontalPadding),
                   children: <Widget>[
-                    const _CacheOverviewHero(),
-                    const SizedBox(height: AppSpacing.section),
+                    const _CacheOverview(),
+                    const SizedBox(height: AppSpacing.comfortable),
                     if (onVideoDownloadsRequested != null) ...[
                       ListTile(
                         key: const Key('cache-management-video-downloads'),
@@ -212,55 +212,36 @@ class CacheManagementPage extends ConsumerWidget {
       false;
 }
 
-class _CacheOverviewHero extends StatelessWidget {
-  const _CacheOverviewHero();
+class _CacheOverview extends StatelessWidget {
+  const _CacheOverview();
 
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final AppThemeTokens tokens = AppThemeTokens.of(context);
-    return DecoratedBox(
+    return Column(
       key: const Key('cache-management-overview'),
-      decoration: BoxDecoration(
-        color: tokens.featureSurface,
-        borderRadius: AppRadii.detailCard,
-        border: Border.all(color: tokens.accent.withValues(alpha: 0.14)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.comfortable),
-        child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: AppSpacing.regular,
+          runSpacing: AppSpacing.unit,
           children: <Widget>[
-            SizedBox.square(
-              dimension: 48,
-              child: DecoratedBox(
-                decoration: BoxDecoration(color: tokens.accent, borderRadius: AppRadii.detailControl),
-                child: Icon(Icons.storage_rounded, color: theme.colorScheme.onPrimary, size: 25),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.regular),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text('存储空间', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: AppSpacing.unit),
-                  Text('按类型查看用量，精确清理可重新生成的缓存', style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
-                ],
-              ),
-            ),
-            DecoratedBox(
-              decoration: BoxDecoration(color: tokens.surface, borderRadius: AppRadii.pill),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.regular, vertical: AppSpacing.compact),
-                child: Text(
-                  '安全可清理',
-                  style: theme.textTheme.bodySmall?.copyWith(color: tokens.accent, fontWeight: FontWeight.w600),
-                ),
-              ),
+            Text('存储空间', style: theme.textTheme.titleLarge),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                Icon(Icons.verified_user_outlined, size: 16, color: tokens.accent),
+                const SizedBox(width: AppSpacing.unit),
+                Text('安全可清理', style: theme.textTheme.labelMedium?.copyWith(color: tokens.mutedText)),
+              ],
             ),
           ],
         ),
-      ),
+        const SizedBox(height: AppSpacing.unit),
+        Text('按类型查看用量，精确清理可重新生成的缓存', style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText)),
+      ],
     );
   }
 }
@@ -435,8 +416,7 @@ class _CacheSummaryCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: tokens.surface,
         borderRadius: AppRadii.detailCard,
-        border: Border.all(color: tokens.divider),
-        boxShadow: <BoxShadow>[BoxShadow(color: tokens.shadow.withValues(alpha: 0.07), blurRadius: 14, offset: const Offset(0, 4))],
+        border: Border.all(color: tokens.divider, width: 0.5),
       ),
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.comfortable),
@@ -445,14 +425,8 @@ class _CacheSummaryCard extends StatelessWidget {
           children: <Widget>[
             Row(
               children: <Widget>[
-                SizedBox.square(
-                  dimension: 38,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(color: tokens.accentSoft, borderRadius: AppRadii.discoveryTile),
-                    child: Icon(_cacheIcon(title), size: 20, color: tokens.accent),
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.regular),
+                Icon(_cacheIcon(title), size: 20, color: tokens.mutedText),
+                const SizedBox(width: AppSpacing.compact),
                 Expanded(child: Text(title, style: theme.textTheme.titleMedium)),
                 ...switch (trailing) {
                   final Widget widget => <Widget>[widget],
@@ -486,7 +460,7 @@ class _PluginCacheEntryCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: tokens.surface,
           borderRadius: AppRadii.detailCard,
-          border: Border.all(color: tokens.divider),
+          border: Border.all(color: tokens.divider, width: 0.5),
         ),
         child: MotionListTile(
           key: ValueKey<String>('plugin-cache-${entry.pluginId}'),
@@ -524,11 +498,7 @@ class _CacheFeedbackCard extends StatelessWidget {
     return Semantics(
       liveRegion: true,
       child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: tokens.accentSoft,
-          borderRadius: AppRadii.control,
-          border: Border.all(color: tokens.divider),
-        ),
+        decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.control),
         child: Padding(padding: const EdgeInsets.all(AppSpacing.regular), child: Text(text)),
       ),
     );
@@ -543,19 +513,16 @@ class _EmptyCacheCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppThemeTokens tokens = AppThemeTokens.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.detailControl),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.comfortable),
-        child: Row(
-          children: <Widget>[
-            Icon(Icons.check_circle_outline_rounded, size: 18, color: tokens.mutedText),
-            const SizedBox(width: AppSpacing.compact),
-            Expanded(
-              child: Text(text, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.mutedText)),
-            ),
-          ],
-        ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.comfortable, vertical: AppSpacing.unit),
+      child: Row(
+        children: <Widget>[
+          Icon(Icons.check_circle_outline_rounded, size: 18, color: tokens.mutedText),
+          const SizedBox(width: AppSpacing.compact),
+          Expanded(
+            child: Text(text, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.mutedText)),
+          ),
+        ],
       ),
     );
   }
@@ -563,7 +530,6 @@ class _EmptyCacheCard extends StatelessWidget {
 
 IconData _cacheIcon(String title) {
   if (title.startsWith('数据源')) return Icons.extension_outlined;
-  if (title.startsWith('数据库')) return Icons.dns_outlined;
   if (title.startsWith('封面')) return Icons.image_outlined;
   if (title.startsWith('漫画')) return Icons.auto_stories_outlined;
   return Icons.folder_outlined;

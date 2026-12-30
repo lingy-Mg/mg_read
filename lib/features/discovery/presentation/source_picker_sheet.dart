@@ -223,7 +223,6 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
   @override
   Widget build(BuildContext context) {
     final visibleSources = _visibleSources.toList(growable: false);
-    final tokens = AppThemeTokens.of(context);
     final tv = TvModeScope.isEnabled(context);
     final filtered = _kind != null ? visibleSources.where((source) => source.contentKinds.contains(_kind)).toList() : visibleSources;
     Widget header(double availableHeight) => _SourcePickerHeader(
@@ -288,9 +287,6 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
                   decoration: BoxDecoration(
                     color: Theme.of(context).colorScheme.surface,
                     borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-                    boxShadow: <BoxShadow>[
-                      BoxShadow(color: tokens.shadow.withValues(alpha: 0.18), blurRadius: 24, offset: const Offset(0, -6)),
-                    ],
                   ),
                   child: ClipRRect(
                     borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),

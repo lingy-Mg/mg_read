@@ -31,15 +31,15 @@ final class MangaImageCacheBreakdownCard extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: tokens.surface,
-        borderRadius: AppRadii.profileList,
-        border: Border.all(color: tokens.divider),
+        borderRadius: AppRadii.detailCard,
+        border: Border.all(color: tokens.divider, width: 0.5),
       ),
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.comfortable),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text('各漫画缓存', style: Theme.of(context).textTheme.titleMedium),
+            Text('各漫画缓存', style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: AppSpacing.compact),
             if (rows.isEmpty)
               Text('书架中暂无漫画。', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.mutedText))

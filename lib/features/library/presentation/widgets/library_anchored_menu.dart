@@ -184,8 +184,8 @@ class _LibraryAnchoredMenuState extends State<LibraryAnchoredMenu> with SingleTi
                           key: widget.menuKey,
                           color: tokens.surface,
                           surfaceTintColor: Colors.transparent,
-                          elevation: 8,
-                          shadowColor: tokens.shadow.withValues(alpha: 0.16),
+                          elevation: 4,
+                          shadowColor: tokens.shadow.withValues(alpha: 0.12),
                           shape: RoundedRectangleBorder(
                             borderRadius: AppRadii.card,
                             side: BorderSide(color: tokens.divider),
@@ -220,8 +220,8 @@ class _LibraryAnchoredMenuState extends State<LibraryAnchoredMenu> with SingleTi
                                       padding: const EdgeInsets.all(AppSpacing.regular),
                                       shape: const RoundedRectangleBorder(borderRadius: AppRadii.discoveryTile),
                                       foregroundColor: action.isDestructive ? theme.colorScheme.error : theme.colorScheme.onSurface,
-                                      iconColor: action.isDestructive ? theme.colorScheme.error : tokens.accent,
-                                      textStyle: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w500),
+                                      iconColor: action.isDestructive ? theme.colorScheme.error : tokens.mutedText,
+                                      textStyle: theme.textTheme.bodyLarge,
                                     ),
                                     child: Row(
                                       children: <Widget>[

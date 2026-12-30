@@ -36,7 +36,7 @@ class DiscoveryPopularBook extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurface,
-                  fontWeight: FontWeight.w400,
+                  fontWeight: AppTypography.medium,
                   height: 1.2,
                   letterSpacing: 0,
                 ),
@@ -47,12 +47,7 @@ class DiscoveryPopularBook extends StatelessWidget {
                   data.author!,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: tokens.mutedText,
-                    fontWeight: FontWeight.w400,
-                    height: 1.2,
-                    letterSpacing: 0,
-                  ),
+                  style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText, height: 1.2, letterSpacing: 0),
                 ),
               ],
             ],
@@ -100,8 +95,7 @@ class DiscoveryRankingRow extends StatelessWidget {
     final ThemeData theme = Theme.of(context);
     final AppThemeTokens tokens = AppThemeTokens.of(context);
     final Color rankColor = switch (data.rank) {
-      1 => tokens.notification,
-      2 || 3 => tokens.accent,
+      1 || 2 || 3 => tokens.accent,
       _ => tokens.mutedText,
     };
     return Semantics(
@@ -131,7 +125,12 @@ class DiscoveryRankingRow extends StatelessWidget {
                 child: Text(
                   '${data.rank}',
                   textAlign: TextAlign.center,
-                  style: theme.textTheme.bodySmall?.copyWith(color: rankColor, fontWeight: FontWeight.w600, height: 1.1, letterSpacing: 0),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: rankColor,
+                    fontWeight: AppTypography.heading,
+                    height: 1.1,
+                    letterSpacing: 0,
+                  ),
                 ),
               ),
               const SizedBox(width: 3),
@@ -147,7 +146,7 @@ class DiscoveryRankingRow extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurface,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: AppTypography.medium,
                       height: 1.15,
                       letterSpacing: 0,
                     ),
@@ -158,12 +157,7 @@ class DiscoveryRankingRow extends StatelessWidget {
                       data.author!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: tokens.mutedText,
-                        fontWeight: FontWeight.w400,
-                        height: 1.1,
-                        letterSpacing: 0,
-                      ),
+                      style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText, height: 1.1, letterSpacing: 0),
                     ),
                   ],
                 ],
@@ -171,17 +165,9 @@ class DiscoveryRankingRow extends StatelessWidget {
             ),
             if (data.heat != null) ...<Widget>[
               const SizedBox(width: 2),
-              Icon(Icons.local_fire_department_rounded, size: 10, color: tokens.notification),
+              Icon(Icons.local_fire_department_outlined, size: 10, color: tokens.mutedText),
               const SizedBox(width: 1),
-              Text(
-                data.heat!,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: tokens.mutedText,
-                  fontWeight: FontWeight.w400,
-                  height: 1.1,
-                  letterSpacing: 0,
-                ),
-              ),
+              Text(data.heat!, style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText, height: 1.1, letterSpacing: 0)),
             ],
           ],
         ),

@@ -35,24 +35,17 @@ class _DeviceSyncCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Text('设备同步', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-            const SizedBox(height: AppSpacing.unit),
-            Text('配对一次，后续在同一局域网内自动发现并同步', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
+            const LanSyncSectionHeader(title: '设备同步', description: '配对一次，后续在同一局域网内自动发现并同步'),
             const SizedBox(height: AppSpacing.regular),
             if (displayed.isEmpty)
-              DecoratedBox(
-                decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.detailControl),
-                child: Padding(
-                  padding: const EdgeInsets.all(AppSpacing.regular),
-                  child: Column(
-                    children: <Widget>[
-                      Icon(Icons.devices_other_rounded, color: tokens.mutedText),
-                      const SizedBox(height: AppSpacing.compact),
-                      Text('暂无同步设备', style: Theme.of(context).textTheme.titleSmall),
-                      const SizedBox(height: AppSpacing.unit),
-                      Text('添加设备后，可在局域网内自动发现', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
-                    ],
-                  ),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: AppSpacing.regular),
+                child: Column(
+                  children: <Widget>[
+                    Icon(Icons.devices_other_rounded, color: tokens.mutedText),
+                    const SizedBox(height: AppSpacing.compact),
+                    Text('暂无同步设备', style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: tokens.mutedText)),
+                  ],
                 ),
               )
             else
@@ -76,7 +69,7 @@ class _DeviceSyncCard extends StatelessWidget {
               TextButton(onPressed: onShowAll, child: Text('查看全部 ${state.devices.length} 台设备')),
             ],
             const SizedBox(height: AppSpacing.regular),
-            FilledButton.icon(
+            FilledButton.tonalIcon(
               key: const Key('device-sync-add-device'),
               onPressed: onAddDevice,
               icon: const Icon(Icons.add_link_rounded),
@@ -131,7 +124,7 @@ class _DeviceSummaryTile extends StatelessWidget {
     final abiMismatch = appOffer?.supportsReceiver(androidUpdateAbi()) == false;
     final appUpgradeAvailable =
         !abiMismatch && appOffer?.available == true && localAppVersion != null && isRemoteAppUpgrade(appOffer!.version, localAppVersion!);
-    const compactButtonStyle = ButtonStyle(visualDensity: VisualDensity.compact);
+    const actionStyle = ButtonStyle(padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: AppSpacing.regular)));
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.compact),
       child: Column(
@@ -144,9 +137,9 @@ class _DeviceSummaryTile extends StatelessWidget {
             child: Row(
               children: <Widget>[
                 DecoratedBox(
-                  decoration: BoxDecoration(color: online ? tokens.accentSoft : tokens.mutedSurface, borderRadius: AppRadii.detailControl),
+                  decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.detailControl),
                   child: SizedBox.square(
-                    dimension: 42,
+                    dimension: AppSpacing.minimumTouchTarget,
                     child: Icon(_platformIcon(device.platform), color: online ? tokens.success : tokens.mutedText),
                   ),
                 ),
@@ -161,7 +154,7 @@ class _DeviceSummaryTile extends StatelessWidget {
                         '$status · $detail',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: online ? tokens.success : tokens.mutedText),
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
                       ),
                       if (online && appOffer != null)
                         Text(
@@ -171,13 +164,13 @@ class _DeviceSummaryTile extends StatelessWidget {
                           key: Key('device-sync-app-version-${device.deviceId}'),
                           style: Theme.of(context).textTheme.bodySmall?.copyWith(
                             color: appUpgradeAvailable ? tokens.accent : tokens.mutedText,
-                            fontWeight: appUpgradeAvailable ? FontWeight.w700 : null,
+                            fontWeight: appUpgradeAvailable ? AppTypography.medium : null,
                           ),
                         ),
                     ],
                   ),
                 ),
-                const Icon(Icons.chevron_right_rounded),
+                Icon(Icons.chevron_right_rounded, color: tokens.mutedText),
               ],
             ),
           ),
@@ -189,14 +182,14 @@ class _DeviceSummaryTile extends StatelessWidget {
             children: <Widget>[
               OutlinedButton.icon(
                 key: Key('device-sync-pull-${device.deviceId}'),
-                style: compactButtonStyle,
+                style: actionStyle,
                 onPressed: actionsEnabled && device.canReceive ? () => onSync(PairedSyncOperation.pull) : null,
                 icon: const Icon(Icons.file_download_outlined, size: 18),
                 label: const Text('拉取'),
               ),
               OutlinedButton.icon(
                 key: Key('device-sync-push-${device.deviceId}'),
-                style: compactButtonStyle,
+                style: actionStyle,
                 onPressed: actionsEnabled && device.canSend ? () => onSync(PairedSyncOperation.push) : null,
                 icon: const Icon(Icons.file_upload_outlined, size: 18),
                 label: const Text('推送'),
@@ -205,14 +198,14 @@ class _DeviceSummaryTile extends StatelessWidget {
                 appUpgradeAvailable
                     ? FilledButton.tonalIcon(
                         key: Key('device-sync-app-upgrade-${device.deviceId}'),
-                        style: compactButtonStyle,
+                        style: actionStyle,
                         onPressed: actionsEnabled ? () => onAppUpdate(false) : null,
                         icon: const Icon(Icons.system_update_alt_rounded, size: 18),
                         label: const Text('升级 App'),
                       )
                     : OutlinedButton.icon(
                         key: Key('device-sync-app-force-${device.deviceId}'),
-                        style: compactButtonStyle,
+                        style: actionStyle,
                         onPressed: actionsEnabled ? () => onAppUpdate(true) : null,
                         icon: const Icon(Icons.replay_rounded, size: 18),
                         label: const Text('强制安装'),
@@ -266,41 +259,7 @@ class _CapabilityCard extends StatelessWidget {
         ),
       );
     }
-    return MotionMaterial(
-      color: tokens.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: AppRadii.card,
-        side: BorderSide(color: tokens.divider),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.regular),
-          child: Row(
-            children: <Widget>[
-              DecoratedBox(
-                decoration: BoxDecoration(color: tokens.accentSoft, borderRadius: AppRadii.detailControl),
-                child: SizedBox.square(dimension: 44, child: Icon(icon, color: tokens.accent)),
-              ),
-              const SizedBox(width: AppSpacing.regular),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                    const SizedBox(height: AppSpacing.unit),
-                    Text(description, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
-                  ],
-                ),
-              ),
-              Text(actionLabel, style: Theme.of(context).textTheme.labelLarge?.copyWith(color: tokens.accent)),
-              const Icon(Icons.chevron_right_rounded),
-            ],
-          ),
-        ),
-      ),
-    );
+    return LanSyncActionTile(icon: icon, title: actionLabel, description: description, onTap: onTap);
   }
 }
 
@@ -323,7 +282,7 @@ class _AllDevicesSheet extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Text('同步设备', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+            Text('同步设备', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: AppSpacing.regular),
             Flexible(
               child: SingleChildScrollView(

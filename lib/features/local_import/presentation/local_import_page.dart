@@ -32,7 +32,7 @@ class LocalImportPage extends ConsumerWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: AppSpacing.readableContentMaxWidth),
           child: ListView(
-            padding: const EdgeInsets.all(20),
+            padding: const EdgeInsets.all(AppSpacing.compactPagePadding),
             children: <Widget>[
               _LocalImportHeader(onPick: controller.loading ? null : controller.pickFiles),
               if (controller.selected.isNotEmpty || controller.readyCount > 0 || Platform.isWindows)
@@ -56,6 +56,7 @@ class LocalImportPage extends ConsumerWidget {
                         ),
                       if (Platform.isWindows)
                         TextButton.icon(
+                          style: TextButton.styleFrom(foregroundColor: colors.onSurfaceVariant),
                           onPressed: () async {
                             try {
                               final added = await LocalImportIngress.instance.registerOpenWith();
@@ -95,24 +96,24 @@ class LocalImportPage extends ConsumerWidget {
                   key: ValueKey<String>('selected-${input.fileName}-${identityHashCode(input)}'),
                   leading: const Icon(Icons.description_outlined),
                   title: Text(input.fileName, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  subtitle: Text(input.bytes == null ? '大小将在读取时确认' : _formatBytes(input.bytes!)),
+                  subtitle: Text(input.bytes == null ? '大小将在读取时确认' : _formatBytes(input.bytes!), style: secondary),
                   trailing: MotionIconButtonSurface(
                     child: IconButton(tooltip: '移除', onPressed: () => controller.removeSelected(input), icon: const Icon(Icons.close)),
                   ),
                 ),
               for (final error in controller.errors.entries)
                 MotionCard(
-                  color: colors.errorContainer,
+                  margin: const EdgeInsets.only(top: AppSpacing.compact),
                   child: MotionListTile(
-                    leading: Icon(Icons.error_outline, color: colors.onErrorContainer),
-                    title: Text(error.value, style: TextStyle(color: colors.onErrorContainer)),
-                    subtitle: Text(error.key, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    leading: Icon(Icons.error_outline, color: colors.error),
+                    title: Text(error.value),
+                    subtitle: Text(error.key, style: secondary, maxLines: 1, overflow: TextOverflow.ellipsis),
                   ),
                 ),
-              const Divider(height: 36),
+              const Divider(height: AppSpacing.page),
               Row(
                 children: <Widget>[
-                  Expanded(child: Text('导入任务', style: Theme.of(context).textTheme.titleLarge)),
+                  Expanded(child: Text('导入任务', style: theme.textTheme.titleLarge)),
                   MotionIconButtonSurface(
                     child: IconButton(tooltip: '刷新', onPressed: controller.reload, icon: const Icon(Icons.refresh)),
                   ),
@@ -127,7 +128,7 @@ class LocalImportPage extends ConsumerWidget {
                 ),
               for (final job in controller.jobs.take(100))
                 _ImportJobCard(key: ValueKey(job.id), controller: controller, job: job, onReaderRequested: onReaderRequested),
-              const Divider(height: 36),
+              const Divider(height: AppSpacing.page),
               Row(
                 children: <Widget>[
                   Expanded(child: Text('书库', style: theme.textTheme.titleLarge)),
@@ -281,6 +282,9 @@ class _ImportJobCardState extends State<_ImportJobCard> {
     final controller = widget.controller;
     final preview = controller.previews[job.id];
     final cover = controller.covers[job.id];
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final secondary = theme.textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant);
     final status = switch (job.status) {
       LocalImportStatus.queued ||
       LocalImportStatus.acquiring ||
@@ -295,50 +299,60 @@ class _ImportJobCardState extends State<_ImportJobCard> {
       LocalImportStatus.needsAction => '需要处理',
       LocalImportStatus.failed => '失败',
     };
+    final statusColor = switch (job.status) {
+      LocalImportStatus.failed || LocalImportStatus.interrupted || LocalImportStatus.needsAction => colors.error,
+      LocalImportStatus.awaitingConfirmation => colors.primary,
+      _ => colors.onSurfaceVariant,
+    };
     return MotionCard(
+      margin: const EdgeInsets.only(top: AppSpacing.regular),
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(AppSpacing.comfortable),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
             Row(
               children: <Widget>[
                 Expanded(
-                  child: Text(job.fileName, style: Theme.of(context).textTheme.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  child: Text(job.fileName, style: theme.textTheme.titleMedium, maxLines: 2, overflow: TextOverflow.ellipsis),
                 ),
-                const SizedBox(width: 8),
-                Text(status),
+                const SizedBox(width: AppSpacing.compact),
+                Text(status, style: secondary?.copyWith(color: statusColor)),
               ],
             ),
-            if (job.totalBytes != null) Text('${_formatBytes(job.completedBytes)} / ${_formatBytes(job.totalBytes!)}'),
+            if (job.totalBytes != null) ...[
+              const SizedBox(height: AppSpacing.unit),
+              Text('${_formatBytes(job.completedBytes)} / ${_formatBytes(job.totalBytes!)}', style: secondary),
+            ],
             if (job.workTotal case final int total when total > 0) ...<Widget>[
               const SizedBox(height: 8),
               MotionLinearProgressIndicator(value: ((job.workCompleted ?? 0) / total).clamp(0.0, 1.0).toDouble()),
-              Text('${_workStageLabel(job.workStage)} · ${job.workCompleted ?? 0} / $total'),
+              const SizedBox(height: AppSpacing.unit),
+              Text('${_workStageLabel(job.workStage)} · ${job.workCompleted ?? 0} / $total', style: secondary),
             ],
             if (job.status == LocalImportStatus.awaitingConfirmation) ...<Widget>[
-              const SizedBox(height: 10),
+              const SizedBox(height: AppSpacing.comfortable),
               MotionTextField(
                 controller: _title,
                 decoration: const InputDecoration(labelText: '书名', isDense: true),
                 onChanged: (value) =>
                     controller.updateMetadata(job.id, title: value, author: _author.text.trim().isEmpty ? null : _author.text.trim()),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: AppSpacing.comfortable),
               MotionTextField(
                 controller: _author,
                 decoration: const InputDecoration(labelText: '作者（可选）', isDense: true),
                 onChanged: (value) =>
                     controller.updateMetadata(job.id, title: _title.text, author: value.trim().isEmpty ? null : value.trim()),
               ),
-              const SizedBox(height: 10),
             ],
             if (job.format == LocalDocumentFormat.txt &&
                 (job.status == LocalImportStatus.awaitingConfirmation ||
                     ((job.status == LocalImportStatus.needsAction || job.status == LocalImportStatus.failed) &&
                         const {'encoding_required', 'unsupported_encoding', 'malformed_text'}.contains(job.errorCode)))) ...<Widget>[
-              const SizedBox(height: 8),
+              const SizedBox(height: AppSpacing.comfortable),
               MotionDropdownButtonFormField<String>(
+                isExpanded: true,
                 initialValue: (controller.options[job.id] ?? job.options).encoding ?? 'auto',
                 decoration: const InputDecoration(labelText: 'TXT 编码', isDense: true),
                 items: const <DropdownMenuItem<String>>[
@@ -361,8 +375,9 @@ class _ImportJobCardState extends State<_ImportJobCard> {
                   );
                 },
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: AppSpacing.comfortable),
               MotionDropdownButtonFormField<String>(
+                isExpanded: true,
                 initialValue: (controller.options[job.id] ?? job.options).chapterRule,
                 decoration: const InputDecoration(labelText: '章节识别', isDense: true),
                 items: const <DropdownMenuItem<String>>[
@@ -388,7 +403,7 @@ class _ImportJobCardState extends State<_ImportJobCard> {
               MotionCheckboxListTile(
                 contentPadding: EdgeInsets.zero,
                 title: const Text('用替换字符读取损坏的文本字节'),
-                subtitle: const Text('仅在无法修正编码时启用，并重新检查正文预览。'),
+                subtitle: Text('仅在无法修正编码时启用，并重新检查正文预览。', style: secondary),
                 value: (controller.options[job.id] ?? job.options).allowMalformed,
                 onChanged: (value) {
                   if (value == null) return;
@@ -430,12 +445,14 @@ class _ImportJobCardState extends State<_ImportJobCard> {
               ),
             ],
 
-            if (job.status == LocalImportStatus.succeeded && job.itemId != null)
+            if (job.status == LocalImportStatus.succeeded && job.itemId != null) ...[
+              const SizedBox(height: AppSpacing.regular),
               FilledButton.tonalIcon(
                 onPressed: () => widget.onReaderRequested?.call(job.itemId!.value),
                 icon: const Icon(Icons.menu_book),
                 label: const Text('立即阅读'),
               ),
+            ],
             if (job.status == LocalImportStatus.failed ||
                 job.status == LocalImportStatus.interrupted ||
                 job.status == LocalImportStatus.needsAction)
@@ -445,8 +462,11 @@ class _ImportJobCardState extends State<_ImportJobCard> {
                         job.status == LocalImportStatus.needsAction ||
                         job.status == LocalImportStatus.interrupted) &&
                     job.errorCode != null))
-              Text(controller.errors[job.id] ?? controller.errorLabel(job), style: TextStyle(color: Theme.of(context).colorScheme.error)),
-            if (job.warnings.isNotEmpty) Text('提示：${job.warnings.join('、')}'),
+              Text(
+                controller.errors[job.id] ?? controller.errorLabel(job),
+                style: theme.textTheme.bodyMedium?.copyWith(color: colors.error),
+              ),
+            if (job.warnings.isNotEmpty) Text('提示：${job.warnings.join('、')}', style: secondary),
           ],
         ),
       ),

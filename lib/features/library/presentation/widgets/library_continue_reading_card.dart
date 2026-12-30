@@ -106,7 +106,7 @@ class LibraryContinueReadingCard extends StatelessWidget {
                   decoration: BoxDecoration(
                     borderRadius: AppRadii.bookCover,
                     boxShadow: <BoxShadow>[
-                      BoxShadow(color: tokens.shadow.withValues(alpha: 0.22), blurRadius: 14, offset: const Offset(0, 4)),
+                      BoxShadow(color: tokens.shadow.withValues(alpha: 0.10), blurRadius: 8, offset: const Offset(0, 2)),
                     ],
                   ),
                   child: LibraryBookCover(
@@ -151,12 +151,7 @@ class LibraryContinueReadingCard extends StatelessWidget {
           );
           if (!showBackdrop) return sizedContent;
           return DecoratedBox(
-            decoration: BoxDecoration(
-              color: tokens.featureSurface,
-              borderRadius: AppRadii.card,
-              border: Border.all(color: tokens.divider),
-              boxShadow: <BoxShadow>[BoxShadow(color: tokens.shadow.withValues(alpha: 0.1), blurRadius: 18, offset: const Offset(0, 6))],
-            ),
+            decoration: BoxDecoration(color: tokens.featureSurface, borderRadius: AppRadii.card),
             child: sizedContent,
           );
         },
@@ -194,16 +189,16 @@ class _ContinueReadingDetails extends StatelessWidget {
             data.title,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600, height: 1.18, letterSpacing: -0.2),
+            style: theme.textTheme.titleLarge,
           ),
           if (author != null) ...<Widget>[
-            const SizedBox(height: AppSpacing.compact / 2),
+            const SizedBox(height: AppSpacing.compact),
             Text(
               key: const Key('continue-reading-author'),
               '作者 · $author',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurface, fontWeight: FontWeight.w600, height: 1.25),
+              style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurface),
             ),
           ],
           if (description != null) ...<Widget>[
@@ -216,7 +211,7 @@ class _ContinueReadingDetails extends StatelessWidget {
                   description,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurface, height: 1.35),
+                  style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurface),
                 ),
               ),
             ),
@@ -241,10 +236,7 @@ class _ContinueReadingDetails extends StatelessWidget {
       mainAxisAlignment: showEyebrow ? MainAxisAlignment.start : MainAxisAlignment.end,
       children: <Widget>[
         if (showEyebrow) ...<Widget>[
-          Text(
-            data.actionLabel,
-            style: theme.textTheme.bodySmall?.copyWith(color: tokens.accent, fontWeight: FontWeight.w600, letterSpacing: 0.3),
-          ),
+          Text(data.actionLabel, style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
           const SizedBox(height: AppSpacing.compact),
         ],
         Text(
@@ -252,7 +244,7 @@ class _ContinueReadingDetails extends StatelessWidget {
           data.title,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600, height: 1.18, letterSpacing: -0.2),
+          style: theme.textTheme.titleLarge,
         ),
         const Spacer(),
         Align(
@@ -305,57 +297,46 @@ class _ContinueReadingAction extends StatelessWidget {
         child: SizedBox(
           width: 136,
           height: AppSpacing.minimumTouchTarget,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: AppRadii.continueReadingAction,
-              boxShadow: <BoxShadow>[BoxShadow(color: tokens.accent.withValues(alpha: 0.24), blurRadius: 10, offset: const Offset(0, 4))],
-            ),
-            child: ClipRRect(
-              borderRadius: AppRadii.continueReadingAction,
-              child: Stack(
-                fit: StackFit.expand,
-                children: <Widget>[
-                  ColoredBox(key: const Key('continue-reading-cta-track'), color: tokens.accent),
-                  if (progress != null)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: FractionallySizedBox(
-                        key: const Key('continue-reading-cta-progress'),
-                        widthFactor: progress,
-                        heightFactor: 1,
-                        child: ColoredBox(
-                          key: const Key('continue-reading-cta-progress-fill'),
-                          color: theme.colorScheme.onSurface.withValues(alpha: 0.12),
-                        ),
-                      ),
-                    ),
-                  MotionMaterial(
-                    color: Colors.transparent,
-                    child: InkWell(
-                      key: const Key('continue-reading-cta'),
-                      onTap: isPreparing ? null : onPressed,
-                      child: Center(
-                        child: isPreparing
-                            ? SizedBox.square(
-                                dimension: 18,
-                                child: MotionCircularProgressIndicator(strokeWidth: 2, color: theme.colorScheme.onPrimary),
-                              )
-                            : Text(
-                                actionLabel,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.labelLarge?.copyWith(
-                                  color: theme.colorScheme.onPrimary,
-                                  fontSize: AppTypography.action,
-                                  fontWeight: FontWeight.w600,
-                                  height: 1.2,
-                                ),
-                              ),
+          child: ClipRRect(
+            borderRadius: AppRadii.continueReadingAction,
+            child: Stack(
+              fit: StackFit.expand,
+              children: <Widget>[
+                ColoredBox(key: const Key('continue-reading-cta-track'), color: tokens.accent),
+                if (progress != null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: FractionallySizedBox(
+                      key: const Key('continue-reading-cta-progress'),
+                      widthFactor: progress,
+                      heightFactor: 1,
+                      child: ColoredBox(
+                        key: const Key('continue-reading-cta-progress-fill'),
+                        color: theme.colorScheme.onSurface.withValues(alpha: 0.12),
                       ),
                     ),
                   ),
-                ],
-              ),
+                MotionMaterial(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    key: const Key('continue-reading-cta'),
+                    onTap: isPreparing ? null : onPressed,
+                    child: Center(
+                      child: isPreparing
+                          ? SizedBox.square(
+                              dimension: 18,
+                              child: MotionCircularProgressIndicator(strokeWidth: 2, color: theme.colorScheme.onPrimary),
+                            )
+                          : Text(
+                              actionLabel,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onPrimary),
+                            ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),

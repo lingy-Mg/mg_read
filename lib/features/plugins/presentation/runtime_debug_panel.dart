@@ -57,7 +57,7 @@ class RuntimeDebugPanel extends ConsumerWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: tokens.surface,
-        border: Border.all(color: tokens.divider),
+        border: Border.all(color: tokens.divider, width: .5),
         borderRadius: AppRadii.detailCard,
       ),
       child: Padding(
@@ -67,7 +67,7 @@ class RuntimeDebugPanel extends ConsumerWidget {
           children: <Widget>[
             Row(
               children: <Widget>[
-                Icon(Icons.bug_report_outlined, color: tokens.accent),
+                Icon(Icons.bug_report_outlined, color: tokens.mutedText, size: 22),
                 const SizedBox(width: AppSpacing.compact),
                 Expanded(child: Text('数据源 Runtime 调试', style: Theme.of(context).textTheme.titleMedium)),
                 if (state.isLoading) const SizedBox.square(dimension: 18, child: MotionCircularProgressIndicator(strokeWidth: 2)),
@@ -155,12 +155,8 @@ class _RuntimeDebugEndpointCard extends StatelessWidget {
     final scope = host == '127.0.0.1' ? '本机 IP' : '局域网 IP';
     return Container(
       key: Key('runtime-debug-http-endpoint-$endpoint'),
-      padding: const EdgeInsets.all(AppSpacing.compact),
-      decoration: BoxDecoration(
-        color: tokens.mutedSurface,
-        border: Border.all(color: tokens.divider),
-        borderRadius: AppRadii.surface,
-      ),
+      padding: const EdgeInsets.all(AppSpacing.regular),
+      decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.surface),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[

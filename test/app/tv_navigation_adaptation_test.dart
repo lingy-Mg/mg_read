@@ -70,6 +70,10 @@ void main() {
           tester.getRect(find.byKey(const Key('search-page-scroll'))).top,
           greaterThanOrEqualTo(tester.getRect(find.byKey(const Key('search-back'))).bottom),
         );
+        final viewport = tester.getRect(find.byKey(const Key('search-page-scroll')));
+        final action = tester.getRect(find.text('添加数据源'));
+        expect(action.top, greaterThanOrEqualTo(viewport.top));
+        expect(action.bottom, lessThanOrEqualTo(viewport.bottom));
         await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/tv_search_short_large_text.png'));
       }
       for (var i = 0; i < 16; i++) {

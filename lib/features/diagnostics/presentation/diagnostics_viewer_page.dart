@@ -311,7 +311,14 @@ class _DiagnosticsViewerPageState extends ConsumerState<DiagnosticsViewerPage> {
           content: Text('${_formatFileDate(file.startedAtUtcMicros)}\n删除后无法恢复。'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('删除')),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.error,
+                foregroundColor: Theme.of(context).colorScheme.onError,
+              ),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('删除'),
+            ),
           ],
         ),
       ),

@@ -75,7 +75,7 @@ class _TvDataSourceManagementRow extends StatelessWidget {
     final statusColor = source.needsAttention
         ? tokens.notification
         : source.enabled && !pending
-        ? tokens.dataSourceAccent
+        ? tokens.accent
         : tokens.mutedText;
     return Padding(
       key: ValueKey('data-source-${source.id}'),
@@ -102,11 +102,11 @@ class _TvDataSourceManagementRow extends StatelessWidget {
                         Text.rich(
                           TextSpan(
                             text: status,
-                            style: TextStyle(color: statusColor, fontWeight: FontWeight.w600),
+                            style: TextStyle(color: statusColor, fontWeight: AppTypography.medium),
                             children: [
                               TextSpan(
                                 text: ' · ${source.kindLabel}',
-                                style: TextStyle(color: tokens.mutedText, fontWeight: FontWeight.normal),
+                                style: TextStyle(color: tokens.mutedText, fontWeight: AppTypography.regular),
                               ),
                             ],
                           ),

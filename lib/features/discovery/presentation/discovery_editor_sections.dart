@@ -50,7 +50,7 @@ class DiscoveryEditorsChoiceCard extends StatelessWidget {
                                   overflow: TextOverflow.ellipsis,
                                   style: theme.textTheme.bodyMedium?.copyWith(
                                     color: theme.colorScheme.onSurface,
-                                    fontWeight: FontWeight.w600,
+                                    fontWeight: AppTypography.medium,
                                     height: 1.15,
                                     letterSpacing: 0,
                                   ),
@@ -68,7 +68,6 @@ class DiscoveryEditorsChoiceCard extends StatelessWidget {
                                 overflow: TextOverflow.ellipsis,
                                 style: theme.textTheme.bodySmall?.copyWith(
                                   color: theme.colorScheme.onSurface.withValues(alpha: 0.76),
-                                  fontWeight: FontWeight.w400,
                                   height: 1.28,
                                   letterSpacing: 0,
                                 ),
@@ -81,12 +80,7 @@ class DiscoveryEditorsChoiceCard extends StatelessWidget {
                               data.metadata!,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: tokens.mutedText,
-                                fontWeight: FontWeight.w400,
-                                height: 1.1,
-                                letterSpacing: 0,
-                              ),
+                              style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText, height: 1.1, letterSpacing: 0),
                             ),
                         ],
                       ),

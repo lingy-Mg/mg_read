@@ -19,18 +19,16 @@ class LanSyncOverviewCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppThemeTokens tokens = AppThemeTokens.of(context);
-    return Material(
+    return MotionMaterial(
       key: const Key('lan-sync-overview'),
-      color: tokens.featureSurface,
-      shape: RoundedRectangleBorder(
-        borderRadius: AppRadii.card,
-        side: BorderSide(color: tokens.accent.withValues(alpha: 0.18)),
-      ),
+      color: tokens.mutedSurface,
+      borderRadius: AppRadii.card,
+      clipBehavior: Clip.antiAlias,
       child: MotionSwitchListTile.adaptive(
         key: const Key('lan-sync-enabled'),
-        secondary: Icon(enabled ? Icons.wifi_rounded : Icons.wifi_off_rounded, color: enabled ? tokens.success : tokens.mutedText),
-        title: const Text('启用局域网同步'),
-        subtitle: const Text('关闭后停止接收同步和发送同步广播，以节省电量'),
+        secondary: Icon(enabled ? Icons.wifi_rounded : Icons.wifi_off_rounded, color: tokens.mutedText),
+        title: Text('启用局域网同步', style: Theme.of(context).textTheme.titleMedium),
+        subtitle: Text('关闭后停止接收同步和发送同步广播，以节省电量', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.mutedText)),
         value: enabled,
         onChanged: onChanged,
       ),
@@ -47,24 +45,19 @@ class LanSyncRoleChooser extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (BuildContext context, BoxConstraints constraints) {
-      final AppThemeTokens tokens = AppThemeTokens.of(context);
       final List<Widget> cards = <Widget>[
-        _RoleCard(
+        LanSyncActionTile(
           key: const Key('lan-sync-send'),
           icon: Icons.file_upload_outlined,
           title: '发送数据',
           description: '将本机的数据源、书架和阅读进度发送到其他设备',
-          tint: tokens.accent,
-          background: Color.alphaBlend(tokens.accent.withValues(alpha: 0.08), tokens.surface),
           onTap: onSend,
         ),
-        _RoleCard(
+        LanSyncActionTile(
           key: const Key('lan-sync-receive'),
           icon: Icons.file_download_outlined,
           title: '接收数据',
           description: '从其他设备接收数据，预览版本与冲突后再导入',
-          tint: tokens.success,
-          background: Color.alphaBlend(tokens.success.withValues(alpha: 0.08), tokens.surface),
           onTap: onReceive,
         ),
       ];
@@ -98,85 +91,47 @@ class LanSyncSectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppThemeTokens tokens = AppThemeTokens.of(context);
-    return Row(
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Container(
-          width: 5,
-          height: 32,
-          margin: const EdgeInsets.only(top: 2, right: AppSpacing.regular),
-          decoration: BoxDecoration(color: tokens.accent, borderRadius: AppRadii.pill),
-        ),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text(title, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-              const SizedBox(height: AppSpacing.unit),
-              Text(description, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
-            ],
-          ),
-        ),
+        Text(title, style: Theme.of(context).textTheme.titleMedium),
+        const SizedBox(height: AppSpacing.unit),
+        Text(description, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.mutedText)),
       ],
     );
   }
 }
 
-class _RoleCard extends StatelessWidget {
-  const _RoleCard({
-    required this.icon,
-    required this.title,
-    required this.description,
-    required this.tint,
-    required this.background,
-    required this.onTap,
-    super.key,
-  });
+class LanSyncActionTile extends StatelessWidget {
+  const LanSyncActionTile({required this.icon, required this.title, required this.description, required this.onTap, super.key});
 
   final IconData icon;
   final String title;
   final String description;
-  final Color tint;
-  final Color background;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
     final AppThemeTokens tokens = AppThemeTokens.of(context);
     return MotionMaterial(
-      color: background,
-      shape: RoundedRectangleBorder(
-        borderRadius: AppRadii.card,
-        side: BorderSide(color: tint.withValues(alpha: 0.22)),
-      ),
+      color: tokens.surface,
+      borderRadius: AppRadii.card,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 136),
+          constraints: const BoxConstraints(minHeight: AppSpacing.minimumTouchTarget),
           child: Padding(
             padding: const EdgeInsets.all(AppSpacing.comfortable),
             child: Row(
               children: <Widget>[
-                DecoratedBox(
-                  decoration: BoxDecoration(color: tint.withValues(alpha: 0.11), borderRadius: AppRadii.detailControl),
-                  child: SizedBox.square(dimension: 58, child: Icon(icon, size: 30, color: tint)),
-                ),
-                const SizedBox(width: AppSpacing.comfortable),
+                Icon(icon, color: tokens.mutedText),
+                const SizedBox(width: AppSpacing.regular),
                 Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text(title, style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-                      const SizedBox(height: AppSpacing.unit),
-                      Text(description, style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
-                    ],
-                  ),
+                  child: LanSyncSectionHeader(title: title, description: description),
                 ),
                 const SizedBox(width: AppSpacing.compact),
-                Icon(Icons.chevron_right_rounded, color: tint),
+                if (onTap != null) Icon(Icons.chevron_right_rounded, color: tokens.mutedText),
               ],
             ),
           ),
@@ -196,12 +151,7 @@ class LanSyncTipsCard extends StatelessWidget {
       builder: (BuildContext context, BoxConstraints constraints) {
         final bool wide = constraints.maxWidth >= 700;
         return DecoratedBox(
-          decoration: BoxDecoration(
-            color: tokens.surface,
-            borderRadius: const BorderRadius.all(Radius.circular(20)),
-            border: Border.all(color: tokens.divider),
-            boxShadow: <BoxShadow>[BoxShadow(color: tokens.shadow.withValues(alpha: 0.06), blurRadius: 22, offset: const Offset(0, 8))],
-          ),
+          decoration: BoxDecoration(color: tokens.surface, borderRadius: AppRadii.card),
           child: Padding(
             padding: const EdgeInsets.all(AppSpacing.comfortable),
             child: Row(
@@ -213,15 +163,9 @@ class LanSyncTipsCard extends StatelessWidget {
                     children: <Widget>[
                       Row(
                         children: <Widget>[
-                          DecoratedBox(
-                            decoration: BoxDecoration(color: tokens.accentSoft, shape: BoxShape.circle),
-                            child: SizedBox.square(
-                              dimension: 42,
-                              child: Icon(Icons.tips_and_updates_outlined, color: tokens.accent, size: 22),
-                            ),
-                          ),
-                          const SizedBox(width: AppSpacing.regular),
-                          Text('使用提示', style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+                          Icon(Icons.tips_and_updates_outlined, color: tokens.mutedText, size: 20),
+                          const SizedBox(width: AppSpacing.compact),
+                          Expanded(child: Text('使用提示', style: Theme.of(context).textTheme.titleMedium)),
                         ],
                       ),
                       const SizedBox(height: AppSpacing.regular),
@@ -258,29 +202,18 @@ class _TipLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppThemeTokens tokens = AppThemeTokens.of(context);
+    final style = Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.mutedText);
     return Padding(
       padding: const EdgeInsets.only(bottom: AppSpacing.compact),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          DecoratedBox(
-            decoration: BoxDecoration(color: tokens.accent, shape: BoxShape.circle),
-            child: SizedBox.square(
-              dimension: 24,
-              child: Center(
-                child: Text(
-                  '$number',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onPrimary, fontWeight: FontWeight.w700),
-                ),
-              ),
-            ),
+          SizedBox(
+            width: 20,
+            child: Text('$number.', textAlign: TextAlign.center, style: style),
           ),
           const SizedBox(width: AppSpacing.compact),
-          Expanded(
-            child: Text(text, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.mutedText)),
-          ),
+          Expanded(child: Text(text, style: style)),
         ],
       ),
     );

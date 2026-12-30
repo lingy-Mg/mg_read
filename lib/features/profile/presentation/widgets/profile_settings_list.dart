@@ -104,18 +104,13 @@ class ProfileSettingsRow extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        Text(
-                          item.title,
-                          maxLines: textMaxLines,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600, height: 1.25),
-                        ),
+                        Text(item.title, maxLines: textMaxLines, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium),
                         const SizedBox(height: AppSpacing.unit),
                         Text(
                           item.description,
                           maxLines: textMaxLines,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText, fontWeight: FontWeight.w400, height: 1.35),
+                          style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
                         ),
                       ],
                     ),
@@ -124,11 +119,7 @@ class ProfileSettingsRow extends StatelessWidget {
                     const SizedBox(width: AppSpacing.compact),
                     Text(
                       item.trailingLabel!,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: item.isAccentTrailingLabel ? tokens.accent : tokens.mutedText,
-                        fontWeight: FontWeight.w400,
-                        height: 1.1,
-                      ),
+                      style: theme.textTheme.bodyMedium?.copyWith(color: item.isAccentTrailingLabel ? tokens.accent : tokens.mutedText),
                     ),
                   ],
                   const SizedBox(width: AppSpacing.compact),

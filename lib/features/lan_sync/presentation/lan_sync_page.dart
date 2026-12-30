@@ -116,12 +116,15 @@ class _LanSyncPageState extends ConsumerState<LanSyncPage> {
         onTap: appState.active ? null : _showAppTransferSheet,
       ),
       if (syncEnabled) ...<Widget>[
-        const SizedBox(height: AppSpacing.regular),
+        if (TvModeScope.isEnabled(context))
+          const SizedBox(height: AppSpacing.regular)
+        else
+          const Divider(indent: AppSpacing.comfortable, endIndent: AppSpacing.comfortable),
         _CapabilityCard(
           key: const Key('lan-sync-temporary-transfer'),
           icon: Icons.send_to_mobile_rounded,
           title: '临时发送',
-          description: '发送一次书架和插件数据，不建立长期同步关系',
+          description: '临时发送一次书架和插件数据，不建立长期同步关系',
           actionLabel: '发送数据',
           onTap: state.busy ? null : _showTemporarySendSheet,
         ),
@@ -135,14 +138,8 @@ class _LanSyncPageState extends ConsumerState<LanSyncPage> {
         if (!didPop) unawaited(_back());
       },
       child: MotionScaffold(
-        body: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: <Color>[tokens.pageBackground, tokens.surface, tokens.pageBackground],
-            ),
-          ),
+        body: ColoredBox(
+          color: tokens.pageBackground,
           child: SafeArea(
             bottom: false,
             child: AppSecondaryPageContent(
@@ -440,7 +437,7 @@ class _PairingCard extends StatelessWidget {
           Text(
             code,
             key: const Key('lan-sync-pairing-code'),
-            style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700, letterSpacing: 5),
+            style: Theme.of(context).textTheme.headlineMedium?.copyWith(letterSpacing: 5),
           ),
         ],
       ),

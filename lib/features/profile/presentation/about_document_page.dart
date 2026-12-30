@@ -45,10 +45,10 @@ class AboutDocumentPage extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(AppDetailMetrics.horizontalPadding, 16, AppDetailMetrics.horizontalPadding, 32),
                   children: <Widget>[
                     _DocumentIntro(document: document),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: AppSpacing.section),
                     for (int index = 0; index < document.sections.length; index++) ...<Widget>[
                       _DocumentSection(index: index + 1, section: document.sections[index]),
-                      if (index < document.sections.length - 1) const SizedBox(height: 12),
+                      if (index < document.sections.length - 1) const SizedBox(height: AppSpacing.section),
                     ],
                     const SizedBox(height: 18),
                     Text(
@@ -76,32 +76,16 @@ class _DocumentIntro extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final AppThemeTokens tokens = AppThemeTokens.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: tokens.featureSurface,
-        borderRadius: AppRadii.detailCard,
-        border: Border.all(color: tokens.accent.withValues(alpha: 0.16), width: 0.8),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Container(
-              width: 42,
-              height: 42,
-              decoration: BoxDecoration(color: tokens.accent.withValues(alpha: 0.12), shape: BoxShape.circle),
-              child: Icon(document.icon, color: tokens.accent, size: 23),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Text(
-                document.introduction,
-                style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurface, height: 1.65),
-              ),
-            ),
-          ],
-        ),
+    return Container(
+      decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.detailCard),
+      padding: const EdgeInsets.all(AppSpacing.comfortable),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(document.icon, color: tokens.mutedText, size: 22),
+          const SizedBox(width: AppSpacing.regular),
+          Expanded(child: Text(document.introduction, style: theme.textTheme.bodyLarge?.copyWith(height: 1.65))),
+        ],
       ),
     );
   }
@@ -115,25 +99,14 @@ class _DocumentSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final AppThemeTokens tokens = AppThemeTokens.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: AppRadii.detailCard,
-        border: Border.all(color: tokens.mutedText.withValues(alpha: 0.16), width: 0.8),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(18, 16, 18, 17),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text('$index. ${section.title}', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600, height: 1.35)),
-            const SizedBox(height: 8),
-            Text(section.body, style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText, height: 1.75)),
-          ],
-        ),
-      ),
+    final textTheme = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Semantics(header: true, child: Text('$index. ${section.title}', style: textTheme.titleMedium)),
+        const SizedBox(height: AppSpacing.compact),
+        Text(section.body, style: textTheme.bodyLarge?.copyWith(height: 1.75)),
+      ],
     );
   }
 }

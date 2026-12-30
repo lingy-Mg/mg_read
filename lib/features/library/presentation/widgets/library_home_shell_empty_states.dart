@@ -23,11 +23,7 @@ class _ActionFeedbackBanner extends StatelessWidget {
     return Semantics(
       liveRegion: true,
       child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: tokens.accentSoft,
-          border: Border.all(color: tokens.accent),
-          borderRadius: AppRadii.control,
-        ),
+        decoration: BoxDecoration(color: tokens.accentSoft, borderRadius: AppRadii.control),
         child: Padding(
           padding: const EdgeInsets.only(
             left: AppSpacing.regular,
@@ -61,11 +57,7 @@ class _NoReadingProgressCard extends StatelessWidget {
     final ThemeData theme = Theme.of(context);
     final AppThemeTokens tokens = AppThemeTokens.of(context);
     return DecoratedBox(
-      decoration: BoxDecoration(
-        color: tokens.featureSurface,
-        border: Border.all(color: tokens.divider),
-        borderRadius: AppRadii.card,
-      ),
+      decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.card),
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.section),
         child: Row(
@@ -153,18 +145,11 @@ class _FirstRunHero extends StatelessWidget {
     final theme = Theme.of(context);
     final tokens = AppThemeTokens.of(context);
     return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: AlignmentDirectional.centerStart,
-          end: AlignmentDirectional.centerEnd,
-          colors: [tokens.accentSoft, tokens.featureSurface],
-        ),
-        borderRadius: AppRadii.card,
-      ),
+      decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.card),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final compact = constraints.maxWidth < 320 || MediaQuery.sizeOf(context).height < 640;
-          final verticalPadding = compact ? AppSpacing.section : AppSpacing.page;
+          final verticalPadding = compact ? AppSpacing.comfortable : AppSpacing.page;
           final imageWidth = (constraints.maxWidth * (compact ? 0.44 : 0.49)).clamp(0.0, 224.0);
           return Padding(
             padding: EdgeInsetsDirectional.fromSTEB(AppSpacing.comfortable, verticalPadding, AppSpacing.compact, verticalPadding),
@@ -179,11 +164,7 @@ class _FirstRunHero extends StatelessWidget {
                         header: true,
                         child: Text(
                           '添加你的\n第一本书',
-                          style: theme.textTheme.headlineSmall?.copyWith(
-                            fontSize: compact ? 24 : 29,
-                            fontWeight: FontWeight.w700,
-                            height: 1.18,
-                          ),
+                          style: theme.textTheme.headlineSmall?.copyWith(fontSize: compact ? 24 : 29, height: 1.25),
                         ),
                       ),
                       const SizedBox(height: AppSpacing.compact),
@@ -227,15 +208,9 @@ class _FirstRunActionLabel extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                title,
-                style: text.titleSmall?.copyWith(color: foreground, fontWeight: FontWeight.w700),
-              ),
+              Text(title, style: text.titleSmall?.copyWith(color: foreground)),
               const SizedBox(height: AppSpacing.unit),
-              Text(
-                detail,
-                style: text.bodySmall?.copyWith(color: foreground, fontWeight: FontWeight.w400),
-              ),
+              Text(detail, style: text.bodySmall?.copyWith(color: foreground)),
             ],
           ),
         ),

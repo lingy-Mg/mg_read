@@ -18,10 +18,10 @@ class CompanionPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return MotionMaterial(
-      color: tonal ? colors.primaryContainer.withValues(alpha: .35) : colors.surface,
+      color: tonal ? colors.surfaceContainer : colors.surface,
       shape: RoundedRectangleBorder(
         borderRadius: AppRadii.card,
-        side: BorderSide(color: tonal ? colors.primary.withValues(alpha: .18) : colors.outlineVariant.withValues(alpha: .6)),
+        side: tonal ? BorderSide.none : BorderSide(color: colors.outlineVariant.withValues(alpha: .6)),
       ),
       clipBehavior: Clip.antiAlias,
       child: Padding(padding: EdgeInsets.all(padding), child: child),
@@ -67,7 +67,7 @@ class CompanionPageTabs extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.all(AppSpacing.unit),
-      decoration: BoxDecoration(color: colors.surfaceContainerLow, borderRadius: AppRadii.card),
+      decoration: BoxDecoration(color: colors.surfaceContainer, borderRadius: AppRadii.card),
       child: Row(
         children: [
           for (final item in const [
@@ -98,7 +98,7 @@ class CompanionPageTabs extends StatelessWidget {
                             textAlign: TextAlign.center,
                             style: Theme.of(context).textTheme.labelLarge?.copyWith(
                               color: selected == item.$1 ? colors.primary : colors.onSurfaceVariant,
-                              fontWeight: selected == item.$1 ? FontWeight.w700 : FontWeight.w500,
+                              fontWeight: selected == item.$1 ? AppTypography.medium : AppTypography.regular,
                             ),
                           ),
                         ],

@@ -73,37 +73,18 @@ class AboutPage extends StatelessWidget {
                     const SizedBox(height: AppDetailMetrics.aboutIconTopGap),
                     const Align(child: _AboutAppIcon()),
                     const SizedBox(height: 15),
-                    Text(
-                      '统一阅读',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.titleLarge?.copyWith(
-                        color: theme.colorScheme.onSurface,
-                        fontWeight: FontWeight.w700,
-                        height: 1.15,
-                        letterSpacing: -0.35,
-                      ),
-                    ),
+                    Text('统一阅读', textAlign: TextAlign.center, style: theme.textTheme.titleLarge?.copyWith(height: 1.15)),
                     const SizedBox(height: 7),
                     Text(
                       '版本 $appVersion',
                       textAlign: TextAlign.center,
-                      style: theme.textTheme.bodyLarge?.copyWith(
-                        color: tokens.mutedText,
-                        fontWeight: FontWeight.w400,
-                        height: 1.35,
-                        letterSpacing: 0,
-                      ),
+                      style: theme.textTheme.bodyLarge?.copyWith(color: tokens.mutedText, height: 1.35),
                     ),
                     const SizedBox(height: 10),
                     Text(
                       '书山有路勤为径，阅读点亮生活。',
                       textAlign: TextAlign.center,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: tokens.mutedText,
-                        fontWeight: FontWeight.w400,
-                        height: 1.5,
-                        letterSpacing: 0,
-                      ),
+                      style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText, height: 1.5),
                     ),
                     const SizedBox(height: AppDetailMetrics.aboutCardTopGap),
                     Padding(
@@ -147,23 +128,13 @@ class AboutPage extends StatelessWidget {
                     Text(
                       '© 2018–2024 统一阅读',
                       textAlign: TextAlign.center,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: tokens.mutedText,
-                        fontWeight: FontWeight.w400,
-                        height: 1.5,
-                        letterSpacing: 0,
-                      ),
+                      style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText, height: 1.5),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       '保留所有权利',
                       textAlign: TextAlign.center,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: tokens.mutedText,
-                        fontWeight: FontWeight.w400,
-                        height: 1.5,
-                        letterSpacing: 0,
-                      ),
+                      style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText, height: 1.5),
                     ),
                     const SizedBox(height: 18),
                   ],
@@ -217,19 +188,7 @@ class _AboutAppIcon extends StatelessWidget {
           key: const Key('about-app-icon'),
           width: AppDetailMetrics.aboutIconExtent,
           height: AppDetailMetrics.aboutIconExtent,
-          decoration: BoxDecoration(
-            borderRadius: AppRadii.detailAppIcon,
-            border: Border.all(color: tokens.accent.withValues(alpha: 0.16), width: 0.8),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: <Color>[
-                Color.alphaBlend(tokens.featureSurface.withValues(alpha: 0.78), tokens.surface),
-                Color.lerp(tokens.featureSurface, tokens.accent, 0.015)!,
-              ],
-            ),
-            boxShadow: <BoxShadow>[BoxShadow(color: tokens.shadow.withValues(alpha: 0.14), blurRadius: 15, offset: const Offset(0, 6))],
-          ),
+          decoration: BoxDecoration(color: tokens.surface, borderRadius: AppRadii.detailAppIcon),
           clipBehavior: Clip.antiAlias,
           child: Image.asset('assets/branding/mg_read_logo.png', fit: BoxFit.cover),
         ),

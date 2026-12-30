@@ -98,10 +98,7 @@ class _TvVideoDetail extends StatelessWidget {
               children: [
                 Icon(Icons.play_arrow_rounded, color: playInk),
                 const SizedBox(width: 6),
-                Text(
-                  body.isRefreshing ? '正在加载…' : '开始播放',
-                  style: text.titleMedium?.copyWith(color: playInk, fontWeight: FontWeight.w700),
-                ),
+                Text(body.isRefreshing ? '正在加载…' : '开始播放', style: text.titleMedium?.copyWith(color: playInk)),
               ],
             ),
           ),
@@ -189,7 +186,7 @@ class _TvVideoDetail extends StatelessWidget {
                     ),
                     if (recommendations.isNotEmpty && body.onRecommendationRequested != null) ...[
                       const SizedBox(height: 20),
-                      Text('相关推荐', style: text.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+                      Text('相关推荐', style: text.titleLarge),
                       const SizedBox(height: 10),
                       _TvVideoRecommendations(
                         coverHeight: (viewport.height * .21).clamp(108.0, 240.0),
@@ -304,7 +301,7 @@ class _TvVideoHero extends StatelessWidget {
                             content.title,
                             maxLines: compact ? 1 : 2,
                             overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.headlineLarge?.copyWith(fontSize: titleSize, fontWeight: FontWeight.w800, height: 1.1),
+                            style: theme.textTheme.headlineLarge?.copyWith(fontSize: titleSize, height: 1.1),
                           ),
                           const SizedBox(height: 7),
                           Text(

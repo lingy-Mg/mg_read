@@ -27,13 +27,13 @@ class DiscoveryListTag extends StatelessWidget {
         height: AppSpacing.discoveryListTagHeight,
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.compact),
         alignment: Alignment.center,
-        decoration: BoxDecoration(color: tokens.accentSoft.withValues(alpha: 0.62), borderRadius: AppRadii.pill),
+        decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.pill),
         child: Text(
           label,
           textAlign: TextAlign.center,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.accent, fontSize: AppTypography.discoveryListTag),
+          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.mutedText, fontSize: AppTypography.discoveryListTag),
         ),
       ),
     );

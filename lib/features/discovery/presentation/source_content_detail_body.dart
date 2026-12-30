@@ -166,8 +166,8 @@ class _SourceDetailBody extends StatelessWidget {
                   ),
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size.fromHeight(54),
-                    foregroundColor: canChangeShelf ? tokens.accent : tokens.mutedText,
-                    side: BorderSide(color: canChangeShelf ? tokens.accent : tokens.divider),
+                    foregroundColor: shelfState == SourceDetailShelfState.canAdd ? theme.colorScheme.onSurface : theme.colorScheme.error,
+                    side: BorderSide(color: tokens.divider),
                     shape: const RoundedRectangleBorder(borderRadius: AppRadii.control),
                   ),
                 ),
@@ -195,7 +195,8 @@ class _SourceDetailBody extends StatelessWidget {
                           ),
                     style: FilledButton.styleFrom(
                       minimumSize: const Size.fromHeight(54),
-                      backgroundColor: canStartReading ? tokens.accent : tokens.mutedSurface,
+                      backgroundColor: tokens.accentSoft,
+                      foregroundColor: theme.colorScheme.onPrimaryContainer,
                       disabledBackgroundColor: tokens.mutedSurface,
                       disabledForegroundColor: tokens.mutedText,
                       shape: const RoundedRectangleBorder(borderRadius: AppRadii.control),

@@ -506,7 +506,7 @@ class DiscoveryTab extends StatelessWidget {
                 label,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: foreground,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  fontWeight: selected ? AppTypography.medium : AppTypography.regular,
                   height: 1.25,
                   letterSpacing: 0,
                 ),
@@ -554,25 +554,13 @@ class DiscoveryHeroCard extends StatelessWidget {
               gradient: LinearGradient(
                 begin: Alignment.centerLeft,
                 end: Alignment.centerRight,
-                colors: <Color>[tokens.accentSoft, tokens.featureSurface.withValues(alpha: 0.82)],
+                colors: <Color>[tokens.mutedSurface, tokens.accentSoft],
               ),
             ),
             child: ClipRRect(
               borderRadius: AppRadii.discoveryHero,
               child: Stack(
                 children: <Widget>[
-                  Positioned(
-                    right: 47,
-                    top: -46,
-                    child: Container(
-                      width: 184,
-                      height: 184,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(color: tokens.accent.withValues(alpha: 0.09), width: 14),
-                      ),
-                    ),
-                  ),
                   Positioned(
                     left: 18,
                     top: 18,
@@ -589,7 +577,6 @@ class DiscoveryHeroCard extends StatelessWidget {
                                 overflow: TextOverflow.ellipsis,
                                 style: theme.textTheme.titleLarge?.copyWith(
                                   color: theme.colorScheme.onSurface,
-                                  fontWeight: FontWeight.w600,
                                   height: 1.2,
                                   letterSpacing: 0,
                                 ),
@@ -606,7 +593,6 @@ class DiscoveryHeroCard extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: theme.textTheme.bodyMedium?.copyWith(
                               color: theme.colorScheme.onSurface.withValues(alpha: 0.78),
-                              fontWeight: FontWeight.w400,
                               height: 1.48,
                               letterSpacing: 0,
                             ),
@@ -618,12 +604,7 @@ class DiscoveryHeroCard extends StatelessWidget {
                             data.metadata!,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: tokens.mutedText,
-                              fontWeight: FontWeight.w400,
-                              height: 1.2,
-                              letterSpacing: 0,
-                            ),
+                            style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText, height: 1.2, letterSpacing: 0),
                           ),
                         ],
                         const SizedBox(height: 12),
@@ -631,19 +612,12 @@ class DiscoveryHeroCard extends StatelessWidget {
                           width: AppSpacing.discoveryReadButtonWidth,
                           height: AppSpacing.discoveryReadButtonHeight,
                           child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: tokens.accent,
-                              borderRadius: AppRadii.discoveryButton,
-                              boxShadow: <BoxShadow>[
-                                BoxShadow(color: tokens.accent.withValues(alpha: 0.2), blurRadius: 6, offset: const Offset(0, 3)),
-                              ],
-                            ),
+                            decoration: BoxDecoration(color: tokens.accent, borderRadius: AppRadii.discoveryButton),
                             child: Center(
                               child: Text(
                                 '立即阅读',
                                 style: theme.textTheme.labelLarge?.copyWith(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w500,
+                                  color: theme.colorScheme.onPrimary,
                                   height: 1.1,
                                   letterSpacing: 0,
                                 ),
@@ -690,17 +664,10 @@ class DiscoveryTag extends StatelessWidget {
     final ThemeData theme = Theme.of(context);
     final AppThemeTokens tokens = AppThemeTokens.of(context);
     return DecoratedBox(
-      decoration: BoxDecoration(
-        color: tokens.surface.withValues(alpha: 0.68),
-        borderRadius: AppRadii.pill,
-        border: Border.all(color: tokens.accent.withValues(alpha: 0.22)),
-      ),
+      decoration: BoxDecoration(color: tokens.surface.withValues(alpha: 0.68), borderRadius: AppRadii.pill),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-        child: Text(
-          label,
-          style: theme.textTheme.bodySmall?.copyWith(color: tokens.warning, fontWeight: FontWeight.w400, height: 1, letterSpacing: 0),
-        ),
+        child: Text(label, style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText, height: 1, letterSpacing: 0)),
       ),
     );
   }
@@ -763,12 +730,7 @@ class DiscoverySectionHeader extends StatelessWidget {
               header: true,
               child: Text(
                 title,
-                style: theme.textTheme.titleLarge?.copyWith(
-                  color: theme.colorScheme.onSurface,
-                  fontWeight: FontWeight.w600,
-                  height: 1.2,
-                  letterSpacing: 0,
-                ),
+                style: theme.textTheme.titleLarge?.copyWith(color: theme.colorScheme.onSurface, height: 1.2, letterSpacing: 0),
               ),
             ),
           ),
@@ -781,15 +743,7 @@ class DiscoverySectionHeader extends StatelessWidget {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  Text(
-                    actionLabel,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: tokens.mutedText,
-                      fontWeight: FontWeight.w400,
-                      height: 1.2,
-                      letterSpacing: 0,
-                    ),
-                  ),
+                  Text(actionLabel, style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText, height: 1.2, letterSpacing: 0)),
                   const SizedBox(width: 3),
                   Icon(actionIcon, size: 15, color: tokens.mutedText),
                 ],

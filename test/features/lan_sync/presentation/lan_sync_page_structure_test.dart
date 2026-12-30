@@ -48,8 +48,8 @@ void main() {
     expect(find.byKey(const Key('lan-sync-unified-scan')), findsNothing);
     expect(find.byKey(const Key('lan-sync-scan')), findsOneWidget);
     expect(find.text('设备同步'), findsOneWidget);
-    expect(find.text('发送 App'), findsNWidgets(2));
-    expect(find.text('临时发送'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('lan-sync-send-app')), matching: find.text('发送 App')), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('lan-sync-temporary-transfer')), matching: find.text('发送数据')), findsOneWidget);
     expect(find.text('获取 App'), findsNothing);
     expect(find.text('接收数据'), findsNothing);
 
@@ -58,7 +58,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(settings.get(AppSettingKeys.lanSyncEnabled), isFalse);
     expect(find.text('设备同步'), findsNothing);
-    expect(find.text('临时发送'), findsNothing);
+    expect(find.byKey(const Key('lan-sync-temporary-transfer')), findsNothing);
     await tester.tap(syncSwitch);
     await tester.pumpAndSettle();
     expect(settings.get(AppSettingKeys.lanSyncEnabled), isTrue);

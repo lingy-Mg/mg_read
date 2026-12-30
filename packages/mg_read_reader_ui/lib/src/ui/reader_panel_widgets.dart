@@ -50,8 +50,11 @@ class ReaderChapterIndex extends StatelessWidget {
           '$number',
           style: TextStyle(
             color: current ? palette.panel : palette.secondaryText,
+            fontFamily: readerPackageFontFamily,
             fontSize: 12,
-            fontWeight: current ? FontWeight.w600 : FontWeight.w400,
+            fontWeight: current
+                ? ReaderUiTypography.heading
+                : ReaderUiTypography.regular,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
@@ -95,7 +98,16 @@ class ReaderMenuEntry extends StatelessWidget {
         ),
       ),
       const SizedBox(width: 12),
-      Expanded(child: Text(label, style: const TextStyle(fontSize: 14))),
+      Expanded(
+        child: Text(
+          label,
+          style: const TextStyle(
+            fontFamily: readerPackageFontFamily,
+            fontSize: 14,
+            fontWeight: ReaderUiTypography.regular,
+          ),
+        ),
+      ),
     ],
   );
 }
@@ -153,8 +165,9 @@ class ReaderPanelMessage extends StatelessWidget {
           textAlign: TextAlign.center,
           style: TextStyle(
             color: palette.text,
+            fontFamily: readerPackageFontFamily,
             fontSize: 16,
-            fontWeight: FontWeight.w500,
+            fontWeight: ReaderUiTypography.heading,
           ),
         ),
         if (detail != null) ...[
@@ -164,7 +177,9 @@ class ReaderPanelMessage extends StatelessWidget {
             textAlign: TextAlign.center,
             style: TextStyle(
               color: palette.secondaryText,
+              fontFamily: readerPackageFontFamily,
               fontSize: 13,
+              fontWeight: ReaderUiTypography.regular,
               height: 1.5,
             ),
           ),

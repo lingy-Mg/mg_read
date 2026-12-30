@@ -97,10 +97,9 @@ extension _TextReaderContentWidgets on _TextReaderViewState {
                 _failure?.message ?? ReaderStrings.loadFailed,
                 key: const Key('text-reader-status-message'),
                 textAlign: TextAlign.center,
-                style: TextStyle(
+                style: ReaderSettingsTokens.titleStyle.copyWith(
                   color: _palette.text,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w500,
+                  fontFamily: readerPackageFontFamily,
                 ),
               ),
               if (_failure?.location case final String location) ...<Widget>[

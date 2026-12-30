@@ -37,39 +37,35 @@ class ContactPage extends StatelessWidget {
                   key: const Key('contact-page-content'),
                   padding: const EdgeInsets.fromLTRB(AppDetailMetrics.horizontalPadding, 24, AppDetailMetrics.horizontalPadding, 32),
                   children: <Widget>[
-                    Icon(Icons.headset_mic_outlined, color: tokens.accent, size: 54),
-                    const SizedBox(height: 14),
-                    Text(
-                      '我们重视每一条反馈',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 8),
+                    Icon(Icons.headset_mic_outlined, color: tokens.accent, size: 44),
+                    const SizedBox(height: AppSpacing.regular),
+                    Text('我们重视每一条反馈', textAlign: TextAlign.center, style: theme.textTheme.titleLarge),
+                    const SizedBox(height: AppSpacing.compact),
                     Text(
                       '遇到功能问题或有改进建议时，可通过 GitHub Issues 告诉我们。',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText, height: 1.6),
                     ),
-                    const SizedBox(height: 28),
-                    _ContactCard(
+                    const SizedBox(height: AppSpacing.page),
+                    const _ContactSection(
                       icon: Icons.edit_note_outlined,
                       title: 'GitHub Issues 反馈',
                       body: '反馈页面会提供项目 GitHub Issues 地址，并使用系统外部浏览器打开，不在应用内收集反馈内容。',
                     ),
-                    const SizedBox(height: 12),
-                    const _ContactCard(
+                    const Divider(height: AppSpacing.page),
+                    const _ContactSection(
                       icon: Icons.fact_check_outlined,
                       title: '反馈前建议',
                       body: '请尽量说明出现问题的页面、操作步骤、期望结果和实际结果；如包含日志或截图，请先检查其中是否有敏感信息。',
                     ),
-                    const SizedBox(height: 24),
+                    const SizedBox(height: AppSpacing.section),
                     FilledButton.icon(
                       key: const Key('contact-open-feedback'),
                       onPressed: onFeedbackRequested,
                       icon: const Icon(Icons.arrow_forward_rounded, size: 20),
                       label: const Text('打开 GitHub 反馈'),
                       style: FilledButton.styleFrom(
-                        minimumSize: const Size.fromHeight(48),
+                        minimumSize: const Size.fromHeight(AppSpacing.minimumTouchTarget),
                         backgroundColor: tokens.accent,
                         foregroundColor: theme.colorScheme.onPrimary,
                         shape: const RoundedRectangleBorder(borderRadius: AppRadii.detailControl),
@@ -92,8 +88,8 @@ class ContactPage extends StatelessWidget {
   }
 }
 
-class _ContactCard extends StatelessWidget {
-  const _ContactCard({required this.icon, required this.title, required this.body});
+class _ContactSection extends StatelessWidget {
+  const _ContactSection({required this.icon, required this.title, required this.body});
 
   final IconData icon;
   final String title;
@@ -103,32 +99,21 @@ class _ContactCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final AppThemeTokens tokens = AppThemeTokens.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: AppRadii.detailCard,
-        border: Border.all(color: tokens.mutedText.withValues(alpha: 0.16), width: 0.8),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Row(
           children: <Widget>[
-            Icon(icon, color: tokens.accent, size: 25),
-            const SizedBox(width: 14),
+            Icon(icon, color: tokens.mutedText, size: 21),
+            const SizedBox(width: AppSpacing.compact),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 7),
-                  Text(body, style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText, height: 1.65)),
-                ],
-              ),
+              child: Semantics(header: true, child: Text(title, style: theme.textTheme.titleMedium)),
             ),
           ],
         ),
-      ),
+        const SizedBox(height: AppSpacing.compact),
+        Text(body, style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText, height: 1.65)),
+      ],
     );
   }
 }

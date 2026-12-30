@@ -25,54 +25,27 @@ class FeedbackThanksBanner extends StatelessWidget {
     return ConstrainedBox(
       key: const Key('feedback-thanks-banner'),
       constraints: const BoxConstraints(minHeight: AppDetailMetrics.feedbackBannerHeight),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: AppRadii.detailCard,
-          border: Border.all(color: tokens.accent.withValues(alpha: 0.17), width: 0.8),
-          gradient: LinearGradient(
-            begin: Alignment.centerLeft,
-            end: Alignment.centerRight,
-            colors: <Color>[
-              Color.alphaBlend(tokens.featureSurface.withValues(alpha: 0.75), tokens.surface),
-              Color.alphaBlend(tokens.featureSurface.withValues(alpha: 0.65), tokens.surface),
-            ],
-          ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
-          child: Row(
-            children: <Widget>[
-              const SizedBox(width: 82, height: 76, child: _FeedbackIllustration()),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      '感谢您的反馈！',
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        color: theme.colorScheme.onSurface,
-                        fontWeight: FontWeight.w600,
-                        height: 1.25,
-                        letterSpacing: 0,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '您的每一条建议都对我们非常重要，\n将帮助我们持续改进产品体验。',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: tokens.mutedText,
-                        fontWeight: FontWeight.w400,
-                        height: 1.5,
-                        letterSpacing: 0,
-                      ),
-                    ),
-                  ],
-                ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.regular),
+        child: Row(
+          children: <Widget>[
+            const SizedBox(width: 68, height: 64, child: _FeedbackIllustration()),
+            const SizedBox(width: AppSpacing.regular),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text('感谢您的反馈！', style: theme.textTheme.titleMedium),
+                  const SizedBox(height: AppSpacing.compact),
+                  Text(
+                    '您的每一条建议都对我们非常重要，\n将帮助我们持续改进产品体验。',
+                    style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText, height: 1.5),
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

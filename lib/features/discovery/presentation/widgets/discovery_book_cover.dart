@@ -94,9 +94,6 @@ class DiscoveryBookCover extends ConsumerWidget {
         child: DecoratedBox(
           decoration: BoxDecoration(
             borderRadius: _borderRadius,
-            boxShadow: [
-              BoxShadow(color: tokens.shadow, blurRadius: _visualWidth >= 80 ? 8 : 3, offset: Offset(0, _visualWidth >= 80 ? 4 : 1.5)),
-            ],
             gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [start, end]),
           ),
           child: ClipRRect(

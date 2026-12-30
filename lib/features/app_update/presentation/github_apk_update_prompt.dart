@@ -45,12 +45,15 @@ Future<bool?> showGitHubApkUpdatePrompt(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text('更新内容', style: Theme.of(context).textTheme.titleSmall),
+                    Text(
+                      '更新内容',
+                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                    ),
                     const SizedBox(height: 8),
                     SelectableText(
                       _releaseNotesForPrompt(release.releaseNotes),
                       key: const Key('github-apk-update-release-notes'),
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(height: 1.5),
+                      style: Theme.of(context).textTheme.bodyLarge,
                     ),
                     const SizedBox(height: 12),
                     TextButton.icon(
@@ -59,7 +62,7 @@ Future<bool?> showGitHubApkUpdatePrompt(
                         final open = openReleasePage ?? _openReleasePage;
                         await open(release.releaseUrl);
                       },
-                      icon: const Icon(Icons.open_in_new),
+                      icon: const Icon(Icons.open_in_new, size: 16),
                       label: const Text('在 GitHub 查看此版本'),
                     ),
                   ],
@@ -69,6 +72,7 @@ Future<bool?> showGitHubApkUpdatePrompt(
             actions: <Widget>[
               TextButton(
                 key: const Key('github-apk-update-later'),
+                style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant),
                 onPressed: () => Navigator.of(context).pop(false),
                 child: const Text('稍后'),
               ),
@@ -189,6 +193,7 @@ class _GitHubApkUpdateProgressDialogState extends State<_GitHubApkUpdateProgress
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final progress = _progress;
     final fraction = progress?.fraction;
     final stage = progress?.stage ?? GitHubApkUpdateStage.downloading;
@@ -215,25 +220,33 @@ class _GitHubApkUpdateProgressDialogState extends State<_GitHubApkUpdateProgress
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
-              child: Padding(
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.all(28),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
-                    Icon(switch (stage) {
-                      GitHubApkUpdateStage.downloading => Icons.downloading_rounded,
-                      GitHubApkUpdateStage.verifying => Icons.verified_user_outlined,
-                      GitHubApkUpdateStage.openingInstaller => Icons.install_mobile_rounded,
-                    }, size: 48),
-                    const SizedBox(height: 20),
-                    Text(title, style: Theme.of(context).textTheme.titleLarge, textAlign: TextAlign.center),
+                    Icon(
+                      switch (stage) {
+                        GitHubApkUpdateStage.downloading => Icons.downloading_rounded,
+                        GitHubApkUpdateStage.verifying => Icons.verified_user_outlined,
+                        GitHubApkUpdateStage.openingInstaller => Icons.install_mobile_rounded,
+                      },
+                      size: 40,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                    const SizedBox(height: 16),
+                    Text(title, style: theme.textTheme.titleLarge, textAlign: TextAlign.center),
                     const SizedBox(height: 24),
                     MotionLinearProgressIndicator(value: downloading ? fraction : null),
                     const SizedBox(height: 12),
-                    Text(detail, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium),
+                    Text(detail, textAlign: TextAlign.center, style: theme.textTheme.bodyLarge),
                     const SizedBox(height: 16),
-                    Text('校验完成后将在系统安装器中确认安装。', textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall),
+                    Text(
+                      '校验完成后将在系统安装器中确认安装。',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                    ),
                   ],
                 ),
               ),

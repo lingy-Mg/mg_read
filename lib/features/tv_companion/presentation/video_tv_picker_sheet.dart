@@ -73,15 +73,15 @@ final class VideoTvPickerSheet extends StatelessWidget {
                   ),
                   Row(
                     children: [
-                      const _IconTile(icon: Icons.cast_rounded, accented: true),
+                      const Icon(Icons.cast_rounded, color: _foreground, size: 26),
                       const SizedBox(width: 12),
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text('在电视上播放', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600, height: 1.3)),
-                            SizedBox(height: 4),
-                            Text('选择同一局域网内的电视', style: TextStyle(fontSize: 12, color: _secondary)),
+                            Text('在电视上播放', style: base.textTheme.titleLarge?.copyWith(color: _foreground)),
+                            const SizedBox(height: 4),
+                            Text('选择同一局域网内的电视', style: base.textTheme.bodyMedium?.copyWith(color: _secondary)),
                           ],
                         ),
                       ),
@@ -90,7 +90,7 @@ final class VideoTvPickerSheet extends StatelessWidget {
                           key: const Key('companion-cast-close'),
                           tooltip: '关闭',
                           onPressed: onClose,
-                          style: IconButton.styleFrom(foregroundColor: _secondary, visualDensity: VisualDensity.compact),
+                          style: IconButton.styleFrom(foregroundColor: _secondary),
                           icon: const Icon(Icons.close_rounded, size: 20),
                         ),
                       ),
@@ -141,7 +141,7 @@ final class VideoTvPickerSheet extends StatelessWidget {
                       icon: Icon(loading ? Icons.wifi_find_rounded : Icons.refresh_rounded, size: 18),
                       label: Text(loading ? '正在搜索电视…' : '重新搜索'),
                       style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFFE50914),
+                        backgroundColor: _accent,
                         foregroundColor: Colors.white,
                         disabledBackgroundColor: _card,
                         disabledForegroundColor: _secondary,
@@ -177,31 +177,21 @@ final class _DiscoveryState extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(18),
-    decoration: BoxDecoration(
-      color: const Color(0xFF222222),
-      borderRadius: BorderRadius.circular(12),
-      border: Border.all(color: const Color(0xFF333333)),
-    ),
+    decoration: BoxDecoration(color: const Color(0xFF222222), borderRadius: BorderRadius.circular(12)),
     child: Row(
       children: [
         if (loading)
-          const Padding(
-            padding: EdgeInsets.all(12),
-            child: SizedBox.square(dimension: 24, child: MotionCircularProgressIndicator(strokeWidth: 2, color: _accent)),
-          )
+          const SizedBox.square(dimension: 24, child: MotionCircularProgressIndicator(strokeWidth: 2, color: _accent))
         else
-          _IconTile(icon: error == null ? Icons.tv_rounded : Icons.wifi_off_rounded),
+          Icon(error == null ? Icons.tv_rounded : Icons.wifi_off_rounded, color: _secondary),
         const SizedBox(width: 14),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                loading ? '正在寻找附近的电视' : (error == null ? '还没有发现电视' : '暂时无法搜索'),
-                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-              ),
+              Text(loading ? '正在寻找附近的电视' : (error == null ? '还没有发现电视' : '暂时无法搜索'), style: Theme.of(context).textTheme.titleSmall),
               const SizedBox(height: 6),
-              Text(error ?? '请打开电视上的 MgRead\n确认两台设备在同一局域网', style: const TextStyle(fontSize: 12, height: 1.6, color: _secondary)),
+              Text(error ?? '请打开电视上的 MgRead\n确认两台设备在同一局域网', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: _secondary)),
             ],
           ),
         ),
@@ -237,20 +227,15 @@ final class _ActionCard extends StatelessWidget {
         padding: const EdgeInsets.all(14),
         child: Row(
           children: [
-            _IconTile(icon: icon, accented: accented),
+            Icon(icon, color: _secondary),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-                  ),
+                  Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleSmall),
                   const SizedBox(height: 4),
-                  Text(subtitle, style: const TextStyle(fontSize: 11, color: _secondary, height: 1.4)),
+                  Text(subtitle, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: _secondary)),
                 ],
               ),
             ),
@@ -260,20 +245,5 @@ final class _ActionCard extends StatelessWidget {
         ),
       ),
     ),
-  );
-}
-
-final class _IconTile extends StatelessWidget {
-  const _IconTile({required this.icon, this.accented = false});
-
-  final IconData icon;
-  final bool accented;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: 44,
-    height: 44,
-    decoration: BoxDecoration(color: accented ? const Color(0xFFE50914) : const Color(0xFF303030), borderRadius: BorderRadius.circular(8)),
-    child: Icon(icon, size: 23, color: accented ? Colors.white : _secondary),
   );
 }

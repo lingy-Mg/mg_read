@@ -108,7 +108,7 @@ class _LibraryBookSwipeActionsState extends State<LibraryBookSwipeActions> with 
                                   child: Center(
                                     child: Text(
                                       action.labelFor(widget.book),
-                                      style: theme.textTheme.bodyMedium?.copyWith(color: _actionForeground(theme, tokens, action)),
+                                      style: theme.textTheme.bodyMedium?.copyWith(color: _actionForeground(theme, action)),
                                     ),
                                   ),
                                 ),
@@ -154,10 +154,10 @@ class _LibraryBookSwipeActionsState extends State<LibraryBookSwipeActions> with 
   }
 
   Color _actionColor(ThemeData theme, AppThemeTokens tokens, LibraryBookListAction action) {
-    return action.id == 'delete' ? theme.colorScheme.error : tokens.accent;
+    return action.id == 'delete' ? theme.colorScheme.error : tokens.mutedSurface;
   }
 
-  Color _actionForeground(ThemeData theme, AppThemeTokens tokens, LibraryBookListAction action) {
-    return action.id == 'delete' ? theme.colorScheme.onError : theme.colorScheme.onPrimary;
+  Color _actionForeground(ThemeData theme, LibraryBookListAction action) {
+    return action.id == 'delete' ? theme.colorScheme.onError : theme.colorScheme.onSurface;
   }
 }

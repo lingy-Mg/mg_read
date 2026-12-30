@@ -200,7 +200,7 @@ class _HelpSection extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: tokens.surface,
-        border: Border.all(color: tokens.divider),
+        border: Border.all(color: tokens.divider, width: .5),
         borderRadius: AppRadii.detailControl,
       ),
       child: Padding(
@@ -208,24 +208,19 @@ class _HelpSection extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Container(
-              width: AppSpacing.minimumTouchTarget,
-              height: AppSpacing.minimumTouchTarget,
-              decoration: BoxDecoration(color: tokens.accentSoft, borderRadius: AppRadii.detailControl),
-              child: Icon(icon, color: tokens.dataSourceAccent),
-            ),
+            Icon(icon, size: 22, color: tokens.mutedText),
             const SizedBox(width: AppSpacing.regular),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: AppSpacing.unit),
+                  Text(title, style: Theme.of(context).textTheme.titleMedium),
+                  const SizedBox(height: AppSpacing.compact),
                   SourceManagementInfo(
                     child: Text(
                       body,
                       style:
-                          (TvModeScope.isEnabled(context) ? Theme.of(context).textTheme.bodyLarge : Theme.of(context).textTheme.bodySmall)
+                          (TvModeScope.isEnabled(context) ? Theme.of(context).textTheme.bodyLarge : Theme.of(context).textTheme.bodyMedium)
                               ?.copyWith(color: tokens.mutedText),
                     ),
                   ),

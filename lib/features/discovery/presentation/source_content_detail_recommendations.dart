@@ -59,9 +59,7 @@ class _RecommendationsSectionState extends State<_RecommendationsSection> {
       children: <Widget>[
         Row(
           children: <Widget>[
-            Expanded(
-              child: Text('猜你喜欢', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-            ),
+            Expanded(child: Text('猜你喜欢', style: theme.textTheme.titleLarge)),
             Semantics(
               button: true,
               label: '换一换推荐内容',
@@ -69,12 +67,13 @@ class _RecommendationsSectionState extends State<_RecommendationsSection> {
                 key: const Key('source-detail-recommendations-refresh'),
                 borderRadius: AppRadii.pill,
                 onTap: () => setState(_reshuffle),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.unit, vertical: AppSpacing.unit),
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: AppSpacing.minimumTouchTarget),
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.compact),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      Text('换一换', style: theme.textTheme.bodyMedium),
+                      Text('换一换', style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText)),
                       const SizedBox(width: 4),
                       Icon(Icons.refresh_rounded, size: 18, color: tokens.mutedText),
                     ],
@@ -84,7 +83,7 @@ class _RecommendationsSectionState extends State<_RecommendationsSection> {
             ),
           ],
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: AppSpacing.unit),
         ConstrainedBox(
           key: const Key('source-detail-recommendations-scroll'),
           constraints: const BoxConstraints(minHeight: 194),

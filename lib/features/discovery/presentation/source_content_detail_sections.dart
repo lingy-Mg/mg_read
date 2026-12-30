@@ -282,7 +282,7 @@ class _Stat extends StatelessWidget {
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(value, maxLines: 1, style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w700, height: 1.2)),
+              Text(value, maxLines: 1, style: Theme.of(context).textTheme.labelLarge),
               if (icon != null) ...[const SizedBox(width: 2), Icon(icon, size: 14, color: AppThemeTokens.of(context).accent)],
             ],
           ),

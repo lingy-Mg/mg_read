@@ -94,7 +94,7 @@ class DevicePairingSheet extends StatelessWidget {
           const SizedBox(height: AppSpacing.regular),
           Text(
             '若要连接另一台设备显示的配对码，请使用页面顶部的“扫码连接 / 接收”。',
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppThemeTokens.of(context).mutedText),
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppThemeTokens.of(context).mutedText),
           ),
         ],
       ),
@@ -140,7 +140,7 @@ class _PairingPanel extends StatelessWidget {
               SelectableText(
                 state.pairingCode ?? '------',
                 key: const Key('device-sync-pairing-code'),
-                style: Theme.of(context).textTheme.headlineMedium?.copyWith(letterSpacing: 5, fontWeight: FontWeight.w700),
+                style: Theme.of(context).textTheme.headlineMedium?.copyWith(letterSpacing: 5),
               ),
               const Text('确认两台设备显示的六位数字一致。此授权只需要一次。'),
               const SizedBox(height: AppSpacing.regular),
@@ -161,7 +161,7 @@ class _PairingPanel extends StatelessWidget {
               SelectableText(
                 state.pairingCode ?? '------',
                 key: const Key('device-sync-pairing-code'),
-                style: Theme.of(context).textTheme.headlineMedium?.copyWith(letterSpacing: 5, fontWeight: FontWeight.w700),
+                style: Theme.of(context).textTheme.headlineMedium?.copyWith(letterSpacing: 5),
               ),
               const Text('请确认另一台设备显示相同数字，并在那边允许配对。'),
             ] else if (state.pairingPhase == DevicePairingPhase.completed) ...<Widget>[
@@ -171,7 +171,7 @@ class _PairingPanel extends StatelessWidget {
             ] else if (state.pairingPhase == DevicePairingPhase.failed) ...<Widget>[
               Icon(Icons.error_outline_rounded, color: Theme.of(context).colorScheme.error),
               const SizedBox(height: AppSpacing.compact),
-              Text(_pairingFailureMessage(state.lastErrorCode)),
+              Text(_pairingFailureMessage(state.lastErrorCode), textAlign: TextAlign.center),
               if (state.lastErrorDetails case final details?) ...<Widget>[
                 const SizedBox(height: AppSpacing.compact),
                 SelectableText(
@@ -181,6 +181,7 @@ class _PairingPanel extends StatelessWidget {
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ],
+              const SizedBox(height: AppSpacing.regular),
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: <Widget>[FilledButton.tonal(onPressed: onRetry, child: const Text('重新配对'))],
@@ -261,6 +262,7 @@ class DeviceSettingsSheet extends ConsumerWidget {
             const SizedBox(height: AppSpacing.regular),
             TextButton.icon(
               key: const Key('device-sync-remove-device'),
+              style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
               onPressed: () => _confirmRemove(context, controller, device),
               icon: const Icon(Icons.link_off_rounded),
               label: const Text('解除配对'),
@@ -282,7 +284,14 @@ class DeviceSettingsSheet extends ConsumerWidget {
           content: Text('将删除 ${device.label} 的本机信任密钥。另一台设备也需要单独解除配对。'),
           actions: <Widget>[
             TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('解除')),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(context).colorScheme.error,
+                foregroundColor: Theme.of(context).colorScheme.onError,
+              ),
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('解除'),
+            ),
           ],
         ),
       ),

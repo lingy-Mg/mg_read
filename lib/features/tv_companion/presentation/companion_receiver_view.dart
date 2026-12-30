@@ -36,7 +36,7 @@ class CompanionReceiverView extends StatelessWidget {
         children: [
           CompanionStatusBadge(label: ready ? 'TV 接收已开启' : '等待接收服务', active: ready),
           const SizedBox(height: AppSpacing.comfortable),
-          Text(label, style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+          Text(label, style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: AppSpacing.regular),
           const Text('TV 模式会持续广播。手机连入同一局域网后，打开“手机辅助 TV”即可连接，也可以输入下方地址。'),
           if (error != null)
@@ -80,7 +80,10 @@ class CompanionReceiverView extends StatelessWidget {
           for (final controller in controllers)
             MotionListTile(contentPadding: EdgeInsets.zero, leading: const Icon(Icons.smartphone_rounded), title: Text(controller)),
           const SizedBox(height: AppSpacing.compact),
-          Text('手机断开不影响 TV 播放，观看进度按各自设备管理。', style: Theme.of(context).textTheme.bodySmall),
+          Text(
+            '手机断开不影响 TV 播放，观看进度按各自设备管理。',
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+          ),
         ],
       ),
     );

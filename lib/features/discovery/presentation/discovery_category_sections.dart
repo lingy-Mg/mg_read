@@ -78,7 +78,6 @@ class DiscoveryCategoryTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final AppThemeTokens tokens = AppThemeTokens.of(context);
-    final Color iconColor = _categoryColor(data.icon, tokens);
     return Semantics(
       button: true,
       label: data.count == null ? data.title : '${data.title}，${data.count}',
@@ -96,11 +95,8 @@ class DiscoveryCategoryTile extends StatelessWidget {
                 Container(
                   width: 22,
                   height: 22,
-                  decoration: BoxDecoration(
-                    color: iconColor.withValues(alpha: theme.brightness == Brightness.dark ? 0.24 : 0.12),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(_categoryIcon(data.icon), size: 14, color: iconColor),
+                  decoration: BoxDecoration(color: tokens.mutedSurface, shape: BoxShape.circle),
+                  child: Icon(_categoryIcon(data.icon), size: 14, color: tokens.mutedText),
                 ),
                 const SizedBox(width: 5),
                 Expanded(
@@ -114,7 +110,7 @@ class DiscoveryCategoryTile extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurface,
-                          fontWeight: FontWeight.w500,
+                          fontWeight: AppTypography.medium,
                           height: 1.1,
                           letterSpacing: 0,
                         ),
@@ -125,12 +121,7 @@ class DiscoveryCategoryTile extends StatelessWidget {
                           data.count!,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: tokens.mutedText,
-                            fontWeight: FontWeight.w400,
-                            height: 1,
-                            letterSpacing: 0,
-                          ),
+                          style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText, height: 1, letterSpacing: 0),
                         ),
                       ],
                     ],
@@ -156,14 +147,6 @@ class DiscoveryCategoryTile extends StatelessWidget {
       DiscoveryCategoryIcon.sciFi => Icons.rocket_launch_rounded,
     };
   }
-
-  Color _categoryColor(DiscoveryCategoryIcon icon, AppThemeTokens tokens) {
-    return switch (icon) {
-      DiscoveryCategoryIcon.urban || DiscoveryCategoryIcon.game || DiscoveryCategoryIcon.sciFi => tokens.coverOceanEnd,
-      DiscoveryCategoryIcon.history => tokens.coverEmberEnd,
-      _ => tokens.warning,
-    };
-  }
 }
 
 class DiscoveryBoardSurface extends StatelessWidget {
@@ -175,11 +158,7 @@ class DiscoveryBoardSurface extends StatelessWidget {
   Widget build(BuildContext context) {
     final AppThemeTokens tokens = AppThemeTokens.of(context);
     return DecoratedBox(
-      decoration: BoxDecoration(
-        color: tokens.mutedSurface,
-        borderRadius: AppRadii.discoveryPanel,
-        border: Border.all(color: tokens.divider.withValues(alpha: 0.72), width: 0.6),
-      ),
+      decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.discoveryPanel),
       child: Padding(padding: const EdgeInsets.fromLTRB(8, 9, 8, 8), child: child),
     );
   }
@@ -206,7 +185,7 @@ class DiscoveryBoardHeader extends StatelessWidget {
                 title,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurface,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: AppTypography.heading,
                   height: 1.15,
                   letterSpacing: 0,
                 ),
@@ -219,15 +198,7 @@ class DiscoveryBoardHeader extends StatelessWidget {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                Text(
-                  '更多',
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: tokens.mutedText,
-                    fontWeight: FontWeight.w400,
-                    height: 1.1,
-                    letterSpacing: 0,
-                  ),
-                ),
+                Text('更多', style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText, height: 1.1, letterSpacing: 0)),
                 Icon(Icons.chevron_right_rounded, size: 14, color: tokens.mutedText),
               ],
             ),

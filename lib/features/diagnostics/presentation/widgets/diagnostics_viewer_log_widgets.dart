@@ -21,6 +21,8 @@ class _LogFilePicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = AppThemeTokens.of(context);
     final selected = files.where((file) => file.fileId == selectedFileId).firstOrNull;
     final history = files.where((file) => !file.isLive).toList();
     final live = selected?.isLive ?? true;
@@ -29,7 +31,7 @@ class _LogFilePicker extends StatelessWidget {
       children: [
         Row(
           children: [
-            Expanded(child: Text(live ? '最近记录' : '已保存的记录', style: Theme.of(context).textTheme.titleMedium)),
+            Expanded(child: Text(live ? '最近记录' : '已保存的记录', style: theme.textTheme.titleMedium)),
             if (history.isNotEmpty)
               MotionPopupMenuSurface(
                 child: PopupMenuButton<DiagnosticsViewerLogFile>(
@@ -50,11 +52,18 @@ class _LogFilePicker extends StatelessWidget {
                         ),
                       )
                       .toList(),
-                  child: const Padding(
-                    padding: EdgeInsets.all(AppSpacing.compact),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [Icon(Icons.history_rounded, size: 20), SizedBox(width: 6), Text('历史记录')],
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: AppSpacing.minimumTouchTarget),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.compact),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.history_rounded, size: 20, color: tokens.mutedText),
+                          const SizedBox(width: AppSpacing.unit),
+                          Text('历史记录', style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText)),
+                        ],
+                      ),
                     ),
                   ),
                 ),
@@ -62,17 +71,21 @@ class _LogFilePicker extends StatelessWidget {
           ],
         ),
         if (selected != null && !live) ...[
-          Text(_formatFileDate(selected.startedAtUtcMicros), style: Theme.of(context).textTheme.bodySmall),
+          Text(_formatFileDate(selected.startedAtUtcMicros), style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
           Wrap(
             spacing: AppSpacing.compact,
             children: [
               TextButton.icon(onPressed: onExport, icon: const Icon(Icons.ios_share_rounded), label: const Text('导出文件')),
               if (!selected.isCurrent)
-                TextButton.icon(onPressed: onDelete, icon: const Icon(Icons.delete_outline_rounded), label: const Text('删除文件')),
+                TextButton.icon(
+                  onPressed: onDelete,
+                  style: TextButton.styleFrom(foregroundColor: theme.colorScheme.error),
+                  icon: const Icon(Icons.delete_outline_rounded),
+                  label: const Text('删除文件'),
+                ),
             ],
           ),
         ],
-        const SizedBox(height: AppSpacing.compact),
       ],
     );
   }
@@ -121,11 +134,11 @@ class _EventCard extends StatelessWidget {
     final theme = Theme.of(context);
     final tokens = AppThemeTokens.of(context);
     final severityColor = _severityColor(context, event.severity);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: tokens.surface,
+    return MotionMaterial(
+      color: tokens.surface,
+      shape: RoundedRectangleBorder(
         borderRadius: AppRadii.detailCard,
-        border: Border.all(color: tokens.divider),
+        side: BorderSide(color: tokens.divider, width: 0.5),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -135,14 +148,14 @@ class _EventCard extends StatelessWidget {
             borderRadius: AppRadii.detailCard,
             onTap: onToggle,
             child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.regular),
+              padding: const EdgeInsets.all(AppSpacing.comfortable),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Row(
                     children: <Widget>[
                       DecoratedBox(
-                        decoration: BoxDecoration(color: severityColor.withValues(alpha: 0.12), borderRadius: AppRadii.pill),
+                        decoration: BoxDecoration(color: severityColor.withValues(alpha: 0.07), borderRadius: AppRadii.pill),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.compact, vertical: AppSpacing.unit),
                           child: Text(switch (event.severity) {
@@ -151,16 +164,12 @@ class _EventCard extends StatelessWidget {
                             'warn' => '警告',
                             'info' => '信息',
                             _ => '调试',
-                          }, style: theme.textTheme.labelSmall?.copyWith(color: severityColor, fontWeight: FontWeight.w700)),
+                          }, style: theme.textTheme.labelMedium?.copyWith(color: severityColor)),
                         ),
                       ),
                       const SizedBox(width: AppSpacing.compact),
                       Expanded(
-                        child: Text(
-                          _componentTitle(event.component),
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
-                        ),
+                        child: Text(_componentTitle(event.component), overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
                       ),
                       Text(
                         _formatTimestamp(event.occurredAtUtcMicros),
@@ -190,7 +199,7 @@ class _EventCard extends StatelessWidget {
           if (expanded) ...<Widget>[
             Divider(height: 1, color: tokens.divider),
             Padding(
-              padding: const EdgeInsets.all(AppSpacing.regular),
+              padding: const EdgeInsets.all(AppSpacing.comfortable),
               child: _EventDetails(
                 details: details,
                 loading: loadingDetails,
@@ -231,7 +240,7 @@ class _EventDetails extends StatelessWidget {
     if (loading) {
       return const Center(child: MotionCircularProgressIndicator(strokeWidth: 2));
     }
-    if (errorCode != null) return Text('详情读取失败：$errorCode');
+    if (errorCode != null) return Text('详情读取失败：$errorCode', style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error));
     final value = details;
     if (value == null) return const SizedBox.shrink();
     return Column(

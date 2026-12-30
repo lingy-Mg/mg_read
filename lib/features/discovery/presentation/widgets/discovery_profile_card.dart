@@ -116,18 +116,17 @@ class _MetricBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
-    final accent = AppThemeTokens.of(context).accent;
-    final ink = Color.alphaBlend(accent.withValues(alpha: .28), const Color(0xff11111c));
+    final tokens = AppThemeTokens.of(context);
     return ClipRRect(
       borderRadius: AppRadii.detailAppIcon,
       child: CustomPaint(
-        painter: _RibbonPainter(ink, accent),
+        painter: _RibbonPainter(tokens.mutedSurface, tokens.accent),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(22, 22, 18, 20),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(metric.label, style: text.bodyLarge?.copyWith(color: Colors.white.withValues(alpha: .8))),
+              Text(metric.label, style: text.bodyLarge?.copyWith(color: tokens.mutedText)),
               const SizedBox(height: AppSpacing.section),
               Wrap(
                 alignment: WrapAlignment.spaceBetween,
@@ -145,15 +144,14 @@ class _MetricBanner extends StatelessWidget {
                               text: part[0],
                               style: RegExp(r'^\d').hasMatch(part[0]!)
                                   ? (metric.value.length <= 8 ? text.displayMedium : text.headlineSmall)?.copyWith(
-                                      fontWeight: FontWeight.w500,
-                                      color: Colors.white,
+                                      fontWeight: AppTypography.medium,
                                       height: 1.06,
                                     )
                                   : null,
                             ),
                         ],
                       ),
-                      style: text.titleLarge?.copyWith(color: Colors.white, fontWeight: FontWeight.w500),
+                      style: text.titleLarge,
                     ),
                   ),
                   action,
@@ -178,30 +176,24 @@ class _RibbonPainter extends CustomPainter {
     final w = size.width;
     final h = size.height;
     final bounds = Offset.zero & size;
-    final highlight = Color.lerp(accent, Colors.white, .42)!;
     canvas.drawRect(
       bounds,
       Paint()
         ..shader = RadialGradient(
           center: const Alignment(.85, -.95),
           radius: 1.7,
-          colors: [Color.lerp(accent, highlight, .38)!, Color.lerp(ink, accent, .44)!, ink],
-          stops: const [0, .53, 1],
+          colors: [Color.lerp(ink, accent, .1)!, ink],
         ).createShader(bounds),
     );
     final paint = Paint()
       ..style = PaintingStyle.stroke
       ..strokeWidth = .85
       ..shader = LinearGradient(
-        colors: [
-          highlight.withValues(alpha: 0),
-          highlight.withValues(alpha: .3),
-          Color.lerp(highlight, Colors.white, .55)!.withValues(alpha: .6),
-        ],
-        stops: const [.32, .67, 1],
+        colors: [accent.withValues(alpha: 0), accent.withValues(alpha: .16)],
+        stops: const [.42, 1],
       ).createShader(bounds);
-    for (var i = 0; i < 32; i++) {
-      final t = i / 31;
+    for (var i = 0; i < 16; i++) {
+      final t = i / 15;
       final path = Path()
         ..moveTo(w * .2, h * (.2 + t * .8))
         ..cubicTo(w * .50, h * (1.48 - t * 1.35), w * .63, h * (-.59 + t * 1.34), w * .81, h * (.18 + t * .19))

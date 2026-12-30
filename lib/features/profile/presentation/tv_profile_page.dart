@@ -253,7 +253,7 @@ class _TvProfilePageState extends State<TvProfilePage> {
                     label,
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
                       color: selected ? tokens.accent : tokens.mutedText,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      fontWeight: selected ? AppTypography.heading : AppTypography.regular,
                     ),
                   ),
                 ),

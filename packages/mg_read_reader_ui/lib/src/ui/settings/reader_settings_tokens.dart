@@ -22,11 +22,11 @@ abstract final class ReaderSettingsTokens {
 
   // Named instances on the bundled MiSans VF weight axis. The menu stays
   // in MiSans even when the book and its live samples use another family.
-  static const regular = FontWeight(330);
-  static const medium = FontWeight(380);
+  static const regular = ReaderUiTypography.regular;
+  static const medium = ReaderUiTypography.medium;
   static const titleStyle = TextStyle(
     fontSize: 17,
-    fontWeight: FontWeight(450),
+    fontWeight: ReaderUiTypography.heading,
     height: 1.35,
   );
   static const TextStyle labelStyle = TextStyle(

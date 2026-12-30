@@ -67,11 +67,7 @@ class ProfileQuickAction extends StatelessWidget {
         children: [
           Icon(icon, color: AppThemeTokens.of(context).accent, size: AppSpacing.topBarActionIconSize),
           const SizedBox(height: AppSpacing.unit),
-          Text(
-            label,
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-          ),
+          Text(label, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium),
         ],
       ),
     ),
@@ -89,7 +85,7 @@ class ProfileIdentityHeader extends StatelessWidget {
     final theme = Theme.of(context);
     final tokens = AppThemeTokens.of(context);
     return ColoredBox(
-      color: tokens.accentSoft,
+      color: Color.lerp(tokens.surface, tokens.accentSoft, .5)!,
       child: CustomPaint(
         painter: _ProfileLandscape(tokens.accent),
         child: Padding(
@@ -116,10 +112,7 @@ class ProfileIdentityHeader extends StatelessWidget {
                         Container(
                           decoration: BoxDecoration(borderRadius: AppRadii.bookCover, color: tokens.surface.withValues(alpha: .8)),
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                          child: Text(
-                            '本地',
-                            style: theme.textTheme.bodySmall?.copyWith(color: tokens.accent, fontWeight: FontWeight.w600),
-                          ),
+                          child: Text('本地', style: theme.textTheme.bodySmall?.copyWith(color: tokens.accent)),
                         ),
                       ],
                     ),

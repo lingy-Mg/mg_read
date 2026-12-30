@@ -185,6 +185,36 @@ void main() {
     });
   }
 
+  testWidgets('large text keeps the installer hint reachable in a short landscape window', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(568, 320));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final finishDownload = Completer<void>();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: const Scaffold(),
+      ),
+    );
+    final install = showGitHubApkUpdateInstallProgress(tester.element(find.byType(Scaffold)), (onProgress) {
+      onProgress(const GitHubApkDownloadProgress(receivedBytes: 1048576, totalBytes: 4194304));
+      return finishDownload.future;
+    });
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('正在下载更新').hitTestable(), findsOneWidget);
+    final hint = find.text('校验完成后将在系统安装器中确认安装。');
+    await tester.ensureVisible(hint);
+    await tester.pumpAndSettle();
+    expect(hint.hitTestable(), findsOneWidget);
+    finishDownload.complete();
+    await tester.pumpAndSettle();
+    await install;
+  });
+
   testWidgets('download progress is full-screen, reports progress, and blocks back dismissal', (tester) async {
     final finishDownload = Completer<void>();
     late GitHubApkDownloadProgressCallback reportProgress;

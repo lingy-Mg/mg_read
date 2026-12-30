@@ -163,11 +163,11 @@ void main() {
     expect(find.text('正在检查数据源更新'), findsWidgets);
     expect(tester.widget<FilledButton>(find.byKey(const Key('data-source-add'))).onPressed, isNull);
     await _openTools(tester, settling: false);
-    expect(tester.widget<ListTile>(find.byKey(const Key('data-source-check-updates'))).onTap, isNull);
-    expect(tester.widget<ListTile>(find.byKey(const Key('data-source-clear-all'))).onTap, isNull);
+    await _expectToolEnabled(tester, 'data-source-check-updates', false);
+    await _expectToolEnabled(tester, 'data-source-clear-all', false);
     catalog.pending!.complete(catalog.collection);
     await tester.pumpAndSettle();
-    expect(tester.widget<ListTile>(find.byKey(const Key('data-source-check-updates'))).onTap, isNotNull);
+    await _expectToolEnabled(tester, 'data-source-check-updates', true);
     expect(tester.takeException(), isNull);
   });
 
@@ -295,12 +295,12 @@ void main() {
     expect(gateway.imports, 1);
     expect(tester.widget<FilledButton>(find.byKey(const Key('data-source-add'))).onPressed, isNull);
     await _openTools(tester, settling: false);
-    expect(tester.widget<ListTile>(find.byKey(const Key('data-source-clear-all'))).onTap, isNull);
-    expect(tester.widget<ListTile>(find.byKey(const Key('data-source-verify-all'))).onTap, isNull);
+    await _expectToolEnabled(tester, 'data-source-clear-all', false);
+    await _expectToolEnabled(tester, 'data-source-verify-all', false);
     gateway.importing.complete(false);
     await tester.pumpAndSettle();
-    expect(tester.widget<ListTile>(find.byKey(const Key('data-source-clear-all'))).onTap, isNotNull);
-    expect(tester.widget<ListTile>(find.byKey(const Key('data-source-verify-all'))).onTap, isNotNull);
+    await _expectToolEnabled(tester, 'data-source-clear-all', true);
+    await _expectToolEnabled(tester, 'data-source-verify-all', true);
     Navigator.of(tester.element(find.text('数据源工具'))).pop();
     await tester.pumpAndSettle();
     expect(find.text('数据源已添加。'), findsNothing);
@@ -395,6 +395,13 @@ void main() {
   });
 }
 
+Future<void> _expectToolEnabled(WidgetTester tester, String key, bool enabled) async {
+  final action = find.byKey(Key(key));
+  await tester.ensureVisible(action);
+  await tester.pump();
+  expect(tester.getSemantics(action), isSemantics(isEnabled: enabled, hasTapAction: enabled));
+}
+
 Future<void> _openTools(WidgetTester tester, {bool settling = true}) async {
   await tester.tap(find.byKey(const Key('data-source-more')));
   if (settling) {
@@ -432,6 +439,7 @@ Widget _host(
     if (sourceTransfers != null) sourcePluginTransferGatewayProvider.overrideWithValue(sourceTransfers),
   ],
   child: MaterialApp(
+    debugShowCheckedModeBanner: false,
     theme: tv ? appTvTheme(AppTheme.light()) : AppTheme.light(),
     builder: (context, child) => MediaQuery(
       data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),

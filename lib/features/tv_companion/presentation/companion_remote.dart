@@ -163,6 +163,12 @@ class _CompanionRemoteState extends State<CompanionRemote> {
           child: MotionIconButtonSurface(
             child: IconButton.filledTonal(
               onPressed: enabled ? () => _send(CompanionCommandType.navigate, {'key': key}) : null,
+              style: enabled && key != 'confirm'
+                  ? IconButton.styleFrom(
+                      backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
+                      foregroundColor: Theme.of(context).colorScheme.onSurface,
+                    )
+                  : null,
               icon: Icon(icon),
             ),
           ),
@@ -209,11 +215,9 @@ class _CompanionRemoteState extends State<CompanionRemote> {
                 const SizedBox(height: AppSpacing.regular),
                 Row(
                   children: [
-                    Icon(Icons.connected_tv_rounded, color: Theme.of(context).colorScheme.primary, size: 32),
+                    Icon(Icons.connected_tv_rounded, color: Theme.of(context).colorScheme.onSurfaceVariant, size: 32),
                     const SizedBox(width: AppSpacing.regular),
-                    Expanded(
-                      child: Text(title, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
-                    ),
+                    Expanded(child: Text(title, style: Theme.of(context).textTheme.titleLarge)),
                   ],
                 ),
                 const SizedBox(height: AppSpacing.compact),
@@ -232,7 +236,7 @@ class _CompanionRemoteState extends State<CompanionRemote> {
                   const SizedBox(height: AppSpacing.unit),
                   Text(
                     '最近更新 ${service.remoteStateAt!.toLocal().toString().substring(11, 19)}',
-                    style: Theme.of(context).textTheme.bodySmall,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
                   ),
                 ],
               ],
@@ -250,12 +254,15 @@ class _CompanionRemoteState extends State<CompanionRemote> {
                   style: Theme.of(context).textTheme.labelMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
                 ),
                 const SizedBox(height: AppSpacing.compact),
+                Text(state?.content?.title ?? 'TV 当前未播放视频', style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: AppSpacing.unit),
+                if (state?.content case final content?)
+                  Text('分组：${content.groupId} · 集数：${content.episodeId}', style: Theme.of(context).textTheme.bodyMedium),
                 Text(
-                  state?.content?.title ?? 'TV 当前未播放视频',
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                  _statusLabel(state?.status),
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
                 ),
-                if (state?.content case final content?) Text('分组：${content.groupId} · 集数：${content.episodeId}'),
-                Text(_statusLabel(state?.status)),
+                const SizedBox(height: AppSpacing.compact),
                 if (state?.saveFailure == true) const Text('TV 播放中，进度尚未保存。请检查 TV 存储。'),
                 if (state?.failureCode != null) Text(companionErrorText(state?.failureCode)),
                 if (service.lastReceipt case final receipt?)
@@ -368,32 +375,36 @@ class _CompanionRemoteState extends State<CompanionRemote> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('方向遥控', style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                Text('方向遥控', style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: AppSpacing.unit),
                 Text(
                   '画面上按左右键跳转 10 秒，长按连续快退或快进。进入菜单后，方向键移动焦点。',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
                 ),
-                const SizedBox(height: AppSpacing.comfortable),
+                const SizedBox(height: AppSpacing.regular),
                 Center(
                   child: Column(
+                    spacing: AppSpacing.compact,
                     children: [
                       _direction('up', Icons.keyboard_arrow_up, '向上', enabled),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
+                        spacing: AppSpacing.compact,
                         children: [
-                          _direction('left', Icons.keyboard_arrow_left, '向左', enabled),
-                          _direction('confirm', Icons.check, '确认', enabled),
-                          _direction('right', Icons.keyboard_arrow_right, '向右', enabled),
+                          Flexible(child: _direction('left', Icons.keyboard_arrow_left, '向左', enabled)),
+                          Flexible(child: _direction('confirm', Icons.check, '确认', enabled)),
+                          Flexible(child: _direction('right', Icons.keyboard_arrow_right, '向右', enabled)),
                         ],
                       ),
                       _direction('down', Icons.keyboard_arrow_down, '向下', enabled),
                     ],
                   ),
                 ),
+                const SizedBox(height: AppSpacing.regular),
                 Wrap(
                   alignment: WrapAlignment.center,
-                  spacing: 12,
+                  spacing: AppSpacing.regular,
+                  runSpacing: AppSpacing.compact,
                   children: [
                     OutlinedButton.icon(
                       onPressed: enabled ? () => _send(CompanionCommandType.navigate, {'key': 'back'}) : null,

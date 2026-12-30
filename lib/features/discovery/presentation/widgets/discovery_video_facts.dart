@@ -28,7 +28,7 @@ class DiscoveryVideoFacts {
   ].join(' · ');
 
   Iterable<Widget> overlays(BuildContext context, {required bool inBookshelf, required bool hasMetric}) sync* {
-    final small = Theme.of(context).textTheme.labelSmall?.copyWith(color: Colors.white, fontWeight: FontWeight.w600);
+    final small = Theme.of(context).textTheme.labelSmall?.copyWith(color: Colors.white, fontWeight: AppTypography.medium);
     final badge = [?_values['quality'], ?_values['episodeStatus'], if (_values['magnetCount'] case final count?) '磁力 $count'].join(' · ');
     final counts = [
       if (_values['magnetCount'] case final count?) '磁力 $count',
@@ -45,7 +45,7 @@ class DiscoveryVideoFacts {
           child: Tooltip(
             message: counts.isEmpty ? badge : counts,
             child: DecoratedBox(
-              decoration: const BoxDecoration(color: Color(0xB3000000), borderRadius: AppRadii.discoveryCover),
+              decoration: const BoxDecoration(color: Color(0x99000000), borderRadius: AppRadii.discoveryCover),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
                 child: Text(badge, style: small, maxLines: 2, overflow: TextOverflow.ellipsis),

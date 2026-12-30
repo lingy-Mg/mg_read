@@ -190,7 +190,7 @@ class DiscoveryCompactBookList extends StatelessWidget {
                   if (content.author != null) content.author!,
                   if (content.categories.isNotEmpty) content.categories.first,
                 ].join(' · ');
-                final rankColor = rank <= 3 ? tokens.notification : tokens.mutedText;
+                final rankColor = rank <= 3 ? tokens.accent : tokens.mutedText;
                 return DiscoveryRemoteAction(
                   onPressed: () => onPressed(content),
                   label: content.title,
@@ -213,7 +213,7 @@ class DiscoveryCompactBookList extends StatelessWidget {
                                   child: Text(
                                     '$rank',
                                     textAlign: TextAlign.center,
-                                    style: theme.textTheme.titleSmall?.copyWith(color: rankColor, fontWeight: FontWeight.w800),
+                                    style: theme.textTheme.titleSmall?.copyWith(color: rankColor, fontWeight: AppTypography.heading),
                                   ),
                                 ),
                                 const SizedBox(width: AppSpacing.compact),
@@ -331,10 +331,7 @@ class DiscoveryComponentSurface extends StatelessWidget {
     final tokens = AppThemeTokens.of(context);
     return MotionMaterial(
       color: tokens.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: AppRadii.discoveryPanel,
-        side: BorderSide(color: tokens.divider),
-      ),
+      borderRadius: AppRadii.discoveryPanel,
       clipBehavior: Clip.antiAlias,
       child: Padding(padding: padding, child: child),
     );
@@ -364,7 +361,7 @@ class DiscoveryComponentChip extends StatelessWidget {
     final tokens = AppThemeTokens.of(context);
     final labelStyle = theme.textTheme.bodyMedium?.copyWith(
       color: selected ? theme.colorScheme.onPrimaryContainer : theme.colorScheme.onSurface,
-      fontWeight: FontWeight.w600,
+      fontWeight: selected ? AppTypography.medium : AppTypography.regular,
     );
     if (TvModeScope.isEnabled(context)) {
       return TvFocusable(
@@ -398,10 +395,10 @@ class DiscoveryComponentChip extends StatelessWidget {
                     width: double.infinity,
                     child: Ink(
                       decoration: ShapeDecoration(
-                        color: selected ? tokens.accentSoft : tokens.surface,
+                        color: selected ? tokens.accentSoft : tokens.mutedSurface,
                         shape: RoundedRectangleBorder(
                           borderRadius: AppRadii.discoveryTile,
-                          side: BorderSide(color: selected ? tokens.accent : tokens.divider),
+                          side: selected ? BorderSide(color: tokens.accent) : BorderSide.none,
                         ),
                       ),
                       child: Padding(
@@ -410,7 +407,7 @@ class DiscoveryComponentChip extends StatelessWidget {
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: <Widget>[
                             if (icon != null) ...<Widget>[
-                              Icon(icon, size: 17, color: tokens.accent),
+                              Icon(icon, size: 17, color: selected ? tokens.accent : tokens.mutedText),
                               const SizedBox(width: AppSpacing.unit),
                             ],
                             Flexible(
@@ -454,16 +451,16 @@ class DiscoveryComponentChip extends StatelessWidget {
                           showCheckmark: false,
                           selected: selected,
                           onSelected: (_) => onPressed(),
-                          avatar: icon == null ? null : Icon(icon, size: 17, color: tokens.accent),
+                          avatar: icon == null ? null : Icon(icon, size: 17, color: selected ? tokens.accent : tokens.mutedText),
                           label: Text(label),
                           labelStyle: labelStyle,
                           labelPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.unit),
                           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.compact),
                           visualDensity: VisualDensity.compact,
                           materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          backgroundColor: tokens.surface,
+                          backgroundColor: tokens.mutedSurface,
                           selectedColor: tokens.accentSoft,
-                          side: BorderSide(color: selected ? tokens.accent : tokens.divider),
+                          side: selected ? BorderSide(color: tokens.accent) : BorderSide.none,
                           shape: RoundedRectangleBorder(borderRadius: AppRadii.discoveryTile),
                         ),
                       ),
@@ -533,12 +530,12 @@ class _CoverTile extends StatelessWidget {
                       left: 6,
                       bottom: 6,
                       child: DecoratedBox(
-                        decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.66), borderRadius: AppRadii.pill),
+                        decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.58), borderRadius: AppRadii.pill),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                           child: Text(
                             item.metric!.value,
-                            style: theme.textTheme.labelSmall?.copyWith(color: Colors.white, fontWeight: FontWeight.w600),
+                            style: theme.textTheme.labelSmall?.copyWith(color: Colors.white, fontWeight: AppTypography.medium),
                           ),
                         ),
                       ),
@@ -546,12 +543,7 @@ class _CoverTile extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 7),
-              Text(
-                content.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
-              ),
+              Text(content.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
               const SizedBox(height: 2),
               Text(
                 video?.subtitle ??
@@ -606,11 +598,8 @@ class _CategoryGrid extends StatelessWidget {
                   label: category.title,
                   onPressed: () => onSelected(category.target),
                   child: MotionMaterial(
-                    color: tokens.featureSurface,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: AppRadii.discoveryTile,
-                      side: BorderSide(color: tokens.divider),
-                    ),
+                    color: tokens.mutedSurface,
+                    borderRadius: AppRadii.discoveryTile,
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
                       key: ValueKey<String>('runtime-discovery-category-${category.id}'),
@@ -622,14 +611,14 @@ class _CategoryGrid extends StatelessWidget {
                           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.discoveryPanelPadding),
                           child: Row(
                             children: <Widget>[
-                              Icon(discoverySemanticIcon(category.icon), size: 18, color: tokens.accent),
+                              Icon(discoverySemanticIcon(category.icon), size: 18, color: tokens.mutedText),
                               const SizedBox(width: AppSpacing.compact),
                               Expanded(
                                 child: Text(
                                   category.title,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                                  style: theme.textTheme.bodyMedium,
                                 ),
                               ),
                               if (category.count != null)
@@ -680,15 +669,10 @@ class _CategoryList extends StatelessWidget {
                         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.discoveryPanelPadding),
                         child: Row(
                           children: <Widget>[
-                            Icon(discoverySemanticIcon(category.icon), size: 18, color: tokens.accent),
+                            Icon(discoverySemanticIcon(category.icon), size: 18, color: tokens.mutedText),
                             const SizedBox(width: AppSpacing.compact),
                             Expanded(
-                              child: Text(
-                                category.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-                              ),
+                              child: Text(category.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodyMedium),
                             ),
                             if (category.count != null) ...<Widget>[
                               Text('${category.count}', style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText)),

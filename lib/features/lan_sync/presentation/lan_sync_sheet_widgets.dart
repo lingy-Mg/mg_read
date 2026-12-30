@@ -38,10 +38,10 @@ class LanSyncSheetFrame extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Text(title, style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+            Text(title, style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: AppSpacing.unit),
-            Text(description, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppThemeTokens.of(context).mutedText)),
-            const SizedBox(height: AppSpacing.regular),
+            Text(description, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppThemeTokens.of(context).mutedText)),
+            const SizedBox(height: AppSpacing.comfortable),
             child,
             if (footer != null) ...<Widget>[const SizedBox(height: AppSpacing.regular), footer!],
             const SizedBox(height: AppSpacing.compact),

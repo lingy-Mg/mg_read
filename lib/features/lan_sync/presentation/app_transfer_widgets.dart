@@ -11,6 +11,7 @@ import 'package:mg_read/features/lan_sync/application/app_transfer_controller.da
 import 'package:mg_read/features/lan_sync/domain/app_transfer_qr_payload.dart';
 import 'package:mg_read/features/lan_sync/domain/app_update_models.dart';
 
+import 'lan_sync_overview_widgets.dart';
 import 'lan_sync_qr_code.dart';
 
 class AppTransferRoleChooser extends StatelessWidget {
@@ -23,14 +24,14 @@ class AppTransferRoleChooser extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final cards = <Widget>[
-        _AppRoleCard(
+        LanSyncActionTile(
           key: const Key('app-transfer-send'),
           icon: Icons.mobile_friendly_rounded,
           title: '发送 App',
           description: '把本机安装包提供给相同平台的设备',
           onTap: onSend,
         ),
-        _AppRoleCard(
+        LanSyncActionTile(
           key: const Key('app-transfer-receive'),
           icon: Icons.system_update_alt_rounded,
           title: '获取 App',
@@ -172,7 +173,7 @@ class AppVersionComparisonCard extends StatelessWidget {
               pairingCode!,
               key: const Key('app-transfer-pairing-code'),
               textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.w700, letterSpacing: 5),
+              style: Theme.of(context).textTheme.headlineMedium?.copyWith(letterSpacing: 5),
             ),
           ],
         ],
@@ -244,41 +245,5 @@ class _AppHint extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MotionCard(
     child: MotionListTile(leading: const Icon(Icons.info_outline_rounded), title: Text(message)),
-  );
-}
-
-class _AppRoleCard extends StatelessWidget {
-  const _AppRoleCard({required this.icon, required this.title, required this.description, required this.onTap, super.key});
-  final IconData icon;
-  final String title;
-  final String description;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) => MotionCard(
-    color: AppThemeTokens.of(context).featureSurface,
-    child: InkWell(
-      borderRadius: AppRadii.detailControl,
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.regular),
-        child: Row(
-          children: <Widget>[
-            Icon(icon, color: AppThemeTokens.of(context).dataSourceAccent, size: 30),
-            const SizedBox(width: AppSpacing.regular),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                  const SizedBox(height: AppSpacing.unit),
-                  Text(description, style: Theme.of(context).textTheme.bodySmall),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
   );
 }

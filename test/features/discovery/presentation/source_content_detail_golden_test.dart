@@ -39,7 +39,8 @@ void main() {
     expect(find.text('克苏鲁'), findsWidgets);
     expect(find.text('西幻'), findsOneWidget);
     expect(find.byKey(const Key('source-detail-recommendations-scroll')), findsOneWidget);
-    expect(find.byKey(const Key('source-detail-recommendations-refresh')), findsOneWidget);
+    final refresh = find.byKey(const Key('source-detail-recommendations-refresh'));
+    expect(tester.getSize(refresh).height, greaterThanOrEqualTo(AppSpacing.minimumTouchTarget));
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/source_content_detail_compact_light.png'));
   });
 

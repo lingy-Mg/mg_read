@@ -20,22 +20,12 @@ class _DataSourceImportProgress extends StatelessWidget {
         children: <Widget>[
           Row(
             children: <Widget>[
-              Expanded(
-                child: Text(
-                  state.message,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.dataSourceAccent, fontWeight: FontWeight.w600),
-                ),
-              ),
+              Expanded(child: Text(state.message, style: Theme.of(context).textTheme.bodyMedium)),
               Text(percent, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
             ],
           ),
           const SizedBox(height: AppSpacing.unit),
-          MotionLinearProgressIndicator(
-            value: fraction,
-            minHeight: 4,
-            backgroundColor: tokens.mutedSurface,
-            color: tokens.dataSourceAccent,
-          ),
+          MotionLinearProgressIndicator(value: fraction, minHeight: 4, backgroundColor: tokens.divider, color: tokens.accent),
         ],
       ),
     );
@@ -95,7 +85,7 @@ class _DataSourceRemovalProgress extends StatelessWidget {
             ],
           ),
           const SizedBox(height: AppSpacing.unit),
-          MotionLinearProgressIndicator(value: fraction, minHeight: 4, backgroundColor: tokens.mutedSurface, color: tokens.notification),
+          MotionLinearProgressIndicator(value: fraction, minHeight: 4, backgroundColor: tokens.divider, color: tokens.notification),
         ],
       ),
     );
@@ -139,7 +129,7 @@ class _DataSourceSearchField extends StatelessWidget {
           enabledBorder: OutlineInputBorder(borderRadius: AppRadii.detailControl, borderSide: BorderSide.none),
           focusedBorder: OutlineInputBorder(
             borderRadius: AppRadii.detailControl,
-            borderSide: BorderSide(color: tokens.dataSourceAccent, width: 1.4),
+            borderSide: BorderSide(color: tokens.accent, width: 1.4),
           ),
         ),
       ),
@@ -183,7 +173,7 @@ class _DataSourceListControls extends StatelessWidget {
       if (filters.status != _DataSourceStatusFilter.all) filters.status.label,
     ];
     return Padding(
-      padding: const EdgeInsets.only(top: AppSpacing.unit, bottom: AppSpacing.compact),
+      padding: const EdgeInsets.only(top: AppSpacing.unit, bottom: AppSpacing.regular),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -193,7 +183,8 @@ class _DataSourceListControls extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text('$total 个数据源', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+                    Text('$total 个数据源', style: theme.textTheme.titleMedium),
+                    const SizedBox(height: AppSpacing.unit),
                     Text('$enabled 个已启用', style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
                   ],
                 ),
@@ -202,7 +193,7 @@ class _DataSourceListControls extends StatelessWidget {
               _AddDataSourceButton(onPressed: onAdd),
             ],
           ),
-          const SizedBox(height: AppSpacing.compact),
+          const SizedBox(height: AppSpacing.regular),
           Row(
             children: [
               Expanded(
@@ -218,7 +209,7 @@ class _DataSourceListControls extends StatelessWidget {
                   style: IconButton.styleFrom(
                     minimumSize: const Size.square(AppSpacing.minimumTouchTarget),
                     backgroundColor: criteria.isEmpty ? tokens.mutedSurface : tokens.accentSoft,
-                    foregroundColor: criteria.isEmpty ? tokens.mutedText : tokens.dataSourceAccent,
+                    foregroundColor: criteria.isEmpty ? tokens.mutedText : tokens.accent,
                     shape: RoundedRectangleBorder(borderRadius: AppRadii.detailControl),
                   ),
                   icon: const Icon(Icons.tune_rounded),
@@ -232,12 +223,7 @@ class _DataSourceListControls extends StatelessWidget {
             Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Expanded(
-                  child: Text(
-                    criteria.isNotEmpty ? criteria.join(' · ') : '搜索结果',
-                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                ),
+                Expanded(child: Text(criteria.isNotEmpty ? criteria.join(' · ') : '搜索结果', style: theme.textTheme.titleSmall)),
                 Text('$visible / $total', style: theme.textTheme.labelMedium?.copyWith(color: tokens.mutedText)),
               ],
             ),
@@ -254,7 +240,7 @@ class _AddDataSourceButton extends StatelessWidget {
   final VoidCallback? onPressed;
 
   @override
-  Widget build(BuildContext context) => FilledButton.icon(
+  Widget build(BuildContext context) => FilledButton.tonalIcon(
     key: const Key('data-source-add'),
     onPressed: onPressed,
     style: FilledButton.styleFrom(
@@ -296,7 +282,7 @@ class _DataSourceNotice extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.only(top: AppSpacing.compact),
       padding: const EdgeInsets.all(AppSpacing.regular),
-      decoration: BoxDecoration(color: tokens.featureSurface, borderRadius: AppRadii.detailControl),
+      decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.detailControl),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

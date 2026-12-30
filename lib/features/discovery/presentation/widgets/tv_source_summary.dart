@@ -50,7 +50,7 @@ class TvSourceSummary extends StatelessWidget {
                 child: Text(
                   source.displayName.characters.firstOrNull ?? '源',
                   textScaler: TextScaler.noScaling,
-                  style: theme.textTheme.titleLarge?.copyWith(color: tint, fontWeight: FontWeight.bold),
+                  style: theme.textTheme.titleLarge?.copyWith(color: tint),
                 ),
               ),
             ),
@@ -118,7 +118,7 @@ class _RatingBadge extends StatelessWidget {
       ),
       child: Text(
         'R18',
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(color: color, fontWeight: FontWeight.w700, height: 1.1),
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(color: color, fontWeight: AppTypography.heading, height: 1.1),
       ),
     );
   }
@@ -140,7 +140,7 @@ class _SourceTag extends StatelessWidget {
     final theme = Theme.of(context);
     final tokens = AppThemeTokens.of(context);
     final color = _kindColor(kind, tokens);
-    final style = theme.textTheme.bodySmall?.copyWith(fontWeight: FontWeight.w600, color: color, height: 1.25);
+    final style = theme.textTheme.bodySmall?.copyWith(fontWeight: AppTypography.medium, color: color, height: 1.25);
     // 部分电视固件没有表情字体，用应用随附的图标保留类型提示。
     final emojiFont = switch (theme.platform) {
       TargetPlatform.windows => 'Segoe UI Emoji',

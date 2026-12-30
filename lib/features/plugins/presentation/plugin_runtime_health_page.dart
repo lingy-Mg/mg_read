@@ -314,8 +314,7 @@ class _StatusCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: tokens.surface,
         borderRadius: AppRadii.profileList,
-        border: Border.all(color: tokens.divider),
-        boxShadow: <BoxShadow>[BoxShadow(color: tokens.shadow.withValues(alpha: 0.12), blurRadius: 12, offset: const Offset(0, 4))],
+        border: Border.all(color: tokens.divider, width: .5),
       ),
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.comfortable),
@@ -324,11 +323,9 @@ class _StatusCard extends StatelessWidget {
           children: <Widget>[
             Row(
               children: <Widget>[
-                Icon(icon, color: tokens.dataSourceAccent, size: 20),
-                const SizedBox(width: AppSpacing.unit),
-                Expanded(
-                  child: Text(title, style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                ),
+                Icon(icon, color: tokens.mutedText, size: 20),
+                const SizedBox(width: AppSpacing.compact),
+                Expanded(child: Text(title, style: Theme.of(context).textTheme.titleMedium)),
                 ?trailing,
               ],
             ),
@@ -359,11 +356,7 @@ class _StatusValue extends StatelessWidget {
               child: Text(label, style: TextStyle(color: tokens.mutedText)),
             ),
             Flexible(
-              child: Text(
-                value,
-                textAlign: TextAlign.end,
-                style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-              ),
+              child: Text(value, textAlign: TextAlign.end, style: Theme.of(context).textTheme.bodyMedium),
             ),
           ],
         ),

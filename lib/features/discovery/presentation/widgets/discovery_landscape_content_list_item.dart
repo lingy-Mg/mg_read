@@ -65,7 +65,7 @@ class DiscoveryLandscapeContentListItem extends StatelessWidget {
                 constraints: BoxConstraints(minHeight: thumbnailHeight),
                 padding: const EdgeInsets.symmetric(vertical: AppSpacing.regular),
                 decoration: BoxDecoration(
-                  border: Border(bottom: BorderSide(color: tokens.divider, width: 0.8)),
+                  border: Border(bottom: BorderSide(color: tokens.divider, width: 0.5)),
                 ),
                 child: IntrinsicHeight(
                   child: Row(
@@ -109,7 +109,7 @@ class DiscoveryLandscapeContentListItem extends StatelessWidget {
                                 content.title,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700, height: 1.25),
+                                style: theme.textTheme.titleSmall?.copyWith(height: 1.25),
                               ),
                               if (tags.isNotEmpty) ...<Widget>[
                                 const SizedBox(height: AppSpacing.unit),
@@ -168,12 +168,12 @@ class _LandscapeOverlayLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.66), borderRadius: AppRadii.pill),
+    decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.58), borderRadius: AppRadii.pill),
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       child: Text(
         label,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Colors.white, fontWeight: FontWeight.w600),
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(color: Colors.white, fontWeight: AppTypography.medium),
       ),
     ),
   );

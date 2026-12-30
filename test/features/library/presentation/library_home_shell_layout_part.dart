@@ -16,14 +16,15 @@ void _registerLibraryHomeShellLayout() {
       find.descendant(of: find.byKey(const Key('continue-reading-cta')), matching: find.text('继续阅读')),
     );
 
-    expect(updateTitle.style?.fontSize, 16);
-    expect(updateTitle.style?.fontWeight, FontWeight.w600);
+    final textTheme = Theme.of(tester.element(find.byType(LibraryHomeShell))).textTheme;
+    expect(updateTitle.style?.fontSize, AppTypography.itemTitle);
+    expect(updateTitle.style?.fontWeight, textTheme.titleMedium?.fontWeight);
     expect(selectedSection.style?.fontSize, AppTypography.secondary);
-    expect(selectedSection.style?.fontWeight, FontWeight.w600);
+    expect(selectedSection.style?.fontWeight, AppTypography.medium);
     expect(unselectedSection.style?.fontSize, AppTypography.secondary);
-    expect(unselectedSection.style?.fontWeight, FontWeight.w400);
+    expect(unselectedSection.style?.fontWeight, AppTypography.regular);
     expect(continueAction.style?.fontSize, AppTypography.action);
-    expect(continueAction.style?.fontWeight, FontWeight.w600);
+    expect(continueAction.style?.fontWeight, textTheme.labelLarge?.fontWeight);
   });
 
   testWidgets('unbound actions show and dismiss local presentation feedback', (WidgetTester tester) async {

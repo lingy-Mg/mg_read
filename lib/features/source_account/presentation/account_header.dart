@@ -143,7 +143,7 @@ class SourceAccountHeader extends ConsumerWidget {
       color: tokens.surface,
       shape: RoundedRectangleBorder(
         borderRadius: AppRadii.card,
-        side: BorderSide(color: tokens.divider.withValues(alpha: .72)),
+        side: BorderSide(color: tokens.divider, width: .5),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -221,12 +221,7 @@ class _IdentityRow extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                profile?.name ?? source,
-                style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
+              Text(profile?.name ?? source, style: theme.textTheme.titleLarge, maxLines: 2, overflow: TextOverflow.ellipsis),
               if (account.signedIn) ...[
                 const SizedBox(height: AppSpacing.unit),
                 Wrap(
@@ -239,10 +234,7 @@ class _IdentityRow extends StatelessWidget {
                       decoration: BoxDecoration(color: tokens.accentSoft, borderRadius: AppRadii.pill),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.compact, vertical: AppSpacing.unit / 2),
-                        child: Text(
-                          profile?.badge ?? '已登录',
-                          style: theme.textTheme.labelSmall?.copyWith(color: tokens.accent, fontWeight: FontWeight.w600),
-                        ),
+                        child: Text(profile?.badge ?? '已登录', style: theme.textTheme.labelSmall?.copyWith(color: tokens.accent)),
                       ),
                     ),
                   ],
@@ -284,16 +276,12 @@ class _ShortcutRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: AppSpacing.comfortable, vertical: AppSpacing.compact + AppSpacing.unit / 2),
           child: Row(
             children: [
-              Container(
-                width: AppSpacing.profileSettingsIconSlot + AppSpacing.compact,
-                height: AppSpacing.profileSettingsIconSlot + AppSpacing.compact,
-                decoration: BoxDecoration(color: tokens.accentSoft, borderRadius: AppRadii.control),
-                child: Icon(accountIcon(entry.icon), size: AppSpacing.profileSettingsIconSize, color: tokens.accent),
+              SizedBox.square(
+                dimension: AppSpacing.profileSettingsIconSlot + AppSpacing.compact,
+                child: Icon(accountIcon(entry.icon), size: AppSpacing.profileSettingsIconSize, color: tokens.mutedText),
               ),
               const SizedBox(width: AppSpacing.profileSettingsIconTextGap),
-              Expanded(
-                child: Text(entry.label, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
-              ),
+              Expanded(child: Text(entry.label, style: theme.textTheme.bodyLarge)),
               if (entry.count != null)
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 96),
@@ -366,7 +354,7 @@ class _AccountDetails extends StatelessWidget {
                   runSpacing: AppSpacing.unit,
                   children: [
                     Text(detail.label, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
-                    Text(detail.value, style: Theme.of(context).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600)),
+                    Text(detail.value, style: Theme.of(context).textTheme.bodyMedium),
                   ],
                 ),
               ),

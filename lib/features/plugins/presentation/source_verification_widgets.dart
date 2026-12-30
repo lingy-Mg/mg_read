@@ -52,7 +52,7 @@ class _VerificationOverview extends StatelessWidget {
       decoration: BoxDecoration(
         color: tokens.surface,
         borderRadius: AppRadii.detailCard,
-        border: Border.all(color: tokens.divider),
+        border: Border.all(color: tokens.divider, width: .5),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -68,7 +68,7 @@ class _VerificationOverview extends StatelessWidget {
                     : report?.isSuccessful == true
                     ? Icons.verified_outlined
                     : Icons.fact_check_outlined,
-                color: tokens.dataSourceAccent,
+                color: running ? tokens.accent : (report?.isSuccessful == true ? tokens.success : tokens.mutedText),
               ),
               const SizedBox(width: AppSpacing.regular),
               Expanded(
@@ -93,7 +93,7 @@ class _VerificationOverview extends StatelessWidget {
               spacing: AppSpacing.comfortable,
               runSpacing: AppSpacing.regular,
               children: [
-                Text('通过 $passed', style: TextStyle(color: tokens.dataSourceAccent)),
+                Text('通过 $passed', style: TextStyle(color: passed > 0 ? tokens.success : tokens.mutedText)),
                 Text('失败 $failed', style: TextStyle(color: failed > 0 ? tokens.notification : tokens.mutedText)),
                 Text('待处理 $interaction', style: TextStyle(color: tokens.mutedText)),
                 if (results.any((source) => source.status == SourceVerificationResultStatus.cancelled))
@@ -120,8 +120,8 @@ class _SourceResultCard extends StatelessWidget {
     final tokens = AppThemeTokens.of(context);
     final active = activeStage != null;
     final failed = source.status == SourceVerificationResultStatus.failed;
-    final color = active || source.status == SourceVerificationResultStatus.passed
-        ? tokens.dataSourceAccent
+    final color = active
+        ? tokens.accent
         : failed
         ? tokens.notification
         : tokens.mutedText;
@@ -139,7 +139,7 @@ class _SourceResultCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: tokens.surface,
         borderRadius: AppRadii.detailCard,
-        border: Border.all(color: tokens.divider),
+        border: Border.all(color: tokens.divider, width: .5),
       ),
       child: MotionMaterial(
         color: Colors.transparent,
@@ -150,13 +150,13 @@ class _SourceResultCard extends StatelessWidget {
           initiallyExpanded: active || source.status != SourceVerificationResultStatus.passed,
           tilePadding: const EdgeInsets.symmetric(horizontal: AppSpacing.regular),
           childrenPadding: const EdgeInsets.fromLTRB(AppSpacing.regular, 0, AppSpacing.regular, AppSpacing.regular),
-          leading: Icon(icon, color: color),
+          leading: Icon(icon, color: !active && source.status == SourceVerificationResultStatus.passed ? tokens.success : color),
           title: Text(source.displayName),
           subtitle: Text(
             active
                 ? '检测中 · ${activeStage == 'next' ? '准备下一阶段' : _stageLabel(activeStage!)}'
                 : '${_sourceStatusLabel(source.status)} · ${_durationLabel(source.duration)}${source.version.isEmpty || source.version == 'unknown' ? '' : ' · v${source.version}'}',
-            style: TextStyle(color: color),
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: color),
           ),
           children: [
             for (final stage in source.stages)
@@ -289,7 +289,7 @@ IconData _stageIcon(SourceVerificationStageStatus status) => switch (status) {
 };
 
 Color _stageColor(AppThemeTokens tokens, SourceVerificationStageStatus status) => switch (status) {
-  SourceVerificationStageStatus.passed => tokens.dataSourceAccent,
+  SourceVerificationStageStatus.passed => tokens.success,
   SourceVerificationStageStatus.failed => tokens.notification,
   SourceVerificationStageStatus.skipped || SourceVerificationStageStatus.cancelled => tokens.mutedText,
 };

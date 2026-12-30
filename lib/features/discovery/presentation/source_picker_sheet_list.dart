@@ -221,10 +221,10 @@ class _SourcePickerSectionLabel extends StatelessWidget {
         children: <Widget>[
           Text(
             label,
-            style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText, fontWeight: FontWeight.w600),
+            style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText, fontWeight: AppTypography.medium),
           ),
           const SizedBox(width: AppSpacing.unit),
-          Text('$count', style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText.withValues(alpha: 0.72))),
+          Text('$count', style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
         ],
       ),
     );
@@ -293,14 +293,10 @@ class _AllSourcesPickerRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = AppThemeTokens.of(context);
-    final selectedColor = Color.alphaBlend(
-      tokens.accent.withValues(alpha: theme.brightness == Brightness.dark ? 0.14 : 0.07),
-      tokens.surface,
-    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
       child: MotionMaterial(
-        color: selected ? selectedColor : theme.colorScheme.surface,
+        color: selected ? tokens.accentSoft : tokens.surface,
         borderRadius: AppRadii.control,
         child: InkWell(
           key: const Key('discovery-source-picker-all'),
@@ -309,10 +305,6 @@ class _AllSourcesPickerRow extends StatelessWidget {
           child: Container(
             constraints: const BoxConstraints(minHeight: 50),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-            decoration: BoxDecoration(
-              borderRadius: AppRadii.control,
-              border: Border.all(color: selected ? tokens.accent.withValues(alpha: 0.58) : tokens.divider),
-            ),
             child: Row(
               children: <Widget>[
                 DecoratedBox(
@@ -328,7 +320,7 @@ class _AllSourcesPickerRow extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      Text('全部数据源', style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+                      Text('全部数据源', style: theme.textTheme.titleSmall),
                       const SizedBox(height: 2),
                       Text('并行搜索并合并重复结果', style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
                     ],
@@ -365,10 +357,6 @@ class _SourcePickerRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = AppThemeTokens.of(context);
-    final selectedColor = Color.alphaBlend(
-      tokens.accent.withValues(alpha: theme.brightness == Brightness.dark ? 0.14 : 0.065),
-      tokens.surface,
-    );
     if (TvModeScope.isEnabled(context)) return _TvSourcePickerRow(owner: this);
     FocusNode? menuFocus;
     return Semantics(
@@ -379,19 +367,15 @@ class _SourcePickerRow extends StatelessWidget {
         onLongPressStart: (details) => _showSourcePickerActions(context, details.globalPosition, pinned, onPinPressed, onWebViewAction),
         onSecondaryTapUp: (details) => _showSourcePickerActions(context, details.globalPosition, pinned, onPinPressed, onWebViewAction),
         child: MotionMaterial(
-          color: selected ? selectedColor : theme.colorScheme.surface,
+          color: selected ? tokens.accentSoft : tokens.surface,
           borderRadius: AppRadii.control,
           child: InkWell(
             key: ValueKey<String>('discovery-source-picker-${source.id}'),
             onTap: onPressed,
             borderRadius: AppRadii.control,
             child: Container(
-              constraints: const BoxConstraints(minHeight: 50),
-              padding: const EdgeInsets.only(left: 9),
-              decoration: BoxDecoration(
-                borderRadius: AppRadii.control,
-                border: Border.all(color: selected ? tokens.accent.withValues(alpha: 0.62) : tokens.divider),
-              ),
+              constraints: const BoxConstraints(minHeight: 54),
+              padding: const EdgeInsets.only(left: 10),
               child: Row(
                 children: <Widget>[
                   SourceIcon(sourceId: source.id, displayName: source.displayName, iconUrl: source.iconUrl, size: 34, borderRadius: 8),
@@ -408,7 +392,7 @@ class _SourcePickerRow extends StatelessWidget {
                                 source.displayName,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600, height: 1.2),
+                                style: theme.textTheme.titleSmall?.copyWith(height: 1.3),
                               ),
                             ),
                             if (selected) ...[const SizedBox(width: 3), Icon(Icons.check_rounded, color: tokens.accent, size: 16)],
@@ -435,17 +419,7 @@ class _SourcePickerRow extends StatelessWidget {
                           runSpacing: 2,
                           children: [
                             for (final kind in source.contentKinds.toSet())
-                              Icon(
-                                kind.icon,
-                                semanticLabel: kind.label,
-                                size: 15,
-                                color: switch (kind) {
-                                  PluginContentKind.novel => tokens.accent,
-                                  PluginContentKind.manga => tokens.dataSourceAccent,
-                                  PluginContentKind.video => tokens.warning,
-                                  PluginContentKind.audio => tokens.success,
-                                },
-                              ),
+                              Icon(kind.icon, semanticLabel: kind.label, size: 15, color: selected ? tokens.accent : tokens.mutedText),
                           ],
                         ),
                       ),
@@ -506,7 +480,7 @@ class _SourceStatusBadge extends StatelessWidget {
             const SizedBox(width: 3),
             Text(
               label,
-              style: theme.textTheme.bodySmall?.copyWith(color: tokens.accent, fontWeight: FontWeight.w700, height: 1),
+              style: theme.textTheme.bodySmall?.copyWith(color: tokens.accent, fontWeight: AppTypography.medium, height: 1),
             ),
           ],
         ),

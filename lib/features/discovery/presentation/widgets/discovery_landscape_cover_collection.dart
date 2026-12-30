@@ -201,12 +201,12 @@ class _LandscapeCoverTile extends StatelessWidget {
                         left: 6,
                         bottom: 6,
                         child: DecoratedBox(
-                          decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.66), borderRadius: AppRadii.pill),
+                          decoration: BoxDecoration(color: Colors.black.withValues(alpha: 0.58), borderRadius: AppRadii.pill),
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                             child: Text(
                               item.metric!.value,
-                              style: theme.textTheme.labelSmall?.copyWith(color: Colors.white, fontWeight: FontWeight.w600),
+                              style: theme.textTheme.labelSmall?.copyWith(color: Colors.white, fontWeight: AppTypography.medium),
                             ),
                           ),
                         ),
@@ -215,12 +215,7 @@ class _LandscapeCoverTile extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 7),
-              Text(
-                content.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
-              ),
+              Text(content.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
               if (metadata != null) ...<Widget>[
                 const SizedBox(height: 2),
                 Text(

@@ -37,11 +37,9 @@ class ProfileIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = AppThemeTokens.of(context);
-    return Container(
-      width: extent,
-      height: extent,
-      decoration: BoxDecoration(color: tokens.accentSoft, borderRadius: AppRadii.control),
-      child: Icon(icon, color: tokens.accent, size: AppSpacing.profileSettingsIconSize),
+    return SizedBox.square(
+      dimension: extent,
+      child: Icon(icon, color: tokens.mutedText, size: AppSpacing.profileSettingsIconSize),
     );
   }
 }

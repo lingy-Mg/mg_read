@@ -230,35 +230,29 @@ class _ProxySummaryCard extends StatelessWidget {
     final String endpointPort = port.trim().isEmpty ? '9000' : port.trim();
     return DecoratedBox(
       key: const Key('network-proxy-summary'),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(colors: [tokens.accentSoft, tokens.surface]),
-        borderRadius: AppRadii.detailCard,
-        border: Border.all(color: tokens.accent.withValues(alpha: 0.14)),
-      ),
+      decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.detailCard),
       child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.comfortable),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.comfortable, vertical: AppSpacing.regular),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
-                Icon(Icons.lan_rounded, color: tokens.accent),
-                const SizedBox(width: AppSpacing.regular),
-                Expanded(child: Text('网络代理', style: theme.textTheme.titleMedium)),
+                Icon(Icons.lan_outlined, size: AppSpacing.profileSettingsIconSize, color: tokens.mutedText),
                 const SizedBox(width: AppSpacing.compact),
-                Flexible(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(color: tokens.surface, borderRadius: AppRadii.pill),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.regular, vertical: AppSpacing.compact),
-                      child: Text(
+                Expanded(
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: AppSpacing.compact,
+                    runSpacing: AppSpacing.unit,
+                    children: [
+                      Text('网络代理', style: theme.textTheme.titleMedium),
+                      Text(
                         enabledCount == 0 ? '使用系统' : '自定义 $enabledCount 项',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: enabledCount == 0 ? tokens.mutedText : tokens.accent,
-                          fontWeight: FontWeight.w600,
-                        ),
+                        style: theme.textTheme.bodyMedium?.copyWith(color: enabledCount == 0 ? tokens.mutedText : tokens.accent),
                       ),
-                    ),
+                    ],
                   ),
                 ),
               ],
@@ -430,17 +424,17 @@ class _SystemProxyCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Text('自动使用系统代理', style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 2),
+                  Text('自动使用系统代理', style: theme.textTheme.titleSmall),
+                  const SizedBox(height: AppSpacing.unit),
                   Text(
                     Platform.isWindows ? '读取 HTTP_PROXY、HTTPS_PROXY、NO_PROXY 和 Windows 手动代理；自定义范围可单独覆盖' : '读取当前平台网络代理；自定义范围可单独覆盖',
-                    style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText),
+                    style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
                   ),
                 ],
               ),
             ),
             const SizedBox(width: AppSpacing.compact),
-            Icon(Icons.check_circle_rounded, color: tokens.accent),
+            Icon(Icons.check_rounded, color: tokens.accent),
           ],
         ),
       ),
@@ -482,14 +476,9 @@ class _PlayerLocalProxyCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Text('强制代理本地 Runtime', style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 2),
-                  Text(
-                    description,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: enabled ? tokens.mutedText : tokens.mutedText.withValues(alpha: 0.68),
-                    ),
-                  ),
+                  Text('强制代理本地 Runtime', style: theme.textTheme.titleSmall),
+                  const SizedBox(height: AppSpacing.unit),
+                  Text(description, style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText)),
                 ],
               ),
             ),
@@ -539,14 +528,9 @@ class _ProxyTrafficRow extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text(_label(traffic), style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
-                    const SizedBox(height: 2),
-                    Text(
-                      _description(traffic),
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: enabled ? tokens.mutedText : tokens.mutedText.withValues(alpha: 0.68),
-                      ),
-                    ),
+                    Text(_label(traffic), style: theme.textTheme.titleSmall),
+                    const SizedBox(height: AppSpacing.unit),
+                    Text(_description(traffic), style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText)),
                   ],
                 ),
               ),

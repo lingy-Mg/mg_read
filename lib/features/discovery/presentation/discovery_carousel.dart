@@ -212,9 +212,8 @@ class DiscoveryCarouselHeroCard extends StatelessWidget {
                   gradient: LinearGradient(
                     begin: Alignment.centerLeft,
                     end: Alignment.centerRight,
-                    colors: <Color>[tokens.featureSurface, tokens.accentSoft.withValues(alpha: 0.72)],
+                    colors: <Color>[tokens.accentSoft, tokens.mutedSurface],
                   ),
-                  border: Border.all(color: tokens.accent.withValues(alpha: 0.15)),
                 ),
                 child: Padding(
                   padding: EdgeInsets.symmetric(horizontal: compact ? 12 : 16, vertical: compact ? 12 : 14),
@@ -246,7 +245,7 @@ class DiscoveryCarouselHeroCard extends StatelessWidget {
                                     data.title,
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700, height: 1.15),
+                                    style: theme.textTheme.titleLarge?.copyWith(height: 1.2),
                                   ),
                                 ),
                                 if (data.category != null) ...<Widget>[const SizedBox(width: 8), DiscoveryTag(label: data.category!)],
@@ -280,12 +279,9 @@ class DiscoveryCarouselHeroCard extends StatelessWidget {
                               Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: <Widget>[
-                                  Icon(Icons.local_fire_department_rounded, size: 16, color: tokens.notification),
+                                  Icon(Icons.local_fire_department_outlined, size: 16, color: tokens.mutedText),
                                   const SizedBox(width: 4),
-                                  Text(
-                                    data.heat!,
-                                    style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText, fontWeight: FontWeight.w600),
-                                  ),
+                                  Text(data.heat!, style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
                                 ],
                               ),
                             ],

@@ -194,7 +194,7 @@ class _CacheContent extends StatelessWidget {
           decoration: BoxDecoration(
             color: tokens.surface,
             borderRadius: AppRadii.profileList,
-            border: Border.all(color: tokens.divider),
+            border: Border.all(color: tokens.divider, width: .5),
           ),
           child: Padding(
             padding: const EdgeInsets.all(AppSpacing.comfortable),
@@ -263,7 +263,7 @@ class _CacheEntryCard extends StatelessWidget {
         decoration: BoxDecoration(
           color: tokens.surface,
           borderRadius: AppRadii.profileList,
-          border: Border.all(color: tokens.divider),
+          border: Border.all(color: tokens.divider, width: .5),
         ),
         child: MotionListTile(
           key: ValueKey<String>('plugin-cache-${entry.pluginId}'),
@@ -309,6 +309,7 @@ class _FeedbackCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = AppThemeTokens.of(context);
+    final success = feedback.kind == PluginCacheFeedbackKind.success;
     final text = switch (feedback.kind) {
       PluginCacheFeedbackKind.success => '缓存已清理完成。',
       PluginCacheFeedbackKind.partialFailure => '部分数据源缓存未能清理，请稍后重试。',
@@ -317,12 +318,21 @@ class _FeedbackCard extends StatelessWidget {
     return Semantics(
       liveRegion: true,
       child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: tokens.accentSoft,
-          borderRadius: AppRadii.control,
-          border: Border.all(color: tokens.divider),
+        decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.control),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.regular),
+          child: Row(
+            children: [
+              Icon(
+                success ? Icons.check_circle_outline : Icons.error_outline,
+                size: 20,
+                color: success ? tokens.success : tokens.notification,
+              ),
+              const SizedBox(width: AppSpacing.compact),
+              Expanded(child: Text(text, style: Theme.of(context).textTheme.bodyMedium)),
+            ],
+          ),
         ),
-        child: Padding(padding: const EdgeInsets.all(AppSpacing.regular), child: Text(text)),
       ),
     );
   }

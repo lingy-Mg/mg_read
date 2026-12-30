@@ -129,8 +129,8 @@ class DataSourceManagementRow extends StatelessWidget {
     final kind = source.contentKinds.isEmpty ? source.kindLabel : pluginContentKindsLabel(source.contentKinds);
     final statusColor = source.needsAttention
         ? tokens.notification
-        : source.enabled && !isPending
-        ? tokens.dataSourceAccent
+        : isPending
+        ? tokens.accent
         : tokens.mutedText;
     return Semantics(
       key: ValueKey<String>('data-source-${source.id}'),
@@ -138,13 +138,7 @@ class DataSourceManagementRow extends StatelessWidget {
       child: DecoratedBox(
         position: DecorationPosition.foreground,
         decoration: BoxDecoration(
-          borderRadius: radius,
-          border: Border(
-            top: BorderSide(color: tokens.divider),
-            left: BorderSide(color: tokens.divider),
-            right: BorderSide(color: tokens.divider),
-            bottom: last ? BorderSide(color: tokens.divider) : BorderSide.none,
-          ),
+          border: first ? null : Border(top: BorderSide(color: tokens.divider, width: .5)),
         ),
         child: MotionMaterial(
           color: tokens.surface,
@@ -160,7 +154,7 @@ class DataSourceManagementRow extends StatelessWidget {
                       key: ValueKey('data-source-open-${source.id}'),
                       onTap: onPressed,
                       child: Padding(
-                        padding: const EdgeInsets.fromLTRB(10, 6, 4, 6),
+                        padding: const EdgeInsets.fromLTRB(AppSpacing.regular, AppSpacing.compact, AppSpacing.unit, AppSpacing.compact),
                         child: Row(
                           children: [
                             SizedBox.square(
@@ -174,7 +168,7 @@ class DataSourceManagementRow extends StatelessWidget {
                                 iconUrl: source.iconUrl,
                               ),
                             ),
-                            const SizedBox(width: AppSpacing.compact),
+                            const SizedBox(width: AppSpacing.regular),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -186,28 +180,28 @@ class DataSourceManagementRow extends StatelessWidget {
                                           source.name,
                                           maxLines: compact ? 1 : 2,
                                           overflow: TextOverflow.ellipsis,
-                                          style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600, height: 1.2),
+                                          style: theme.textTheme.titleSmall,
                                         ),
                                       ),
                                       if (source.r18) ...[const SizedBox(width: 5), const SourceRatingBadge()],
                                     ],
                                   ),
-                                  const SizedBox(height: 3),
+                                  const SizedBox(height: AppSpacing.unit),
                                   Text.rich(
                                     key: ValueKey('data-source-status-${source.id}'),
                                     TextSpan(
                                       text: status,
-                                      style: TextStyle(color: statusColor, fontWeight: FontWeight.w600),
+                                      style: TextStyle(color: statusColor),
                                       children: [
                                         TextSpan(
                                           text: ' · $kind',
-                                          style: TextStyle(color: tokens.mutedText, fontWeight: FontWeight.normal),
+                                          style: TextStyle(color: tokens.mutedText),
                                         ),
                                       ],
                                     ),
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.labelSmall?.copyWith(height: 1.2),
+                                    style: theme.textTheme.bodySmall,
                                   ),
                                 ],
                               ),
@@ -275,7 +269,7 @@ class DataSourceManagementRow extends StatelessWidget {
         popUpAnimationStyle: AppMotion.overlayStyle(context),
         key: ValueKey('data-source-menu-${source.id}'),
         tooltip: '${source.name}内容操作',
-        icon: const Icon(Icons.more_horiz_rounded, size: 21),
+        icon: Icon(Icons.more_horiz_rounded, size: 21, color: AppThemeTokens.of(context).mutedText),
         onSelected: (value) {
           if (value == 'discover') onDiscover?.call();
           if (value == 'search') onSearch?.call();
@@ -437,7 +431,7 @@ class _BrandGlyph extends StatelessWidget {
   };
 
   TextStyle? _glyphTextStyle(BuildContext context, Color foreground) =>
-      Theme.of(context).textTheme.titleLarge?.copyWith(color: foreground, fontWeight: FontWeight.w700, height: 1, letterSpacing: -0.8);
+      Theme.of(context).textTheme.titleLarge?.copyWith(color: foreground, height: 1, letterSpacing: -0.8);
 }
 
 class _GridBrandGlyph extends StatelessWidget {

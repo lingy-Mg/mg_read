@@ -149,27 +149,19 @@ class LibraryBookGridItem extends StatelessWidget {
                 Stack(
                   fit: StackFit.loose,
                   children: <Widget>[
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: AppRadii.bookCover,
-                        boxShadow: <BoxShadow>[
-                          BoxShadow(color: tokens.shadow.withValues(alpha: 0.12), blurRadius: 10, offset: const Offset(0, 4)),
-                        ],
-                      ),
-                      child: LibraryBookCover(
-                        title: data.title,
-                        contentKind: data.contentKind,
-                        variant: data.coverVariant,
-                        coverBytes: data.coverBytes,
-                        coverRequest: data.coverRequest,
-                        assetPath: data.coverAssetPath,
-                        fit: BoxFit.cover,
-                        useIntrinsicAspectRatio: true,
-                        isBlurred: data.isCoverBlurred,
-                        width: coverWidth,
-                        height: coverHeight,
-                        isRefreshing: isRefreshing,
-                      ),
+                    LibraryBookCover(
+                      title: data.title,
+                      contentKind: data.contentKind,
+                      variant: data.coverVariant,
+                      coverBytes: data.coverBytes,
+                      coverRequest: data.coverRequest,
+                      assetPath: data.coverAssetPath,
+                      fit: BoxFit.cover,
+                      useIntrinsicAspectRatio: true,
+                      isBlurred: data.isCoverBlurred,
+                      width: coverWidth,
+                      height: coverHeight,
+                      isRefreshing: isRefreshing,
                     ),
                     if (metadataMode == LibraryHomeCoverMetadataMode.insideCover) Positioned.fill(child: _CoverMetadataOverlay(data: data)),
                     if (data.unreadChapterCount > 0 || data.hasAttentionIndicator)
@@ -181,9 +173,6 @@ class LibraryBookGridItem extends StatelessWidget {
                             color: data.unreadChapterCount > 0 ? theme.colorScheme.surfaceContainerHigh : tokens.accent,
                             borderRadius: AppRadii.pill,
                             border: Border.all(color: theme.colorScheme.outlineVariant),
-                            boxShadow: <BoxShadow>[
-                              BoxShadow(color: tokens.shadow.withValues(alpha: 0.12), blurRadius: 4, offset: const Offset(0, 1)),
-                            ],
                           ),
                           child: data.unreadChapterCount > 0
                               ? Container(
@@ -192,11 +181,11 @@ class LibraryBookGridItem extends StatelessWidget {
                                   child: Center(
                                     child: Text(
                                       data.unreadChapterCount > 99 ? '99+' : '${data.unreadChapterCount}',
-                                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                                      style: theme.textTheme.labelSmall?.copyWith(
                                         color: theme.colorScheme.onSurface,
-                                        fontSize: 11,
+                                        fontSize: AppTypography.caption,
                                         height: 1,
-                                        fontWeight: FontWeight.w600,
+                                        fontWeight: AppTypography.medium,
                                       ),
                                     ),
                                   ),
@@ -206,8 +195,8 @@ class LibraryBookGridItem extends StatelessWidget {
                       ),
                     if (!isPreparing && showMenu)
                       Positioned(
-                        right: AppSpacing.unit,
-                        top: AppSpacing.unit,
+                        right: 0,
+                        top: 0,
                         child: _GridBookMenu(book: data, actions: actions, onAction: onAction, onMore: onMore),
                       ),
                     if (isPreparing)
@@ -231,7 +220,7 @@ class LibraryBookGridItem extends StatelessWidget {
                     data.title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleMedium?.copyWith(fontSize: AppTypography.body, fontWeight: FontWeight.w600, height: 1.22),
+                    style: theme.textTheme.titleMedium?.copyWith(fontSize: AppTypography.body),
                   ),
                   if (data.subtitle case final subtitle?) ...<Widget>[
                     const SizedBox(height: AppSpacing.unit),
@@ -239,7 +228,7 @@ class LibraryBookGridItem extends StatelessWidget {
                       subtitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText, fontSize: AppTypography.caption, height: 1.2),
+                      style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText),
                     ),
                   ],
                 ],
@@ -277,7 +266,7 @@ class _BookReadingLabel extends StatelessWidget {
         progress == null ? kind : '$kind · ${(progress.clamp(0, 1) * 100).round()}%',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(color: onCover ? Colors.white : AppThemeTokens.of(context).accent),
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(color: onCover ? Colors.white : AppThemeTokens.of(context).mutedText),
       ),
     );
   }
@@ -294,7 +283,7 @@ class _CoverMetadataOverlay extends StatelessWidget {
     final TextStyle titleStyle = (theme.textTheme.titleMedium ?? const TextStyle()).copyWith(
       color: Colors.white,
       fontSize: AppTypography.body,
-      fontWeight: FontWeight.w700,
+      fontWeight: AppTypography.heading,
       height: 1.15,
       shadows: const <Shadow>[Shadow(color: Colors.black54, blurRadius: 4)],
     );
@@ -391,7 +380,7 @@ class _GridBookMenuState extends State<_GridBookMenu> {
       duration: AppMotion.effectiveDuration(context, AppMotion.micro),
       curve: AppMotion.navigationCurve,
       decoration: BoxDecoration(
-        color: tokens.surface.withValues(alpha: isEmphasized ? 0.9 : 0.56),
+        color: tokens.surface.withValues(alpha: isEmphasized ? 0.96 : 0.78),
         shape: BoxShape.circle,
         boxShadow: isEmphasized ? <BoxShadow>[BoxShadow(color: tokens.shadow.withValues(alpha: 0.1), blurRadius: 6)] : const <BoxShadow>[],
       ),
@@ -426,7 +415,14 @@ class _GridBookMenuState extends State<_GridBookMenu> {
         ],
         triggerBuilder: (BuildContext context, VoidCallback onPressed) => MotionTooltip(
           message: '书籍更多操作',
-          child: InkWell(onTap: onPressed, customBorder: const CircleBorder(), child: trigger),
+          child: InkWell(
+            onTap: onPressed,
+            customBorder: const CircleBorder(),
+            child: SizedBox.square(
+              dimension: AppSpacing.minimumTouchTarget,
+              child: Center(child: trigger),
+            ),
+          ),
         ),
       );
     } else {
@@ -436,7 +432,7 @@ class _GridBookMenuState extends State<_GridBookMenu> {
           onPressed: widget.onMore,
           padding: EdgeInsets.zero,
           iconSize: 17,
-          style: IconButton.styleFrom(minimumSize: const Size.square(32), fixedSize: const Size.square(32)),
+          style: IconButton.styleFrom(minimumSize: const Size.square(AppSpacing.minimumTouchTarget)),
           icon: trigger,
         ),
       );

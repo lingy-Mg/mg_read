@@ -42,7 +42,7 @@ class _SourcePickerHeader extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: isDark ? tokens.surface : theme.colorScheme.surface,
-        border: Border(bottom: BorderSide(color: tokens.divider)),
+        border: Border(bottom: BorderSide(color: tokens.divider, width: .5)),
       ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 6, 8, 4),
@@ -66,7 +66,7 @@ class _SourcePickerHeader extends StatelessWidget {
                           key: const Key('discovery-source-picker-title'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+                          style: theme.textTheme.titleLarge,
                         ),
                         const SizedBox(height: 2),
                         Text(
@@ -190,7 +190,7 @@ class _PickerKinds extends StatelessWidget {
           key: ValueKey('source-kind-${kind?.code ?? 'all'}'),
           onTap: () => onChanged(kind),
           child: Container(
-            constraints: const BoxConstraints(minHeight: 40),
+            constraints: const BoxConstraints(minHeight: AppSpacing.minimumTouchTarget),
             padding: const EdgeInsets.symmetric(horizontal: 9),
             alignment: Alignment.center,
             decoration: BoxDecoration(
@@ -201,7 +201,10 @@ class _PickerKinds extends StatelessWidget {
               children: [
                 Text(
                   kind?.label ?? '全部',
-                  style: theme.textTheme.bodyMedium?.copyWith(color: color, fontWeight: active ? FontWeight.w700 : FontWeight.w500),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: color,
+                    fontWeight: active ? AppTypography.medium : AppTypography.regular,
+                  ),
                 ),
                 const SizedBox(width: 4),
                 Text('$count', style: theme.textTheme.bodySmall?.copyWith(color: color)),

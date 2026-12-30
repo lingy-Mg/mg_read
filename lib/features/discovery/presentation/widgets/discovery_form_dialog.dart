@@ -187,18 +187,18 @@ class _DiscoveryFormDialogState extends ConsumerState<DiscoveryFormDialog> {
     }
     final onTap = busy || AccountActionScope.of(context)?.loading == true ? null : _open;
     if (widget.inline) {
+      final tokens = AppThemeTokens.of(context);
       return Semantics(
         liveRegion: true,
         value: _inlineReply,
         child: TextButton.icon(
           onPressed: onTap,
           style: TextButton.styleFrom(
-            foregroundColor: Colors.white,
-            disabledForegroundColor: Colors.white70,
-            backgroundColor: Colors.white.withValues(alpha: .14),
+            foregroundColor: tokens.accent,
+            disabledForegroundColor: tokens.mutedText,
+            backgroundColor: tokens.surface,
             shape: const StadiumBorder(),
             padding: const EdgeInsets.symmetric(horizontal: AppSpacing.comfortable),
-            side: BorderSide(color: Colors.white.withValues(alpha: .24)),
           ),
           icon: Icon(_inlineReply == null ? Icons.refresh_rounded : Icons.check_rounded, size: 16),
           label: Text(busy ? '处理中…' : component.label),
@@ -281,8 +281,8 @@ class DiscoveryActionRow extends StatelessWidget {
                     Container(
                       width: 42,
                       height: 42,
-                      decoration: BoxDecoration(color: scheme.primaryContainer, borderRadius: AppRadii.surface),
-                      child: Icon(icon, color: scheme.primary, size: 22),
+                      decoration: BoxDecoration(color: scheme.surfaceContainer, borderRadius: AppRadii.surface),
+                      child: Icon(icon, color: scheme.onSurfaceVariant, size: 22),
                     ),
                     const SizedBox(width: AppSpacing.regular),
                   ],
@@ -290,19 +290,14 @@ class DiscoveryActionRow extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          title,
-                          style: icon == null
-                              ? theme.textTheme.bodyLarge
-                              : theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w500),
-                        ),
+                        Text(title, style: icon == null ? theme.textTheme.bodyLarge : theme.textTheme.titleMedium),
                         if (description != null) ...[
                           const SizedBox(height: AppSpacing.unit),
                           Text(
                             description!,
                             style: theme.textTheme.labelMedium?.copyWith(
                               color: scheme.onSurfaceVariant,
-                              fontWeight: FontWeight.w400,
+                              fontWeight: AppTypography.regular,
                               letterSpacing: 0,
                             ),
                           ),

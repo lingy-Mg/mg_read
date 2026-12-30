@@ -124,7 +124,7 @@ class _LibraryHomeTopVisualState extends State<LibraryHomeTopVisual> {
                     ).createShader(bounds),
                     child: BackdropFilter(
                       filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30, tileMode: TileMode.clamp),
-                      child: ColoredBox(color: tokens.surface.withValues(alpha: 0.82)),
+                      child: ColoredBox(color: tokens.coverBackdropScrim),
                     ),
                   ),
                 ),
@@ -224,7 +224,7 @@ class _LibraryHomeTopVisualState extends State<LibraryHomeTopVisual> {
             label,
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
               color: selected ? tokens.accent : tokens.mutedText,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              fontWeight: selected ? AppTypography.medium : AppTypography.regular,
             ),
           ),
         ),

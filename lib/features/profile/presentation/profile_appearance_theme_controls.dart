@@ -107,12 +107,19 @@ class _ThemePaletteCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(icon, color: tokens.accent, size: 20),
+              Icon(icon, color: tokens.mutedText, size: AppSpacing.profileSettingsIconSize),
               const SizedBox(width: AppSpacing.compact),
-              Expanded(child: Text(title, style: Theme.of(context).textTheme.titleMedium)),
-              const SizedBox(width: AppSpacing.compact),
-              Flexible(
-                child: Text(selectedLabel, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.mutedText)),
+              Expanded(
+                child: Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: AppSpacing.compact,
+                  runSpacing: AppSpacing.unit,
+                  children: [
+                    Text(title, style: Theme.of(context).textTheme.titleMedium),
+                    Text(selectedLabel, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.mutedText)),
+                  ],
+                ),
               ),
             ],
           ),
@@ -159,7 +166,10 @@ class _ThemePaletteCard extends StatelessWidget {
                 );
               }
 
-              final minWidth = MediaQuery.textScalerOf(context).scale(12) * 3 + AppSpacing.unit * 2;
+              final minWidth = (MediaQuery.textScalerOf(context).scale(12) * 3 + AppSpacing.unit * 2).clamp(
+                AppSpacing.minimumTouchTarget,
+                double.infinity,
+              );
               final capacity = ((constraints.maxWidth + AppSpacing.unit) / (minWidth + AppSpacing.unit)).floor().clamp(1, colors.length);
               final count = (colors.length / (colors.length / capacity).ceil()).ceil();
               final width = (constraints.maxWidth - (count - 1) * AppSpacing.unit) / count;
@@ -184,7 +194,7 @@ class _ThemePaletteCard extends StatelessWidget {
                                   padding: const EdgeInsets.all(AppSpacing.unit),
                                   decoration: BoxDecoration(
                                     shape: BoxShape.circle,
-                                    border: Border.all(color: selectedId == id ? tokens.accent : Colors.transparent, width: 2),
+                                    border: Border.all(color: selectedId == id ? tokens.accent : Colors.transparent, width: 1.5),
                                   ),
                                   child: CircleAvatar(
                                     radius: 12,
@@ -229,7 +239,6 @@ class _ThemeMiniature extends StatelessWidget {
         decoration: BoxDecoration(
           gradient: LinearGradient(colors: [tokens.pageBackground, tokens.accentSoft]),
           borderRadius: AppRadii.detailControl,
-          border: Border.all(color: tokens.divider),
         ),
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.regular),
@@ -246,12 +255,7 @@ class _ThemeMiniature extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      '我的书架',
-                      style: Theme.of(
-                        context,
-                      ).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurface, fontWeight: FontWeight.w700),
-                    ),
+                    Text('我的书架', style: Theme.of(context).textTheme.titleSmall?.copyWith(color: Theme.of(context).colorScheme.onSurface)),
                     const SizedBox(height: AppSpacing.unit),
                     Text('继续阅读', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.accent)),
                   ],

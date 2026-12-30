@@ -28,23 +28,24 @@ class DiagnosticsViewerRecordingPanel extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = AppThemeTokens.of(context);
+    final subtitleStyle = busy ? null : theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText);
     return MotionMaterial(
       color: tokens.surface,
       shape: RoundedRectangleBorder(
         borderRadius: AppRadii.detailCard,
-        side: BorderSide(color: tokens.divider),
+        side: BorderSide(color: tokens.divider, width: 0.5),
       ),
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.all(AppSpacing.regular),
+            padding: const EdgeInsets.all(AppSpacing.comfortable),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(detailed ? Icons.troubleshoot_rounded : Icons.shield_outlined, color: tokens.accent, size: 28),
-                const SizedBox(width: AppSpacing.compact),
+                Icon(detailed ? Icons.troubleshoot_rounded : Icons.shield_outlined, color: detailed ? tokens.accent : tokens.mutedText),
+                const SizedBox(width: AppSpacing.comfortable),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -58,7 +59,9 @@ class DiagnosticsViewerRecordingPanel extends StatelessWidget {
                       const SizedBox(height: AppSpacing.compact),
                       Text(
                         saving ? '文件保存已开启 · 可在历史记录中导出' : '仅在内存中保留 · 不写出日志文件',
-                        style: theme.textTheme.labelMedium?.copyWith(color: saving ? tokens.warning : tokens.mutedText),
+                        style: saving
+                            ? theme.textTheme.labelMedium?.copyWith(color: tokens.warning)
+                            : theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
                       ),
                     ],
                   ),
@@ -72,7 +75,7 @@ class DiagnosticsViewerRecordingPanel extends StatelessWidget {
             key: const Key('diagnostics-detail-switch'),
             secondary: const Icon(Icons.manage_search_rounded),
             title: const Text('详细记录'),
-            subtitle: const Text('排查时开启，15 分钟后停止'),
+            subtitle: Text('排查时开启，15 分钟后停止', style: subtitleStyle),
             value: detailed,
             onChanged: busy ? null : onDetailedChanged,
           ),
@@ -80,7 +83,7 @@ class DiagnosticsViewerRecordingPanel extends StatelessWidget {
             key: const Key('diagnostics-master-switch'),
             secondary: const Icon(Icons.save_outlined),
             title: const Text('保存到文件'),
-            subtitle: Text(saving ? '保存当前记录级别，关闭后立即停止' : '需要重启后回看或导出时开启'),
+            subtitle: Text(saving ? '保存当前记录级别，关闭后立即停止' : '需要重启后回看或导出时开启', style: subtitleStyle),
             value: saving,
             onChanged: busy ? null : onSavingChanged,
           ),

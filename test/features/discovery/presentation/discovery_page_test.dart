@@ -63,10 +63,10 @@ void main() {
     final SemanticsNode recommendationTab = tester.getSemantics(find.byKey(const ValueKey<String>('discovery-tab-推荐')));
 
     expect(title.style?.fontSize, AppTypography.pageTitle);
-    expect(title.style?.fontWeight, FontWeight.w600);
-    expect(title.style?.height, 1.15);
+    expect(title.style?.fontWeight, AppTypography.heading);
+    expect(title.style?.height, 1.25);
     expect(popularTitle.style?.fontSize, AppTypography.sectionTitle);
-    expect(popularTitle.style?.fontWeight, FontWeight.w600);
+    expect(popularTitle.style?.fontWeight, AppTypography.heading);
     expect(discoverNavigation.flagsCollection.isSelected, Tristate.isTrue);
     expect(recommendationTab.flagsCollection.isSelected, Tristate.isTrue);
     semantics.dispose();
