@@ -121,6 +121,8 @@ extension _TextReaderLibraryBookmarks on _TextReaderViewState {
                     style: TextButton.styleFrom(
                       foregroundColor: _detailAccent,
                       disabledForegroundColor: _palette.secondaryText,
+                      backgroundColor: _palette.accent.withValues(alpha: .09),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
                     ),
                     icon: Icon(
                       marked
@@ -137,22 +139,46 @@ extension _TextReaderLibraryBookmarks on _TextReaderViewState {
               child: items.isEmpty
                   ? Center(
                       child: SingleChildScrollView(
-                        child: _ReaderEmptyState(
+                        child: ReaderPanelMessage(
                           icon: Icons.bookmark_border_rounded,
-                          message: ReaderStrings.noBookmarks,
-                          color: _palette.secondaryText,
+                          title: ReaderStrings.noBookmarks,
+                          palette: _palette,
+                          detail: _progress != null && _content != null
+                              ? '点「标记此处」保存当前段落，随时回到这里'
+                              : '阅读时可以用顶部的书签图标保存位置',
                         ),
                       ),
                     )
-                  : ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(12, 0, 12, 20),
+                  : ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(12, 4, 12, 20),
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
                       itemCount: items.length,
                       itemBuilder: (BuildContext context, int index) {
                         final bookmark = items[index];
                         void remove() => unawaited(change(bookmark: bookmark));
                         return MotionListTile(
                           key: ValueKey('reader-bookmark-open-${bookmark.id}'),
-                          contentPadding: const EdgeInsets.only(left: 6),
+                          contentPadding: const EdgeInsets.fromLTRB(
+                            12,
+                            6,
+                            0,
+                            6,
+                          ),
+                          tileColor: ReaderSettingsTokens.mutedControl(
+                            _palette,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            side: BorderSide(color: _palette.divider),
+                          ),
+                          minLeadingWidth: 18,
+                          horizontalTitleGap: 8,
+                          titleAlignment: ListTileTitleAlignment.top,
+                          leading: Icon(
+                            Icons.bookmark_rounded,
+                            size: 18,
+                            color: _palette.accent,
+                          ),
                           title: Text(
                             bookmark.chapterTitle,
                             maxLines: 1,

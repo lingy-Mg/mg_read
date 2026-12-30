@@ -58,6 +58,19 @@ void main() {
         ReaderPlatform.instance = platform;
         final controller = TextReaderController();
         try {
+          // The coordinator spans tests. Finish a real transition on this
+          // test's clock before delaying the reader's own restore request.
+          final holder = Object();
+          try {
+            await ScreenAwakeCoordinator.instance.acquire(
+              holder,
+              keepScreenOn: false,
+              immersiveMode: true,
+            );
+          } finally {
+            await ScreenAwakeCoordinator.instance.release(holder);
+          }
+          platform.delayRestore = true;
           await tester.pumpWidget(
             MaterialApp(
               home: const Scaffold(body: Text('作品详情')),
@@ -286,6 +299,7 @@ void main() {
 
 final class _DelayedSystemBars extends ReaderPlatform {
   final restore = Completer<void>();
+  bool delayRestore = false;
 
   @override
   Future<ReaderPlatformCapabilities> capabilities() async =>
@@ -297,7 +311,7 @@ final class _DelayedSystemBars extends ReaderPlatform {
     required bool immersiveMode,
     bool allowScreenDimming = false,
   }) async {
-    if (!immersiveMode) await restore.future;
+    if (!immersiveMode && delayRestore) await restore.future;
   }
 }
 

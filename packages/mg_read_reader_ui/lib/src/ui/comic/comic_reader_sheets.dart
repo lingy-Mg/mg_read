@@ -98,6 +98,7 @@ extension _ComicReaderSheets on _ComicReaderViewState {
           ? AnimationStyle.noAnimation
           : null,
       isScrollControlled: true,
+      constraints: const BoxConstraints(maxWidth: 640),
       backgroundColor: palette.panel,
       barrierColor: ReaderSettingsTokens.sheetBarrier(palette),
       elevation: 0,
@@ -115,13 +116,30 @@ extension _ComicReaderSheets on _ComicReaderViewState {
               height: MediaQuery.sizeOf(context).height * .7,
               child: Column(
                 children: <Widget>[
-                  _sheetHeader(ComicReaderStrings.bookmarks),
+                  _sheetHeader(
+                    ComicReaderStrings.bookmarks,
+                    onClose: () => _closeSheet(context),
+                  ),
+                  Divider(height: 1, color: palette.divider),
                   Expanded(
                     child: _bookmarks.isEmpty
-                        ? const Center(
-                            child: Text(ComicReaderStrings.noBookmarks),
+                        ? Center(
+                            child: SingleChildScrollView(
+                              child: ReaderPanelMessage(
+                                palette: palette,
+                                icon: Icons.bookmark_outline_rounded,
+                                title: ComicReaderStrings.noBookmarks,
+                                detail: '阅读时点顶部的书签图标，保存当前画面',
+                              ),
+                            ),
                           )
-                        : ListView.builder(
+                        : ListView.separated(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 12,
+                            ),
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 8),
                             itemCount: _bookmarks.length,
                             itemBuilder: (BuildContext context, int index) {
                               final ComicReaderBookmark bookmark =
@@ -131,8 +149,23 @@ extension _ComicReaderSheets on _ComicReaderViewState {
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(12),
                                 ),
+                                contentPadding: const EdgeInsets.fromLTRB(
+                                  12,
+                                  4,
+                                  0,
+                                  4,
+                                ),
+                                minLeadingWidth: 18,
+                                horizontalTitleGap: 8,
+                                leading: Icon(
+                                  Icons.bookmark_rounded,
+                                  size: 18,
+                                  color: palette.accent,
+                                ),
                                 title: Text(
                                   bookmark.chapterTitle,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
                                   style: ReaderSettingsTokens.labelStyle,
                                 ),
                                 subtitle: Text(
@@ -140,6 +173,8 @@ extension _ComicReaderSheets on _ComicReaderViewState {
                                     bookmark.imageId,
                                     (bookmark.imageFraction * 100).round(),
                                   ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     color: palette.secondaryText,
                                     fontSize: 12,
@@ -154,15 +189,18 @@ extension _ComicReaderSheets on _ComicReaderViewState {
                                       Icons.delete_outline_rounded,
                                     ),
                                     onPressed: () {
-                                      if (!_closeSheet(context) || !isCurrent())
+                                      if (!_closeSheet(context) ||
+                                          !isCurrent()) {
                                         return;
+                                      }
                                       unawaited(_removeBookmark(bookmark));
                                     },
                                   ),
                                 ),
                                 onTap: () {
-                                  if (!_closeSheet(context) || !isCurrent())
+                                  if (!_closeSheet(context) || !isCurrent()) {
                                     return;
+                                  }
                                   unawaited(_openBookmark(bookmark));
                                 },
                               );
@@ -329,9 +367,9 @@ extension _ComicReaderSheets on _ComicReaderViewState {
     );
   }
 
-  Widget _sheetHeader(String title) {
-    return SizedBox(
-      height: 52,
+  Widget _sheetHeader(String title, {required VoidCallback onClose}) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 56),
       child: Row(
         children: <Widget>[
           const SizedBox(width: 20),
@@ -341,7 +379,14 @@ extension _ComicReaderSheets on _ComicReaderViewState {
               child: Text(title, style: ReaderSettingsTokens.titleStyle),
             ),
           ),
-          const SizedBox(width: 20),
+          MotionIconButtonSurface(
+            child: IconButton(
+              tooltip: '关闭书签',
+              onPressed: onClose,
+              icon: const Icon(Icons.close_rounded, size: 20),
+            ),
+          ),
+          const SizedBox(width: 8),
         ],
       ),
     );

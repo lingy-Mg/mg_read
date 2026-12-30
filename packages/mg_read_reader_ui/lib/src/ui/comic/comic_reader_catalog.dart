@@ -229,20 +229,12 @@ extension _ComicReaderCatalog on _ComicReaderViewState {
         MediaQuery.navigationModeOf(context) == NavigationMode.directional;
     if (_catalog.isEmpty && !_catalogHasMore && !_catalogLoading) {
       return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(
-              Icons.menu_book_outlined,
-              size: 38,
-              color: palette.secondaryText,
-            ),
-            const SizedBox(height: 10),
-            Text(
-              ComicReaderStrings.noChapters,
-              style: TextStyle(color: palette.secondaryText),
-            ),
-          ],
+        child: SingleChildScrollView(
+          child: ReaderPanelMessage(
+            palette: palette,
+            title: ComicReaderStrings.noChapters,
+            icon: Icons.menu_book_outlined,
+          ),
         ),
       );
     }
@@ -258,12 +250,12 @@ extension _ComicReaderCatalog on _ComicReaderViewState {
       thumbVisibility: true,
       interactive: true,
       thickness: _comicCatalogScrollbarThickness,
-      radius: const Radius.circular(_comicCatalogScrollbarThickness / 2),
+      shape: const ReaderCatalogThumb(),
       minThumbLength: 52,
       minOverscrollLength: 52,
       mainAxisMargin: 8,
       crossAxisMargin: 2,
-      thumbColor: palette.secondaryText.withValues(alpha: .72),
+      thumbColor: palette.secondaryText.withValues(alpha: .5),
       child: ScrollConfiguration(
         behavior: ScrollConfiguration.of(
           sheetContext,
@@ -349,19 +341,12 @@ extension _ComicReaderCatalog on _ComicReaderViewState {
                   shape: const RoundedRectangleBorder(
                     borderRadius: BorderRadius.all(Radius.circular(12)),
                   ),
-                  leading: SizedBox(
-                    width: 38,
-                    child: Text(
-                      '${chapter.index + 1}',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: textColor,
-                        fontSize: isCurrentChapter ? 12.5 : 12,
-                        fontWeight: isCurrentChapter || !chapter.hasBeenRead
-                            ? FontWeight.w700
-                            : FontWeight.w500,
-                      ),
-                    ),
+                  minLeadingWidth: 32,
+                  horizontalTitleGap: 9,
+                  leading: ReaderChapterIndex(
+                    number: chapter.index + 1,
+                    current: isCurrentChapter,
+                    palette: palette,
                   ),
                   title: Text(
                     chapter.title,

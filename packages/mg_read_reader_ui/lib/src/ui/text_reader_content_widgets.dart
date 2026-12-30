@@ -91,12 +91,17 @@ extension _TextReaderContentWidgets on _TextReaderViewState {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              Icon(Icons.refresh_rounded, size: 34, color: _palette.accent),
+              Icon(Icons.menu_book_rounded, size: 38, color: _palette.accent),
               const SizedBox(height: 10),
               Text(
                 _failure?.message ?? ReaderStrings.loadFailed,
                 key: const Key('text-reader-status-message'),
                 textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: _palette.text,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
               if (_failure?.location case final String location) ...<Widget>[
                 const SizedBox(height: 6),
@@ -117,16 +122,17 @@ extension _TextReaderContentWidgets on _TextReaderViewState {
                 ),
               ],
               const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: _restart,
+                icon: const Icon(Icons.refresh_rounded),
+                label: const Text(ReaderStrings.retry),
+              ),
+              const SizedBox(height: 20),
               ReaderFailureDetails(
                 failure: _failure!,
                 bookId: widget.bookId,
                 bookTitle: _book?.title,
                 color: _palette.secondaryText,
-              ),
-              const SizedBox(height: 10),
-              FilledButton.tonal(
-                onPressed: _restart,
-                child: const Text(ReaderStrings.retry),
               ),
             ],
           ),

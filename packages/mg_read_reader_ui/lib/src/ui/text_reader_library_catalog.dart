@@ -136,9 +136,13 @@ extension _TextReaderLibraryCatalog on _TextReaderViewState {
         if (results.isEmpty && !incomplete && view.filtering) {
           return panel(
             Center(
-              child: Text(
-                '没有匹配的章节',
-                style: TextStyle(color: _palette.secondaryText, fontSize: 14),
+              child: SingleChildScrollView(
+                child: ReaderPanelMessage(
+                  palette: _palette,
+                  icon: Icons.search_rounded,
+                  title: '没有匹配的章节',
+                  detail: '试试输入章节序号或更短的章名',
+                ),
               ),
             ),
           );
@@ -147,10 +151,10 @@ extension _TextReaderLibraryCatalog on _TextReaderViewState {
           return panel(
             Center(
               child: SingleChildScrollView(
-                child: _ReaderEmptyState(
+                child: ReaderPanelMessage(
                   icon: Icons.menu_book_outlined,
-                  message: ReaderStrings.noChapters,
-                  color: _palette.secondaryText,
+                  title: ReaderStrings.noChapters,
+                  palette: _palette,
                 ),
               ),
             ),
@@ -228,7 +232,7 @@ extension _TextReaderLibraryCatalog on _TextReaderViewState {
                   ? _palette.accent.withValues(alpha: .07)
                   : null;
               final Color chapterTextColor = isCurrentChapter
-                  ? _palette.accent
+                  ? ReaderSettingsTokens.accentText(_palette)
                   : hasBeenRead
                   ? _palette.secondaryText
                   : _palette.text;
@@ -245,6 +249,8 @@ extension _TextReaderLibraryCatalog on _TextReaderViewState {
                   dense: true,
                   visualDensity: const VisualDensity(vertical: -2),
                   minTileHeight: _catalogChapterItemExtent,
+                  minLeadingWidth: 32,
+                  horizontalTitleGap: 9,
                   minVerticalPadding: 0,
                   titleAlignment: ListTileTitleAlignment.center,
                   contentPadding: const EdgeInsets.symmetric(
@@ -261,22 +267,10 @@ extension _TextReaderLibraryCatalog on _TextReaderViewState {
                   shape: const RoundedRectangleBorder(
                     borderRadius: BorderRadius.all(Radius.circular(14)),
                   ),
-                  leading: SizedBox(
-                    width: 34,
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      child: Text(
-                        '${logicalIndex + 1}',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: chapterTextColor,
-                          fontSize: isCurrentChapter ? 12.5 : 12,
-                          fontWeight: isCurrentChapter || !hasBeenRead
-                              ? FontWeight.w700
-                              : FontWeight.w500,
-                        ),
-                      ),
-                    ),
+                  leading: ReaderChapterIndex(
+                    number: logicalIndex + 1,
+                    current: isCurrentChapter,
+                    palette: _palette,
                   ),
                   title: Row(
                     children: <Widget>[
@@ -360,12 +354,12 @@ extension _TextReaderLibraryCatalog on _TextReaderViewState {
             thumbVisibility: true,
             interactive: true,
             thickness: _catalogScrollbarThickness,
-            radius: const Radius.circular(_catalogScrollbarThickness / 2),
+            shape: const ReaderCatalogThumb(),
             minThumbLength: _catalogScrollbarMinThumbLength,
             minOverscrollLength: _catalogScrollbarMinThumbLength,
             mainAxisMargin: 8,
             crossAxisMargin: 2,
-            thumbColor: _palette.secondaryText.withValues(alpha: .65),
+            thumbColor: _palette.secondaryText.withValues(alpha: .5),
             child: list,
           ),
         );
@@ -388,7 +382,7 @@ extension _TextReaderLibraryCatalog on _TextReaderViewState {
   }) {
     void refresh() => unawaited(_refreshBookFromHost());
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+      padding: const EdgeInsets.fromLTRB(14, 6, 10, 2),
       child: Row(
         children: [
           Expanded(
@@ -421,12 +415,20 @@ extension _TextReaderLibraryCatalog on _TextReaderViewState {
                     style: TextButton.styleFrom(
                       alignment: Alignment.centerLeft,
                       foregroundColor: _palette.secondaryText,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      backgroundColor: ReaderSettingsTokens.mutedControl(
+                        _palette,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        side: BorderSide(color: _palette.divider),
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
                     ),
                     icon: const Icon(Icons.search_rounded, size: 19),
                     label: const Text('查找章节'),
                   ),
           ),
+          const SizedBox(width: 6),
           if (searching)
             TextButton(
               onPressed: () => changeSearch(null),

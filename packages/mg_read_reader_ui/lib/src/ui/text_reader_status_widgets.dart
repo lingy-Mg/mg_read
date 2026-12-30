@@ -111,39 +111,40 @@ class _ChapterLoadFailureMask extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
-                    Icon(
-                      Icons.cloud_off_rounded,
-                      size: 34,
-                      color: palette.accent,
+                    ReaderPanelMessage(
+                      palette: palette,
+                      icon: Icons.cloud_off_rounded,
+                      title: ReaderStrings.chapterLoadFailed,
+                      detail: failure.message,
                     ),
-                    const SizedBox(height: 12),
-                    Text(
-                      ReaderStrings.chapterLoadFailed,
-                      style: TextStyle(color: palette.text, fontSize: 18),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 8,
+                      children: [
+                        FilledButton.icon(
+                          key: const ValueKey<String>('reader-retry-chapter'),
+                          onPressed: onRetry,
+                          icon: const Icon(Icons.refresh_rounded),
+                          label: const Text(ReaderStrings.retryChapter),
+                        ),
+                        TextButton(
+                          onPressed: onDismiss,
+                          style: TextButton.styleFrom(
+                            foregroundColor: ReaderSettingsTokens.accentText(
+                              palette,
+                            ),
+                          ),
+                          child: const Text(ReaderStrings.continueReading),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      failure.message,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: palette.secondaryText),
-                    ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 20),
                     ReaderFailureDetails(
                       failure: failure,
                       bookId: bookId,
                       bookTitle: bookTitle,
                       color: palette.secondaryText,
-                    ),
-                    const SizedBox(height: 16),
-                    FilledButton.icon(
-                      key: const ValueKey<String>('reader-retry-chapter'),
-                      onPressed: onRetry,
-                      icon: const Icon(Icons.refresh_rounded),
-                      label: const Text(ReaderStrings.retryChapter),
-                    ),
-                    TextButton(
-                      onPressed: onDismiss,
-                      child: const Text(ReaderStrings.continueReading),
                     ),
                   ],
                 ),
@@ -152,29 +153,6 @@ class _ChapterLoadFailureMask extends StatelessWidget {
           ),
         ),
       ),
-    ),
-  );
-}
-
-class _ReaderEmptyState extends StatelessWidget {
-  const _ReaderEmptyState({
-    required this.icon,
-    required this.message,
-    required this.color,
-  });
-  final IconData icon;
-  final String message;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Center(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        Icon(icon, size: 32, color: color),
-        const SizedBox(height: 10),
-        Text(message, style: TextStyle(color: color, fontSize: 14)),
-      ],
     ),
   );
 }

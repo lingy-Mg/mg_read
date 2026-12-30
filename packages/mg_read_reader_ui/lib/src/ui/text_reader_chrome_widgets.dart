@@ -298,7 +298,7 @@ extension _TextReaderChromeWidgets on _TextReaderViewState {
                 fontSize: 14,
                 fontFamily: readerPackageFontFamily,
                 fontWeight: ReaderSettingsTokens.medium,
-                color: palette.text,
+                color: ReaderSettingsTokens.accentText(palette),
               ),
             );
             return Row(
@@ -313,20 +313,32 @@ extension _TextReaderChromeWidgets on _TextReaderViewState {
                           child: SizedBox(
                             height: 48,
                             child: Center(
-                              child: FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    chapter,
-                                    const SizedBox(width: 4),
-                                    Icon(
-                                      Icons.search_rounded,
-                                      size: 17,
-                                      semanticLabel: '查找章节',
-                                      color: palette.secondaryText,
-                                    ),
-                                  ],
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 7,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: palette.accent.withValues(alpha: .10),
+                                  borderRadius: BorderRadius.circular(18),
+                                ),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      chapter,
+                                      const SizedBox(width: 4),
+                                      Icon(
+                                        Icons.search_rounded,
+                                        size: 17,
+                                        semanticLabel: '查找章节',
+                                        color: ReaderSettingsTokens.accentText(
+                                          palette,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
@@ -382,7 +394,7 @@ extension _TextReaderChromeWidgets on _TextReaderViewState {
                     '${(progress * 100).toStringAsFixed(1)}%',
                     textAlign: TextAlign.end,
                     style: TextStyle(
-                      color: palette.secondaryText,
+                      color: ReaderSettingsTokens.accentText(palette),
                       fontSize: 13,
                       fontFamily: readerPackageFontFamily,
                       fontWeight: ReaderSettingsTokens.regular,
@@ -520,7 +532,7 @@ extension _TextReaderChromeWidgets on _TextReaderViewState {
           borderRadius: BorderRadius.circular(12),
           onTap: action,
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 5),
+            padding: const EdgeInsets.symmetric(vertical: 9),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -532,7 +544,7 @@ extension _TextReaderChromeWidgets on _TextReaderViewState {
                     fontSize: 12,
                     fontFamily: readerPackageFontFamily,
                     fontWeight: ReaderSettingsTokens.regular,
-                    color: _palette.text,
+                    color: _palette.secondaryText,
                   ),
                 ),
               ],

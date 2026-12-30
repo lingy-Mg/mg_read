@@ -43,50 +43,44 @@ extension _TextReaderCacheDialog on _TextReaderViewState {
                 _refreshFromToolbar();
             }
           },
-          itemBuilder: (BuildContext context) =>
-              <PopupMenuEntry<_ReaderOverflowAction>>[
-                if (includeChapterRefresh)
-                  const PopupMenuItem<_ReaderOverflowAction>(
-                    value: _ReaderOverflowAction.refreshChapter,
-                    child: Row(
-                      children: [
-                        Icon(Icons.refresh_rounded, size: 20),
-                        SizedBox(width: 12),
-                        Text(ReaderStrings.refreshChapter),
-                      ],
-                    ),
-                  ),
-                if (widget.extensions.bookRefreshCapability != null)
-                  PopupMenuItem<_ReaderOverflowAction>(
-                    value: _ReaderOverflowAction.refreshBook,
-                    enabled: !_bookRefreshLoading,
-                    child: Row(
-                      children: <Widget>[
-                        _bookRefreshLoading
-                            ? const SizedBox.square(
-                                dimension: 20,
-                                child: MotionCircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.sync_rounded, size: 20),
-                        const SizedBox(width: 12),
-                        const Text(ReaderStrings.refreshBook),
-                      ],
-                    ),
-                  ),
-                if (widget.extensions.chapterCacheCapability != null)
-                  const PopupMenuItem<_ReaderOverflowAction>(
-                    value: _ReaderOverflowAction.cacheChapters,
-                    child: Row(
-                      children: <Widget>[
-                        Icon(Icons.download_for_offline_outlined, size: 20),
-                        SizedBox(width: 12),
-                        Text(ReaderStrings.cacheChapters),
-                      ],
-                    ),
-                  ),
-              ],
+          constraints: const BoxConstraints(minWidth: 192, maxWidth: 280),
+          itemBuilder: (BuildContext context) => [
+            if (includeChapterRefresh)
+              PopupMenuItem(
+                value: _ReaderOverflowAction.refreshChapter,
+                child: ReaderMenuEntry(
+                  palette: _palette,
+                  icon: const Icon(Icons.refresh_rounded),
+                  label: ReaderStrings.refreshChapter,
+                ),
+              ),
+            if (widget.extensions.bookRefreshCapability != null)
+              PopupMenuItem(
+                value: _ReaderOverflowAction.refreshBook,
+                enabled: !_bookRefreshLoading,
+                child: ReaderMenuEntry(
+                  palette: _palette,
+                  icon: _bookRefreshLoading
+                      ? const SizedBox.square(
+                          dimension: 20,
+                          child: MotionCircularProgressIndicator(
+                            strokeWidth: 2,
+                          ),
+                        )
+                      : const Icon(Icons.sync_rounded),
+                  label: ReaderStrings.refreshBook,
+                ),
+              ),
+            if (widget.extensions.chapterCacheCapability != null)
+              PopupMenuItem(
+                value: _ReaderOverflowAction.cacheChapters,
+                child: ReaderMenuEntry(
+                  palette: _palette,
+                  icon: const Icon(Icons.download_for_offline_outlined),
+                  label: ReaderStrings.cacheChapters,
+                ),
+              ),
+          ],
         ),
       ),
     );

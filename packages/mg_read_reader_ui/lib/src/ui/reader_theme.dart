@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../api/models.dart';
 
+part 'reader_panel_widgets.dart';
+
 const String readerDefaultFontFamily = 'MiSans';
 const String readerFontPackageName = 'novel_reader_ui';
 const String readerPackageFontFamily =
@@ -192,6 +194,27 @@ ThemeData readerThemeData(
       displayColor: palette.text,
     ),
     iconTheme: IconThemeData(color: palette.text),
+    popupMenuTheme: PopupMenuThemeData(
+      color: palette.panel,
+      surfaceTintColor: Colors.transparent,
+      position: PopupMenuPosition.under,
+      elevation: 4,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: palette.divider),
+      ),
+      textStyle: TextStyle(color: palette.text, fontSize: 14),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: palette.panel,
+      surfaceTintColor: Colors.transparent,
+      titleTextStyle: TextStyle(
+        color: palette.text,
+        fontSize: 18,
+        fontWeight: FontWeight.w600,
+      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+    ),
     iconButtonTheme: IconButtonThemeData(
       style: IconButton.styleFrom(minimumSize: const Size.square(48)),
     ),

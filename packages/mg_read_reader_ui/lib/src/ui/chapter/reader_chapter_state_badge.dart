@@ -114,9 +114,6 @@ class ReaderChapterStateBadge extends StatelessWidget {
           : ReaderChapterStateStrings.unread,
     ];
     if (semantics.isEmpty) return const SizedBox.shrink();
-    final Color readingStateColor = hasBeenRead
-        ? palette.secondaryText
-        : palette.accent;
     final Widget content = Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
@@ -124,19 +121,25 @@ class ReaderChapterStateBadge extends StatelessWidget {
           hasBeenRead
               ? Icons.done_rounded
               : Icons.radio_button_unchecked_rounded,
-          size: 15,
-          color: readingStateColor,
+          size: hasBeenRead ? 14 : 10,
+          color: palette.secondaryText,
         ),
-        const SizedBox(width: 6),
-        loading
-            ? SizedBox.square(
-                dimension: 15,
-                child: MotionCircularProgressIndicator(
-                  strokeWidth: 1.7,
+        if (loading || availabilityStyle.$1 != null) ...[
+          const SizedBox(width: 6),
+          loading
+              ? SizedBox.square(
+                  dimension: 15,
+                  child: MotionCircularProgressIndicator(
+                    strokeWidth: 1.7,
+                    color: availabilityStyle.$3,
+                  ),
+                )
+              : Icon(
+                  availabilityStyle.$2,
+                  size: 16,
                   color: availabilityStyle.$3,
                 ),
-              )
-            : Icon(availabilityStyle.$2, size: 16, color: availabilityStyle.$3),
+        ],
       ],
     );
     if (availability != ReaderChapterAvailability.failed || onRetry == null) {

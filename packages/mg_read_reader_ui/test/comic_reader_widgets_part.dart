@@ -15,6 +15,33 @@ Future<void> _decodeFirstComicImage(WidgetTester tester) async {
 }
 
 void _registerComicWidgetTests() {
+  testWidgets(
+    'empty comic bookmarks explain where to save and close without exiting the book',
+    (tester) async {
+      final store = _MemoryComicStateStore();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ComicReaderView(
+            bookId: 'book',
+            dataSource: _FakeComicSource(),
+            stateStore: store,
+            chapterPreloadCount: 0,
+          ),
+        ),
+      );
+      await _decodeFirstComicImage(tester);
+      await tester.tap(find.byKey(const Key('comic-reader-content-surface')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('comic-reader-bookmarks')));
+      await tester.pumpAndSettle();
+      expect(find.text('暂无书签'), findsOneWidget);
+      await tester.tap(find.byTooltip('关闭书签'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(find.byType(ComicReaderView), findsOneWidget);
+    },
+  );
+
   testWidgets('long pressing a displayed comic page reloads only that image', (
     tester,
   ) async {

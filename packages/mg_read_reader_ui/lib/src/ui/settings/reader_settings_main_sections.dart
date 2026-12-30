@@ -32,8 +32,9 @@ extension _ReaderSettingsMainSections on _ReaderSettingsSheetState {
                 _backgrounds(palette),
                 const SizedBox(height: 8),
                 _textureRow(palette, ReaderBackgroundPreset.values),
-                Divider(height: 22, thickness: .5, color: palette.divider),
+                const SizedBox(height: 14),
                 Row(
+                  spacing: 10,
                   children: [
                     _entry(
                       palette,
@@ -41,17 +42,9 @@ extension _ReaderSettingsMainSections on _ReaderSettingsSheetState {
                       '排版',
                       _SettingsPage.spacing,
                     ),
-                    SizedBox(
-                      height: 16,
-                      child: VerticalDivider(
-                        width: 1,
-                        thickness: .5,
-                        color: palette.divider,
-                      ),
-                    ),
                     _entry(
                       palette,
-                      Icons.more_horiz_rounded,
+                      Icons.tune_rounded,
                       ReaderStrings.moreSettings,
                       _SettingsPage.more,
                     ),
@@ -121,10 +114,20 @@ extension _ReaderSettingsMainSections on _ReaderSettingsSheetState {
   ) => Expanded(
     child: TextButton.icon(
       onPressed: () => _openPage(page),
-      icon: Icon(icon, size: 19, color: palette.secondaryText),
+      icon: Icon(
+        icon,
+        size: 19,
+        color: ReaderSettingsTokens.accentText(palette),
+      ),
       label: Text(label, style: ReaderSettingsTokens.labelStyle),
       style: TextButton.styleFrom(
         foregroundColor: palette.text,
+        backgroundColor: ReaderSettingsTokens.mutedControl(palette),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(
+            ReaderSettingsTokens.controlRadius,
+          ),
+        ),
         minimumSize: const Size(0, ReaderSettingsTokens.touchTarget),
       ),
     ),

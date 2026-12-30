@@ -108,11 +108,13 @@ void main() {
     await showControls(tester, store: store);
     await tester.tap(find.text('书签'));
     await tester.pumpAndSettle();
+    expect(find.text('还没有书签'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('reader-bookmark-add-current')));
     await tester.pumpAndSettle();
     store.pending.complete(const <ReaderBookmark>[]);
     await tester.pumpAndSettle();
     expect(store.additions, 1);
+    expect(find.text('还没有书签'), findsNothing);
     expect(find.text('此处已标记'), findsOneWidget);
   });
 

@@ -50,32 +50,56 @@ class ReaderFailureDetails extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    children: <Widget>[
-      SelectableText(
-        _details,
-        key: const Key('reader-failure-details'),
-        style: TextStyle(color: color, fontSize: 12),
-      ),
-      TextButton.icon(
-        key: const Key('reader-copy-error'),
-        onPressed: () async {
-          var message = '错误详情已复制';
-          try {
-            await Clipboard.setData(ClipboardData(text: _details));
-          } catch (_) {
-            message = '复制失败，请长按或选中错误详情复制';
-          }
-          if (context.mounted) {
-            ScaffoldMessenger.maybeOf(
-              context,
-            )?.showMotionSnackBar(context, SnackBar(content: Text(message)));
-          }
-        },
-        icon: const Icon(Icons.copy_rounded, size: 16),
-        label: const Text('复制错误详情'),
-      ),
-    ],
+  Widget build(BuildContext context) => Container(
+    constraints: const BoxConstraints(maxWidth: 440),
+    padding: const EdgeInsets.fromLTRB(14, 0, 14, 14),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: .055),
+      borderRadius: BorderRadius.circular(14),
+      border: Border.all(color: color.withValues(alpha: .16)),
+    ),
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            style: TextButton.styleFrom(
+              foregroundColor: color,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              textStyle: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            key: const Key('reader-copy-error'),
+            onPressed: () async {
+              var message = '错误详情已复制';
+              try {
+                await Clipboard.setData(ClipboardData(text: _details));
+              } catch (_) {
+                message = '复制失败，请长按或选中错误详情复制';
+              }
+              if (context.mounted) {
+                ScaffoldMessenger.maybeOf(context)?.showMotionSnackBar(
+                  context,
+                  SnackBar(content: Text(message)),
+                );
+              }
+            },
+            icon: const Icon(Icons.copy_rounded, size: 16),
+            label: const Text('复制错误详情'),
+          ),
+        ),
+        Divider(height: 1, color: color.withValues(alpha: .16)),
+        const SizedBox(height: 10),
+        SelectableText(
+          _details,
+          key: const Key('reader-failure-details'),
+          style: TextStyle(color: color, fontSize: 12, height: 1.6),
+        ),
+      ],
+    ),
   );
 }
