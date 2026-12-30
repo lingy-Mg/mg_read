@@ -1,7 +1,7 @@
-/// 书架阅读器路由目标。
+/// 书架和发现共用的阅读器路由目标。
 ///
 /// 职责：
-/// - 将稳定书架 ID 解析为受限的阅读器启动请求。
+/// - 从书架 ID 或发现页提供的准备回调解析持久化阅读会话。
 /// - 复用唯一的 reader.launch 诊断 span 与文本首帧或漫画首图完成信号。
 /// - 把已解析会话交给入场承载层，不向路由传递正文或 Runtime 状态。
 ///
@@ -13,6 +13,7 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:novel_reader_ui/novel_reader_ui.dart';
@@ -34,12 +35,15 @@ DiagnosticObjectValue _stageAttributes(String stage, String resultState, {String
       if (errorCode != null) 'errorCode': DiagnosticValue.string(errorCode),
     });
 
-/// Resolves a stable shelf ID into the reader's data source and state store.
+/// Resolves a persistent reader without passing source payloads in route settings.
 class ReaderDestinationPage extends ConsumerStatefulWidget {
-  const ReaderDestinationPage({required this.bookId, super.key});
+  const ReaderDestinationPage({required String this.bookId, super.key}) : prepareSource = null;
+
+  const ReaderDestinationPage.fromSource({required Future<ReaderLaunchRequest> Function() this.prepareSource, super.key}) : bookId = null;
 
   /// Stable, app-owned bookshelf identifier carried by the route.
-  final String bookId;
+  final String? bookId;
+  final Future<ReaderLaunchRequest> Function()? prepareSource;
 
   @override
   ConsumerState<ReaderDestinationPage> createState() => _ReaderDestinationPageState();
@@ -61,6 +65,11 @@ class _ReaderDestinationPageState extends ConsumerState<ReaderDestinationPage> {
   var _readerMode = 'unknown';
   var _catalogRefreshToken = 0;
 
+  // Only a prepared shelf route has a coordinated launch span. Discovery
+  // resolves its stable ID inside the route so back and retry remain usable.
+  String get _shelfId => widget.bookId!;
+  String get _sourceKind => widget.prepareSource == null ? 'shelf' : 'discovery';
+
   @override
   void initState() {
     super.initState();
@@ -68,7 +77,7 @@ class _ReaderDestinationPageState extends ConsumerState<ReaderDestinationPage> {
     _launcher = ref.read(libraryReaderLauncherProvider);
     _libraryPageController = ref.read(libraryPageControllerProvider.notifier);
     _shelfCoordinator = ref.read(shelfReaderLaunchCoordinatorProvider.notifier);
-    final prepared = _shelfCoordinator.takePrepared(widget.bookId);
+    final prepared = widget.bookId == null ? null : _shelfCoordinator.takePrepared(_shelfId);
     if (prepared != null) {
       _usesShelfCoordinator = true;
       _installRequest(prepared, _coordinatedStageReporter(_shelfCoordinator));
@@ -92,12 +101,15 @@ class _ReaderDestinationPageState extends ConsumerState<ReaderDestinationPage> {
       _error = null;
     });
     try {
-      final request = await stageReporter.measure('mapping', () => _launcher.launch(widget.bookId));
-      if (!mounted || generation != _generation) return;
+      final request = await stageReporter.measure('mapping', widget.prepareSource ?? () => _launcher.launch(_shelfId));
+      if (!mounted || generation != _generation) {
+        await request.disposeDataSource();
+        return;
+      }
       _installRequest(request, stageReporter);
     } on Object catch (error) {
-      _failLaunch(error);
       if (!mounted || generation != _generation) return;
+      _failLaunch(error);
       setState(() => _error = error);
     }
   }
@@ -111,6 +123,12 @@ class _ReaderDestinationPageState extends ConsumerState<ReaderDestinationPage> {
   }
 
   Future<void> _leaveReaderRoute() {
+    _generation++;
+    if (widget.prepareSource != null && _request != null) {
+      // A shelf prewarm can have captured an older anchor while this reader
+      // was active, including just after promotion from the reader menu.
+      _shelfCoordinator.evictWarm(_request!.bookId);
+    }
     final NavigatorState? navigator = _navigator;
     if (navigator != null && navigator.mounted && navigator.canPop()) {
       navigator.pop();
@@ -124,7 +142,7 @@ class _ReaderDestinationPageState extends ConsumerState<ReaderDestinationPage> {
   _ReaderLaunchStageReporter _coordinatedStageReporter(ShelfReaderLaunchCoordinator coordinator) => _ReaderLaunchStageReporter(
     diagnostics: _diagnostics,
     parentTraceContext: null,
-    startExternalStage: (String stage) => coordinator.startStage(widget.bookId, stage),
+    startExternalStage: (String stage) => coordinator.startStage(_shelfId, stage),
   );
 
   void _installRequest(ReaderLaunchRequest request, _ReaderLaunchStageReporter stageReporter) {
@@ -133,8 +151,8 @@ class _ReaderDestinationPageState extends ConsumerState<ReaderDestinationPage> {
       ComicReaderLaunchRequest() => 'comic',
     };
     final coordinator = _shelfCoordinator;
-    final mappingStage = _usesShelfCoordinator ? coordinator.startStage(widget.bookId, 'mapping') : null;
-    final mountStage = _usesShelfCoordinator ? coordinator.startStage(widget.bookId, 'readerMount') : null;
+    final mappingStage = _usesShelfCoordinator ? coordinator.startStage(_shelfId, 'mapping') : null;
+    final mountStage = _usesShelfCoordinator ? coordinator.startStage(_shelfId, 'readerMount') : null;
     _readerMountStage = mountStage;
     _request = switch (request) {
       NovelReaderLaunchRequest novel => NovelReaderLaunchRequest(
@@ -166,6 +184,7 @@ class _ReaderDestinationPageState extends ConsumerState<ReaderDestinationPage> {
         controller: comic.controller,
         commentFeed: comic.commentFeed,
         bookRefreshCapability: comic.bookRefreshCapability,
+        onAddToBookshelf: comic.onAddToBookshelf,
         estimatedWarmBytes: comic.estimatedWarmBytes,
         preparationKind: comic.preparationKind,
         networkPreparationElapsed: comic.networkPreparationElapsed,
@@ -178,12 +197,12 @@ class _ReaderDestinationPageState extends ConsumerState<ReaderDestinationPage> {
   void _completeLaunch(ReaderFirstContentPresentation presentation) {
     final coordinator = _shelfCoordinator;
     if (_usesShelfCoordinator) {
-      final layoutStage = coordinator.startStage(widget.bookId, 'firstPageLayout');
+      final layoutStage = coordinator.startStage(_shelfId, 'firstPageLayout');
       layoutStage?.complete(attributes: _stageAttributes('firstPageLayout', 'success', duration: presentation.layoutDuration));
-      final frameStage = coordinator.startStage(widget.bookId, 'firstContentFrame');
+      final frameStage = coordinator.startStage(_shelfId, 'firstContentFrame');
       frameStage?.complete(attributes: _stageAttributes('firstContentFrame', 'success'));
       coordinator.completeFirstContent(
-        widget.bookId,
+        _shelfId,
         preparationKind: presentation.paginationPreparation.name,
         firstPageLayout: presentation.layoutDuration,
         windowClass: _windowClass(),
@@ -197,7 +216,7 @@ class _ReaderDestinationPageState extends ConsumerState<ReaderDestinationPage> {
     span.complete(
       attributes: DiagnosticObjectValue(<String, DiagnosticValue>{
         'readerMode': DiagnosticValue.string('text'),
-        'sourceKind': DiagnosticValue.string('shelf'),
+        'sourceKind': DiagnosticValue.string(_sourceKind),
         'resultState': DiagnosticValue.string('firstReadable'),
       }),
     );
@@ -215,10 +234,10 @@ class _ReaderDestinationPageState extends ConsumerState<ReaderDestinationPage> {
   void _completeComicLaunch(ComicFirstContentPresentation presentation) {
     final coordinator = _shelfCoordinator;
     if (_usesShelfCoordinator) {
-      final frameStage = coordinator.startStage(widget.bookId, 'firstContentFrame');
+      final frameStage = coordinator.startStage(_shelfId, 'firstContentFrame');
       frameStage?.complete(attributes: _stageAttributes('firstContentFrame', 'success'));
       coordinator.completeFirstContent(
-        widget.bookId,
+        _shelfId,
         preparationKind: presentation.preparationKind,
         firstPageLayout: Duration.zero,
         windowClass: _windowClass(),
@@ -232,7 +251,7 @@ class _ReaderDestinationPageState extends ConsumerState<ReaderDestinationPage> {
     span.complete(
       attributes: DiagnosticObjectValue(<String, DiagnosticValue>{
         'readerMode': DiagnosticValue.string('comic'),
-        'sourceKind': DiagnosticValue.string('shelf'),
+        'sourceKind': DiagnosticValue.string(_sourceKind),
         'resultState': DiagnosticValue.string('firstContentFrame'),
       }),
     );
@@ -249,7 +268,7 @@ class _ReaderDestinationPageState extends ConsumerState<ReaderDestinationPage> {
 
   void _failLaunchFromReader(ReaderFailure failure) {
     if (_usesShelfCoordinator) {
-      _shelfCoordinator.failFromReader(widget.bookId, 'reader_failure');
+      _shelfCoordinator.failFromReader(_shelfId, 'reader_failure');
       return;
     }
     _finishLaunch(outcome: DiagnosticOutcome.error, resultState: 'failure', errorCode: 'reader_failure');
@@ -267,7 +286,7 @@ class _ReaderDestinationPageState extends ConsumerState<ReaderDestinationPage> {
     stopwatch.stop();
     final attributes = <String, DiagnosticValue>{
       'readerMode': DiagnosticValue.string(_readerMode),
-      'sourceKind': DiagnosticValue.string('shelf'),
+      'sourceKind': DiagnosticValue.string(_sourceKind),
       'resultState': DiagnosticValue.string(resultState),
     };
     if (errorCode != null) {
@@ -299,14 +318,14 @@ class _ReaderDestinationPageState extends ConsumerState<ReaderDestinationPage> {
     _launchStopwatch = Stopwatch()..start();
     _launchSpan = _diagnostics.startSpan(
       AppDiagnosticEvents.readerLaunch,
-      attributes: () => DiagnosticObjectValue(<String, DiagnosticValue>{'sourceKind': DiagnosticValue.string('shelf')}),
+      attributes: () => DiagnosticObjectValue(<String, DiagnosticValue>{'sourceKind': DiagnosticValue.string(_sourceKind)}),
     );
   }
 
   @override
   void dispose() {
     if (_usesShelfCoordinator) {
-      _shelfCoordinator.cancel(widget.bookId, resultState: 'disposedBeforeFirstContent');
+      _shelfCoordinator.cancel(_shelfId, resultState: 'disposedBeforeFirstContent');
     } else {
       _finishLaunch(outcome: DiagnosticOutcome.cancelled, resultState: 'disposedBeforeFirstReadable');
     }
@@ -323,7 +342,7 @@ class _ReaderDestinationPageState extends ConsumerState<ReaderDestinationPage> {
   @override
   Widget build(BuildContext context) {
     ref.listen<LibraryCatalogChange>(libraryCatalogChangeProvider, (_, next) {
-      if (!mounted || next.revision == 0 || !next.bookIds.contains(widget.bookId)) return;
+      if (!mounted || next.revision == 0 || !next.bookIds.contains(_request?.bookId ?? widget.bookId)) return;
       setState(() => _catalogRefreshToken = next.revision);
     });
     final request = _request;
@@ -383,7 +402,7 @@ final class _ReaderLaunchStageReporter {
   }
 }
 
-final class _MeasuredTextReaderDataSource implements TextReaderDataSource, ReaderCatalogRefreshDataSource {
+final class _MeasuredTextReaderDataSource implements TextReaderDataSource, ReaderCatalogRefreshDataSource, ScheduledTextReaderDataSource {
   const _MeasuredTextReaderDataSource(this._delegate, this._stages);
 
   final TextReaderDataSource _delegate;
@@ -411,6 +430,14 @@ final class _MeasuredTextReaderDataSource implements TextReaderDataSource, Reade
   @override
   Future<TextChapterContent> loadChapterContent(String bookId, String chapterId) =>
       _stages.measure('localContent', () => _delegate.loadChapterContent(bookId, chapterId));
+
+  @override
+  Future<TextChapterContent> loadScheduledChapter(String bookId, String chapterId, ValueListenable<ReaderChapterPriority?> priority) {
+    if (_delegate case final ScheduledTextReaderDataSource scheduled) {
+      return _stages.measure('localContent', () => scheduled.loadScheduledChapter(bookId, chapterId, priority));
+    }
+    return loadChapterContent(bookId, chapterId);
+  }
 }
 
 final class _MeasuredTextReaderStateStore implements TextReaderStateStore {

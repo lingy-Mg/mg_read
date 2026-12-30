@@ -144,7 +144,6 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       final pluginId = hit.pluginId;
       final source = hit.source;
       final remover = ref.read(discoveryBookshelfRemoverProvider);
-      final currentMembership = ref.read(bookshelfMembershipProvider);
       return showSourceContentDetailSheet(
         context,
         gateway: ref.read(sourceContentGatewayProvider),
@@ -165,11 +164,11 @@ class _SearchPageState extends ConsumerState<SearchPage> {
         onComicChapterRequested: widget.onComicChapterRequested,
         onAudioChapterRequested: widget.onAudioChapterRequested,
         onVideoEpisodeRequested: widget.onVideoEpisodeRequested,
-        shelfState: currentMembership.contains(pluginId: pluginId, title: hit.content.title)
-            ? SourceDetailShelfState.alreadyAdded
-            : SourceDetailShelfState.canAdd,
+        trackShelfMembership: true,
         onAddToShelf: (detail, catalog) => ref.read(discoveryBookshelfSaverProvider).save(source: source, detail: detail, catalog: catalog),
-        onRemoveFromShelf: remover == null ? null : () => remover.remove(pluginId: pluginId, title: hit.content.title),
+        onRemoveFromShelf: remover == null
+            ? null
+            : () => remover.remove(pluginId: pluginId, title: hit.content.title, remoteContentId: hit.content.id),
         onRecommendationRequested: (content) {
           for (final entry in displayedResult?.items ?? const <AggregatedSearchItem>[]) {
             final related = entry.variants.where((hit) => hit.pluginId == pluginId && hit.content.id == content.id).firstOrNull;
@@ -189,7 +188,11 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       error: state.error,
       sortOrder: state.sortOrder,
       onSortOrderChanged: controller.setSortOrder,
-      isInBookshelf: (item) => bookshelfMembership.contains(pluginId: item.primary.pluginId, title: item.primary.content.title),
+      isInBookshelf: (item) => bookshelfMembership.contains(
+        pluginId: item.primary.pluginId,
+        title: item.primary.content.title,
+        remoteContentId: item.primary.content.id,
+      ),
       onContentPressed: (AggregatedSearchItem item) => unawaited(openContent(item)),
       onRetry: () {
         if (state.sources.isEmpty) {

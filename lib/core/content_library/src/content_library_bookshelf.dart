@@ -12,17 +12,14 @@ final class _BookshelfOperations {
     return _add(request, visibility: item.visibility);
   });
 
-  Future<LibraryItem> add(BookshelfAddRequest request) => _library._trace(
-    operation: 'bookshelfAdd',
+  Future<LibraryItem> add(BookshelfAddRequest request, {bool addToShelf = true}) => _library._trace(
+    operation: addToShelf ? 'bookshelfAdd' : 'readingItemEnsure',
     contentKind: request.kind.code,
     itemCount: 1,
-    action: () => _library._withStorageMaintenance(() => _add(request)),
+    action: () => _library._withStorageMaintenance(() => _add(request, addToShelf: addToShelf)),
   );
 
-  /// Adds or returns the item identified by a typed source reference.
-  ///
-  /// Feature adapters use this public operation instead of seeing the
-  /// Runtime-facing ingest payload used by the persistence implementation.
+  /// Lists only books explicitly added to a shelf.
   Future<Page<LibraryItem>> list(LibraryQuery query) => _library._trace(
     operation: 'bookshelfList',
     itemCount: query.limit,
@@ -58,7 +55,11 @@ final class _BookshelfOperations {
   Future<void> setVisibility(LibraryItemId id, LibraryVisibility visibility) =>
       _library._trace(operation: 'bookshelfSetVisibility', itemCount: 1, action: () => _setVisibility(id, visibility));
 
-  Future<LibraryItem> _add(BookshelfAddRequest request, {LibraryVisibility visibility = LibraryVisibility.normal}) async {
+  Future<LibraryItem> _add(
+    BookshelfAddRequest request, {
+    LibraryVisibility visibility = LibraryVisibility.normal,
+    bool addToShelf = true,
+  }) async {
     _safeText(request.title);
     final details = _shelfSummary(request);
     try {
@@ -77,6 +78,7 @@ final class _BookshelfOperations {
         summaryExcerpt: _summaryExcerpt(details['description'] as String?),
         detailsJson: jsonEncode(details),
         maximumActiveItems: _library.maximumShelfItems,
+        addToShelf: addToShelf,
       );
       return _storedItem(result.item);
     } on PersistenceCapacityError {

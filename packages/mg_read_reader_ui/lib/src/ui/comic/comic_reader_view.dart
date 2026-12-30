@@ -99,6 +99,7 @@ class ComicReaderView extends StatefulWidget {
     this.controller,
     this.commentFeed,
     this.bookRefreshCapability,
+    this.onAddToBookshelf,
     this.catalogRefreshToken = 0,
   }) : assert(initialChapterIndex == null || initialChapterIndex >= 0),
        assert(chapterPreloadCount >= 0 && chapterPreloadCount <= 5);
@@ -135,6 +136,10 @@ class ComicReaderView extends StatefulWidget {
 
   /// Optional host-owned full book refresh. The action is hidden when absent.
   final ReaderBookRefreshCapability? bookRefreshCapability;
+
+  /// Supply only for a comic outside the shelf. Complete after durable addition
+  /// or throw to leave the action retryable. The reading session stays open.
+  final Future<void> Function(String bookId)? onAddToBookshelf;
 
   /// Monotonic host signal for an already-open background catalog append.
   final int catalogRefreshToken;
@@ -217,6 +222,7 @@ class _ComicReaderViewState extends State<ComicReaderView>
   bool _catalogLoading = false;
   bool _loading = true;
   bool _controlsVisible = false;
+  final _bookshelfAction = ReaderBookshelfAction();
   bool _bookRefreshLoading = false;
   bool _settingsVisible = false;
   bool _foreground = true;
@@ -288,6 +294,11 @@ class _ComicReaderViewState extends State<ComicReaderView>
   @override
   void didUpdateWidget(covariant ComicReaderView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.bookId != widget.bookId ||
+        oldWidget.stateStore != widget.stateStore ||
+        widget.onAddToBookshelf == null) {
+      _bookshelfAction.reset();
+    }
     if (oldWidget.controller != widget.controller) {
       _controller.unbind(_controllerOwner);
       if (_ownsController) _controller.dispose();
@@ -391,6 +402,7 @@ class _ComicReaderViewState extends State<ComicReaderView>
       ..removeListener(_handleScroll)
       ..dispose();
     _imageRetryCoordinator.dispose();
+    _bookshelfAction.dispose();
     _focusNode.dispose();
     _volumeKeySubscription?.cancel();
     unawaited(_disableVolumeKeyHandling());

@@ -529,6 +529,7 @@ void main() {
     PluginContentDetail? requestedDetail;
     PluginChaptersResult? requestedCatalog;
     PluginChapterSummary? requestedChapter;
+    final resumeRequests = <bool>[];
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -539,11 +540,22 @@ void main() {
         child: MaterialApp(
           theme: AppTheme.light(),
           home: SearchPage(
-            onTextChapterRequested: ({required detail, required firstCatalogPage, required chapter, required entryCoverBytes}) async {
-              requestedDetail = detail;
-              requestedCatalog = firstCatalogPage;
-              requestedChapter = chapter;
-            },
+            onTextChapterRequested:
+                ({
+                  required source,
+                  required resume,
+                  required detail,
+                  required firstCatalogPage,
+                  required chapter,
+                  required entryCoverBytes,
+                }) async {
+                  expect(source.id, 'source.test');
+                  expect(source.pluginVersion, '1.2.3');
+                  resumeRequests.add(resume);
+                  requestedDetail = detail;
+                  requestedCatalog = firstCatalogPage;
+                  requestedChapter = chapter;
+                },
           ),
         ),
       ),
@@ -568,6 +580,14 @@ void main() {
     expect(requestedCatalog?.items.single.id, 'chapter-1');
     expect(requestedChapter?.id, 'chapter-1');
     expect(find.byKey(const Key('source-chapter-content-sheet')), findsNothing);
+    expect(resumeRequests, [true]);
+
+    final firstChapter = find.byKey(const Key('source-chapter-chapter-1'));
+    await tester.ensureVisible(firstChapter);
+    await tester.pumpAndSettle();
+    await tester.tap(firstChapter);
+    await tester.pumpAndSettle();
+    expect(resumeRequests, [true, false]);
   });
 }
 

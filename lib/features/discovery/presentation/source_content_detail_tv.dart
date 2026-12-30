@@ -43,13 +43,14 @@ class _TvContentDetail extends StatelessWidget {
       excludedId: content.id,
     ).where((candidate) => candidate.contentKind == content.contentKind).toList();
     final labels = <String>{...content.categories, ...content.tags, ..._displayAttributes(content.attributes).map((value) => value.value)};
-    void play(PluginChapterSummary chapter, PluginChaptersResult chapters) => unawaited(
+    void play(PluginChapterSummary chapter, PluginChaptersResult chapters, {bool resume = false}) => unawaited(
       _openTextChapter(
         context,
         gateway: body.gateway,
         detail: detail,
         firstCatalogPage: chapters,
         chapter: chapter,
+        resume: resume,
         onTextChapterRequested: body.onTextChapterRequested,
         onComicChapterRequested: body.onComicChapterRequested,
         onAudioChapterRequested: body.onAudioChapterRequested,
@@ -102,7 +103,7 @@ class _TvContentDetail extends StatelessWidget {
                 autofocus: canPlay,
                 backgroundColor: canPlay ? theme.colorScheme.onSurface : tokens.mutedSurface,
                 padding: actionPadding,
-                onPressed: canPlay ? () => play(catalog.items.first, catalog) : null,
+                onPressed: canPlay ? () => play(catalog.items.first, catalog, resume: true) : null,
                 child: actionLabel(
                   audio ? Icons.play_arrow_rounded : Icons.menu_book_rounded,
                   body.isRefreshing

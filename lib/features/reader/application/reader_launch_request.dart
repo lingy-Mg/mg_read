@@ -21,6 +21,17 @@ enum ReaderLaunchPreparationKind {
   final String wireValue;
 }
 
+/// Details supplied by a source page when opening a persistent book.
+/// A null chapter means resume. Explicit selection uses the remote identity
+/// because the local append-only catalog can have a different order.
+final class SourceReaderEntry {
+  const SourceReaderEntry({this.chapterId, this.coverBytes, this.onAddToBookshelf});
+
+  final String? chapterId;
+  final List<int>? coverBytes;
+  final Future<void> Function(String bookId)? onAddToBookshelf;
+}
+
 /// Immutable host-owned inputs common to every reader session.
 sealed class ReaderLaunchRequest {
   const ReaderLaunchRequest._({
@@ -47,6 +58,22 @@ sealed class ReaderLaunchRequest {
 
   /// Network-only preparation duration; always zero for local paths.
   final Duration networkPreparationElapsed;
+
+  /// The current owner releases a session on route exit or if a prepared
+  /// request becomes stale before it can be handed to a route.
+  Future<void> disposeDataSource() async {
+    final Object source = switch (this) {
+      NovelReaderLaunchRequest(:final dataSource) => dataSource,
+      ComicReaderLaunchRequest(:final dataSource) => dataSource,
+    };
+    if (source is DisposableReaderDataSource) {
+      try {
+        await source.dispose();
+      } on Object {
+        // Cleanup cannot block navigation or replace a launch failure.
+      }
+    }
+  }
 }
 
 /// Typed launch inputs for a text reader session.
@@ -124,6 +151,7 @@ final class ComicReaderLaunchRequest extends ReaderLaunchRequest {
     this.controller,
     this.commentFeed,
     this.bookRefreshCapability,
+    this.onAddToBookshelf,
     super.estimatedWarmBytes,
     super.preparationKind,
     super.networkPreparationElapsed,
@@ -141,6 +169,7 @@ final class ComicReaderLaunchRequest extends ReaderLaunchRequest {
   final ComicReaderController? controller;
   final ReaderCommentFeed? commentFeed;
   final ReaderBookRefreshCapability? bookRefreshCapability;
+  final Future<void> Function(String bookId)? onAddToBookshelf;
 
   /// Rebinds route-lifetime comic-reader callbacks without rebuilding data.
   ComicReaderLaunchRequest withObserver(ComicReaderObserver? observer) => ComicReaderLaunchRequest(
@@ -154,6 +183,7 @@ final class ComicReaderLaunchRequest extends ReaderLaunchRequest {
     controller: controller,
     commentFeed: commentFeed,
     bookRefreshCapability: bookRefreshCapability,
+    onAddToBookshelf: onAddToBookshelf,
     estimatedWarmBytes: estimatedWarmBytes,
     preparationKind: preparationKind,
     networkPreparationElapsed: networkPreparationElapsed,

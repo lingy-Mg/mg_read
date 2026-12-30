@@ -47,8 +47,16 @@ final class NovelChapterReads {
 
   bool isLoading(LibraryItem item, String chapterId) => _active.containsKey(_key(item, chapterId));
 
-  bool _sameSource(LibraryItem? item, _Key key) =>
-      item != null && item.state == 'active' && item.kind == ContentKind.novel && _key(item, key.chapter) == key;
+  // Promotion can record a newer plugin version for a previously retained
+  // book. Do not invalidate that open session. A shelf read still stops on
+  // removal, and a different source, work or local ID always fences writes.
+  bool _sameSource(LibraryItem? item, _Key key, LibraryItem original) {
+    if (item == null || item.kind != ContentKind.novel || item.id.value != key.shelf) return false;
+    final source = item.source;
+    if (source.pluginId != key.plugin || source.remoteContentId != key.book) return false;
+    if (original.isOnShelf != item.isOnShelf) return item.isOnShelf;
+    return source.pluginVersion == key.version;
+  }
 
   Future<NovelChapterRead> load(
     LibraryItem item,
@@ -127,7 +135,7 @@ final class NovelChapterReads {
         content = results.last as PluginChapterContent;
       }
       final session = await _library.openNovelReaderSession(item.id);
-      if (session == null || !_sameSource(session.item, key)) throw cancelledChapterRequest;
+      if (session == null || !_sameSource(session.item, key, item)) throw cancelledChapterRequest;
       final entry = await session.itemByRemoteIdentity(key.chapter);
       if (entry == null) throw cancelledChapterRequest;
       checkCurrent();
@@ -156,7 +164,7 @@ final class NovelChapterReads {
         content = await fetch();
         // Shelf removal may retain the catalog and its cached content. Do not
         // let an in-flight request keep populating it after a source change.
-        if (!_sameSource(await _library.getLibraryItem(item.id), key)) throw cancelledChapterRequest;
+        if (!_sameSource(await _library.getLibraryItem(item.id), key, item)) throw cancelledChapterRequest;
       }
       checkCurrent();
       if (content.pluginId != key.plugin ||

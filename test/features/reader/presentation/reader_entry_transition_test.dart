@@ -35,6 +35,33 @@ part 'reader_snack_bar_isolation_part.dart';
 
 void main() {
   _registerReaderSnackBarIsolation();
+  testWidgets('exiting during discovery preparation discards the late session without reopening the reader', (tester) async {
+    final result = Completer<ReaderLaunchRequest>();
+    final source = _DisposableComicDataSource();
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          navigatorKey: navigator,
+          theme: AppTheme.light(),
+          home: const Scaffold(body: Text('详情')),
+        ),
+      ),
+    );
+    final route = navigator.currentState!.push<void>(
+      MaterialPageRoute<void>(builder: (_) => ReaderDestinationPage.fromSource(prepareSource: () => result.future)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('reader-entry-back')));
+    await tester.pumpAndSettle();
+    await route;
+    result.complete(_comicRequest(dataSource: source));
+    await tester.pumpAndSettle();
+    expect(source.disposeCalls, 1);
+    expect(find.text('详情'), findsOneWidget);
+    expect(find.byType(ReaderEntryTransition), findsNothing);
+  });
+
   testWidgets('route preparation uses immersive black fallback system bars', (WidgetTester tester) async {
     final systemUi = _recordReaderSystemUi();
     await tester.pumpWidget(

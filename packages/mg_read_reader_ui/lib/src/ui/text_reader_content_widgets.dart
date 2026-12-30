@@ -159,19 +159,23 @@ extension _TextReaderContentWidgets on _TextReaderViewState {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: ReaderAccessibleTooltip(
-                    label: ReaderStrings.back,
-                    onTap: _requestExit,
-                    child: MotionIconButtonSurface(
-                      child: IconButton(
-                        key: const ValueKey<String>('reader-back-action'),
-                        onPressed: _requestExit,
-                        icon: const Icon(Icons.arrow_back_ios_new_rounded),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    ReaderAccessibleTooltip(
+                      label: ReaderStrings.back,
+                      onTap: _requestExit,
+                      child: MotionIconButtonSurface(
+                        child: IconButton(
+                          key: const ValueKey<String>('reader-back-action'),
+                          onPressed: _requestExit,
+                          icon: const Icon(Icons.arrow_back_ios_new_rounded),
+                        ),
                       ),
                     ),
-                  ),
+                    if (_buildBookshelfAction() case final button?)
+                      Flexible(child: button),
+                  ],
                 ),
                 const SizedBox(height: 8),
                 Center(
@@ -550,35 +554,46 @@ extension _TextReaderContentWidgets on _TextReaderViewState {
             right: _preferences.horizontalPadding,
             bottom: _TextReaderViewState._pageFooterBottomInset,
             child: IgnorePointer(
-              child: Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      content.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: _palette.secondaryText,
-                        fontSize: 11,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final style = TextStyle(
+                    color: _palette.secondaryText,
+                    fontSize: 11,
+                  );
+                  return Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Text(
+                          content.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: style,
+                        ),
                       ),
-                    ),
-                  ),
-                  Text(
-                    '${(resolvedBookFraction * 100).toStringAsFixed(1)}% · ${index + 1}/$resolvedPageCount',
-                    style: TextStyle(
-                      color: _palette.secondaryText,
-                      fontSize: 11,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(
-                    _clockLabel,
-                    style: TextStyle(
-                      color: _palette.secondaryText,
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
+                      // Long page counts and enlarged text can otherwise push the
+                      // clock beyond the page edge on a narrow phone.
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxWidth: constraints.maxWidth * .8,
+                        ),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                '${(resolvedBookFraction * 100).toStringAsFixed(1)}% · ${index + 1}/$resolvedPageCount',
+                                style: style,
+                              ),
+                              const SizedBox(width: 10),
+                              Text(_clockLabel, style: style),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
             ),
           ),

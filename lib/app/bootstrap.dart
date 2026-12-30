@@ -338,7 +338,16 @@ Future<void> bootstrapMgReadApp({
         if (contentLibrary != null || contentLibraryFactory != null)
           libraryOverviewLoaderProvider.overrideWithValue(DeferredLibraryOverviewLoader(startup)),
         if (contentLibrary != null || contentLibraryFactory != null)
-          libraryBookRemoverProvider.overrideWithValue(DeferredLibraryBookRemover(getLibrary)),
+          libraryBookRemoverProvider.overrideWith(
+            (ref) => DeferredLibraryBookRemover(
+              getLibrary,
+              onRemoved: (bookId) {
+                if (ref.mounted && ref.exists(bookshelfMembershipProvider)) {
+                  ref.read(bookshelfMembershipProvider.notifier).markRemovedByItemId(bookId);
+                }
+              },
+            ),
+          ),
         if (contentLibrary != null || contentLibraryFactory != null)
           libraryBookVisibilityChangerProvider.overrideWithValue(DeferredLibraryBookVisibilityChanger(getLibrary)),
         if (contentLibrary != null || contentLibraryFactory != null)

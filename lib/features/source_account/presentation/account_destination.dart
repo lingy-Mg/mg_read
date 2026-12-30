@@ -116,11 +116,11 @@ class AccountDestination extends ConsumerWidget {
         onComicChapterRequested: onComicChapterRequested,
         onVideoEpisodeRequested: onVideoEpisodeRequested,
         onAudioChapterRequested: onAudioChapterRequested,
-        shelfState: membership.contains(pluginId: sourceId, title: content.title)
-            ? SourceDetailShelfState.alreadyAdded
-            : SourceDetailShelfState.canAdd,
+        trackShelfMembership: true,
         onAddToShelf: (detail, catalog) => saver.save(source: source, detail: detail, catalog: catalog),
-        onRemoveFromShelf: remover == null ? null : () => remover.remove(pluginId: sourceId, title: content.title),
+        onRemoveFromShelf: remover == null
+            ? null
+            : () => remover.remove(pluginId: sourceId, title: content.title, remoteContentId: content.id),
         onRecommendationRequested: open,
       );
     }
@@ -139,7 +139,7 @@ class AccountDestination extends ConsumerWidget {
         onContentPressed: (content) => unawaited(open(content)),
         onRefreshRequested: () => unawaited(controller.load()),
         onLoadMore: (collection) => unawaited(controller.load(collection)),
-        isInBookshelf: (content) => membership.contains(pluginId: sourceId, title: content.title),
+        isInBookshelf: (content) => membership.contains(pluginId: sourceId, title: content.title, remoteContentId: content.id),
         loadingCollectionId: page.loadingId,
         // The page provider schedules its first request after build. Keep the
         // destination and its loading state visible until that request starts.

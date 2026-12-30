@@ -51,6 +51,27 @@ void main() {
     }
   });
 
+  testWidgets('narrow reader keeps refresh alongside caching in the menu', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(324, 700));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await _pumpReader(tester);
+    await _showControls(tester);
+    expect(find.text('加入书架'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('reader-top-overflow')));
+    await tester.pumpAndSettle();
+    expect(find.text('缓存章节'), findsOneWidget);
+    await tester.tap(find.text('刷新本章'));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('reader-controls-interaction-lock')),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('Windows reader chrome keeps hover hints and semantics stable', (
     WidgetTester tester,
   ) async {

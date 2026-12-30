@@ -332,7 +332,6 @@ class _DiscoveryRuntimeLayer extends ConsumerWidget {
       final pluginId = state.selectedSourceId!;
       final saver = ref.read(discoveryBookshelfSaverProvider);
       final remover = ref.read(discoveryBookshelfRemoverProvider);
-      final currentMembership = ref.read(bookshelfMembershipProvider);
       return showSourceContentDetailSheet(
         context,
         gateway: ref.read(sourceContentGatewayProvider),
@@ -346,11 +345,11 @@ class _DiscoveryRuntimeLayer extends ConsumerWidget {
         onComicChapterRequested: onComicChapterRequested,
         onAudioChapterRequested: onAudioChapterRequested,
         onVideoEpisodeRequested: onVideoEpisodeRequested,
-        shelfState: currentMembership.contains(pluginId: pluginId, title: content.title)
-            ? SourceDetailShelfState.alreadyAdded
-            : SourceDetailShelfState.canAdd,
+        trackShelfMembership: true,
         onAddToShelf: (detail, catalog) => saver.save(source: selectedSource, detail: detail, catalog: catalog),
-        onRemoveFromShelf: remover == null ? null : () => remover.remove(pluginId: pluginId, title: content.title),
+        onRemoveFromShelf: remover == null
+            ? null
+            : () => remover.remove(pluginId: pluginId, title: content.title, remoteContentId: content.id),
         onRecommendationRequested: openContent,
       );
     }
@@ -406,7 +405,8 @@ class _DiscoveryRuntimeLayer extends ConsumerWidget {
       onTabSelected: (target) =>
           unawaited(controller.tvNavigation == null ? controller.selectTab(target) : controller.selectTvFilter(target)),
       onCategorySelected: (target) => _pushCategoryRoute(context, ref, controller, target),
-      isInBookshelf: (content) => bookshelfMembership.contains(pluginId: state.selectedSourceId!, title: content.title),
+      isInBookshelf: (content) =>
+          bookshelfMembership.contains(pluginId: state.selectedSourceId!, title: content.title, remoteContentId: content.id),
       onContentPressed: (content) => unawaited(openContent(content)),
       onRefreshRequested: () {
         final account = ref.exists(sourceAccountProvider) ? ref.read(sourceAccountProvider) : null;

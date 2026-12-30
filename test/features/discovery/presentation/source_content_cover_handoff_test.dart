@@ -18,6 +18,7 @@ import '../../../support/visual_evidence.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
+import 'package:mg_read/features/discovery/application/bookshelf_membership.dart';
 import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'package:mg_read/features/discovery/presentation/source_content_detail_sheet.dart';
 
@@ -41,10 +42,21 @@ void main() {
       expect(receivedCoverBytes, _onePixelPng);
       expect(find.byKey(const Key('source-content-playback-placeholder')), findsOneWidget);
 
+      final reader = kind == PluginContentKind.novel || kind == PluginContentKind.manga;
+      if (reader) {
+        final container = ProviderScope.containerOf(
+          tester.element(find.byKey(const Key('source-content-playback-placeholder'))),
+          listen: false,
+        );
+        container
+            .read(bookshelfMembershipProvider.notifier)
+            .markAdded(itemId: 'stored-book', pluginId: _pluginId, remoteContentId: _contentId, title: '更新后的标题');
+      }
       await tester.binding.handlePopRoute();
       await settleWidgetImages(tester);
 
       expect(find.byKey(const Key('source-content-detail-sheet')), findsOneWidget);
+      if (reader) expect(find.text('已在书架 · 移出'), findsOneWidget);
     });
   }
 
@@ -100,15 +112,30 @@ class _DetailEntryHostState extends State<_DetailEntryHost> {
           pluginId: _pluginId,
           pluginVersion: '1.0.0',
           id: _contentId,
+          trackShelfMembership: true,
           initialContent: _summary(widget.kind, coverBytes: _onePixelPng, coverUrl: _coverUrl),
           onTextChapterRequested: widget.kind != PluginContentKind.novel
               ? null
-              : ({required detail, required firstCatalogPage, required chapter, required entryCoverBytes}) async {
+              : ({
+                  required source,
+                  required resume,
+                  required detail,
+                  required firstCatalogPage,
+                  required chapter,
+                  required entryCoverBytes,
+                }) async {
                   await _openContent(entryCoverBytes);
                 },
           onComicChapterRequested: widget.kind != PluginContentKind.manga
               ? null
-              : ({required detail, required firstCatalogPage, required chapter, required entryCoverBytes}) async {
+              : ({
+                  required source,
+                  required resume,
+                  required detail,
+                  required firstCatalogPage,
+                  required chapter,
+                  required entryCoverBytes,
+                }) async {
                   await _openContent(entryCoverBytes);
                 },
           onAudioChapterRequested: widget.kind != PluginContentKind.audio

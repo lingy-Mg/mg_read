@@ -10,6 +10,7 @@ import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read/core/diagnostics/diagnostics.dart';
 import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/discovery/application/content_library_source_prefetcher.dart';
+import 'package:mg_read/features/discovery/application/discovery_bookshelf_saver.dart';
 import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'package:mg_read/features/reader/data/content_library_source_manga_prewarmer.dart';
 
@@ -17,6 +18,55 @@ import '../../../core/diagnostics/diagnostics_testkit.dart';
 import '../../../core/settings/settings_testkit.dart';
 
 void main() {
+  test('adding a discovery book preserves the reading position without fetching chapter one', () async {
+    final root = await Directory.systemTemp.createTemp('mg-read-discovery-promote-');
+    final library = await ContentLibrary.open(dataRoot: root);
+    addTearDown(() async {
+      await library.close();
+      await root.delete(recursive: true);
+    });
+    final gateway = _PrefetchGateway();
+    final source = PluginSourceDescriptor(
+      id: 'org.example.source',
+      displayName: '预取数据源',
+      pluginVersion: '1.0.0',
+      contentKinds: [PluginContentKind.novel],
+    );
+    final detail = await gateway.getDetail(pluginId: source.id, id: 'book-discovery');
+    final catalog = await gateway.getChapters(pluginId: source.id, id: detail.summary.id);
+    final reading = await library.ensureReadingItem(sourceBookRequest(source, detail));
+    await library.syncNovelCatalog(itemId: reading.id, chapters: sourceNovelCatalog(catalog.items));
+    await library.cacheNovelChapter(itemId: reading.id, remoteChapterId: 'chapter:2', text: '已看过的正文。');
+    await library.saveProgress(
+      LibraryReadingProgress(
+        itemId: reading.id,
+        chapterId: 'chapter:2',
+        paragraphId: 'p1',
+        characterOffset: 3,
+        chapterIndex: 1,
+        chapterFraction: .25,
+        bookFraction: .625,
+        updatedAtUtc: DateTime.utc(2026),
+      ),
+    );
+    expect((await library.listLibrary(const LibraryQuery())).items, isEmpty);
+
+    final prefetcher = ContentLibrarySourcePrefetcher(library, gateway);
+    await ContentLibraryDiscoveryBookshelfSaver(library, prefetcher: prefetcher).save(source: source, detail: detail, catalog: catalog);
+    await prefetcher.waitFor(reading.id.value);
+
+    final saved = (await library.listLibrary(const LibraryQuery())).items.single;
+    expect(saved.id.value, reading.id.value);
+    final session = (await library.openNovelReaderSession(saved.id))!;
+    expect(session.catalogCount, 2);
+    expect(session.initialChapter.remoteIdentity, 'chapter:2');
+    expect(session.progress?.characterOffset, 3);
+    expect((await session.readContent(session.initialChapter) as NovelChapterContent).text, '已看过的正文。');
+    expect(gateway.detailCalls, 1);
+    expect(gateway.catalogCalls, 1);
+    expect(gateway.contentChapterIds, isEmpty);
+  });
+
   test('prefetches detail, the complete catalog, and the first chapter', () async {
     final root = await Directory.systemTemp.createTemp('mg-read-prefetch-');
     final library = await ContentLibrary.open(dataRoot: root);

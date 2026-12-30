@@ -4,6 +4,41 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mg_read/features/discovery/application/bookshelf_membership.dart';
 
 void main() {
+  test('tracks same-title books independently across loading, renames and removal', () async {
+    const first = BookshelfMembershipEntry(itemId: 'book-1', pluginId: 'source.a', title: '同名作品', remoteContentId: 'one');
+    final container = ProviderContainer(
+      overrides: [
+        bookshelfMembershipLoaderProvider.overrideWithValue(_FakeMembershipLoader([first])),
+      ],
+    );
+    addTearDown(container.dispose);
+    final controller = container.read(bookshelfMembershipProvider.notifier);
+    await controller.reload();
+
+    bool has(String id) => controller.contains(pluginId: 'source.a', title: '同名作品', remoteContentId: id);
+    expect(has('one'), isTrue);
+    expect(has('two'), isFalse);
+    controller.markAdded(itemId: 'book-2', pluginId: 'source.a', title: '新书名', remoteContentId: 'two');
+    expect(has('one'), isTrue);
+    expect(has('two'), isTrue);
+    controller.markRemovedByItemId(first.itemId);
+    expect(has('one'), isFalse);
+    expect(has('two'), isTrue);
+  });
+
+  test('does not resurrect a book deleted while membership is loading', () async {
+    final loader = _FakeMembershipLoader([
+      const BookshelfMembershipEntry(itemId: 'book-1', pluginId: 'source.a', title: '作品', remoteContentId: 'one'),
+    ]);
+    final container = ProviderContainer(overrides: [bookshelfMembershipLoaderProvider.overrideWithValue(loader)]);
+    addTearDown(container.dispose);
+    final controller = container.read(bookshelfMembershipProvider.notifier);
+    final snapshot = controller.reload();
+    controller.markRemovedByItemId('book-1');
+    await snapshot;
+    expect(controller.contains(pluginId: 'source.a', title: '作品', remoteContentId: 'one'), isFalse);
+  });
+
   test('loads the shelf once and answers same-source title checks in O(1)', () async {
     final loader = _FakeMembershipLoader(<BookshelfMembershipEntry>[
       const BookshelfMembershipEntry(itemId: 'book-1', pluginId: 'source.a', title: '  诡秘   之主  '),

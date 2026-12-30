@@ -31,6 +31,13 @@ import 'content_library_comic_reader_state_store.dart';
 export 'comic_image_transport.dart';
 export 'content_library_comic_reader_state_store.dart';
 
+typedef ComicReaderPreparation = ({
+  int estimatedBytes,
+  ReaderLaunchPreparationKind kind,
+  Duration networkElapsed,
+  int? selectedChapterIndex,
+});
+
 /// Content Library adapter for a source-backed comic session.
 final class ContentLibraryComicReaderDataSource
     implements
@@ -71,7 +78,7 @@ final class ContentLibraryComicReaderDataSource
 
   /// Resolves the target manifest and reuses any cached opening image.
   /// Network image requests belong to the progressive reader after navigation.
-  Future<({int estimatedBytes, ReaderLaunchPreparationKind kind, Duration networkElapsed})> prepareFirstContent() async {
+  Future<ComicReaderPreparation> prepareFirstContent({String? selectedChapterId}) async {
     _ensureActive();
     await ContentLibraryComicReaderStateStore.progressQueueFor(library).waitFor(item.id.value);
     _ensureActive();
@@ -79,14 +86,19 @@ final class ContentLibraryComicReaderDataSource
     final stopwatch = Stopwatch()..start();
     final session = await _ensureCatalog();
     var estimatedBytes = 0;
+    int? selectedChapterIndex;
     if (session != null) {
-      final chapterId = session.initialChapter.remoteIdentity;
+      final target = selectedChapterId == null ? session.initialChapter : await session.itemByRemoteIdentity(selectedChapterId);
+      if (target == null) throw StateError('Selected comic chapter is unavailable.');
+      if (selectedChapterId != null) selectedChapterIndex = target.index;
+      final chapterId = target.remoteIdentity;
       final manifest = await _persistedManifest(chapterId) ?? await _runtimeManifest(chapterId);
-      estimatedBytes = await _warmOpeningImage(manifest, session.progress) ?? 0;
+      estimatedBytes = await _warmOpeningImage(manifest, selectedChapterId == null ? session.progress : null) ?? 0;
     }
     stopwatch.stop();
     return (
       estimatedBytes: estimatedBytes,
+      selectedChapterIndex: selectedChapterIndex,
       kind: _usedNetwork ? ReaderLaunchPreparationKind.network : ReaderLaunchPreparationKind.persistent,
       networkElapsed: _usedNetwork ? stopwatch.elapsed : Duration.zero,
     );

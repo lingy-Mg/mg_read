@@ -524,11 +524,23 @@ void main() {
                     onShelfAction: kind == PluginContentKind.video ? (_) async {} : null,
                     onVideoEpisodeRequested: ({required detail, required firstCatalogPage, required chapter}) async => opened = chapter.id,
                     onTextChapterRequested:
-                        ({required detail, required firstCatalogPage, required chapter, required entryCoverBytes}) async =>
-                            opened = chapter.id,
+                        ({
+                          required source,
+                          required resume,
+                          required detail,
+                          required firstCatalogPage,
+                          required chapter,
+                          required entryCoverBytes,
+                        }) async => opened = chapter.id,
                     onComicChapterRequested:
-                        ({required detail, required firstCatalogPage, required chapter, required entryCoverBytes}) async =>
-                            opened = chapter.id,
+                        ({
+                          required source,
+                          required resume,
+                          required detail,
+                          required firstCatalogPage,
+                          required chapter,
+                          required entryCoverBytes,
+                        }) async => opened = chapter.id,
                     onAudioChapterRequested:
                         ({required detail, required firstCatalogPage, required chapter, required pluginVersion}) async =>
                             opened = chapter.id,

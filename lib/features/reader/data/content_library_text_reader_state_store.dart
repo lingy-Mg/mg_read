@@ -15,8 +15,14 @@ final class ContentLibraryTextReaderStateStore extends AppTextReaderStateStore {
     super.settings,
     this.localGeneration,
     LibraryReadingProgress? initialProgress,
+    ReaderChapterInfo? selectedChapter,
     bool progressAlreadyLoaded = false,
   }) {
+    // A chapter tap chooses the opening anchor without overwriting durable
+    // progress (or losing accumulated reading time) if preparation fails.
+    if (selectedChapter != null) {
+      _sessionProgress = ReaderProgress(chapterId: selectedChapter.id, paragraphId: '', chapterIndex: selectedChapter.index);
+    }
     if (progressAlreadyLoaded) {
       _durableProgress = Future<LibraryReadingProgress?>.value(initialProgress);
       _initialReadingSeconds = initialProgress?.totalReadingSeconds ?? 0;
@@ -29,12 +35,14 @@ final class ContentLibraryTextReaderStateStore extends AppTextReaderStateStore {
   final Map<String, ReaderBookmark> _bookmarks = <String, ReaderBookmark>{};
   Future<void>? _bookmarksLoaded;
   Future<LibraryReadingProgress?>? _durableProgress;
+  ReaderProgress? _sessionProgress;
   final Stopwatch _foregroundReading = Stopwatch();
   var _initialReadingSeconds = 0;
 
   @override
   Future<ReaderProgress?> loadProgress(String bookId) async {
     _requireBook(bookId);
+    if (_sessionProgress case final progress?) return progress;
     final progress = await _loadDurableProgress();
     if (progress == null) return null;
     return ReaderProgress(
@@ -63,10 +71,11 @@ final class ContentLibraryTextReaderStateStore extends AppTextReaderStateStore {
       totalReadingSeconds: _initialReadingSeconds + _foregroundReading.elapsed.inSeconds,
     );
     if (localGeneration case final String generation) {
-      await _library.saveLocalReadingProgress(value, generation);
+      if (!await _library.saveLocalReadingProgress(value, generation)) return;
     } else {
       await _library.saveProgress(value);
     }
+    _sessionProgress = progress;
   }
 
   /// Counts only time while the reader is in the foreground.

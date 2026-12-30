@@ -135,6 +135,35 @@ void _registerComicWidgetTests() {
     },
   );
 
+  testWidgets('comic reader adds the current book without leaving the page', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final requests = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ComicReaderView(
+          bookId: 'book',
+          dataSource: _FakeComicSource(),
+          stateStore: _MemoryComicStateStore(),
+          onAddToBookshelf: (bookId) async => requests.add(bookId),
+        ),
+      ),
+    );
+    await _decodeFirstComicImage(tester);
+    await tester.tap(
+      find.byKey(const ValueKey('comic-reader-content-surface')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('加入书架'));
+    await tester.pumpAndSettle();
+    expect(requests, ['book']);
+    expect(find.text('已加入书架'), findsOneWidget);
+    expect(find.bySemanticsLabel('漫画图片 1'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('comic reader exposes stable actions and sends exit observer', (
     WidgetTester tester,
   ) async {
@@ -187,6 +216,7 @@ void _registerComicWidgetTests() {
     );
     expect(find.text('测试漫画源'), findsOneWidget);
     expect(find.text('打开原网页'), findsOneWidget);
+    expect(find.text('加入书架'), findsNothing);
     expect(
       tester
           .getRect(

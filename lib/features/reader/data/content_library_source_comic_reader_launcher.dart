@@ -1,4 +1,4 @@
-/// 书架漫画的本地优先启动器。
+/// 书架和发现页共用的在线漫画启动器。
 ///
 /// 职责：
 /// - 与小说启动器共享入架预取、首内容准备和书架内存预热边界。
@@ -41,7 +41,7 @@ final class ContentLibrarySourceComicReader implements LibraryReaderLauncher, Lo
   final ReaderBookRefreshCapability? bookRefreshCapability;
 
   @override
-  Future<ComicReaderLaunchRequest> launch(String libraryItemId) async {
+  Future<ComicReaderLaunchRequest> launch(String libraryItemId, {SourceReaderEntry? entry}) async {
     final itemId = LibraryItemId(libraryItemId);
     var item = await _library.getLibraryItem(itemId);
     if (item == null) {
@@ -63,8 +63,8 @@ final class ContentLibrarySourceComicReader implements LibraryReaderLauncher, Lo
     }
     final dataSource = _dataSource(item);
     try {
-      final preparation = await dataSource.prepareFirstContent();
-      return await _request(item, dataSource, preparation);
+      final preparation = await dataSource.prepareFirstContent(selectedChapterId: entry?.chapterId);
+      return await _request(item, dataSource, preparation, entry: entry);
     } on Object {
       await dataSource.dispose();
       rethrow;
@@ -83,6 +83,7 @@ final class ContentLibrarySourceComicReader implements LibraryReaderLauncher, Lo
     }
     return _request(item, dataSource, (
       estimatedBytes: estimatedBytes,
+      selectedChapterIndex: null,
       kind: ReaderLaunchPreparationKind.memory,
       networkElapsed: Duration.zero,
     ));
@@ -108,18 +109,21 @@ final class ContentLibrarySourceComicReader implements LibraryReaderLauncher, Lo
   Future<ComicReaderLaunchRequest> _request(
     LibraryItem item,
     ContentLibraryComicReaderDataSource dataSource,
-    ({int estimatedBytes, ReaderLaunchPreparationKind kind, Duration networkElapsed}) preparation,
-  ) async {
+    ComicReaderPreparation preparation, {
+    SourceReaderEntry? entry,
+  }) async {
     return ComicReaderLaunchRequest(
       bookId: item.id.value,
       dataSource: dataSource,
       stateStore: ContentLibraryComicReaderStateStore(_library, itemId: item.id, settings: settings),
       chapterPreloadCount: settings?.get(AppSettingKeys.novelPreloadChapterCount) ?? 1,
-      entryCoverBytes: await _cachedCover(item),
+      initialChapterIndex: preparation.selectedChapterIndex,
+      entryCoverBytes: entry?.coverBytes ?? await _cachedCover(item),
       estimatedWarmBytes: preparation.estimatedBytes,
       preparationKind: preparation.kind,
       networkPreparationElapsed: preparation.networkElapsed,
-      bookRefreshCapability: bookRefreshCapability,
+      bookRefreshCapability: item.isOnShelf ? bookRefreshCapability : null,
+      onAddToBookshelf: item.isOnShelf ? null : entry?.onAddToBookshelf,
     );
   }
 }

@@ -432,6 +432,7 @@ class ReaderExtensions {
     this.chapterCacheCapability,
     this.chapterRefreshCapability,
     this.bookRefreshCapability,
+    this.onAddToBookshelf,
     this.fontRepository,
     @Deprecated('Use commentFeed for the reader-owned read-only comment UI.')
     this.comments,
@@ -451,6 +452,10 @@ class ReaderExtensions {
 
   /// Optional host-owned full book refresh. The action is hidden when absent.
   final ReaderBookRefreshCapability? bookRefreshCapability;
+
+  /// Supply only for a book outside the shelf. Complete after durable addition
+  /// or throw to leave the action retryable. The open book and session stay put.
+  final Future<void> Function(String bookId)? onAddToBookshelf;
 
   /// Optional host-owned catalog, installer, and cache for external fonts.
   final ReaderFontRepository? fontRepository;

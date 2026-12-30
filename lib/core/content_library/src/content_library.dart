@@ -184,6 +184,10 @@ final class ContentLibrary {
 
   Future<LibraryItem> addLibraryItem(BookshelfAddRequest request) => _bookshelf.add(request);
 
+  /// Opens an existing source identity or creates a durable, off-shelf book.
+  /// Reading never changes membership, visibility or an existing book's metadata.
+  Future<LibraryItem> ensureReadingItem(BookshelfAddRequest request) => _bookshelf.add(request, addToShelf: false);
+
   /// Updates only the exact surviving shelf identity. A late network response
   /// cannot recreate a removed book or mutate a subsequently re-added copy.
   Future<LibraryItem?> updateExistingLibraryItem(LibraryItem expected, BookshelfAddRequest request) =>

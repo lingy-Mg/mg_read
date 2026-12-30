@@ -12,6 +12,24 @@ import 'package:mg_read/features/reader/application/shelf_reader_launch_coordina
 import '../../../core/diagnostics/diagnostics_testkit.dart';
 
 void main() {
+  test('a discovery exit discards both ready and in-flight prewarms with the old reading position', () async {
+    final launcher = _WarmLauncher();
+    final container = ProviderContainer(overrides: [libraryReaderLauncherProvider.overrideWithValue(launcher)]);
+    addTearDown(container.dispose);
+    final coordinator = container.read(shelfReaderLaunchCoordinatorProvider.notifier);
+    final warming = coordinator.warm(['first', 'second']);
+    await launcher.secondStarted.future;
+    coordinator.evictWarm('first');
+    coordinator.evictWarm('second');
+    launcher.second.complete(_request('second'));
+    await warming;
+    for (final id in ['first', 'second']) {
+      expect(await coordinator.prepare(id), isTrue);
+      expect(coordinator.takePrepared(id), isNotNull);
+    }
+    expect(launcher.launched, ['first', 'second']);
+  });
+
   test('latest book wins even when the older request fails late', () async {
     final launcher = _PerBookLauncher();
     final container = ProviderContainer(overrides: [libraryReaderLauncherProvider.overrideWithValue(launcher)]);
@@ -163,6 +181,25 @@ ReaderLaunchRequest _request(String bookId) =>
 
 ReaderLaunchRequest _comicRequest(String bookId) =>
     ComicReaderLaunchRequest(bookId: bookId, dataSource: _UnusedComicDataSource(), stateStore: _UnusedComicStateStore());
+
+final class _WarmLauncher implements LibraryReaderLauncher, LocalShelfReaderPrewarmer {
+  final second = Completer<ReaderLaunchRequest>();
+  final secondStarted = Completer<void>();
+  final launched = <String>[];
+
+  @override
+  Future<ReaderLaunchRequest> launch(String libraryItemId) async {
+    launched.add(libraryItemId);
+    return _request(libraryItemId);
+  }
+
+  @override
+  Future<ReaderLaunchRequest?> warmLocal(String libraryItemId) async {
+    if (libraryItemId == 'first') return _request(libraryItemId);
+    secondStarted.complete();
+    return second.future;
+  }
+}
 
 final class _ControlledLauncher implements LibraryReaderLauncher {
   Completer<ReaderLaunchRequest> _completer = Completer<ReaderLaunchRequest>();

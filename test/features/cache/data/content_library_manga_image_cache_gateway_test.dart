@@ -23,9 +23,11 @@ void main() {
       await library.close();
       await root.delete(recursive: true);
     });
+    for (var i = 0; i < 100; i++) {
+      await library.addLibraryItem(_request('小说不应出现', ContentKind.novel, 'novel-$i'));
+    }
     final cached = await library.addLibraryItem(_request('有缓存漫画', ContentKind.manga, 'cached'));
     await library.addLibraryItem(_request('零缓存漫画', ContentKind.manga, 'empty'));
-    await library.addLibraryItem(_request('小说不应出现', ContentKind.novel, 'novel'));
     await library.saveMangaImage(
       itemId: cached.id,
       chapterId: 'chapter-1',
@@ -44,6 +46,16 @@ void main() {
     expect(usage.entries.singleWhere((entry) => entry.title == '有缓存漫画').bytes, 3);
     expect(usage.entries.singleWhere((entry) => entry.title == '零缓存漫画').bytes, 0);
     expect(usage.entries.where((entry) => entry.title == '小说不应出现'), isEmpty);
+
+    await library.setLibraryItemVisibility(cached.id, LibraryVisibility.private);
+    final privateUsage = await gateway.loadUsage();
+    expect(privateUsage.entries.singleWhere((entry) => entry.itemId == cached.id.value).title, '私密漫画');
+    expect(privateUsage.totalBytes, 3);
+
+    await library.removeLibraryItem(cached.id, LibraryRemovalPolicy.removeFromShelfKeepContent);
+    final retainedUsage = await gateway.loadUsage();
+    expect(retainedUsage.entries.singleWhere((entry) => entry.itemId == cached.id.value).title, '未入架的漫画');
+    expect(retainedUsage.totalBytes, 3);
   });
 }
 

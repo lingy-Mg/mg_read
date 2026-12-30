@@ -32,6 +32,7 @@ import 'package:mg_read/features/profile/application/profile_reading_stats_loade
 import 'package:mg_read/features/profile/data/content_library_profile_reading_stats_loader.dart';
 import 'package:mg_read/features/profile/domain/profile_reading_stats.dart';
 import 'package:mg_read/features/discovery/application/bookshelf_membership.dart';
+import 'package:mg_read/features/discovery/application/content_library_source_prefetcher.dart';
 import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'package:mg_read/features/discovery/application/discovery_bookshelf_saver.dart';
 import 'package:mg_read/features/discovery/data/content_library_bookshelf_membership.dart';
@@ -161,10 +162,14 @@ final class DeferredLibraryOverviewLoader implements LibraryOverviewLoader {
 }
 
 final class DeferredLibraryBookRemover implements LibraryBookRemover {
-  const DeferredLibraryBookRemover(this._get);
+  const DeferredLibraryBookRemover(this._get, {required this.onRemoved});
   final ContentLibraryGetter _get;
+  final void Function(String bookId) onRemoved;
   @override
-  Future<void> removeBook(String bookId) async => ContentLibraryBookRemover(await _get()).removeBook(bookId);
+  Future<void> removeBook(String bookId) async {
+    await ContentLibraryBookRemover(await _get()).removeBook(bookId);
+    onRemoved(bookId);
+  }
 }
 
 final class DeferredLibraryBookVisibilityChanger implements LibraryBookVisibilityChanger {
@@ -323,7 +328,12 @@ final class DeferredDiscoveryBookshelfSaver implements DiscoveryBookshelfSaver {
       membership: _membership,
       onMutationStarted: onMutationStarted,
       onMutationCommitted: (mutation, item) {
-        _membership.markAdded(itemId: item.id.value, pluginId: mutation.request.pluginId, title: item.title);
+        _membership.markAdded(
+          itemId: item.id.value,
+          pluginId: mutation.request.pluginId,
+          title: item.title,
+          remoteContentId: item.source.remoteContentId,
+        );
         onMutationCommitted?.call(
           mutation,
           LibraryItemSummary(
@@ -365,7 +375,7 @@ final class DeferredDiscoveryBookshelfSaver implements DiscoveryBookshelfSaver {
   }
 }
 
-final class DeferredLibraryReaderLauncher implements LibraryReaderLauncher, LocalShelfReaderPrewarmer {
+final class DeferredLibraryReaderLauncher implements SourceReaderLauncher, LocalShelfReaderPrewarmer {
   const DeferredLibraryReaderLauncher(
     this._get,
     this._gateway,
@@ -382,6 +392,35 @@ final class DeferredLibraryReaderLauncher implements LibraryReaderLauncher, Loca
   final ChapterCacheTaskController? _chapterCacheTasks;
   final FlutterNetworkProxyManager? _proxyManager;
   final ReaderBookRefreshCapability? _bookRefreshCapability;
+
+  @override
+  Future<ReaderLaunchRequest> launchSource({
+    required BookshelfAddRequest book,
+    required PluginChaptersResult catalog,
+    required SourceReaderEntry entry,
+  }) async {
+    if ((book.kind != ContentKind.novel && book.kind != ContentKind.manga) ||
+        catalog.pluginId != book.pluginId ||
+        catalog.items.isEmpty ||
+        (entry.chapterId != null && !catalog.items.any((chapter) => chapter.id == entry.chapterId))) {
+      throw ArgumentError('Invalid source reader catalog or chapter.');
+    }
+    final library = await _get();
+    final item = await library.ensureReadingItem(book);
+    // Sync appends unseen chapters. A shorter or reordered source response
+    // cannot displace the durable anchor or discard earlier chapter bodies.
+    switch (item.kind) {
+      case ContentKind.novel:
+        await library.syncNovelCatalog(itemId: item.id, chapters: sourceNovelCatalog(catalog.items));
+        return _textReader(library).launch(item.id.value, entry: entry);
+      case ContentKind.manga:
+        await library.syncMangaCatalog(itemId: item.id, chapters: sourceMangaCatalog(catalog.items));
+        return _comicReader(library).launch(item.id.value, entry: entry);
+      case ContentKind.audio || ContentKind.video:
+        throw StateError('Media must be opened through its player host.');
+    }
+  }
+
   @override
   Future<ReaderLaunchRequest> launch(String libraryItemId) async {
     final library = await _get();

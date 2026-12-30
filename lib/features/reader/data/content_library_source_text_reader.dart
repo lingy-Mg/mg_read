@@ -30,7 +30,7 @@ import 'package:mg_read/features/reader/data/content_library_text_reader_state_s
 import 'package:mg_read/features/reader/data/novel_chapter_request.dart';
 import 'package:mg_read/features/reader/data/novel_chapter_reads.dart';
 
-/// Opens a shelf novel with app-owned reading state and a typed source gateway.
+/// Opens an online novel with app-owned reading state and a typed source gateway.
 ///
 /// Whole-book cache requests are handed to the app-global task controller;
 /// each selected chapter is committed through the immutable library session.
@@ -57,7 +57,7 @@ final class ContentLibrarySourceTextReader implements LibraryReaderLauncher, Loc
   final ReaderBookRefreshCapability? _bookRefreshCapability;
 
   @override
-  Future<NovelReaderLaunchRequest> launch(String libraryItemId) async {
+  Future<NovelReaderLaunchRequest> launch(String libraryItemId, {SourceReaderEntry? entry}) async {
     final itemId = LibraryItemId(libraryItemId);
     var session = await _library.openNovelReaderSession(itemId);
     var item = session?.item ?? await _library.getLibraryItem(itemId);
@@ -67,8 +67,6 @@ final class ContentLibrarySourceTextReader implements LibraryReaderLauncher, Loc
     if (item.kind != ContentKind.novel) {
       throw _failure(ReaderLaunchFailureReason.unsupportedContentKind, AppErrorCode.unsupported);
     }
-    final source = item.source;
-
     ContentLibraryPrefetchedNovelChapter? prefetchedChapter;
     if (_prefetcher?.hasInFlight(item.id.value) == true) {
       try {
@@ -80,15 +78,14 @@ final class ContentLibrarySourceTextReader implements LibraryReaderLauncher, Loc
       item = await _library.getLibraryItem(item.id) ?? item;
       session = await _library.openNovelReaderSession(item.id);
     }
+    if (session == null && entry != null) {
+      throw _failure(ReaderLaunchFailureReason.sourceCatalogEmpty, AppErrorCode.notFound);
+    }
     final request = session == null
-        ? await _launchLiveSession(item, source)
-        : await _launchLocalSession(
-            item,
-            source,
-            session,
-            waitForWarm: () async => session!.initialChapter,
-            prefetchedChapter: prefetchedChapter,
-          );
+        ? await _launchLiveSession(item, item.source)
+        : await _launchLocalSession(item, session, entry: entry, prefetchedChapter: prefetchedChapter);
+    final cover = entry?.coverBytes;
+    if (cover != null && cover.isNotEmpty) return request.withEntryCoverBytes(cover);
     return _attachCachedCover(item, request);
   }
 
@@ -134,15 +131,14 @@ final class ContentLibrarySourceTextReader implements LibraryReaderLauncher, Loc
 
   Future<NovelReaderLaunchRequest> _launchLocalSession(
     LibraryItem item,
-    LibraryItemSource source,
     NovelReaderSession session, {
-    required Future<CatalogEntry?> Function() waitForWarm,
+    SourceReaderEntry? entry,
     ContentLibraryPrefetchedNovelChapter? prefetchedChapter,
   }) async {
-    var target = await waitForWarm();
-    target ??= await session.itemAtIndex(0);
+    final chapterId = entry?.chapterId;
+    final target = chapterId == null ? session.initialChapter : await session.itemByRemoteIdentity(chapterId);
     if (target == null) {
-      return _launchLiveSession(item, source);
+      throw _failure(ReaderLaunchFailureReason.sourceCatalog, AppErrorCode.notFound);
     }
     ReadableContent? content;
     var preparationKind = ReaderLaunchPreparationKind.persistent;
@@ -170,7 +166,7 @@ final class ContentLibrarySourceTextReader implements LibraryReaderLauncher, Loc
       if (!reusedInFlight) {
         final chapter = await _resolve(
           ReaderLaunchFailureReason.sourceContentKind,
-          () => NovelChapterReads.forLibrary(_library, _gateway).load(item, target!.remoteIdentity),
+          () => NovelChapterReads.forLibrary(_library, _gateway).load(item, target.remoteIdentity),
         );
         initialWrite = chapter.persistence;
         content = NovelChapterContent(text: chapter.content.text!);
@@ -185,10 +181,11 @@ final class ContentLibrarySourceTextReader implements LibraryReaderLauncher, Loc
     }
     return _buildSessionRequest(
       item: item,
-      source: source,
+      source: item.source,
       session: session,
       initialEntry: target,
       initialContent: preparedContent,
+      entry: entry,
       preparationKind: preparationKind,
       networkPreparationElapsed: networkPreparationElapsed,
       initialWrite: initialWrite,
@@ -257,6 +254,7 @@ final class ContentLibrarySourceTextReader implements LibraryReaderLauncher, Loc
     required CatalogEntry initialEntry,
     required NovelChapterContent initialContent,
     required ReaderLaunchPreparationKind preparationKind,
+    SourceReaderEntry? entry,
     Duration networkPreparationElapsed = Duration.zero,
     Future<void>? initialWrite,
   }) {
@@ -283,6 +281,7 @@ final class ContentLibrarySourceTextReader implements LibraryReaderLauncher, Loc
       itemId: item.id,
       settings: _settings,
       initialProgress: session.progress,
+      selectedChapter: entry?.chapterId == null ? null : dataSource.chapterInfo(initialEntry),
       progressAlreadyLoaded: true,
     );
     return NovelReaderLaunchRequest(
@@ -301,7 +300,8 @@ final class ContentLibrarySourceTextReader implements LibraryReaderLauncher, Loc
         chapterStateCapability: chapterAccess,
         chapterCacheCapability: _chapterCacheTasks == null ? null : chapterAccess,
         chapterRefreshCapability: chapterAccess,
-        bookRefreshCapability: _bookRefreshCapability,
+        bookRefreshCapability: item.isOnShelf ? _bookRefreshCapability : null,
+        onAddToBookshelf: item.isOnShelf ? null : entry?.onAddToBookshelf,
       ),
       estimatedWarmBytes: utf8.encode(initialContent.text).length,
       preparationKind: preparationKind,
@@ -660,8 +660,25 @@ final class _SessionTextReaderDataSource implements TextReaderDataSource, Reader
   Future<TextChapterContent> loadChapterContent(String bookId, String chapterId) => _loadChapter(bookId, chapterId);
 
   @override
-  Future<TextChapterContent> loadScheduledChapter(String bookId, String chapterId, ValueListenable<ReaderChapterPriority?> priority) =>
-      runReaderChapterLoad(priority, (owner) => _loadChapter(bookId, chapterId, owner));
+  Future<TextChapterContent> loadScheduledChapter(String bookId, String chapterId, ValueListenable<ReaderChapterPriority?> priority) async {
+    try {
+      return await runReaderChapterLoad(priority, (owner) => _loadChapter(bookId, chapterId, owner));
+    } on ReaderFailure {
+      rethrow;
+    } on Object catch (error) {
+      if (priority.value == null || error == cancelledChapterRequest) rethrow;
+      final source = item.source;
+      throw ReaderFailure(
+        ReaderFailureKind.data,
+        '小说正文暂时无法加载，请检查数据源或网络后重试。',
+        code: 'source_text_content_load_failed',
+        location: '请求小说章节正文',
+        cause: AppError.fromUnknown(
+          error,
+        ).withContext(location: 'source=${source.pluginId}; book=${source.remoteContentId}; chapter=$chapterId'),
+      );
+    }
+  }
 
   Future<TextChapterContent> _loadChapter(String bookId, String chapterId, [PluginInvocationCancellation? subscriber]) async {
     _requireBook(bookId);

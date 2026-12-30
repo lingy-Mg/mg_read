@@ -108,8 +108,8 @@ final appRouterProvider = Provider<GoRouter>((Ref ref) {
             child: AccountDestination(
               sourceId: state.pathParameters['source']!,
               itemId: state.pathParameters['item']!,
-              onTextChapterRequested: callbacks.textChapter,
-              onComicChapterRequested: callbacks.comicChapter,
+              onTextChapterRequested: callbacks.bookChapter,
+              onComicChapterRequested: callbacks.bookChapter,
               onAudioChapterRequested: callbacks.audioChapter,
               onVideoEpisodeRequested: callbacks.videoEpisode,
               onNavigate: (destination) => _goToDestination(context, destination),
@@ -307,8 +307,8 @@ class SearchRoute extends GoRouteData with $SearchRoute {
       onSourceManagementRequested: () {
         const PluginCenterRoute().push(context);
       },
-      onTextChapterRequested: callbacks.textChapter,
-      onComicChapterRequested: callbacks.comicChapter,
+      onTextChapterRequested: callbacks.bookChapter,
+      onComicChapterRequested: callbacks.bookChapter,
       onAudioChapterRequested: callbacks.audioChapter,
       onVideoEpisodeRequested: callbacks.videoEpisode,
     );
@@ -344,8 +344,8 @@ class DiscoveryRoute extends GoRouteData with $DiscoveryRoute {
       onSourceManagementRequested: () {
         const PluginCenterRoute().push(context);
       },
-      onTextChapterRequested: callbacks.textChapter,
-      onComicChapterRequested: callbacks.comicChapter,
+      onTextChapterRequested: callbacks.bookChapter,
+      onComicChapterRequested: callbacks.bookChapter,
       onAudioChapterRequested: callbacks.audioChapter,
       onVideoEpisodeRequested: callbacks.videoEpisode,
     );

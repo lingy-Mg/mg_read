@@ -1,13 +1,44 @@
 import 'dart:io';
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
 import 'package:mg_read/core/content_library/content_library.dart';
+import 'package:mg_read/features/discovery/application/bookshelf_membership.dart';
 import 'package:mg_read/features/discovery/application/discovery_bookshelf_saver.dart';
+import 'package:mg_read/features/discovery/data/content_library_bookshelf_membership.dart';
 import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 
 void main() {
+  test('keeps a private book private and checks durable membership after removal elsewhere', () async {
+    final root = await Directory.systemTemp.createTemp('mg-read-verify-membership-');
+    final library = await ContentLibrary.open(dataRoot: root);
+    addTearDown(() async {
+      await library.close();
+      await root.delete(recursive: true);
+    });
+    final detail = _detail(_source, _content);
+    final item = await library.addLibraryItem(sourceBookRequest(_source, detail));
+    await library.setLibraryItemVisibility(item.id, LibraryVisibility.private);
+    final container = ProviderContainer(
+      overrides: [bookshelfMembershipLoaderProvider.overrideWithValue(ContentLibraryBookshelfMembershipLoader(library))],
+    );
+    addTearDown(container.dispose);
+    final membership = container.read(bookshelfMembershipProvider.notifier);
+    await membership.reload();
+    var commits = 0;
+    final saver = ContentLibraryDiscoveryBookshelfSaver(library, membership: membership, onMutationCommitted: (_, _) => commits++);
+    await saver.save(source: _source, detail: detail);
+    expect(commits, 0);
+    expect((await library.getLibraryItem(item.id))?.visibility, LibraryVisibility.private);
+
+    await library.removeLibraryItem(item.id, LibraryRemovalPolicy.removeFromShelfKeepContent);
+    await saver.save(source: _source, detail: detail);
+    expect(commits, 1);
+    expect((await library.listLibrary(const LibraryQuery())).items.single.id.value, item.id.value);
+  });
+
   test('simultaneous saves commit and prefetch only once', () async {
     final root = await Directory.systemTemp.createTemp('mgread-save-flight-');
     final library = await ContentLibrary.open(dataRoot: root);

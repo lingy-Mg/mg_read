@@ -97,6 +97,7 @@ final class LibraryItem {
     required this.kind,
     required this.state,
     required this.revision,
+    this.catalogCount = 0,
     this.visibility = LibraryVisibility.normal,
     this.coverUrl,
     this.coverOrientation = CoverOrientation.portrait,
@@ -127,6 +128,13 @@ final class LibraryItem {
   final ContentKind kind;
   final String state;
   final int revision;
+
+  /// Off-shelf books retain the same catalog, content, progress and bookmarks.
+  bool get isOnShelf => state == 'active';
+
+  /// Committed catalog entries at the time of this read. [chapterCount] is
+  /// the source's advertised length, which may differ or be unavailable.
+  final int catalogCount;
 
   /// Whether this item participates in the normal or privacy-only shelf.
   ///
@@ -403,7 +411,7 @@ final class LibraryBookmark implements LibraryBookmarkEntry {
   ContentKind get bookmarkKind => ContentKind.novel;
 }
 
-/// Narrow, host-owned request for adding a typed source item to the shelf.
+/// Host-owned metadata for opening a source item or adding it to the shelf.
 ///
 /// It keeps stable source identity and a small typed display projection. The
 /// optional dynamic detail is host-normalized JSON.

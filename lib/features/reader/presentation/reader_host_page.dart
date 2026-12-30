@@ -53,6 +53,7 @@ class ReaderHostPage extends StatelessWidget {
             controller: request.controller,
             commentFeed: request.commentFeed,
             bookRefreshCapability: request.bookRefreshCapability,
+            onAddToBookshelf: request.onAddToBookshelf,
             catalogRefreshToken: catalogRefreshToken,
           ),
         },

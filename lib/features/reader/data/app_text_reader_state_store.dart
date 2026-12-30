@@ -1,4 +1,4 @@
-/// 小说阅读偏好由应用设置统一管理，进度和书签由各入口按书籍或会话管理。
+/// 小说阅读偏好由应用设置统一管理，进度和书签由内容库按书籍管理。
 library;
 
 import 'package:novel_reader_ui/novel_reader_ui.dart';

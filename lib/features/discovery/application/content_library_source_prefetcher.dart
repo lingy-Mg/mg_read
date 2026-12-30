@@ -20,6 +20,23 @@ import 'package:mg_read/features/reader/data/novel_chapter_request.dart';
 typedef MangaShelfWarmOperation =
     Future<int> Function({required LibraryItem item, required List<PluginChapterSummary> chapters, required int followingChapterCount});
 
+/// Discovery reading and shelf prefetch share the same append-only catalog.
+List<SourceNovelCatalogChapter> sourceNovelCatalog(List<PluginChapterSummary> chapters) => [
+  for (final (index, chapter) in chapters.indexed)
+    SourceNovelCatalogChapter(
+      remoteIdentity: chapter.id,
+      title: chapter.title,
+      index: index,
+      wordCount: chapter.wordCount,
+      chapterUrl: chapter.url,
+    ),
+];
+
+List<MangaChapterDescriptor> sourceMangaCatalog(List<PluginChapterSummary> chapters) => [
+  for (final chapter in chapters)
+    MangaChapterDescriptor(remoteIdentity: chapter.id, title: chapter.title, index: chapter.order, pages: const <MangaPageDescriptor>[]),
+];
+
 /// Warms the app-owned source data immediately after a book is added.
 ///
 /// Novel and manga share catalog, configured chapter-body and detail work.
@@ -134,7 +151,7 @@ final class ContentLibrarySourcePrefetcher {
       final chapterId = catalogResult.items.first.id;
       switch (item.kind) {
         case ContentKind.novel:
-          final catalogWrite = _library.syncNovelCatalog(itemId: item.id, chapters: _toNovelCatalog(catalogResult.items));
+          final catalogWrite = _library.syncNovelCatalog(itemId: item.id, chapters: sourceNovelCatalog(catalogResult.items));
           final first = await NovelChapterReads.forLibrary(
             _library,
             _gateway,
@@ -159,7 +176,7 @@ final class ContentLibrarySourcePrefetcher {
           cachedChapterCount += await _warmFollowingNovelChapters(item, catalogResult.items);
         case ContentKind.manga:
           final results = await Future.wait<Object>([
-            _library.syncMangaCatalog(itemId: item.id, chapters: _toMangaCatalog(catalogResult.items)),
+            _library.syncMangaCatalog(itemId: item.id, chapters: sourceMangaCatalog(catalogResult.items)),
             runCancellableSourceRequest(
               _gateway,
               priority,
@@ -303,22 +320,6 @@ final class ContentLibrarySourcePrefetcher {
       return null;
     }
   }
-
-  List<SourceNovelCatalogChapter> _toNovelCatalog(Iterable<PluginChapterSummary> chapters) => [
-    for (var index = 0; index < chapters.length; index += 1)
-      SourceNovelCatalogChapter(
-        remoteIdentity: chapters.elementAt(index).id,
-        title: chapters.elementAt(index).title,
-        index: index,
-        wordCount: chapters.elementAt(index).wordCount,
-        chapterUrl: chapters.elementAt(index).url,
-      ),
-  ];
-
-  List<MangaChapterDescriptor> _toMangaCatalog(Iterable<PluginChapterSummary> chapters) => [
-    for (final chapter in chapters)
-      MangaChapterDescriptor(remoteIdentity: chapter.id, title: chapter.title, index: chapter.order, pages: const <MangaPageDescriptor>[]),
-  ];
 
   String? _statusLabel(PluginContentStatus status) => switch (status) {
     PluginContentStatus.ongoing => '连载',

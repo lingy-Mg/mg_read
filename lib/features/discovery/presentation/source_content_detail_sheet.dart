@@ -24,6 +24,7 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -37,6 +38,7 @@ import 'package:mg_read/shared/presentation/theme/app_theme_mode_scope.dart';
 import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read/core/errors/app_error.dart';
 import 'package:mg_read/features/discovery/application/batch_search.dart';
+import 'package:mg_read/features/discovery/application/bookshelf_membership.dart';
 import 'package:mg_read/features/discovery/application/source_content_cover_handoff.dart';
 import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'package:mg_read/features/discovery/presentation/discovery_view_data.dart';
@@ -61,21 +63,19 @@ part 'source_content_detail_deferred.dart';
 part 'source_content_detail_tv.dart';
 part 'source_content_detail_tv_video.dart';
 
+/// The primary action resumes stored progress. Selecting a chapter explicitly
+/// must honor that chapter even if it happens to be the first in the catalog.
 typedef SourceTextChapterRequested =
     Future<void> Function({
+      required PluginSourceDescriptor source,
+      required bool resume,
       required PluginContentDetail detail,
       required PluginChaptersResult firstCatalogPage,
       required PluginChapterSummary chapter,
       required List<int>? entryCoverBytes,
     });
 
-typedef SourceComicChapterRequested =
-    Future<void> Function({
-      required PluginContentDetail detail,
-      required PluginChaptersResult firstCatalogPage,
-      required PluginChapterSummary chapter,
-      required List<int>? entryCoverBytes,
-    });
+typedef SourceComicChapterRequested = SourceTextChapterRequested;
 
 /// Opens a source-owned audio chapter in the independently maintained player.
 typedef SourceAudioChapterRequested =
@@ -134,6 +134,7 @@ Future<void> showSourceContentDetailSheet(
   SourceShelfSaveRequested? onAddToShelf,
   SourceShelfRemoveRequested? onRemoveFromShelf,
   SourceDetailShelfState shelfState = SourceDetailShelfState.canAdd,
+  bool trackShelfMembership = false,
   SourceExternalUrlLauncher? onExternalUrlRequested,
   SourceShelfActionRequested? onShelfAction,
   SourceStartReadingRequested? onStartReading,
@@ -143,7 +144,8 @@ Future<void> showSourceContentDetailSheet(
   bool useModalBottomSheet = false,
   bool refreshInitialContent = true,
 }) {
-  final Widget detail = _SourceDetailScreen(
+  final isModalSheet = useModalBottomSheet && !TvModeScope.isEnabled(context);
+  Widget buildDetail(SourceDetailShelfState currentShelfState) => _SourceDetailScreen(
     gateway: gateway,
     pluginId: pluginId,
     pluginVersion: pluginVersion,
@@ -161,17 +163,35 @@ Future<void> showSourceContentDetailSheet(
     onVideoEpisodeRequested: onVideoEpisodeRequested,
     onAddToShelf: onAddToShelf,
     onRemoveFromShelf: onRemoveFromShelf,
-    shelfState: shelfState,
+    shelfState: currentShelfState,
     onExternalUrlRequested: onExternalUrlRequested ?? _launchSystemBrowser,
     onShelfAction: onShelfAction,
     onStartReading: onStartReading,
     onRecommendationRequested: onRecommendationRequested,
     onCopyFailure: onCopyFailure,
     isCoverBlurred: isCoverBlurred,
-    isModalSheet: useModalBottomSheet && !TvModeScope.isEnabled(context),
+    isModalSheet: isModalSheet,
     refreshInitialContent: refreshInitialContent,
   );
-  if (useModalBottomSheet && !TvModeScope.isEnabled(context)) {
+  // The route remains mounted while reading. Observe this one book on the
+  // detail route itself so a reader save also updates the return destination.
+  final detail = !trackShelfMembership
+      ? buildDetail(shelfState)
+      : Consumer(
+          builder: (context, ref, _) {
+            final onShelf = ref.watch(
+              bookshelfMembershipProvider.select(
+                (state) => state.contains(
+                  pluginId: pluginId,
+                  remoteContentId: id,
+                  title: initialContent?.title ?? initialDetail?.summary.title ?? '',
+                ),
+              ),
+            );
+            return buildDetail(onShelf ? SourceDetailShelfState.alreadyAdded : SourceDetailShelfState.canAdd);
+          },
+        );
+  if (isModalSheet) {
     return showModalBottomSheet<void>(
       context: context,
       sheetAnimationStyle: AppMotion.overlayStyle(context),
@@ -627,10 +647,7 @@ class _SourceDetailViewState extends State<_SourceDetailView> {
   @override
   void didUpdateWidget(covariant _SourceDetailView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!_isSavingToShelf &&
-        !_isRemovingFromShelf &&
-        oldWidget.shelfState != widget.shelfState &&
-        widget.shelfState != SourceDetailShelfState.canAdd) {
+    if (!_isSavingToShelf && !_isRemovingFromShelf && oldWidget.shelfState != widget.shelfState) {
       _shelfState = widget.shelfState;
     }
   }

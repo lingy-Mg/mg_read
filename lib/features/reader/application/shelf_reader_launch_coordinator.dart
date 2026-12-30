@@ -163,6 +163,7 @@ final class ShelfReaderLaunchCoordinator extends Notifier<ShelfReaderLaunchState
       }
       stage?.complete(attributes: _stageAttributes('preparation', 'success'));
       if (_disposed || _attempts[bookId] != attempt) {
+        unawaited(request.disposeDataSource());
         attempt.cancel('stale');
         return false;
       }
@@ -282,7 +283,11 @@ final class ShelfReaderLaunchCoordinator extends Notifier<ShelfReaderLaunchState
       if (!_warming.add(bookId)) continue;
       try {
         final request = await prewarmer.warmLocal(bookId);
-        if (request == null || _disposed || generation != _warmGeneration) continue;
+        if (request == null) continue;
+        if (_disposed || generation != _warmGeneration) {
+          unawaited(request.disposeDataSource());
+          continue;
+        }
         _putWarm(bookId, request);
       } on Object {
         // Prewarming is best effort and never changes shelf behavior.
@@ -292,9 +297,14 @@ final class ShelfReaderLaunchCoordinator extends Notifier<ShelfReaderLaunchState
     }
   }
 
+  /// Discard stale progress without cancelling a user-initiated shelf launch.
+  void evictWarm(String bookId) {
+    if (_warming.contains(bookId)) _warmGeneration++;
+    unawaited(_takeWarm(bookId)?.disposeDataSource());
+  }
+
   void invalidate(String bookId) {
-    final request = _warm.remove(bookId);
-    if (request != null) _warmBytes -= request.estimatedWarmBytes;
+    evictWarm(bookId);
     cancel(bookId, resultState: 'invalidated');
   }
 
@@ -310,6 +320,9 @@ final class ShelfReaderLaunchCoordinator extends Notifier<ShelfReaderLaunchState
   /// Drops only speculative requests; an active launch keeps its owner span.
   void clearWarmCache() {
     _warmGeneration++;
+    for (final request in _warm.values) {
+      unawaited(request.disposeDataSource());
+    }
     _warm.clear();
     _warmBytes = 0;
   }
@@ -321,14 +334,12 @@ final class ShelfReaderLaunchCoordinator extends Notifier<ShelfReaderLaunchState
   }
 
   void _putWarm(String bookId, ReaderLaunchRequest request) {
-    final replaced = _warm.remove(bookId);
-    if (replaced != null) _warmBytes -= replaced.estimatedWarmBytes;
+    unawaited(_takeWarm(bookId)?.disposeDataSource());
     _warm[bookId] = request;
     _warmBytes += request.estimatedWarmBytes;
     while (_warm.length > _maximumWarmBooks || _warmBytes > _maximumWarmBytes) {
       final oldest = _warm.keys.first;
-      final removed = _warm.remove(oldest)!;
-      _warmBytes -= removed.estimatedWarmBytes;
+      unawaited(_takeWarm(oldest)!.disposeDataSource());
     }
   }
 
@@ -402,6 +413,7 @@ final class _LaunchAttempt {
 
   void cancel(String resultState) {
     stopwatch.stop();
+    if (!consumed) unawaited(request?.disposeDataSource());
     _finishChildren(resultState);
     final owner = span;
     if (owner == null || owner.isEnded) return;

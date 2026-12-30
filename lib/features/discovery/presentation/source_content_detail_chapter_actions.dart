@@ -94,6 +94,7 @@ Future<void> _openTextChapter(
   required PluginContentDetail detail,
   required PluginChaptersResult firstCatalogPage,
   required PluginChapterSummary chapter,
+  required bool resume,
   required SourceTextChapterRequested? onTextChapterRequested,
   required SourceComicChapterRequested? onComicChapterRequested,
   required SourceAudioChapterRequested? onAudioChapterRequested,
@@ -129,23 +130,24 @@ Future<void> _openTextChapter(
     await callback(detail: playbackDetail, firstCatalogPage: firstCatalogPage, chapter: chapter);
     return;
   }
-  if (detail.summary.contentKind == PluginContentKind.manga) {
-    final callback = onComicChapterRequested;
-    if (callback == null) {
-      await _showChapterContent(context, gateway: gateway, pluginId: detail.pluginId, id: detail.summary.id, chapter: chapter);
-      return;
-    }
-    final entryCoverBytes = _resolvedEntryCoverBytes(context, detail.summary);
-    await callback(detail: detail, firstCatalogPage: firstCatalogPage, chapter: chapter, entryCoverBytes: entryCoverBytes);
-    return;
-  }
-  final callback = onTextChapterRequested;
+  final callback = detail.summary.contentKind == PluginContentKind.manga ? onComicChapterRequested : onTextChapterRequested;
   if (callback == null) {
     await _showChapterContent(context, gateway: gateway, pluginId: detail.pluginId, id: detail.summary.id, chapter: chapter);
     return;
   }
-  final entryCoverBytes = _resolvedEntryCoverBytes(context, detail.summary);
-  await callback(detail: detail, firstCatalogPage: firstCatalogPage, chapter: chapter, entryCoverBytes: entryCoverBytes);
+  await callback(
+    source: PluginSourceDescriptor(
+      id: detail.pluginId,
+      displayName: detail.sourceName,
+      pluginVersion: BookCoverSourceScope.maybeOf(context)?.pluginVersion ?? 'unknown',
+      contentKinds: [detail.summary.contentKind],
+    ),
+    resume: resume,
+    detail: detail,
+    firstCatalogPage: firstCatalogPage,
+    chapter: chapter,
+    entryCoverBytes: _resolvedEntryCoverBytes(context, detail.summary),
+  );
 }
 
 List<int>? _resolvedEntryCoverBytes(BuildContext context, PluginContentSummary content) {

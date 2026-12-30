@@ -10,54 +10,58 @@ import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:mg_read/shared/presentation/app_navigation_activity.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:novel_reader_ui/novel_reader_ui.dart';
-import 'package:mg_read/core/settings/settings.dart';
+import 'package:mg_read/features/discovery/application/discovery_bookshelf_saver.dart';
 import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
-import 'package:mg_read/features/local_import/application/local_import_controller.dart';
-import 'package:mg_read/features/network_proxy/application/flutter_network_proxy_manager.dart';
+import 'package:mg_read/features/reader/application/library_reader_launcher.dart';
 import 'package:mg_read/features/reader/application/reader_launch_request.dart';
-import 'package:mg_read/features/reader/data/transient_source_comic_reader.dart';
-import 'package:mg_read/features/reader/data/transient_source_text_reader.dart';
-import 'package:mg_read/features/reader/presentation/reader_entry_transition.dart';
-import 'package:mg_read/features/reader/data/comic_image_transport.dart';
+import 'package:mg_read/features/reader/presentation/reader_destination_page.dart';
 
 import 'package:mg_read/features/media/application/source_audio_player_launcher.dart';
 import 'package:mg_read/features/media/application/source_video_player_launcher.dart';
 
-/// Creates the app's standard transient launch callbacks for one route context.
+/// Creates the app's standard launch callbacks for one route context.
 final class AppSourceLaunchCallbacks {
   AppSourceLaunchCallbacks(this.context, {required this.navigatorKey});
 
   final BuildContext context;
   final GlobalKey<NavigatorState> navigatorKey;
 
-  Future<void> textChapter({
+  /// Push immediately. The route owns preparation, retry and cancellation,
+  /// while adding to the shelf keeps the live reader and its anchor intact.
+  Future<void> bookChapter({
+    required PluginSourceDescriptor source,
+    required bool resume,
     required PluginContentDetail detail,
     required PluginChaptersResult firstCatalogPage,
     required PluginChapterSummary chapter,
     required List<int>? entryCoverBytes,
-  }) => _openTransientSourceTextReader(
-    context,
-    navigatorKey: navigatorKey,
-    detail: detail,
-    firstCatalogPage: firstCatalogPage,
-    chapter: chapter,
-    entryCoverBytes: entryCoverBytes,
-  );
+  }) async {
+    if (!context.mounted) return;
+    final navigator = navigatorKey.currentState;
+    if (navigator == null) throw StateError('The application navigator is not ready.');
+    final container = ProviderScope.containerOf(context, listen: false);
+    final launcher = container.read(libraryReaderLauncherProvider);
+    final saver = container.read(discoveryBookshelfSaverProvider);
+    Future<ReaderLaunchRequest> prepare() async {
+      if (launcher is! SourceReaderLauncher) throw StateError('Persistent source reading is unavailable.');
+      return launcher.launchSource(
+        book: sourceBookRequest(source, detail),
+        catalog: firstCatalogPage,
+        entry: SourceReaderEntry(
+          chapterId: resume ? null : chapter.id,
+          coverBytes: entryCoverBytes ?? detail.summary.coverBytes,
+          onAddToBookshelf: (_) => saver.save(source: source, detail: detail, catalog: firstCatalogPage),
+        ),
+      );
+    }
 
-  Future<void> comicChapter({
-    required PluginContentDetail detail,
-    required PluginChaptersResult firstCatalogPage,
-    required PluginChapterSummary chapter,
-    required List<int>? entryCoverBytes,
-  }) => _openTransientSourceComicReader(
-    context,
-    navigatorKey: navigatorKey,
-    detail: detail,
-    firstCatalogPage: firstCatalogPage,
-    chapter: chapter,
-    entryCoverBytes: entryCoverBytes,
-  );
+    await navigator.push<void>(
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: appContentSessionRouteName),
+        builder: (_) => ReaderDestinationPage.fromSource(prepareSource: prepare),
+      ),
+    );
+  }
 
   Future<void> audioChapter({
     required PluginContentDetail detail,
@@ -97,108 +101,5 @@ final class AppSourceLaunchCallbacks {
       chapter: chapter,
       libraryItemId: libraryItemId,
     );
-  }
-}
-
-/// Shares app reading preferences while keeping book data local to the route.
-Future<void> _openTransientSourceTextReader(
-  BuildContext context, {
-  required GlobalKey<NavigatorState> navigatorKey,
-  required PluginContentDetail detail,
-  required PluginChaptersResult firstCatalogPage,
-  required PluginChapterSummary chapter,
-  required List<int>? entryCoverBytes,
-}) async {
-  if (!context.mounted) return Future<void>.value();
-  final navigator = navigatorKey.currentState;
-  if (navigator == null) {
-    throw StateError('The application navigator is not ready.');
-  }
-  final container = ProviderScope.containerOf(context);
-  final gateway = container.read(sourceContentGatewayProvider);
-  final settings = container.read(appSettingsProvider);
-  final session = TransientSourceTextReader(
-    detail: detail,
-    catalog: firstCatalogPage,
-    gateway: gateway,
-    entryCoverBytes: entryCoverBytes,
-    chapterPreloadCount: settings.get(AppSettingKeys.novelPreloadChapterCount),
-    loadChapterContent: (String chapterId) {
-      return gateway.getContent(pluginId: detail.pluginId, id: detail.summary.id, chapterId: chapterId);
-    },
-  );
-  final request = session.createLaunchRequest(
-    initialChapterId: chapter.id,
-    settings: settings,
-    observer: _DismissReaderObserver(navigator),
-  );
-  await navigator.push<void>(
-    MaterialPageRoute<void>(
-      settings: const RouteSettings(name: appContentSessionRouteName),
-      builder: (_) => ReaderEntryTransition(request: request),
-    ),
-  );
-}
-
-/// Opens a route-lifetime comic reader from a discovery/detail chapter.
-Future<void> _openTransientSourceComicReader(
-  BuildContext context, {
-  required GlobalKey<NavigatorState> navigatorKey,
-  required PluginContentDetail detail,
-  required PluginChaptersResult firstCatalogPage,
-  required PluginChapterSummary chapter,
-  required List<int>? entryCoverBytes,
-}) async {
-  if (!context.mounted) return Future<void>.value();
-  final NavigatorState? navigator = navigatorKey.currentState;
-  if (navigator == null) throw StateError('The application navigator is not ready.');
-  final container = ProviderScope.containerOf(context);
-  final gateway = container.read(sourceContentGatewayProvider);
-  final chapterIndex = firstCatalogPage.items.indexWhere((entry) => entry.id == chapter.id);
-  final request = ComicReaderLaunchRequest(
-    bookId: detail.summary.id,
-    initialChapterIndex: chapterIndex < 0 ? null : chapterIndex,
-    entryCoverBytes: entryCoverBytes,
-    chapterPreloadCount: container.read(appSettingsProvider).get(AppSettingKeys.novelPreloadChapterCount),
-    dataSource: TransientSourceComicReaderDataSource(
-      detail: detail,
-      catalog: firstCatalogPage,
-      gateway: gateway,
-      loadLibrary: container.read(localContentLibraryProvider),
-      httpClientFactory: createProxyAwareComicHttpClientFactory(container.read(configuredFlutterNetworkProxyManagerProvider)),
-    ),
-    stateStore: TransientComicReaderStateStore(),
-    observer: _DismissComicReaderObserver(navigator),
-  );
-  await navigator.push<void>(
-    MaterialPageRoute<void>(
-      settings: const RouteSettings(name: appContentSessionRouteName),
-      builder: (_) => ReaderEntryTransition(request: request),
-    ),
-  );
-}
-
-final class _DismissReaderObserver extends ReaderObserver {
-  const _DismissReaderObserver(this._navigator);
-
-  final NavigatorState _navigator;
-
-  @override
-  Future<void> onExitRequested(ReaderProgress? progress) async {
-    // Reader exits are funneled to the host through this callback, including
-    // predictive-back completions. Guard pop to avoid double-navigation if the
-    // reader route is already popped elsewhere.
-    if (_navigator.mounted && _navigator.canPop()) _navigator.pop();
-  }
-}
-
-final class _DismissComicReaderObserver extends ComicReaderObserver {
-  const _DismissComicReaderObserver(this._navigator);
-
-  final NavigatorState _navigator;
-
-  @override
-  Future<void> onExitRequested(ComicReaderProgress? progress) async {
-    if (_navigator.mounted && _navigator.canPop()) _navigator.pop();
   }
 }

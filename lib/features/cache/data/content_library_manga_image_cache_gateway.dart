@@ -15,29 +15,22 @@ final class ContentLibraryMangaImageCacheGateway implements MangaImageCacheGatew
     final storage = await library.inspectMangaImageCache();
     final bytesByItem = <String, int>{for (final item in storage.items) item.itemId.value: item.bytes};
     final entries = <MangaImageCacheEntry>[];
-    final seen = <String>{};
-    String? after;
-    final cursors = <String>{};
-    do {
-      final page = await library.listLibrary(LibraryQuery(after: after, limit: 100));
-      for (final item in page.items) {
-        if (item.kind != ContentKind.manga) continue;
-        seen.add(item.id.value);
-        var bytes = bytesByItem[item.id.value] ?? 0;
-        if (!item.source.isLocal) {
-          final preview = sourceMangaPreviewCacheId(pluginId: item.source.pluginId, remoteContentId: item.source.remoteContentId);
-          seen.add(preview.value);
-          bytes += bytesByItem[preview.value] ?? 0;
-        }
-        entries.add(MangaImageCacheEntry(itemId: item.id.value, title: item.title, bytes: bytes));
+    // LibraryQuery covers the full shelf budget. Public cache management never
+    // exposes the titles of private or off-shelf books.
+    final shelf = await library.listLibrary(const LibraryQuery());
+    for (final item in shelf.items) {
+      if (item.kind != ContentKind.manga) continue;
+      var bytes = bytesByItem.remove(item.id.value) ?? 0;
+      if (!item.source.isLocal) {
+        final preview = sourceMangaPreviewCacheId(pluginId: item.source.pluginId, remoteContentId: item.source.remoteContentId);
+        bytes += bytesByItem.remove(preview.value) ?? 0;
       }
-      final next = page.nextCursor;
-      if (next == null || next.isEmpty || !cursors.add(next)) break;
-      after = next;
-    } while (true);
-    for (final item in storage.items) {
-      if (seen.contains(item.itemId.value)) continue;
-      entries.add(MangaImageCacheEntry(itemId: item.itemId.value, title: item.isPreview ? '未入架的漫画' : '已移出书架的漫画', bytes: item.bytes));
+      final private = item.visibility == LibraryVisibility.private;
+      if (private && bytes == 0) continue;
+      entries.add(MangaImageCacheEntry(itemId: item.id.value, title: private ? '私密漫画' : item.title, bytes: bytes));
+    }
+    for (final item in bytesByItem.entries) {
+      entries.add(MangaImageCacheEntry(itemId: item.key, title: '未入架的漫画', bytes: item.value));
     }
     entries.sort((a, b) {
       final byBytes = b.bytes.compareTo(a.bytes);

@@ -70,7 +70,7 @@ final class ContentLibraryDiscoveryBookshelfSaver implements DiscoveryBookshelfS
     PluginChaptersResult? catalog,
   }) {
     final resolved = detail ?? _detailFromSummary(source, content);
-    final key = bookshelfMembershipKey(pluginId: source.id, title: resolved.summary.title);
+    final key = bookshelfMembershipKey(pluginId: source.id, title: resolved.summary.title, remoteContentId: resolved.summary.id);
     final active = _saves[key];
     if (active != null) return active;
     Future<void> work() => _save(source: source, detail: resolved, catalog: catalog);
@@ -81,62 +81,32 @@ final class ContentLibraryDiscoveryBookshelfSaver implements DiscoveryBookshelfS
     return task;
   }
 
-  Future<void> _save({
-    required PluginSourceDescriptor source,
-    PluginContentSummary? content,
-    PluginContentDetail? detail,
-    PluginChaptersResult? catalog,
-  }) async {
-    final resolvedDetail = detail ?? _detailFromSummary(source, content);
-    final summary = resolvedDetail.summary;
-    final mutation = DiscoveryBookshelfMutation(
-      BookshelfAddRequest(
-        title: summary.title,
-        author: summary.author,
-        kind: switch (summary.contentKind) {
-          PluginContentKind.novel => ContentKind.novel,
-          PluginContentKind.manga => ContentKind.manga,
-          PluginContentKind.audio => ContentKind.audio,
-          PluginContentKind.video => ContentKind.video,
-        },
-        pluginId: source.id,
-        pluginVersion: source.pluginVersion,
-        remoteContentId: summary.id,
-        coverUrl: summary.coverUrl,
-        coverOrientation: _libraryCoverOrientation(summary.coverOrientation),
-        sourceName: resolvedDetail.sourceName.isEmpty ? source.displayName : resolvedDetail.sourceName,
-        sourceUrl: resolvedDetail.catalogUrl ?? summary.url,
-        description: summary.description,
-        language: summary.language,
-        accessCode: summary.access.code,
-        wordCount: summary.wordCount,
-        chapterCount: summary.chapterCount,
-        publishedAt: summary.publishedAt,
-        updatedAt: summary.updatedAt,
-        statusLabel: _statusLabel(summary.status),
-        latestChapterId: summary.latestChapter?.id,
-        latestChapterTitle: summary.latestChapter?.title,
-        latestChapterUrl: summary.latestChapter?.url,
-        latestChapterUpdatedAt: summary.latestChapter?.updatedAt,
-        categories: summary.categories,
-        tags: summary.tags,
-        attributes: <LibraryItemAttribute>[
-          for (final attribute in summary.attributes)
-            LibraryItemAttribute(key: attribute.key, label: attribute.label, value: attribute.value),
-        ],
-        sourceDetail: encodePersistedSourceDetail(resolvedDetail),
-        labels: <String>[...summary.categories, ...summary.tags, for (final attribute in summary.attributes) attribute.value],
-      ),
+  Future<void> _save({required PluginSourceDescriptor source, required PluginContentDetail detail, PluginChaptersResult? catalog}) async {
+    final mutation = DiscoveryBookshelfMutation(sourceBookRequest(source, detail));
+    final candidate = await membership?.entryWhenReady(
+      pluginId: source.id,
+      title: detail.summary.title,
+      remoteContentId: detail.summary.id,
     );
-    if (await membership?.containsWhenReady(pluginId: mutation.request.pluginId, title: mutation.request.title) ?? false) {
-      return;
+    if (candidate != null) {
+      // A display index may be stale after deletion elsewhere. A private book
+      // is already on the shelf and must never be re-added as a public one.
+      final current = await _library.getLibraryItem(LibraryItemId(candidate.itemId));
+      if (current != null &&
+          current.isOnShelf &&
+          current.source.pluginId == source.id &&
+          current.source.remoteContentId == detail.summary.id)
+        return;
     }
     onMutationStarted?.call(mutation);
     try {
       final item = await _library.addLibraryItem(mutation.request);
       onMutationCommitted?.call(mutation, item);
+      // A discovery reader has already populated the catalog and warmed its
+      // current position. Adding that book must not restart at chapter one.
+      if (item.catalogCount > 0) return;
       try {
-        prefetcher?.start(item, initialDetail: resolvedDetail, initialCatalog: catalog);
+        prefetcher?.start(item, initialDetail: detail, initialCatalog: catalog);
       } on Object {
         /* A committed shelf save is independent of speculative warming. */
       }
@@ -145,6 +115,47 @@ final class ContentLibraryDiscoveryBookshelfSaver implements DiscoveryBookshelfS
       rethrow;
     }
   }
+}
+
+/// Reading and adding use one source identity and the same persisted detail.
+BookshelfAddRequest sourceBookRequest(PluginSourceDescriptor source, PluginContentDetail detail) {
+  final summary = detail.summary;
+  return BookshelfAddRequest(
+    title: summary.title,
+    author: summary.author,
+    kind: switch (summary.contentKind) {
+      PluginContentKind.novel => ContentKind.novel,
+      PluginContentKind.manga => ContentKind.manga,
+      PluginContentKind.audio => ContentKind.audio,
+      PluginContentKind.video => ContentKind.video,
+    },
+    pluginId: source.id,
+    pluginVersion: source.pluginVersion,
+    remoteContentId: summary.id,
+    coverUrl: summary.coverUrl,
+    coverOrientation: _libraryCoverOrientation(summary.coverOrientation),
+    sourceName: detail.sourceName.isEmpty ? source.displayName : detail.sourceName,
+    sourceUrl: detail.catalogUrl ?? summary.url,
+    description: summary.description,
+    language: summary.language,
+    accessCode: summary.access.code,
+    wordCount: summary.wordCount,
+    chapterCount: summary.chapterCount,
+    publishedAt: summary.publishedAt,
+    updatedAt: summary.updatedAt,
+    statusLabel: _statusLabel(summary.status),
+    latestChapterId: summary.latestChapter?.id,
+    latestChapterTitle: summary.latestChapter?.title,
+    latestChapterUrl: summary.latestChapter?.url,
+    latestChapterUpdatedAt: summary.latestChapter?.updatedAt,
+    categories: summary.categories,
+    tags: summary.tags,
+    attributes: <LibraryItemAttribute>[
+      for (final attribute in summary.attributes) LibraryItemAttribute(key: attribute.key, label: attribute.label, value: attribute.value),
+    ],
+    sourceDetail: encodePersistedSourceDetail(detail),
+    labels: <String>[...summary.categories, ...summary.tags, for (final attribute in summary.attributes) attribute.value],
+  );
 }
 
 CoverOrientation _libraryCoverOrientation(PluginCoverOrientation orientation) => switch (orientation) {

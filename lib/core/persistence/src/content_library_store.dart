@@ -265,6 +265,8 @@ final class ContentLibraryMetadataStore {
     return rows.isEmpty ? null : StoredLibraryItem(rows.single);
   });
 
+  /// Opening for reading creates a retained row directly. An existing source
+  /// identity wins unchanged, including its private shelf and revision.
   Future<StoredLibraryItemWriteResult> putItem({
     required String itemId,
     required String contentKind,
@@ -280,35 +282,43 @@ final class ContentLibraryMetadataStore {
     required String? summaryExcerpt,
     required String detailsJson,
     required int maximumActiveItems,
+    bool addToShelf = true,
   }) => _owner._withOperation(() async {
     _owner._ensureOpen();
     final now = _owner._clock().toUtc().millisecondsSinceEpoch;
     return _owner._database.transaction(() async {
-      final existing = await _owner._database
+      Future<QueryRow?> findItem() => _owner._database
           .customSelect(
-            'SELECT item_pk, item_id, content_kind FROM library_items WHERE source_plugin_id = ? AND remote_item_id = ? LIMIT 1',
+            'SELECT * FROM library_items WHERE source_plugin_id = ? AND remote_item_id = ? LIMIT 1',
             variables: <Variable<Object>>[Variable.withString(pluginId), Variable.withString(remoteItemId)],
           )
-          .get();
-      final created = existing.isEmpty;
-      if (created) {
+          .getSingleOrNull();
+      final existing = await findItem();
+      if (existing != null) {
+        if (existing.data['content_kind'] != contentKind) throw const PersistenceConflictError();
+        if (!addToShelf) return StoredLibraryItemWriteResult(item: StoredLibraryItem(existing.data), created: false);
+      }
+      if (addToShelf && existing?.data['shelf_state'] != 'active') {
         final count = await _owner._database
             .customSelect("SELECT COUNT(*) AS value FROM library_items WHERE shelf_state = 'active'")
             .getSingle();
         if ((count.data['value']! as int) >= maximumActiveItems) {
           throw const PersistenceCapacityError();
         }
+      }
+      if (existing == null) {
         final order = await _owner._database
             .customSelect('SELECT COALESCE(MAX(sort_order), -1) + 1 AS value FROM library_items')
             .getSingle();
         await _owner._database.customStatement(
           '''INSERT INTO library_items (
-            item_id, sort_order, content_kind, title, author, visibility, cover_url, source_name,
+            item_id, shelf_state, sort_order, content_kind, title, author, visibility, cover_url, source_name,
             source_plugin_id, source_plugin_version, remote_item_id, source_chapter_count,
             summary_excerpt, details_json, created_at_utc, updated_at_utc
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)''',
           <Object?>[
             itemId,
+            addToShelf ? 'active' : 'retained',
             order.data['value']! as int,
             contentKind,
             title,
@@ -327,27 +337,14 @@ final class ContentLibraryMetadataStore {
           ],
         );
       } else {
-        if (existing.single.data['content_kind'] != contentKind) {
-          throw const PersistenceConflictError();
-        }
-        final wasRetained = await _owner._database
-            .customSelect(
-              'SELECT shelf_state FROM library_items WHERE item_pk = ?',
-              variables: <Variable<Object>>[Variable.withInt(existing.single.data['item_pk']! as int)],
-            )
-            .getSingle();
-        if (wasRetained.data['shelf_state'] == 'retained') {
-          final count = await _owner._database
-              .customSelect("SELECT COUNT(*) AS value FROM library_items WHERE shelf_state = 'active'")
-              .getSingle();
-          if ((count.data['value']! as int) >= maximumActiveItems) throw const PersistenceCapacityError();
-        }
         await _owner._database.customStatement(
           '''UPDATE library_items SET shelf_state = 'active', visibility = ?, content_kind = ?, title = ?, author = ?,
             cover_url = ?, source_name = ?, source_plugin_version = ?, source_chapter_count = ?, summary_excerpt = ?,
             details_json = ?, item_revision = item_revision + 1, updated_at_utc = ? WHERE item_pk = ?''',
           <Object?>[
-            visibility,
+            // An idempotent add must not make an already-private book public
+            // even if a second entry point has a stale membership snapshot.
+            existing.data['shelf_state'] == 'active' ? existing.data['visibility'] : visibility,
             contentKind,
             title,
             author,
@@ -358,17 +355,12 @@ final class ContentLibraryMetadataStore {
             summaryExcerpt,
             detailsJson,
             now,
-            existing.single.data['item_pk']! as int,
+            existing.data['item_pk']! as int,
           ],
         );
       }
-      final rows = await _owner._database
-          .customSelect(
-            'SELECT * FROM library_items WHERE source_plugin_id = ? AND remote_item_id = ? LIMIT 1',
-            variables: <Variable<Object>>[Variable.withString(pluginId), Variable.withString(remoteItemId)],
-          )
-          .get();
-      return StoredLibraryItemWriteResult(item: StoredLibraryItem(rows.single.data), created: created);
+      final saved = (await findItem())!;
+      return StoredLibraryItemWriteResult(item: StoredLibraryItem(saved.data), created: existing == null);
     });
   });
 

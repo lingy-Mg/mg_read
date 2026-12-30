@@ -11,6 +11,13 @@ final class ContentLibraryBookshelfMembershipLoader implements BookshelfMembersh
   @override
   Future<Iterable<BookshelfMembershipEntry>> load() async {
     final page = await _library.listLibrary(const LibraryQuery(limit: bookshelfMaxItemCount));
-    return page.items.map((item) => BookshelfMembershipEntry(itemId: item.id.value, pluginId: item.source.pluginId, title: item.title));
+    return page.items.map(
+      (item) => BookshelfMembershipEntry(
+        itemId: item.id.value,
+        pluginId: item.source.pluginId,
+        title: item.title,
+        remoteContentId: item.source.remoteContentId,
+      ),
+    );
   }
 }

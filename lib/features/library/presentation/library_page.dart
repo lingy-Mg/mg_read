@@ -296,9 +296,17 @@ class LibraryPage extends ConsumerWidget {
         gateway: sourceGateway,
         shelfState: SourceDetailShelfState.alreadyAdded,
         isCoverBlurred: book.isCoverBlurred,
-        onTextChapterRequested: ({required detail, required firstCatalogPage, required chapter, required entryCoverBytes}) async {
-          prepareAndOpen(book.id);
-        },
+        onTextChapterRequested:
+            ({
+              required source,
+              required resume,
+              required detail,
+              required firstCatalogPage,
+              required chapter,
+              required entryCoverBytes,
+            }) async {
+              prepareAndOpen(book.id);
+            },
         onAudioChapterRequested: ({required detail, required firstCatalogPage, required chapter, required pluginVersion}) {
           final callback = onAudioChapterRequested;
           if (callback == null) return Future<void>.error(StateError('An audio-player host has not been registered.'));

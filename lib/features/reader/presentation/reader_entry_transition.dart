@@ -366,13 +366,7 @@ class _ReaderEntryTransitionState extends State<ReaderEntryTransition> with Tick
 
   @override
   void dispose() {
-    final ReaderLaunchRequest request = _boundRequest;
-    if (request case NovelReaderLaunchRequest(dataSource: final DisposableReaderDataSource dataSource)) {
-      unawaited(dataSource.dispose().onError((Object _, StackTrace _) {}));
-    }
-    if (request case ComicReaderLaunchRequest(dataSource: final DisposableReaderDataSource dataSource)) {
-      unawaited(dataSource.dispose().onError((Object _, StackTrace _) {}));
-    }
+    unawaited(_boundRequest.disposeDataSource());
     _immersiveLease.release();
     _entryController.dispose();
     _handoffController.dispose();

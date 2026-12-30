@@ -228,10 +228,20 @@ void main() {
         child: MaterialApp(
           theme: AppTheme.light(),
           home: _MangaDetailHost(
-            onComicChapterRequested: ({required detail, required firstCatalogPage, required chapter, required entryCoverBytes}) async {
-              comicChapterCount += 1;
-              forwardedCoverBytes = entryCoverBytes;
-            },
+            onComicChapterRequested:
+                ({
+                  required source,
+                  required resume,
+                  required detail,
+                  required firstCatalogPage,
+                  required chapter,
+                  required entryCoverBytes,
+                }) async {
+                  expect(source.id, 'org.example.manga');
+                  expect(resume, isTrue);
+                  comicChapterCount += 1;
+                  forwardedCoverBytes = entryCoverBytes;
+                },
           ),
         ),
       ),
@@ -253,7 +263,15 @@ void main() {
         child: MaterialApp(
           theme: AppTheme.light(),
           home: _MangaDetailHost(
-            onComicChapterRequested: ({required detail, required firstCatalogPage, required chapter, required entryCoverBytes}) async {},
+            onComicChapterRequested:
+                ({
+                  required source,
+                  required resume,
+                  required detail,
+                  required firstCatalogPage,
+                  required chapter,
+                  required entryCoverBytes,
+                }) async {},
           ),
         ),
       ),

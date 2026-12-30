@@ -195,6 +195,7 @@ class _TextReaderViewState extends State<TextReaderView>
   );
   final PageStorageBucket _catalogPageStorageBucket = PageStorageBucket();
   final ValueNotifier<int> _catalogRevision = ValueNotifier<int>(0);
+  final _bookshelfAction = ReaderBookshelfAction();
   final LinkedHashMap<String, TextChapterContent> _chapterCache =
       LinkedHashMap<String, TextChapterContent>();
   final Map<String, _ChapterLoad> _chapterLoads = <String, _ChapterLoad>{};
@@ -496,6 +497,11 @@ class _TextReaderViewState extends State<TextReaderView>
   @override
   void didUpdateWidget(covariant TextReaderView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.bookId != widget.bookId ||
+        oldWidget.stateStore != widget.stateStore ||
+        widget.extensions.onAddToBookshelf == null) {
+      _bookshelfAction.reset();
+    }
     if (!identical(oldWidget.coverBytes, widget.coverBytes)) {
       _syncBookCoverImage();
     }
@@ -649,6 +655,7 @@ class _TextReaderViewState extends State<TextReaderView>
       ..dispose();
     _catalogScrollController.dispose();
     _catalogRevision.dispose();
+    _bookshelfAction.dispose();
     for (final PageController controller in _retiredPageControllers) {
       controller.dispose();
     }

@@ -45,6 +45,15 @@ void main() {
       SourceNovelCatalogChapter(remoteIdentity: id, title: '章节 $id', index: index, wordCount: 100 + index),
   ];
 
+  const discovered = BookshelfAddRequest(
+    title: '发现中的书',
+    author: null,
+    kind: ContentKind.novel,
+    pluginId: 'fixture',
+    pluginVersion: '1.0.0',
+    remoteContentId: 'book-1',
+  );
+
   test('metadata database contains exactly the five persistent tables', () async {
     expect(await library.persistentTableNamesForTest(), <String>[
       'bookmarks',
@@ -53,6 +62,100 @@ void main() {
       'metadata_records',
       'reading_progress',
     ]);
+  });
+
+  test('discovery keeps hundreds of chapter bodies, position and bookmarks across restart and shelf promotion', () async {
+    const count = 250;
+    final book = await library.ensureReadingItem(discovered);
+    expect(book.isOnShelf, isFalse);
+    final catalog = chapters(List.generate(count, (index) => 'c$index'));
+    await library.syncNovelCatalog(itemId: book.id, chapters: catalog);
+    final session = (await library.openNovelReaderSession(book.id))!;
+    for (final entry in await library.listAllCatalog(book.id)) {
+      await session.cacheChapter(entry: entry, text: '正文 ${entry.remoteIdentity}');
+    }
+    final now = DateTime.utc(2026, 9, 5);
+    await session.saveProgress(
+      LibraryReadingProgress(
+        itemId: book.id,
+        chapterId: 'c249',
+        paragraphId: 'p3',
+        characterOffset: 7,
+        chapterIndex: 249,
+        chapterFraction: .5,
+        bookFraction: .998,
+        updatedAtUtc: now,
+        totalReadingSeconds: 3600,
+      ),
+    );
+    await library.saveBookmark(
+      LibraryBookmark(
+        id: 'first',
+        itemId: book.id,
+        chapterId: 'c0',
+        paragraphId: 'p1',
+        characterOffset: 2,
+        chapterTitle: '第一章',
+        excerpt: '摘录',
+        createdAtUtc: now,
+      ),
+    );
+
+    await library.close();
+    library = await ContentLibrary.open(dataRoot: root);
+    final reopened = await library.ensureReadingItem(discovered);
+    expect(reopened.id.value, book.id.value);
+    expect(reopened.catalogCount, count);
+    expect((await library.openNovelReaderSession(reopened.id))!.initialChapter.remoteIdentity, 'c249');
+    expect(await library.loadShelfProjection(), isEmpty);
+    expect((await library.listLibrary(const LibraryQuery())).items, isEmpty);
+    expect((await library.createSyncSnapshot()).items, isEmpty);
+
+    final saved = await addItem(title: '加入书架');
+    expect(saved.id.value, book.id.value);
+    expect(saved.isOnShelf, isTrue);
+    expect(saved.catalogCount, count);
+    expect((await library.loadShelfProjection()).single.chapterPosition, 249);
+    expect((await library.loadBookmarks(saved.id, saved.kind)).single.id, 'first');
+    final shelf = (await library.openNovelReaderSession(saved.id))!;
+    expect(shelf.initialChapter.remoteIdentity, 'c249');
+    expect(shelf.progress?.paragraphId, 'p3');
+    expect(shelf.progress?.characterOffset, 7);
+    expect(shelf.progress?.totalReadingSeconds, 3600);
+    final entries = await library.listAllCatalog(saved.id);
+    expect(entries, hasLength(count));
+    for (final entry in entries) {
+      expect((await shelf.readContent(entry) as NovelChapterContent).text, '正文 c${entry.index}');
+    }
+  });
+
+  test('a full shelf allows reading, rejects promotion and preserves the same book for retry', () async {
+    await library.close();
+    library = await ContentLibrary.open(dataRoot: root, maximumShelfItems: 1);
+    final existing = await addItem(remoteId: 'other');
+    final reading = await library.ensureReadingItem(discovered);
+    await library.syncNovelCatalog(itemId: reading.id, chapters: chapters(['first']));
+    await expectLater(library.addLibraryItem(discovered), throwsA(isA<BookshelfCapacityExceededException>()));
+    expect((await library.getLibraryItem(reading.id))!.isOnShelf, isFalse);
+    await library.removeLibraryItem(existing.id, LibraryRemovalPolicy.removeFromShelfKeepContent);
+    final saved = await library.addLibraryItem(discovered);
+    expect(saved.id.value, reading.id.value);
+    expect(saved.catalogCount, 1);
+  });
+
+  test('discovery and concurrent shelf add share an identity without changing private visibility', () async {
+    final books = await Future.wait([library.ensureReadingItem(discovered), addItem(title: '书架标题')]);
+    final id = books.last.id;
+    expect(books.first.id.value, id.value);
+    await library.setLibraryItemVisibility(id, LibraryVisibility.private);
+    final before = (await library.getLibraryItem(id))!;
+    final reading = await library.ensureReadingItem(discovered);
+    expect(reading.isOnShelf, isTrue);
+    expect(reading.visibility, LibraryVisibility.private);
+    expect(reading.title, '书架标题');
+    expect(reading.revision, before.revision);
+    expect((await library.addLibraryItem(discovered)).visibility, LibraryVisibility.private);
+    expect(await library.loadShelfProjection(), isEmpty);
   });
 
   test('retained item reuses catalog and body while explicit deletion cascades', () async {

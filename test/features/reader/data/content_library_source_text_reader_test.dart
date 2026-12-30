@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
@@ -18,11 +19,71 @@ import 'package:mg_read/features/reader/application/reader_launch_failure.dart';
 import 'package:mg_read/features/reader/application/reader_launch_request.dart';
 import 'package:mg_read/features/reader/data/content_library_source_text_reader.dart';
 import 'package:mg_read/features/reader/data/content_library_text_reader_state_store.dart';
-import 'package:mg_read/features/reader/data/transient_source_text_reader.dart';
 
 import '../../../core/settings/settings_testkit.dart';
 
 void main() {
+  test('adding a discovery book during a page turn keeps the in-flight body and its original chapter', () async {
+    final root = await Directory.systemTemp.createTemp('mg-read-in-flight-promotion-');
+    final library = await ContentLibrary.open(dataRoot: root);
+    final gateway = _BlockedSecondChapter();
+    addTearDown(() async {
+      gateway.release();
+      await library.close();
+      await root.delete(recursive: true);
+    });
+    BookshelfAddRequest book(String version) => BookshelfAddRequest(
+      title: '入架时翻页',
+      author: null,
+      kind: ContentKind.novel,
+      pluginId: 'org.example.source',
+      pluginVersion: version,
+      remoteContentId: 'turn',
+    );
+    final item = await library.ensureReadingItem(book('1'));
+    final request = await ContentLibrarySourceTextReader(library, gateway).launch(item.id.value);
+    final next = request.dataSource.loadChapterContent(request.bookId, 'chapter-2');
+    await gateway.started.future.timeout(const Duration(seconds: 3));
+    expect((await library.addLibraryItem(book('2'))).id.value, request.bookId);
+    gateway.release();
+    expect((await next).paragraphs.single.text, '第二章正文');
+    await (() async {
+      while ((await library.listAllCatalog(item.id)).last.contentStatus != 'ready') {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+    })().timeout(const Duration(seconds: 5));
+    expect(gateway.requestedContentChapterIds, ['chapter-1', 'chapter-2']);
+  });
+
+  test('a scheduled chapter failure retains the original source context outside the user-facing message', () async {
+    final root = await Directory.systemTemp.createTemp('mg-read-novel-failure-');
+    final library = await ContentLibrary.open(dataRoot: root);
+    final priority = ValueNotifier<ReaderChapterPriority?>(ReaderChapterPriority.foreground);
+    addTearDown(() async {
+      priority.dispose();
+      await library.close();
+      await root.delete(recursive: true);
+    });
+    final item = await _addNovelItem(library, 'book-1');
+    final request = await ContentLibrarySourceTextReader(library, _BodyFailureGateway()).launch(item.id.value);
+    final data = request.dataSource as ScheduledTextReaderDataSource;
+    await expectLater(
+      data.loadScheduledChapter(request.bookId, 'chapter-2', priority),
+      throwsA(
+        isA<ReaderFailure>()
+            .having((failure) => failure.code, 'code', 'source_text_content_load_failed')
+            .having((failure) => failure.location, 'location', '请求小说章节正文')
+            .having((failure) => failure.message, 'message', '小说正文暂时无法加载，请检查数据源或网络后重试。')
+            .having((failure) => failure.cause.toString(), 'original cause', contains('https://private.example/signed-url'))
+            .having(
+              (failure) => failure.cause.toString(),
+              'source context',
+              contains('source=org.example.source; book=book-1; chapter=chapter-2'),
+            ),
+      ),
+    );
+  });
+
   test('removing a book while reading prevents a late body from populating its retained catalog', () async {
     final root = await Directory.systemTemp.createTemp('mg-read-stale-chapter-');
     final library = await ContentLibrary.open(dataRoot: root);
@@ -160,7 +221,7 @@ void main() {
     expect(gateway.attempts, 5, reason: 'manual retry starts fresh and concurrent consumers share its retry budget');
   });
 
-  test('discovery and shelf novels share preferences while trial progress stays on its route', () async {
+  test('discovery and shelf novels share preferences but keep independent durable progress', () async {
     final root = await Directory.systemTemp.createTemp('mg-read-trial-settings-');
     final library = await ContentLibrary.open(dataRoot: root);
     final settings = AppSettingsManager(store: FakeSettingsStore(), registry: AppSettingKeys.registry);
@@ -173,12 +234,21 @@ void main() {
     final item = await _addNovelItem(library, 'on-shelf');
     final shelf = ContentLibraryTextReaderStateStore(library, itemId: item.id, settings: settings);
     final gateway = _FakeGateway();
-    final trial = TransientSourceTextReader(
-      detail: await gateway.getDetail(pluginId: 'org.example.source', id: 'unshelved'),
-      catalog: await gateway.getChapters(pluginId: 'org.example.source', id: 'unshelved'),
-      loadChapterContent: (_) => throw UnsupportedError('Not used.'),
+    final unshelved = await library.ensureReadingItem(
+      const BookshelfAddRequest(
+        title: '未入架',
+        author: null,
+        kind: ContentKind.novel,
+        pluginId: 'org.example.source',
+        pluginVersion: '1.0.0',
+        remoteContentId: 'unshelved',
+      ),
     );
-    final request = trial.createLaunchRequest(initialChapterId: 'chapter-2', settings: settings);
+    final catalog = await gateway.getChapters(pluginId: 'org.example.source', id: 'unshelved');
+    await library.syncNovelCatalog(itemId: unshelved.id, chapters: sourceNovelCatalog(catalog.items));
+    final reader = ContentLibrarySourceTextReader(library, gateway, null, settings);
+    final request = await reader.launch(unshelved.id.value, entry: const SourceReaderEntry(chapterId: 'chapter-2'));
+    expect((await request.stateStore.loadProgress(request.bookId))?.chapterId, 'chapter-2');
     expect(await request.stateStore.loadPreferences(), isNull);
     const saved = TextReaderPreferences(fontSize: 25, navigationMode: ReaderNavigationMode.verticalScroll);
     await shelf.savePreferences(saved);
@@ -188,12 +258,10 @@ void main() {
     await request.stateStore.savePreferences(updated);
     await request.stateStore.saveProgress(request.bookId, const ReaderProgress(chapterId: 'chapter-1', paragraphId: 'p1'));
     expect(await shelf.loadPreferences(), updated);
-    final reopened = trial.createLaunchRequest(initialChapterId: 'chapter-2', settings: settings);
+    final reopened = await reader.launch(unshelved.id.value);
     expect(await reopened.stateStore.loadPreferences(), updated);
-    expect(
-      await reopened.stateStore.loadProgress(reopened.bookId),
-      const ReaderProgress(chapterId: 'chapter-2', chapterIndex: 1, paragraphId: ''),
-    );
+    expect(await reopened.stateStore.loadProgress(reopened.bookId), const ReaderProgress(chapterId: 'chapter-1', paragraphId: 'p1'));
+    expect(await shelf.loadProgress(item.id.value), isNull);
     expect((await library.listLibrary(const LibraryQuery())).items.single.id.value, item.id.value);
   });
 
@@ -782,6 +850,14 @@ Future<LibraryItem> _addNovelItem(ContentLibrary library, String remoteId) => li
     remoteContentId: remoteId,
   ),
 );
+
+final class _BodyFailureGateway extends _FakeGateway {
+  @override
+  Future<PluginChapterContent> getContent({required String pluginId, required String id, required String chapterId}) {
+    if (chapterId == 'chapter-2') throw StateError('https://private.example/signed-url');
+    return super.getContent(pluginId: pluginId, id: id, chapterId: chapterId);
+  }
+}
 
 final class _RetryContentGateway extends _FakeGateway {
   int attempts = 0;

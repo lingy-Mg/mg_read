@@ -247,6 +247,7 @@ LibraryItem _storedItem(StoredLibraryItem row) {
     kind: kind,
     state: values['shelf_state']! as String,
     revision: values['item_revision']! as int,
+    catalogCount: values['catalog_count']! as int,
     visibility: LibraryVisibility.fromWireValue(values['visibility'] as String?),
     coverUrl: _uriFromValue(values['cover_url']),
     coverOrientation: _coverOrientationFromDetails(details, kind),

@@ -10,10 +10,10 @@ part of 'text_reader_view.dart';
 
 // ignore_for_file: invalid_use_of_protected_member
 
-enum _ReaderOverflowAction { cacheChapters, refreshBook }
+enum _ReaderOverflowAction { cacheChapters, refreshBook, refreshChapter }
 
 extension _TextReaderCacheDialog on _TextReaderViewState {
-  Widget _buildReaderOverflowMenu() {
+  Widget _buildReaderOverflowMenu({required bool includeChapterRefresh}) {
     return ReaderAccessibleTooltip(
       key: const ValueKey<String>('reader-top-overflow'),
       label: ReaderStrings.more,
@@ -38,10 +38,23 @@ extension _TextReaderCacheDialog on _TextReaderViewState {
                 unawaited(_showCacheChaptersDialog());
               case _ReaderOverflowAction.refreshBook:
                 unawaited(_refreshBookFromHost());
+              case _ReaderOverflowAction.refreshChapter:
+                _refreshFromToolbar();
             }
           },
           itemBuilder: (BuildContext context) =>
               <PopupMenuEntry<_ReaderOverflowAction>>[
+                if (includeChapterRefresh)
+                  const PopupMenuItem<_ReaderOverflowAction>(
+                    value: _ReaderOverflowAction.refreshChapter,
+                    child: Row(
+                      children: [
+                        Icon(Icons.refresh_rounded, size: 20),
+                        SizedBox(width: 12),
+                        Text(ReaderStrings.refreshChapter),
+                      ],
+                    ),
+                  ),
                 if (widget.extensions.bookRefreshCapability != null)
                   PopupMenuItem<_ReaderOverflowAction>(
                     value: _ReaderOverflowAction.refreshBook,

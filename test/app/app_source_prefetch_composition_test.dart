@@ -2,7 +2,7 @@
 ///
 /// 职责：
 /// - 验证生产 bootstrap 注入的保存与阅读适配器共享同一预取任务。
-/// - 验证未入架小说从发现直接阅读时也读写全局小说设置。
+/// - 验证发现阅读和书架阅读共用正文、进度、书签与全局小说设置。
 /// - 只替换 typed Source gateway，不启动真实 Runtime、窗口或平台设备。
 library;
 
@@ -13,14 +13,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
+import 'package:novel_reader_ui/novel_reader_ui.dart';
 
+import 'package:mg_read/app/app_content_library_source_prefetcher_coordinator.dart';
 import 'package:mg_read/app/app_settings_lifecycle.dart';
 import 'package:mg_read/app/app_source_launch_callbacks.dart';
+import 'package:mg_read/app/app_startup.dart';
 import 'package:mg_read/app/bootstrap.dart';
 import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read/core/diagnostics/diagnostics.dart';
 import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/discovery/application/discovery_bookshelf_saver.dart';
+import 'package:mg_read/features/discovery/application/bookshelf_membership.dart';
+import 'package:mg_read/features/library/application/library_book_remover.dart';
 import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'package:mg_read/features/reader/application/library_reader_launcher.dart';
 import 'package:mg_read/features/reader/application/reader_launch_request.dart';
@@ -29,31 +34,67 @@ import 'package:mg_read/features/reader/presentation/reader_entry_transition.dar
 import '../core/settings/settings_testkit.dart';
 
 void main() {
-  testWidgets('opening an unshelved novel from discovery reads and updates shared reader preferences', (tester) async {
+  testWidgets('discovery uses global preferences and adds the open book from the reader without restarting it', (tester) async {
+    late Directory root;
+    late ContentLibrary library;
+    await tester.runAsync(() async {
+      root = await Directory.systemTemp.createTemp('mg-read-menu-shelf-');
+      library = await ContentLibrary.open(dataRoot: root);
+    });
+    final diagnostics = DiagnosticsManager(
+      sink: const NoopDiagnosticEventSink(),
+      registry: AppDiagnosticEvents.registry,
+      source: DiagnosticSource.app,
+    );
+    addTearDown(() async {
+      await diagnostics.close();
+      await library.close();
+      await root.delete(recursive: true);
+    });
     final settings = AppSettingsManager(store: FakeSettingsStore(), registry: AppSettingKeys.registry);
     addTearDown(settings.close);
     await settings.initialize();
     await settings.set(AppSettingKeys.readerPreferences, {'fontSize': 26, 'theme': 'night'});
     await settings.flush();
 
+    final gateway = _GatedSourceContentGateway()..releaseContent();
+    final launcher = DeferredLibraryReaderLauncher(
+      () async => library,
+      gateway,
+      AppContentLibrarySourcePrefetcherCoordinator(diagnostics),
+      settings,
+    );
     final navigatorKey = GlobalKey<NavigatorState>();
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           appSettingsProvider.overrideWithValue(settings),
-          sourceContentGatewayProvider.overrideWithValue(_GatedSourceContentGateway()..releaseContent()),
+          libraryReaderLauncherProvider.overrideWithValue(launcher),
+          discoveryBookshelfSaverProvider.overrideWithValue(ContentLibraryDiscoveryBookshelfSaver(library)),
         ],
         child: MaterialApp(navigatorKey: navigatorKey, home: const Scaffold()),
       ),
     );
     final callbacks = AppSourceLaunchCallbacks(navigatorKey.currentContext!, navigatorKey: navigatorKey);
-    final reading = callbacks.textChapter(
+    final reading = callbacks.bookChapter(
+      source: _source,
+      resume: true,
       detail: _detail,
       firstCatalogPage: _catalog,
       chapter: _catalog.items.single,
       entryCoverBytes: null,
     );
-    await tester.pumpAndSettle();
+    // File and database completions run outside the widget test clock.
+    Future<void> pumpUntil(Finder target) async {
+      for (var i = 0; i < 200 && target.evaluate().isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+      }
+      expect(target, findsOneWidget);
+      await tester.pumpAndSettle();
+    }
+
+    await pumpUntil(find.byType(ReaderEntryTransition));
 
     final request = tester.widget<ReaderEntryTransition>(find.byType(ReaderEntryTransition)).request as NovelReaderLaunchRequest;
     final preferences = await request.stateStore.loadPreferences();
@@ -61,46 +102,127 @@ void main() {
     expect(preferences?.theme.name, 'night');
     await request.stateStore.savePreferences(preferences!.copyWith(fontSize: 22));
     expect(settings.get(AppSettingKeys.readerPreferences)['fontSize'], 22);
+    await tester.runAsync(() async => expect((await library.listLibrary(const LibraryQuery())).items, isEmpty));
+    await tester.tapAt(tester.getCenter(find.byType(TextReaderView)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('加入书架'));
+    await pumpUntil(find.text('已加入书架'));
+    expect(tester.widget<ReaderEntryTransition>(find.byType(ReaderEntryTransition)).request, same(request));
+    await tester.runAsync(() async => expect((await library.listLibrary(const LibraryQuery())).items.single.id.value, request.bookId));
+    expect(gateway.contentCalls, 1);
     navigatorKey.currentState!.pop();
     await tester.pumpAndSettle();
     await reading;
   });
 
+  test('a long discovery session resumes without re-downloading when added, removed and added again', () async {
+    final gateway = _GatedSourceContentGateway()..releaseContent();
+    final (library, container) = await _composition(gateway);
+    final launcher = container.read(libraryReaderLauncherProvider);
+    final saver = container.read(discoveryBookshelfSaverProvider);
+    final catalog = PluginChaptersResult(
+      pluginId: _source.id,
+      sourceName: _source.displayName,
+      items: List.generate(
+        205,
+        (i) => PluginChapterSummary(
+          id: 'c$i',
+          title: '第${i + 1}章',
+          order: i,
+          url: null,
+          volumeTitle: null,
+          wordCount: 4,
+          updatedAt: null,
+          isLocked: false,
+          attributes: const [],
+        ),
+      ),
+    );
+    Future<NovelReaderLaunchRequest> open({String? chapterId}) async {
+      return await (launcher as SourceReaderLauncher).launchSource(
+            book: sourceBookRequest(_source, _detail),
+            catalog: catalog,
+            entry: SourceReaderEntry(
+              chapterId: chapterId,
+              coverBytes: const [1, 2, 3],
+              onAddToBookshelf: (_) => saver.save(source: _source, detail: _detail, catalog: catalog),
+            ),
+          )
+          as NovelReaderLaunchRequest;
+    }
+
+    final first = await open();
+    final id = first.bookId;
+    expect(first.entryCoverBytes, [1, 2, 3]);
+    expect(first.seed!.initialChapter.id, 'c0');
+    final data = first.dataSource;
+    final page1 = await data.loadChapterCatalog(id);
+    final page2 = await data.loadChapterCatalog(id, cursor: page1.nextCursor);
+    final page3 = await data.loadChapterCatalog(id, cursor: page2.nextCursor);
+    expect([page1.items.length, page2.items.length, page3.items.length], [100, 100, 5]);
+    for (var index = 1; index < 205; index++) {
+      final chapter = await data.loadChapterContent(id, 'c$index');
+      expect(chapter.chapterId, 'c$index');
+    }
+    const progress = ReaderProgress(
+      chapterId: 'c204',
+      chapterIndex: 204,
+      paragraphId: 'c204:paragraph:0',
+      characterOffset: 2,
+      chapterFraction: .5,
+      bookFraction: .998,
+    );
+    await first.stateStore.saveProgress(id, progress);
+    await first.stateStore.addBookmark(
+      ReaderBookmark(
+        id: 'saved',
+        bookId: id,
+        chapterId: 'c150',
+        paragraphId: 'c150:paragraph:0',
+        characterOffset: 1,
+        chapterTitle: '第151章',
+        excerpt: '正文',
+        createdAt: DateTime.utc(2026),
+      ),
+    );
+    expect((await library.listLibrary(const LibraryQuery())).items, isEmpty);
+    final resumed = await open();
+    expect(resumed.bookId, id);
+    expect(resumed.seed!.initialChapter.id, 'c204');
+    expect(await resumed.stateStore.loadProgress(id), progress);
+    final selected = await open(chapterId: 'c0');
+    expect(selected.seed!.initialChapter.id, 'c0');
+    expect((await selected.stateStore.loadProgress(id))!.chapterIndex, 0);
+    expect((await library.loadProgress(LibraryItemId(id)) as LibraryReadingProgress).chapterId, 'c204');
+    await resumed.extensions.onAddToBookshelf!(id);
+    expect((await library.listLibrary(const LibraryQuery())).items.single.id.value, id);
+    final shelf = await launcher.launch(id) as NovelReaderLaunchRequest;
+    expect(shelf.extensions.onAddToBookshelf, isNull);
+    expect((await open()).extensions.onAddToBookshelf, isNull);
+    expect(await shelf.stateStore.loadProgress(id), progress);
+    expect((await shelf.stateStore.loadBookmarks(id)).single.chapterId, 'c150');
+    final states = await shelf.extensions.chapterStateCapability!.loadChapterStates(id, [for (final chapter in catalog.items) chapter.id]);
+    expect(states, hasLength(205));
+    expect(states.values.every((state) => state.hasBeenRead && state.availability == ReaderChapterAvailability.downloaded), isTrue);
+    expect((await shelf.dataSource.loadChapterContent(id, 'c3')).paragraphs.single.text, '测试正文');
+    await container.read(libraryBookRemoverProvider)!.removeBook(id);
+    expect(
+      container
+          .read(bookshelfMembershipProvider)
+          .contains(pluginId: _source.id, title: _detail.summary.title, remoteContentId: _detail.summary.id),
+      isFalse,
+    );
+    final removed = await open();
+    expect(removed.bookId, id);
+    await removed.extensions.onAddToBookshelf!(id);
+    expect((await library.listLibrary(const LibraryQuery())).items.single.id.value, id);
+    expect(gateway.catalogCalls, 0);
+    expect(gateway.contentCalls, 205);
+  });
+
   test('save reuses the loaded catalog and immediate reader launch joins the first-content task', () async {
-    final root = await Directory.systemTemp.createTemp('mg-read-app-prefetch-composition-');
-    final library = await ContentLibrary.open(dataRoot: root);
-    final diagnostics = DiagnosticsManager(
-      sink: const NoopDiagnosticEventSink(),
-      registry: AppDiagnosticEvents.registry,
-      source: DiagnosticSource.app,
-    );
-    final settings = AppSettingsManager(store: FakeSettingsStore(), registry: AppSettingKeys.registry);
     final gateway = _GatedSourceContentGateway();
-    late ProviderScope scope;
-
-    await bootstrapMgReadApp(
-      settingsManager: settings,
-      diagnosticsManager: diagnostics,
-      diagnosticsServiceFactory: null,
-      contentLibrary: library,
-      contentLibraryFactory: null,
-      appPersistenceFactory: null,
-      appRunner: (app) => scope = app as ProviderScope,
-      child: const SizedBox.shrink(),
-    );
-
-    final host = scope.child as AppSettingsLifecycleHost;
-    final container = ProviderContainer(overrides: [...scope.overrides, sourceContentGatewayProvider.overrideWithValue(gateway)]);
-    addTearDown(() async {
-      container.dispose();
-      await host.manager.close();
-      await host.closeContentLibrary?.call();
-      host.disposeDiagnosticsBoundary?.call();
-      host.disposeFatalErrorReporter?.call();
-      await host.diagnostics?.close();
-      if (await root.exists()) await root.delete(recursive: true);
-    });
-
+    final (library, container) = await _composition(gateway);
     final saver = container.read(discoveryBookshelfSaverProvider);
     await saver.save(source: _source, detail: _detail, catalog: _catalog);
     await gateway.contentRequested.future;
@@ -119,6 +241,43 @@ void main() {
     expect(gateway.catalogCalls, 0);
     expect(gateway.contentCalls, 1);
   });
+}
+
+Future<(ContentLibrary, ProviderContainer)> _composition(_GatedSourceContentGateway gateway) async {
+  final root = await Directory.systemTemp.createTemp('mg-read-app-prefetch-composition-');
+  final library = await ContentLibrary.open(dataRoot: root);
+  final diagnostics = DiagnosticsManager(
+    sink: const NoopDiagnosticEventSink(),
+    registry: AppDiagnosticEvents.registry,
+    source: DiagnosticSource.app,
+  );
+  final settings = AppSettingsManager(store: FakeSettingsStore(), registry: AppSettingKeys.registry);
+  late ProviderScope scope;
+
+  await bootstrapMgReadApp(
+    settingsManager: settings,
+    diagnosticsManager: diagnostics,
+    diagnosticsServiceFactory: null,
+    contentLibrary: library,
+    contentLibraryFactory: null,
+    appPersistenceFactory: null,
+    appRunner: (app) => scope = app as ProviderScope,
+    child: const SizedBox.shrink(),
+  );
+
+  final host = scope.child as AppSettingsLifecycleHost;
+  final container = ProviderContainer(overrides: [...scope.overrides, sourceContentGatewayProvider.overrideWithValue(gateway)]);
+  addTearDown(() async {
+    container.dispose();
+    await host.manager.close();
+    await host.closeContentLibrary?.call();
+    host.disposeDiagnosticsBoundary?.call();
+    host.disposeFatalErrorReporter?.call();
+    await host.diagnostics?.close();
+    if (await root.exists()) await root.delete(recursive: true);
+  });
+
+  return (library, container);
 }
 
 final PluginSourceDescriptor _source = PluginSourceDescriptor(

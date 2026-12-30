@@ -359,6 +359,12 @@ extension _ComicReaderChrome on _ComicReaderViewState {
                           key: const ValueKey<String>(
                             'comic-reader-source-strip',
                           ),
+                          shelfAction: _bookshelfAction.button(
+                            bookId: widget.bookId,
+                            palette: palette,
+                            onAdd: widget.onAddToBookshelf,
+                            onFailure: _reportFailure,
+                          ),
                           sourceName: _book?.sourceName,
                           sourceUrl: _book?.sourceUrl?.toString(),
                           sourceUri: _book?.sourceUrl,

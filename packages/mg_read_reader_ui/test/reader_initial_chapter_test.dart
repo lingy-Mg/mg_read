@@ -169,6 +169,106 @@ void main() {
     },
   );
 
+  testWidgets(
+    'compact shelf action retries once and preserves the reading session',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 680));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final controller = TextReaderController();
+      final pending = Completer<void>();
+      final requests = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(320, 680),
+              textScaler: TextScaler.linear(1.6),
+              disableAnimations: true,
+            ),
+            child: TextReaderView(
+              bookId: 'unshelved',
+              controller: controller,
+              dataSource: const _DenseChapterDataSource(),
+              stateStore: const _EmptyStateStore(),
+              extensions: ReaderExtensions(
+                onAddToBookshelf: (id) async {
+                  requests.add(id);
+                  if (requests.length == 1) await pending.future;
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await controller.showControls();
+      await tester.pumpAndSettle();
+      expect(find.text('第 1 / 1 章'), findsOneWidget);
+      expect(find.text('书籍信息'), findsNothing);
+      final before = controller.snapshot.progress;
+      final action = find.byKey(const ValueKey('reader-add-to-bookshelf'));
+      await tester.tap(action);
+      await tester.pump();
+      expect(find.text('加入中'), findsOneWidget);
+      await tester.tap(action);
+      expect(requests, ['unshelved']);
+      pending.completeError(StateError('模拟写入失败'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('加入失败，重试'));
+      await tester.pumpAndSettle();
+      expect(find.text('已加入书架'), findsOneWidget);
+      await controller.hideControls();
+      await tester.pumpAndSettle();
+      await controller.showControls();
+      await tester.pumpAndSettle();
+      await tester.tap(action);
+      expect(requests, ['unshelved', 'unshelved']);
+      expect(controller.snapshot.progress, same(before));
+      expect(controller.snapshot.controlsVisible, isTrue);
+      unawaited(controller.showBookPreview());
+      await tester.pumpAndSettle();
+      expect(find.text('已加入书架'), findsOneWidget);
+      expect(find.text('加入书架'), findsNothing);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      controller.dispose();
+    },
+  );
+
+  testWidgets('late shelf completion is scoped to the previous book', (
+    tester,
+  ) async {
+    final controller = TextReaderController();
+    final first = Completer<void>();
+    Future<void> open(String bookId) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TextReaderView(
+            bookId: bookId,
+            controller: controller,
+            dataSource: const _InitialChapterDataSource(),
+            stateStore: const _EmptyStateStore(),
+            extensions: ReaderExtensions(onAddToBookshelf: (_) => first.future),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await controller.showControls();
+      await tester.pumpAndSettle();
+    }
+
+    await open('first');
+    await tester.tap(find.text('加入书架'));
+    await tester.pump();
+    await open('second');
+    first.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('加入书架'), findsOneWidget);
+    expect(find.text('已加入书架'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    controller.dispose();
+  });
+
   testWidgets('presents real first text once without an intermediate loader', (
     WidgetTester tester,
   ) async {
@@ -848,6 +948,14 @@ final class _FixedProgressStateStore extends _EmptyStateStore {
 
 final class _DenseChapterDataSource extends _InitialChapterDataSource {
   const _DenseChapterDataSource();
+
+  @override
+  Future<ReaderBookInfo> loadBookInfo(String bookId) async => ReaderBookInfo(
+    id: bookId,
+    title: '新书',
+    sourceName: '示例书源',
+    sourceUrl: Uri.parse('https://example.org/book'),
+  );
 
   @override
   Future<TextChapterContent> loadChapterContent(
