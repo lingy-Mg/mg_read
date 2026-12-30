@@ -100,7 +100,7 @@ final class AppSourceLaunchCallbacks {
   }
 }
 
-/// Opens a route-lifetime reader session without writing source data or state.
+/// Shares app reading preferences while keeping book data local to the route.
 Future<void> _openTransientSourceTextReader(
   BuildContext context, {
   required GlobalKey<NavigatorState> navigatorKey,
@@ -116,22 +116,26 @@ Future<void> _openTransientSourceTextReader(
   }
   final container = ProviderScope.containerOf(context);
   final gateway = container.read(sourceContentGatewayProvider);
+  final settings = container.read(appSettingsProvider);
   final session = TransientSourceTextReader(
     detail: detail,
     catalog: firstCatalogPage,
     gateway: gateway,
     entryCoverBytes: entryCoverBytes,
-    chapterPreloadCount: container.read(appSettingsProvider).get(AppSettingKeys.novelPreloadChapterCount),
+    chapterPreloadCount: settings.get(AppSettingKeys.novelPreloadChapterCount),
     loadChapterContent: (String chapterId) {
       return gateway.getContent(pluginId: detail.pluginId, id: detail.summary.id, chapterId: chapterId);
     },
   );
+  final request = session.createLaunchRequest(
+    initialChapterId: chapter.id,
+    settings: settings,
+    observer: _DismissReaderObserver(navigator),
+  );
   await navigator.push<void>(
     MaterialPageRoute<void>(
       settings: const RouteSettings(name: appContentSessionRouteName),
-      builder: (BuildContext routeContext) => ReaderEntryTransition(
-        request: session.createLaunchRequest(initialChapterId: chapter.id, observer: _DismissReaderObserver(navigator)),
-      ),
+      builder: (_) => ReaderEntryTransition(request: request),
     ),
   );
 }

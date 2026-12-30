@@ -1,4 +1,4 @@
-/// 临时小说会话适配；正文由宿主执行有界重试，目录与阅读状态只保留在路由内存。
+/// 临时小说会话复用全局阅读偏好，目录、进度和书签只保留在路由内存。
 /// 正文失败保留来源、书籍和章节身份以及原始原因，供阅读器展示与复制。
 library;
 
@@ -7,18 +7,16 @@ import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:novel_reader_ui/novel_reader_ui.dart';
 
 import 'package:mg_read/core/errors/app_error.dart';
-import 'package:mg_read/features/reader/application/reader_launch_request.dart';
+import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
+import 'package:mg_read/features/reader/application/reader_launch_request.dart';
+import 'package:mg_read/features/reader/data/app_text_reader_state_store.dart';
 import 'package:mg_read/features/reader/data/novel_chapter_request.dart';
 
 /// Loads one Runtime-owned source chapter without exposing transport to reader UI.
 typedef SourceChapterContentLoader = Future<PluginChapterContent> Function(String chapterId);
 
-/// Builds one non-persistent text-reader session from an already resolved source.
-///
-/// The adapter exists only for the discovery-to-reader trial. It holds catalog,
-/// text, progress, bookmarks, and preferences in memory for the life of the
-/// page. It never opens app persistence or writes a cache file.
+/// Opens a source novel without creating a library item or saving book data.
 final class TransientSourceTextReader {
   TransientSourceTextReader({
     required this.detail,
@@ -50,6 +48,7 @@ final class TransientSourceTextReader {
   NovelReaderLaunchRequest createLaunchRequest({
     required String initialChapterId,
     ReaderObserver? observer,
+    AppSettingsManager? settings,
     TextReaderStateStore? stateStore,
     ReaderExtensions extensions = const ReaderExtensions(),
   }) {
@@ -64,7 +63,10 @@ final class TransientSourceTextReader {
       chapterPreloadCount: chapterPreloadCount,
       stateStore:
           stateStore ??
-          _EphemeralTextReaderStateStore(ReaderProgress(chapterId: initialChapterId, paragraphId: '', chapterIndex: initialIndex)),
+          _EphemeralTextReaderStateStore(
+            ReaderProgress(chapterId: initialChapterId, paragraphId: '', chapterIndex: initialIndex),
+            settings: settings,
+          ),
       observer: observer,
       extensions: extensions,
     );
@@ -240,12 +242,11 @@ List<TextParagraph> _paragraphs(String chapterId, String text) {
   return paragraphs.isEmpty ? <TextParagraph>[TextParagraph(id: '$chapterId:paragraph:0', text: '')] : paragraphs;
 }
 
-/// A reader state store with no backing store beyond the current route.
-final class _EphemeralTextReaderStateStore implements TextReaderStateStore {
-  _EphemeralTextReaderStateStore(this._progress);
+/// Progress and bookmarks belong to this route even when preferences are shared.
+final class _EphemeralTextReaderStateStore extends AppTextReaderStateStore {
+  _EphemeralTextReaderStateStore(this._progress, {super.settings});
 
   ReaderProgress? _progress;
-  TextReaderPreferences? _preferences;
   final Map<String, ReaderBookmark> _bookmarks = <String, ReaderBookmark>{};
 
   @override
@@ -254,14 +255,6 @@ final class _EphemeralTextReaderStateStore implements TextReaderStateStore {
   @override
   Future<void> saveProgress(String bookId, ReaderProgress progress) async {
     _progress = progress;
-  }
-
-  @override
-  Future<TextReaderPreferences?> loadPreferences() async => _preferences;
-
-  @override
-  Future<void> savePreferences(TextReaderPreferences preferences) async {
-    _preferences = preferences;
   }
 
   @override

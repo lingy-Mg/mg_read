@@ -18,6 +18,7 @@ import 'package:mg_read/features/reader/application/reader_launch_failure.dart';
 import 'package:mg_read/features/reader/application/reader_launch_request.dart';
 import 'package:mg_read/features/reader/data/content_library_source_text_reader.dart';
 import 'package:mg_read/features/reader/data/content_library_text_reader_state_store.dart';
+import 'package:mg_read/features/reader/data/transient_source_text_reader.dart';
 
 import '../../../core/settings/settings_testkit.dart';
 
@@ -157,6 +158,43 @@ void main() {
     ]);
     expect(results.every((chapter) => chapter.chapterId == 'chapter-2'), isTrue);
     expect(gateway.attempts, 5, reason: 'manual retry starts fresh and concurrent consumers share its retry budget');
+  });
+
+  test('discovery and shelf novels share preferences while trial progress stays on its route', () async {
+    final root = await Directory.systemTemp.createTemp('mg-read-trial-settings-');
+    final library = await ContentLibrary.open(dataRoot: root);
+    final settings = AppSettingsManager(store: FakeSettingsStore(), registry: AppSettingKeys.registry);
+    addTearDown(() async {
+      await settings.close();
+      await library.close();
+      await root.delete(recursive: true);
+    });
+    await settings.initialize();
+    final item = await _addNovelItem(library, 'on-shelf');
+    final shelf = ContentLibraryTextReaderStateStore(library, itemId: item.id, settings: settings);
+    final gateway = _FakeGateway();
+    final trial = TransientSourceTextReader(
+      detail: await gateway.getDetail(pluginId: 'org.example.source', id: 'unshelved'),
+      catalog: await gateway.getChapters(pluginId: 'org.example.source', id: 'unshelved'),
+      loadChapterContent: (_) => throw UnsupportedError('Not used.'),
+    );
+    final request = trial.createLaunchRequest(initialChapterId: 'chapter-2', settings: settings);
+    expect(await request.stateStore.loadPreferences(), isNull);
+    const saved = TextReaderPreferences(fontSize: 25, navigationMode: ReaderNavigationMode.verticalScroll);
+    await shelf.savePreferences(saved);
+    expect(await request.stateStore.loadPreferences(), saved);
+
+    final updated = saved.copyWith(fontSize: 21);
+    await request.stateStore.savePreferences(updated);
+    await request.stateStore.saveProgress(request.bookId, const ReaderProgress(chapterId: 'chapter-1', paragraphId: 'p1'));
+    expect(await shelf.loadPreferences(), updated);
+    final reopened = trial.createLaunchRequest(initialChapterId: 'chapter-2', settings: settings);
+    expect(await reopened.stateStore.loadPreferences(), updated);
+    expect(
+      await reopened.stateStore.loadProgress(reopened.bookId),
+      const ReaderProgress(chapterId: 'chapter-2', chapterIndex: 1, paragraphId: ''),
+    );
+    expect((await library.listLibrary(const LibraryQuery())).items.single.id.value, item.id.value);
   });
 
   test('shares and round-trips global reader preferences across book stores', () async {

@@ -1,7 +1,8 @@
-/// 应用级书架预取组合回归测试。
+/// 应用级数据源小说阅读组合回归测试。
 ///
 /// 职责：
 /// - 验证生产 bootstrap 注入的保存与阅读适配器共享同一预取任务。
+/// - 验证未入架小说从发现直接阅读时也读写全局小说设置。
 /// - 只替换 typed Source gateway，不启动真实 Runtime、窗口或平台设备。
 library;
 
@@ -14,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
 import 'package:mg_read/app/app_settings_lifecycle.dart';
+import 'package:mg_read/app/app_source_launch_callbacks.dart';
 import 'package:mg_read/app/bootstrap.dart';
 import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read/core/diagnostics/diagnostics.dart';
@@ -22,10 +24,48 @@ import 'package:mg_read/features/discovery/application/discovery_bookshelf_saver
 import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'package:mg_read/features/reader/application/library_reader_launcher.dart';
 import 'package:mg_read/features/reader/application/reader_launch_request.dart';
+import 'package:mg_read/features/reader/presentation/reader_entry_transition.dart';
 
 import '../core/settings/settings_testkit.dart';
 
 void main() {
+  testWidgets('opening an unshelved novel from discovery reads and updates shared reader preferences', (tester) async {
+    final settings = AppSettingsManager(store: FakeSettingsStore(), registry: AppSettingKeys.registry);
+    addTearDown(settings.close);
+    await settings.initialize();
+    await settings.set(AppSettingKeys.readerPreferences, {'fontSize': 26, 'theme': 'night'});
+    await settings.flush();
+
+    final navigatorKey = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appSettingsProvider.overrideWithValue(settings),
+          sourceContentGatewayProvider.overrideWithValue(_GatedSourceContentGateway()..releaseContent()),
+        ],
+        child: MaterialApp(navigatorKey: navigatorKey, home: const Scaffold()),
+      ),
+    );
+    final callbacks = AppSourceLaunchCallbacks(navigatorKey.currentContext!, navigatorKey: navigatorKey);
+    final reading = callbacks.textChapter(
+      detail: _detail,
+      firstCatalogPage: _catalog,
+      chapter: _catalog.items.single,
+      entryCoverBytes: null,
+    );
+    await tester.pumpAndSettle();
+
+    final request = tester.widget<ReaderEntryTransition>(find.byType(ReaderEntryTransition)).request as NovelReaderLaunchRequest;
+    final preferences = await request.stateStore.loadPreferences();
+    expect(preferences?.fontSize, 26);
+    expect(preferences?.theme.name, 'night');
+    await request.stateStore.savePreferences(preferences!.copyWith(fontSize: 22));
+    expect(settings.get(AppSettingKeys.readerPreferences)['fontSize'], 22);
+    navigatorKey.currentState!.pop();
+    await tester.pumpAndSettle();
+    await reading;
+  });
+
   test('save reuses the loaded catalog and immediate reader launch joins the first-content task', () async {
     final root = await Directory.systemTemp.createTemp('mg-read-app-prefetch-composition-');
     final library = await ContentLibrary.open(dataRoot: root);
