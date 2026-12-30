@@ -54,12 +54,13 @@
 - Flutter 摘要类型：`packages/mgread_plugin_runtime/lib/src/plugin_content_summary.dart`
 - Flutter 调用类型：`packages/mgread_plugin_runtime/lib/src/plugin_content_invocation.dart`
 - Flutter 解码：`packages/mgread_plugin_runtime/lib/src/plugin_content_decoder.dart`
-- 主应用路由：`lib/features/discovery/presentation/runtime_discovery_page.dart`
-- 竖向集合与列表：`discovery_composite_components.dart`、
-  `widgets/discovery_portrait_content_list_item.dart`
-- 横向集合与列表：`widgets/discovery_landscape_cover_collection.dart`、
-  `widgets/discovery_landscape_content_list_item.dart`
-- 横竖详情头：`source_content_detail_sheet.dart`、`source_content_detail_sections.dart`
+- [主应用路由](../../../../lib/features/discovery/presentation/runtime_discovery_page.dart)
+- [竖向集合](../../../../lib/features/discovery/presentation/discovery_composite_components.dart)与
+  [竖向列表](../../../../lib/features/discovery/presentation/widgets/discovery_portrait_content_list_item.dart)
+- [横向集合](../../../../lib/features/discovery/presentation/widgets/discovery_landscape_cover_collection.dart)与
+  [横向列表](../../../../lib/features/discovery/presentation/widgets/discovery_landscape_content_list_item.dart)
+- 横竖详情头见[详情弹层](../../../../lib/features/discovery/presentation/source_content_detail_sheet.dart)与
+  [详情区块](../../../../lib/features/discovery/presentation/source_content_detail_sections.dart)
 - 数据源宿主上下文唯一声明：`packages/mg_read_source_api/index.d.ts`
 - 来源内容结果类型：各来源自己的内容类型文件；不得复制宿主 Context/WebView 声明
 - 稳定规范：`docs/core.md` 的“插件内容 API”章节

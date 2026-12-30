@@ -3,10 +3,11 @@
 ## 事实入口
 
 - Runtime 内容类型与校验：`plugin-content-types.ts`、`plugin-content-validation.ts`
-- 媒体代理：`packages/mg_read_node_runtime/src/media-resource-proxy.ts`
+- 媒体代理见[资源请求与响应](../../../../packages/mg_read_node_runtime/src/source-resource-proxy.ts)，
+  HLS 预热与调度见[资源协调器](../../../../packages/mg_read_node_runtime/src/source-resource-coordinator.ts)。
 - Flutter 宿主：`packages/mg_read_audio_player/lib/mg_read_audio_player.dart`、
   `packages/mg_read_video_player/lib/mg_read_video_player.dart`
-- 目标来源入口、直接 contract/fixture 测试和一个同媒体类型真实来源
+- 先看目标来源入口和直接 contract/fixture 测试。需要对照时再选一个同媒体类型真实来源。
 
 ## 按听时收听
 

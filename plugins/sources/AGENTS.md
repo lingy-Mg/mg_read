@@ -1,6 +1,9 @@
 # 真实数据源增量规则
 
-根规则始终适用。本目录只拥有各来源的请求、解析、稳定身份、fixture 和私有缓存；来源名称、版本、能力和
+[根规则](../../AGENTS.md)始终适用。先读目标来源入口、该目录已有的增量规则、公开类型和直接测试。
+开发、修复、迁移、退役或验证时，按[数据源技能](../../.agents/skills/mgread-source-development/SKILL.md)选一份首选参考。
+
+本目录只拥有各来源的请求、解析、稳定身份、fixture 和私有缓存；来源名称、版本、能力和
 artifact 模式以单文件源码头、完整 Node 项目的 `package.json.mgread` 或原生来源构建生成的 `manifest.json` 为准。
 
 来源容量使用根 `tools/content_limits.json` 生成的本地 `content-limits` 模块（原生来源使用 SDK `limits`）；
@@ -17,9 +20,7 @@ artifact 模式以单文件源码头、完整 Node 项目的 `package.json.mgrea
   禁止新增依赖引用扫描、动态导入检查或自定义 loader；通过构建配置落实 bundle 和禁用 splitting。
 - 独立原生来源使用 `mgread-native-abi` crate 的公开 ABI，Windows DLL/Android SO 分目标构建，在
   `engine=native` 归档分发；参考 `aisishuwu-native`。原生构建与验证使用 Cargo/原生工具，不经过 Node Context。
-- 先读目标来源入口、最近的来源 `AGENTS.md`、公开类型和直接测试。需要数据源契约或 WebView 专项流程时，
-  只加载 `mgread-source-development` 技能路由到的一个首选参考。
-- 普通来源修复只修改该来源目录；不联动 Runtime、Flutter 或模板，除非用户明确要求改变公开 Source 边界。
+- 普通来源修复只修改目标单文件或来源目录，不联动 Runtime、Flutter 或模板，除非用户明确要求改变公开 Source 边界。
 - 新增或整理测试时优先复用 `@mgread/source-testkit` 的公共契约、临时宿主、标准阅读链路和有界资源探测；
   来源专属选择器、固定内容事实与 live 断言仍留在来源目录。
 - Fixture 由来源测试自行定义；live smoke 验证实际来源链路。

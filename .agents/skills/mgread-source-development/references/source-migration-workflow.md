@@ -2,7 +2,8 @@
 
 ## 先做可行性审计
 
-用于把旧插件格式、远程仓库来源或旧脚本迁移到原生 Source API。先建立每来源审计表：原始标识、当前可达性、
+用于把旧插件格式、远程仓库来源或旧脚本迁移到 MgRead 的 Node Source API。目标为 Rust 原生插件时改看
+[原生来源公开边界](../../../../packages/mg_read_source_api/native-source-contract.md)。先记录每个来源的原始标识、当前可达性、
 内容类型、依赖能力、迁移状态和原因。分类至少包括：已存在、可用 `ctx.http`、可用公开 WebView、需要新增公共
 契约、上游不可达、依赖不受支持、重复或明确放弃。
 
@@ -24,10 +25,10 @@
 
 ## 验证与报告
 
-每个迁移来源至少通过固定 Node 的 typecheck、离线契约/fixture、确定性 artifact 和适用 live 链路。按
+按项目契约用固定 Node 检查单文件语法，工程执行 typecheck 并核对确定性 artifact。每个来源验证离线契约/fixture 和适用 live 链路。按
 [content-validation-matrix.md](content-validation-matrix.md)验证实际内容：小说正文、漫画页图、音频、视频/HLS
 不能互相替代。再按 [source-testing-workflow.md](source-testing-workflow.md)执行 Node 单源；Windows 环境可用时
-执行正式 App CLI。
+执行主程序 EXE 实际检查。
 
-报告总数必须满足 `已存在 + 已迁移 + 跳过 = 审计总数`，并列出每个跳过原因、当前原生覆盖总数、实际执行的
+报告总数必须满足 `已存在 + 已迁移 + 跳过 = 审计总数`，并列出每个跳过原因、当前 MgRead 覆盖总数、实际执行的
 网络/平台证据和未执行项。系统 Node 或本机代理差异属于环境诊断，不得编码进来源实现。

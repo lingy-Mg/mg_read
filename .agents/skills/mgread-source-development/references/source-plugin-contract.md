@@ -3,11 +3,12 @@
 ## 适用范围
 
 用于新建来源、修改单个来源能力，或处理项目结构、缓存、资源代理、artifact、安装和开发加载。先读取
-`plugins/sources/AGENTS.md`、目标来源的源码头或 `package.json`、直接测试和一个最接近的真实来源。
+[来源共享规则](../../../../plugins/sources/AGENTS.md)、目标来源的源码头或 `package.json` 和直接测试。
+需要对照时再选一个最接近的真实来源。原生来源先看[原生公开契约](../../../../packages/mg_read_source_api/native-source-contract.md)。
 
 事实入口：
 
-- 唯一宿主 Context 声明：`packages/mg_read_source_api/index.d.ts`
+- Node 宿主 Context 只在[公开类型](../../../../packages/mg_read_source_api/index.d.ts)声明。
 - Runtime Context 与内容校验：`packages/mg_read_node_runtime/src/plugin-manager-contract.ts`、
   `plugin-content-types.ts`、`plugin-content-validation.ts`
 - 项目与 artifact：`plugin-package.ts`、`plugin-single-file.ts`、`plugin-archive.ts`
@@ -59,7 +60,7 @@
   共用布局在 `packages/mg_read_node_runtime/src/plugin-single-file-layout.ts`，不要在来源中复制编码器。
 - 独立原生模式的 C ABI 由 `packages/mg_read_native_runtime/abi` 定义，`engine=native` 归档包含
   初始化 ABI v3 manifest 与预编译 DLL/SO；来源 SDK 拥有 HTTP 内容/资源调用及断连取消，Rust 宿主拥有安装与共享 worker 生命周期。参考
-  `aisishuwu-native`，使用 Cargo 构建及真实 native-only App 验收，既有单 JS 打包要求只适用于 Node 引擎。
+  [原生测试来源](../../../../plugins/sources/aisishuwu-native/AGENTS.md)。单 JS 打包要求只适用于 Node 引擎。
 - 开发项目可用 npm 管理构建工具和源码依赖，但构建必须启用 bundle、禁用 splitting，并内联所有使用的
   第三方包；仅 Node.js 内置模块可外置。不得用 external 或 packages: external 绕过打包。
 - 产物不得包含源码、lock、本地依赖目录或 `node_modules`；descriptor、图标、大小、SHA-256 和包内容必须可复核。
@@ -79,6 +80,8 @@ wire/Facade/Flutter 宿主中真实受影响的边界、直接测试和一个参
 
 - 单文件直接开发用固定 Node 执行 `node --check <名称.mgplugin.js>`，按需运行直接测试，再用同一个文件导入。
   快速检查使用 `mgread-source-test.mjs --source-file <名称.mgplugin.js>`，可加 `--search-query <真实可搜的关键词>`。
-- 完整项目用固定 Node/npm 运行来源声明的 typecheck、fixture/离线测试和 `verify`，构建 artifact 并验证确定性和包内容。
+- 完整 Node 项目用固定 Node/npm 运行来源声明的 typecheck、fixture/离线测试和 `verify`，构建 artifact 并验证确定性和包内容。
   请求、选择器、分页或解析变化才加 `test:live`。安装语义变化时使用临时 Runtime 数据根做冷安装与激活。
-- 按 [source-testing-workflow.md](source-testing-workflow.md)执行适用的 Node/App CLI 验收。
+- Node 来源按[检查流程](source-testing-workflow.md)执行适用的快速检查与主程序实际检查。
+- 原生来源用 Cargo 构建，按[原生 Runtime 验证](../../../../packages/mg_read_native_runtime/AGENTS.md#验证)检查 SDK、worker 与真实宿主。
+  涉及双引擎并存时按[宿主验证](../../../../packages/mgread_plugin_runtime/AGENTS.md#验证)检查正常包，单独的 native-only 结果无法证明并存。

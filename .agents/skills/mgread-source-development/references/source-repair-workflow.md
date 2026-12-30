@@ -4,8 +4,11 @@
 
 若问题是重启、升级或切换来源后登录丢失，先按[账号排查](source-account.md)区分授权未复用、来源未恢复会话和网站判定过期。保留原有数据和授权，公共内容检查无法区分这些情况。
 
-先运行目标来源的声明检查、离线测试、必要的 live smoke 和 Node 单源 CLI，沿
-`discover -> search -> detail -> catalog -> content -> resource` 记录首个失败阶段。修改前先分类：
+按[项目契约](source-plugin-contract.md#完成条件)选择检查入口。Node 工程运行声明的检查、离线测试和适用的 live smoke，
+再用 `--source` 快速检查。直接开发的单文件检查源码并用 `--source-file` 快速检查。
+原生来源按[原生契约](../../../../packages/mg_read_source_api/native-source-contract.md)验证插件、SDK 与宿主。
+
+沿 `discover -> search -> detail -> chapters -> content -> resource` 记录首个失败阶段，修改前先区分以下原因。
 
 1. 环境/构建：退出码 `127`、缺少 `tsc`、npm CLI、依赖或 PATH。核对固定 Node/npm、lock 和本地依赖；
    不能通过改解析器掩盖。
@@ -48,7 +51,7 @@ fixture 并将线上结构标为待复核，不猜入口或替换域名。
 
 fixture 固定本次确认的入口、请求参数、分页、解析规则、资源描述和错误分支；live smoke 证明当前站点仍能完成
 同一公开链路。按 [content-validation-matrix.md](content-validation-matrix.md)验证受影响的内容与资源类型，
-再按 [source-testing-workflow.md](source-testing-workflow.md)完成来源自身、Node CLI 和 Windows App CLI 分层验证。
+Node 来源再按[检查流程](source-testing-workflow.md)区分快速检查和主程序实际检查。原生来源单列对应平台的实际宿主结果。
 
 站点特有修复留在该来源及其 fixture；只有多个来源都需要、且公开宿主契约确实缺失时才修改 testkit、Runtime 或
 Source API。来源不得读取、拼接或重写媒体字节来规避 MIME/签名问题；需要通用变换时必须走已有公开资源描述边界，

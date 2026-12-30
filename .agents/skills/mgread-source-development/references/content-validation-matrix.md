@@ -2,7 +2,7 @@
 
 ## 共同规则
 
-自动检测先完成 `discover.root -> discover.target.* -> discover.append.* -> search -> detail -> catalog`，确认
+全链路验收先核对 `discover.root -> discover.target.* -> discover.append.* -> search -> detail -> chapters`，确认
 稳定 ID、`contentKind`、目录完整有序且 ID 唯一，再按类型选择样本。target 和 continuation 都必须有界，
 但不得找到第一个有内容的子列表就停止。搜索词从当前发现标题或建议派生，并找回同一稳定 ID；固定 ID
 只允许作为无法自动发现时的显式诊断输入，不能成为默认通过路径。

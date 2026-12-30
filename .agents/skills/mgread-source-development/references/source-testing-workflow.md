@@ -15,7 +15,10 @@ mock 或单独 build 替代主程序 EXE CLI。两层都可访问真站，“快
 
 ## 全链路通过标准
 
-快速检查和实际检查都按同一业务矩阵记录证据，只是宿主不同：
+快速检查和实际检查都按以下环节记录证据。清单用于核对覆盖范围，报告的阶段名可能不同。
+[Node 检查器](../../../../packages/mg_read_source_testkit/src/project-runner.js)分别记录发现根页、子列表和追加。
+[主程序检查引擎](../../../../lib/features/plugins/application/source_verification_engine.dart)的 `discover` 找到内容后即可停止，
+不能据此推断其余子列表和追加已通过。
 
 1. `discover.root`：根发现文档可解码，组件、target、collection 和 continuation 合法。
 2. `discover.target.*`：有界遍历根页暴露的 tab/category target，不得在找到第一个非空列表后就假定其他子列表正常。
@@ -55,8 +58,9 @@ packages\mg_read_node_runtime\tools\node-v26.10.0-win-x64\node.exe --use-env-pro
 packages\mg_read_node_runtime\tools\node-v26.10.0-win-x64\node.exe --use-env-proxy packages\mg_read_source_testkit\bin\mgread-source-test.mjs --all --report artifacts\source-tests\quick-all.json
 ```
 
-`--source` 接受来源目录、package 名或 pluginId。工程来源默认先执行声明的 build，然后从 `dist` 装载。
-`--all` 同时枚举 `plugins/sources` 下的工程和直接开发的 `.mgplugin.js` 文件，单文件沿用原代码加载。
+`--source` 接受来源目录名、package 名或 pluginId。工程来源默认先执行声明的 build，然后从 `dist` 装载。
+`--all` 枚举 `plugins/sources` 下的 Node 工程和直接开发的 `.mgplugin.js` 文件，单文件沿用原代码加载。
+原生 DLL/SO 来源按[原生公开契约](../../../../packages/mg_read_source_api/native-source-contract.md)单独验收。
 `--skip-build` 只用于已证明 dist 与源码一致的重复诊断。`test/acceptance.json.searchQuery` 只是无法从当前发现/建议
 派生查询时的后备，不得固定 `contentId` 绕过发现与搜索。
 

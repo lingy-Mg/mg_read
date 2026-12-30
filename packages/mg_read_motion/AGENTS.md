@@ -5,5 +5,5 @@
 - 公开入口为 `lib/mg_read_motion.dart`，只消费 `MediaQuery.disableAnimations`；宿主负责合并系统与应用偏好。
 - `motion_scroll.dart` 与 `motion_policy.dart` 属于同一 Dart 库。滚动和滚动条统一读取该库的动效策略。
 - 无动画使用静态控件与即时终态，不能冻结整棵业务树；交互、焦点、语义和真实进度必须保留。
-- 按修改范围选择控件行为回归，优先验证实际故障；无需为每个小改动扩展测试矩阵或跑完整套测试。
-- 验证入口为 `test/`；只分析改动文件并运行直接相关测试。
+- 在本 package 内按行为选择回归。对话框避让和状态保持运行 `flutter test test/motion_dialog_test.dart`，
+  其他控件的交互、焦点、语义及动效切换运行 `flutter test test/motion_widgets_test.dart`。
