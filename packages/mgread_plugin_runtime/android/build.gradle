@@ -2,7 +2,7 @@
  * MgRead Android Runtime library build configuration.
  *
  * Owns Android API and JVM compatibility for the Flutter-facing Runtime.
- * Uses AGP 9 built-in Kotlin; the host must keep android.builtInKotlin enabled.
+ * The Flutter host supplies Kotlin when AGP's built-in compiler is disabled.
  */
 import java.util.Base64
 
@@ -142,9 +142,9 @@ kotlin {
 dependencies {
     // Backend dependencies are variant-specific: nativeRuntime has neither
     // WebKit's legacy adapter nor Javet in its dependency graph.
-    javetImplementation 'androidx.webkit:webkit:1.17.0'
+    javetImplementation 'androidx.webkit:webkit:1.18.0'
     javetImplementation 'com.caoccao.javet:javet-node-android:6.0.1'
-    hybridImplementation 'androidx.webkit:webkit:1.17.0'
+    hybridImplementation 'androidx.webkit:webkit:1.18.0'
     hybridImplementation 'com.caoccao.javet:javet-node-android:6.0.1'
     testImplementation 'junit:junit:4.13.2'
     // Optional desktop JNI checks use the same fixed Javet API version and

@@ -42,6 +42,13 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
     /// This queue is user initiated because it is tied to an ``AVCaptureSession``.
     private let sampleBufferQueue = DispatchQueue(label: "com.juliansteenbakker.mobile_scanner.captureOutputQueue", qos: .userInitiated)
 
+    /// The dispatch queue that calls ``AVCaptureSession/startRunning()`` and ``AVCaptureSession/stopRunning()``.
+    ///
+    /// This queue is user initiated because the user is waiting for the preview.
+    /// iOS can starve background QoS work for many seconds when the system is busy (#1828),
+    /// which keeps `start` from answering.
+    private let sessionQueue = DispatchQueue(label: "com.juliansteenbakker.mobile_scanner.sessionQueue", qos: .userInitiated)
+
     var detectionSpeed: DetectionSpeed = DetectionSpeed.noDuplicates
 
     var timeoutSeconds: Double = 0
@@ -55,6 +62,22 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
 #if os(iOS)
     var interfaceOrientationObserver: NSObjectProtocol?
 #endif
+
+    /// Observer for the notification that the app is about to terminate.
+    private var willTerminateObserver: NSObjectProtocol?
+
+    /// Whether the app is terminating, and the engine is therefore being destroyed.
+    ///
+    /// Only read and written on the main thread.
+    private var terminating = false
+
+    /// Whether a frame notification is already queued on the main queue.
+    ///
+    /// Written from ``sampleBufferQueue`` and cleared on the main queue, so it is guarded by
+    /// ``frameNotificationLock``.
+    private var pendingFrameNotification = false
+
+    private let frameNotificationLock = NSLock()
 
     private var stopped: Bool {
         return device == nil || captureSession == nil
@@ -92,6 +115,35 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
     init(_ registry: FlutterTextureRegistry) {
         self.registry = registry
         super.init()
+
+#if os(iOS)
+        let willTerminate = UIApplication.willTerminateNotification
+#else
+        let willTerminate = NSApplication.willTerminateNotification
+#endif
+        // Stop the camera as soon as the app starts terminating. The engine destroys its shell
+        // during termination, after which any call into the texture registry dereferences
+        // released memory, and the plugin has no way to observe that from the registry itself.
+        willTerminateObserver = NotificationCenter.default.addObserver(
+            forName: willTerminate, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.terminating = true
+            self?.releaseCamera()
+        }
+    }
+
+    deinit {
+        if let willTerminateObserver {
+            NotificationCenter.default.removeObserver(willTerminateObserver)
+        }
+    }
+
+    public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
+        // Release the camera and texture when the engine detaches this plugin, so the capture
+        // session cannot outlive the engine. Termination is covered by the observer above, but an
+        // engine can also be destroyed while the app keeps running, for example in add-to-app.
+        releaseCamera()
+        releaseTexture()
     }
     
     public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -148,21 +200,61 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
         return Unmanaged<CVPixelBuffer>.passRetained(buffer)
     }
     
+    /// Notifies the texture registry that a new frame is available.
+    ///
+    /// This is called from ``sampleBufferQueue``, while the Flutter engine is torn down on the
+    /// main thread, so the notification is hopped to the main queue to serialize it against that
+    /// teardown. `FlutterTextureRegistryRelay` holds its parent weakly, but the engine object
+    /// outlives the shell that actually backs the registry, so the weak reference does not guard
+    /// against a call that arrives during teardown.
+    ///
+    /// At most one notification is in flight at a time. The registry always reads the newest
+    /// buffer, so queueing one block per captured frame would only pile up redundant work on a
+    /// main thread that is already behind.
+    private func notifyFrameAvailable(for frameTextureId: Int64) {
+        frameNotificationLock.lock()
+        if pendingFrameNotification {
+            frameNotificationLock.unlock()
+
+            return
+        }
+        pendingFrameNotification = true
+        frameNotificationLock.unlock()
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self else {
+                return
+            }
+
+            self.frameNotificationLock.lock()
+            self.pendingFrameNotification = false
+            self.frameNotificationLock.unlock()
+
+            // Drop the frame if the engine is going away, or if the texture was released or
+            // replaced while this block was queued.
+            guard !self.terminating, self.textureId == frameTextureId else {
+                return
+            }
+
+            self.registry.textureFrameAvailable(frameTextureId)
+        }
+    }
+
     var nextScanTime = 0.0
     var imagesCurrentlyBeingProcessed = false
     
     // Gets called when a new image is added to the buffer
     public func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        // Ignore invalid texture id.
-        if textureId == nil {
+        // Read the texture id once, because the main thread can release it at any time.
+        guard let frameTextureId = textureId else {
             return
         }
         guard let imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
             return
         }
         latestBuffer = imageBuffer
-        registry.textureFrameAvailable(textureId)
-        
+        notifyFrameAvailable(for: frameTextureId)
+
         let currentTime = Date().timeIntervalSince1970
         let eligibleForScan = currentTime > nextScanTime && !imagesCurrentlyBeingProcessed
         if ((detectionSpeed == DetectionSpeed.normal || detectionSpeed == DetectionSpeed.noDuplicates) && eligibleForScan || detectionSpeed == DetectionSpeed.unrestricted) {
@@ -196,7 +288,11 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
 
                         if error != nil {
                             DispatchQueue.main.async {
-                                self?.sink?(FlutterError(
+                                guard let self, !self.stopped else {
+                                    return
+                                }
+
+                                self.sink?(FlutterError(
                                     code: MobileScannerErrorCodes.BARCODE_ERROR,
                                     message: error?.localizedDescription, details: nil))
                             }
@@ -223,6 +319,11 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
                         }
 
                         DispatchQueue.main.async {
+                            // Drop barcodes from a scan that finished after the camera was paused or stopped.
+                            guard let self, !self.stopped else {
+                                return
+                            }
+
 #if os(iOS)
                             // Always report portrait-ized dimensions on iOS,
                             // matching the convention used in start().
@@ -241,14 +342,14 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
                             ]
 #endif
 
-                            self?.sink?([
+                            self.sink?([
                                 "name": "barcode",
                                 "image": imageData,
                                 "data": barcodes.map({
                                     $0.toMap(
                                         imageWidth: currentImage.width,
                                         imageHeight: currentImage.height,
-                                        scanWindow: self?.scanWindow
+                                        scanWindow: self.scanWindow
                                     )
                                 }),
                             ])
@@ -270,6 +371,10 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
                     imagesCurrentlyBeingProcessed = false
                     
                     DispatchQueue.main.async {
+                        guard !self.stopped else {
+                            return
+                        }
+
                         self.sink?(FlutterError(
                             code: MobileScannerErrorCodes.BARCODE_ERROR,
                             message: error.localizedDescription, details: nil))
@@ -369,6 +474,7 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
         let argReader = MapArgumentReader(call.arguments as? [String: Any])
 
         let torch:Bool = argReader.bool(key: "torch") ?? false
+        let autoTorch:Bool = argReader.bool(key: "autoTorch") ?? false
         let facing:Int = argReader.int(key: "facing") ?? 1
         let lensType:Int = argReader.int(key: "lensType") ?? -1
         let speed:Int = argReader.int(key: "speed") ?? 0
@@ -397,9 +503,9 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
         device = MobileScannerCameraSelector.selectCamera(position: position, lensType: lensType)
 
         if (device == nil) {
-            result(FlutterError(code: MobileScannerErrorCodes.NO_CAMERA_ERROR,
-                                message: MobileScannerErrorCodes.NO_CAMERA_ERROR_MESSAGE,
-                                details: nil))
+            failStart(result, FlutterError(code: MobileScannerErrorCodes.NO_CAMERA_ERROR,
+                                           message: MobileScannerErrorCodes.NO_CAMERA_ERROR_MESSAGE,
+                                           details: nil))
             return
         }
 
@@ -429,7 +535,10 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
             let input = try AVCaptureDeviceInput(device: device)
             
             if (!(captureSession!.canAddInput(input))) {
-                result(FlutterError(
+                // Commit the open configuration before releasing the camera,
+                // because `stopRunning()` throws an `NSGenericException` inside it.
+                captureSession!.commitConfiguration()
+                failStart(result, FlutterError(
                     code: MobileScannerErrorCodes.CAMERA_ERROR,
                     message: MobileScannerErrorCodes.CAMERA_ERROR_CAPTURE_SESSION_INPUT_OCCUPIED_MESSAGE,
                     details: nil))
@@ -438,7 +547,8 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
             
             captureSession!.addInput(input)
         } catch {
-            result(FlutterError(
+            captureSession!.commitConfiguration()
+            failStart(result, FlutterError(
                 code: MobileScannerErrorCodes.CAMERA_ERROR,
                 message: error.localizedDescription, details: nil))
             return
@@ -471,8 +581,9 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
         setupInterfaceOrientationObserver()
 #endif
 
-        DispatchQueue.global(qos: .background).async {
-            self.captureSession!.startRunning()
+        let session = captureSession!
+        sessionQueue.async {
+            session.startRunning()
 
             DispatchQueue.main.async {
                 let dimensions: CMVideoDimensions
@@ -483,9 +594,8 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
                     dimensions = CMVideoDimensions()
                 }
 
-                if (torch) {
-                    self.turnTorchOn()
-                }
+                // Always set the mode, since the device can keep it from an earlier start.
+                self.setTorchMode(torch ? .on : autoTorch ? .auto : .off)
                 
                 if (initialZoom != nil) {
                     do {
@@ -580,25 +690,25 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
         result(MobileScannerCameraSelector.getBestCloseRangeScanningLens(position: position))
     }
 
-    /// Turn the torch on.
-    private func turnTorchOn() {
+    /// Set the torch mode, if the device supports it.
+    private func setTorchMode(_ mode: AVCaptureDevice.TorchMode) {
         guard let device = self.device else {
             return
         }
 
-        if (!device.hasTorch || !device.isTorchModeSupported(.on) || device.torchMode == .on) {
+        if (!device.hasTorch || !device.isTorchModeSupported(mode) || device.torchMode == mode) {
             return
         }
 
         if #available(macOS 15.0, *) {
-            if(!device.isTorchAvailable) {
+            if(mode != .off && !device.isTorchAvailable) {
                 return
             }
         }
 
         do {
             try device.lockForConfiguration()
-            device.torchMode = .on
+            device.torchMode = mode
             device.unlockForConfiguration()
         } catch(_) {
             // Do nothing.
@@ -835,49 +945,68 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
         result(nil)
     }
 
-    func pause(_ call: FlutterMethodCall, _ result: FlutterResult) {
+    func pause(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
         let force = (call.arguments as? Bool) ?? false
         if (!force) {
             if (paused || stopped) {
-                result(nil)
+                afterPendingStop {
+                    result(nil)
+                }
 
                 return
             }
         }
 
-        releaseCamera()
-
-        result(nil)
+        releaseCamera {
+            result(nil)
+        }
     }
 
-    func stop(_ call: FlutterMethodCall, _ result: FlutterResult) {
+    func stop(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
         let force = (call.arguments as? Bool) ?? false
         if (!paused && stopped && !force) {
-            result(nil)
+            afterPendingStop {
+                result(nil)
+            }
 
             return
         }
-        releaseCamera()
+        releaseCamera {
+            result(nil)
+        }
         releaseTexture()
-
-        result(nil)
     }
 
-    private func releaseCamera() {
+    /// Release the camera of a start that failed after creating the session, then report the error.
+    ///
+    /// Otherwise `device` and `captureSession` stay set, and every later start fails
+    /// with ``MobileScannerErrorCodes/ALREADY_STARTED_ERROR`` until the app restarts.
+    private func failStart(_ result: @escaping FlutterResult, _ error: FlutterError) {
+        releaseCamera {
+            result(error)
+        }
+    }
+
+    /// Release the camera and stop the capture session.
+    ///
+    /// `stopRunning()` blocks until the session has stopped, which can take seconds,
+    /// so it runs on ``sessionQueue`` instead of the main thread.
+    /// `completion` is called on the main thread once the session has stopped,
+    /// so that the camera is free for the next user when the caller answers.
+    private func releaseCamera(completion: (() -> Void)? = nil) {
 #if os(iOS)
         removeInterfaceOrientationObserver()
 #endif
 
-        if let captureSession = captureSession {
-            captureSession.stopRunning()
-            for input in captureSession.inputs {
-                captureSession.removeInput(input)
-            }
-            for output in captureSession.outputs {
-                captureSession.removeOutput(output)
-            }
+        let session = captureSession
+        // Clear the session right away, so the plugin reads as stopped.
+        captureSession = nil
 
-            self.captureSession = nil
+        if let session {
+            // Stop delivering frames right away, as the session keeps running until it has stopped.
+            for case let output as AVCaptureVideoDataOutput in session.outputs {
+                output.setSampleBufferDelegate(nil, queue: nil)
+            }
         }
 
         if let device = device {
@@ -888,6 +1017,44 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
             self.device = nil
         }
         latestBuffer = nil
+        // A frame callback that was already running can still set the buffer, so clear it again after it.
+        sampleBufferQueue.async { [weak self] in
+            self?.latestBuffer = nil
+        }
+
+        guard let session else {
+            if let completion {
+                afterPendingStop(completion)
+            }
+
+            return
+        }
+
+        let stopSession = {
+            session.stopRunning()
+            for input in session.inputs {
+                session.removeInput(input)
+            }
+            for output in session.outputs {
+                session.removeOutput(output)
+            }
+        }
+
+        // `sessionQueue` is serial, so a later `start()` only starts its session after this one stopped.
+        sessionQueue.async {
+            stopSession()
+
+            if let completion {
+                DispatchQueue.main.async(execute: completion)
+            }
+        }
+    }
+
+    /// Call `completion` on the main thread once a stop that is already queued on ``sessionQueue`` has run.
+    private func afterPendingStop(_ completion: @escaping () -> Void) {
+        sessionQueue.async {
+            DispatchQueue.main.async(execute: completion)
+        }
     }
 
     private func releaseTexture() {
@@ -1001,7 +1168,7 @@ public class MobileScannerPlugin: NSObject, FlutterPlugin, FlutterStreamHandler,
 #if os(iOS)
         case #keyPath(AVCaptureDevice.videoZoomFactor):
             if let zoomScale = change?[.newKey] as? CGFloat,
-               let device = object as? AVCaptureDevice {
+               object is AVCaptureDevice {
                 
                 let scale = getScaleFromZoomFactor(actualScale: zoomScale)
 

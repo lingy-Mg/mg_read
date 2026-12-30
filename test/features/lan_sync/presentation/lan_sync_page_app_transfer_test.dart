@@ -34,6 +34,9 @@ void main() {
         'start' => {
           'textureId': 1,
           'cameraDirection': 1,
+          'handlesCropAndRotation': true,
+          'naturalDeviceOrientation': 'PORTRAIT_UP',
+          'sensorOrientation': 90,
           'size': {'width': 400.0, 'height': 400.0},
         },
         _ => null,

@@ -1,8 +1,11 @@
 package dev.steenbakker.mobile_scanner
 
 import android.app.Activity
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Rect
+import android.hardware.SensorManager
+import android.media.Image
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -13,6 +16,7 @@ import androidx.annotation.VisibleForTesting
 import androidx.camera.camera2.Camera2Config
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.CameraState
 import androidx.camera.core.CameraXConfig
 import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ExperimentalLensFacing
@@ -28,9 +32,11 @@ import androidx.camera.core.SurfaceRequest
 import androidx.camera.core.TorchState
 import androidx.camera.core.resolutionselector.ResolutionSelector
 import androidx.camera.core.resolutionselector.ResolutionStrategy
+import androidx.camera.lifecycle.ExperimentalCameraProviderConfiguration
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
+import com.google.common.util.concurrent.ListenableFuture
 import com.google.mlkit.vision.barcode.BarcodeScanner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
@@ -49,6 +55,7 @@ import kotlinx.coroutines.launch
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 
 class MobileScanner(
@@ -58,6 +65,7 @@ class MobileScanner(
     private val mobileScannerErrorCallback: MobileScannerErrorCallback,
     private val deviceOrientationListener: DeviceOrientationListener,
     private val barcodeScannerFactory: (options: BarcodeScannerOptions?) -> BarcodeScanner = ::defaultBarcodeScannerFactory,
+    private val inputImageFactory: (image: Image, rotationDegrees: Int) -> InputImage = InputImage::fromMediaImage,
 ) {
 
     init {
@@ -69,12 +77,16 @@ class MobileScanner(
     private var camera: Camera? = null
     private var cameraSelector: CameraSelector? = null
     private var preview: Preview? = null
-    private var surfaceProducer: TextureRegistry.SurfaceProducer? = null
-    private var scanner: BarcodeScanner? = null
+    @VisibleForTesting
+    internal var surfaceProducer: TextureRegistry.SurfaceProducer? = null
+    @VisibleForTesting
+    internal var scanner: BarcodeScanner? = null
     private var lastScanned: List<String?>? = null
     private var scannerTimeout = false
     private var imageAnalysis: ImageAnalysis? = null
     private var analysisExecutor = Executors.newSingleThreadExecutor()
+    private var autoTorch: AutoTorch? = null
+    private var torchStateCallback: TorchStateCallback? = null
 
     /// Configurable variables
     var scanWindow: List<Float>? = null
@@ -87,6 +99,7 @@ class MobileScanner(
     companion object {
         // Configure the `ProcessCameraProvider` to only log errors.
         // This prevents the informational log spam from CameraX.
+        @androidx.annotation.OptIn(ExperimentalCameraProviderConfiguration::class)
         private fun configureCameraProcessProvider() {
             try {
                 val config = CameraXConfig.Builder.fromConfig(Camera2Config.defaultConfig()).apply {
@@ -110,130 +123,175 @@ class MobileScanner(
     /**
      * callback for the camera. Every frame is passed through this function.
      */
-    @ExperimentalGetImage
     val captureOutput = ImageAnalysis.Analyzer { imageProxy ->
-        val mediaImage = imageProxy.image ?: return@Analyzer
+        @androidx.annotation.OptIn(ExperimentalGetImage::class)
+        val mediaImage = imageProxy.image
+        if (mediaImage == null) {
+            imageProxy.close()
+            return@Analyzer
+        }
 
         if (detectionSpeed == DetectionSpeed.NORMAL && scannerTimeout) {
             imageProxy.close()
             return@Analyzer
         } else if (detectionSpeed == DetectionSpeed.NORMAL) {
             scannerTimeout = true
+            Handler(Looper.getMainLooper()).postDelayed({
+                scannerTimeout = false
+            }, detectionTimeout)
         }
 
         // Create InputImage directly from ImageProxy for better performance
         // Only convert to Bitmap if we need to invert colors
         var invertedBitmap: Bitmap? = null
-        val inputImage = if (invertImage) {
-            val bitmap = imageProxy.toBitmap()
-            invertedBitmap = invertBitmapColors(bitmap)
-            bitmap.recycle()
-            InputImage.fromBitmap(invertedBitmap, imageProxy.imageInfo.rotationDegrees)
-        } else {
-            InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+
+        // CameraX will not deliver the next frame until this ImageProxy is
+        // closed. Every exit path below, synchronous or asynchronous, must
+        // release it exactly once, otherwise barcode analysis stalls while
+        // the preview keeps running.
+        val frameReleased = AtomicBoolean(false)
+        fun releaseFrame() {
+            if (!frameReleased.compareAndSet(false, true)) return
+            invertedBitmap?.let { bitmap ->
+                if (!bitmap.isRecycled) bitmap.recycle()
+            }
+            imageProxy.close()
         }
 
-        scanner?.let {
-            it.process(inputImage).addOnSuccessListener { barcodes ->
-                if (detectionSpeed == DetectionSpeed.NO_DUPLICATES) {
-                    val newScannedBarcodes = barcodes.mapNotNull {
-                        barcode -> barcode.rawValue
-                    }.sorted()
+        val inputImage = try {
+            if (invertImage) {
+                val bitmap = imageProxy.toBitmap()
+                try {
+                    invertedBitmap = invertBitmapColors(bitmap)
+                } finally {
+                    bitmap.recycle()
+                }
+                InputImage.fromBitmap(invertedBitmap, imageProxy.imageInfo.rotationDegrees)
+            } else {
+                inputImageFactory(mediaImage, imageProxy.imageInfo.rotationDegrees)
+            }
+        } catch (error: Exception) {
+            releaseFrame()
+            mobileScannerErrorCallback(error.localizedMessage ?: error.toString())
+            return@Analyzer
+        }
 
-                    if (newScannedBarcodes == lastScanned) {
-                        // New scanned is duplicate, returning
-                        imageProxy.close()
+        val barcodeScanner = scanner
+        if (barcodeScanner == null) {
+            releaseFrame()
+            return@Analyzer
+        }
+
+        try {
+            barcodeScanner.process(inputImage).addOnSuccessListener { barcodes ->
+                try {
+                    if (detectionSpeed == DetectionSpeed.NO_DUPLICATES) {
+                        val newScannedBarcodes = barcodes.mapNotNull {
+                            barcode -> barcode.rawValue
+                        }.sorted()
+
+                        if (newScannedBarcodes == lastScanned) {
+                            // New scanned is duplicate, returning
+                            releaseFrame()
+                            return@addOnSuccessListener
+                        }
+                        if (newScannedBarcodes.isNotEmpty()) {
+                            lastScanned = newScannedBarcodes
+                        }
+                    }
+
+                    val barcodeMap: MutableList<Map<String, Any?>> = mutableListOf()
+
+                    for (barcode in barcodes) {
+                        if (scanWindow == null) {
+                            barcodeMap.add(barcode.data)
+                            continue
+                        }
+
+                        if (isBarcodeInScanWindow(scanWindow!!, barcode, imageProxy)) {
+                            barcodeMap.add(barcode.data)
+                        }
+                    }
+
+                    if (barcodeMap.isEmpty()) {
+                        releaseFrame()
                         return@addOnSuccessListener
                     }
-                    if (newScannedBarcodes.isNotEmpty()) {
-                        lastScanned = newScannedBarcodes
-                    }
-                }
 
-                val barcodeMap: MutableList<Map<String, Any?>> = mutableListOf()
+                    val portrait = (camera?.cameraInfo?.sensorRotationDegrees ?: 0) % 180 == 0
 
-                for (barcode in barcodes) {
-                    if (scanWindow == null) {
-                        barcodeMap.add(barcode.data)
-                        continue
-                    }
-
-                    if (isBarcodeInScanWindow(scanWindow!!, barcode, imageProxy)) {
-                        barcodeMap.add(barcode.data)
-                    }
-                }
-
-                if (barcodeMap.isEmpty()) {
-                    imageProxy.close()
-                    return@addOnSuccessListener
-                }
-
-                val portrait = (camera?.cameraInfo?.sensorRotationDegrees ?: 0) % 180 == 0
-
-                if (!returnImage) {
-                    mobileScannerCallback(
-                        barcodeMap,
-                        null,
-                        if (portrait) inputImage.width else inputImage.height,
-                        if (portrait) inputImage.height else inputImage.width)
-                    // Clean up the inverted bitmap if we created one
-                    invertedBitmap?.recycle()
-                    imageProxy.close()
-                    return@addOnSuccessListener
-                }
-
-                // Use Coroutine to process the image and generate the Bitmap to prevent main UI
-                CoroutineScope(Dispatchers.IO).launch {
-                    // Get bitmap for image return. reuse inverted bitmap if available, otherwise create from imageProxy
-                    val baseBitmap = invertedBitmap ?: imageProxy.toBitmap()
-
-                    // Rotate the bitmap based on the camera's rotation degrees
-                    var rotatedBitmap = rotateBitmap(baseBitmap, camera?.cameraInfo?.sensorRotationDegrees ?: 90)
-
-                    // Revert inverted image colors for the returned image (MLKit already scanned the inverted version)
-                    if (invertImage) {
-                        val revertedBitmap = invertBitmapColors(rotatedBitmap)
-                        rotatedBitmap.recycle()
-                        rotatedBitmap = revertedBitmap
+                    if (!returnImage) {
+                        try {
+                            mobileScannerCallback(
+                                barcodeMap,
+                                null,
+                                if (portrait) inputImage.width else inputImage.height,
+                                if (portrait) inputImage.height else inputImage.width)
+                        } finally {
+                            releaseFrame()
+                        }
+                        return@addOnSuccessListener
                     }
 
-                    // Clean up the base bitmap if it's not needed anymore
-                    if (baseBitmap != rotatedBitmap) {
-                        baseBitmap.recycle()
+                    // Use a Coroutine to process the image and prevent dropping frames on the main thread.
+                    CoroutineScope(Dispatchers.IO).launch {
+                        var baseBitmap: Bitmap? = null
+                        var outputBitmap: Bitmap? = null
+                        try {
+                            // Get bitmap for image return. reuse inverted bitmap if available, otherwise create from imageProxy
+                            baseBitmap = invertedBitmap ?: imageProxy.toBitmap()
+
+                            // Rotate the bitmap based on the camera's rotation degrees
+                            outputBitmap = rotateBitmap(baseBitmap, camera?.cameraInfo?.sensorRotationDegrees ?: 90)
+
+                            // Revert inverted image colors for the returned image (MLKit already scanned the inverted version)
+                            if (invertImage) {
+                                val revertedBitmap = invertBitmapColors(outputBitmap)
+                                outputBitmap.recycle()
+                                outputBitmap = revertedBitmap
+                            }
+
+                            // Convert the final bitmap to JPEG byte array
+                            val stream = ByteArrayOutputStream()
+                            outputBitmap.compress(Bitmap.CompressFormat.JPEG, 80, stream)
+                            val byteArray = stream.toByteArray()
+
+                            // Call the callback with the result
+                            mobileScannerCallback(
+                                barcodeMap,
+                                byteArray,
+                                outputBitmap.width,
+                                outputBitmap.height
+                            )
+                        } catch (error: Exception) {
+                            mobileScannerErrorCallback(error.localizedMessage ?: error.toString())
+                        } finally {
+                            outputBitmap?.let { bitmap ->
+                                if (!bitmap.isRecycled) bitmap.recycle()
+                            }
+                            baseBitmap?.let { bitmap ->
+                                if (!bitmap.isRecycled) bitmap.recycle()
+                            }
+                            releaseFrame()
+                        }
                     }
-
-                    // Convert the final bitmap to JPEG byte array
-                    val stream = ByteArrayOutputStream()
-                    rotatedBitmap.compress(Bitmap.CompressFormat.JPEG, 80, stream)
-                    val byteArray = stream.toByteArray()
-
-                    val bmWidth = rotatedBitmap.width
-                    val bmHeight = rotatedBitmap.height
-
-                    // Call the callback with the result
-                    mobileScannerCallback(
-                        barcodeMap,
-                        byteArray,
-                        bmWidth,
-                        bmHeight
-                    )
-
-                    // Clean up resources
-                    rotatedBitmap.recycle()
-                    imageProxy.close()
+                } catch (error: Exception) {
+                    releaseFrame()
+                    mobileScannerErrorCallback(error.localizedMessage ?: error.toString())
                 }
             }.addOnFailureListener { e ->
+                releaseFrame()
                 mobileScannerErrorCallback(
                     e.localizedMessage ?: e.toString()
                 )
+            }.addOnCanceledListener {
+                // A canceled task calls neither the success nor the failure
+                // listener, so the frame must be released here as well.
+                releaseFrame()
             }
-        }
-
-        if (detectionSpeed == DetectionSpeed.NORMAL) {
-            // Set timer and continue
-            Handler(Looper.getMainLooper()).postDelayed({
-                scannerTimeout = false
-            }, detectionTimeout)
+        } catch (error: Exception) {
+            releaseFrame()
+            mobileScannerErrorCallback(error.localizedMessage ?: error.toString())
         }
     }
 
@@ -246,6 +304,14 @@ class MobileScanner(
         return Preview.SurfaceProvider {
             request: SurfaceRequest ->
             run {
+                // CameraX delivers the request asynchronously on the main thread.
+                // If the camera was stopped or restarted in the meantime,
+                // the captured surface producer was released and must not be used.
+                if (this.surfaceProducer !== surfaceProducer) {
+                    request.willNotProvideSurface()
+                    return@SurfaceProvider
+                }
+
                 // Set the callback for the surfaceProducer to invalidate Surfaces that it produces
                 // when they get destroyed.
                 surfaceProducer.setCallback(
@@ -344,12 +410,12 @@ class MobileScanner(
      * Start barcode scanning by initializing the camera and barcode scanner.
      */
     @ExperimentalLensFacing
-    @ExperimentalGetImage
     fun start(
         barcodeScannerOptions: BarcodeScannerOptions?,
         returnImage: Boolean,
         cameraPosition: CameraSelector,
         torch: Boolean,
+        autoTorchEnabled: Boolean,
         detectionSpeed: DetectionSpeed,
         torchStateCallback: TorchStateCallback,
         zoomScaleStateCallback: ZoomScaleStateCallback,
@@ -362,6 +428,7 @@ class MobileScanner(
     ) {
         this.detectionSpeed = detectionSpeed
         this.detectionTimeout = detectionTimeout
+        this.torchStateCallback = torchStateCallback
         this.returnImage = returnImage
         this.invertImage = invertImage
 
@@ -401,8 +468,32 @@ class MobileScanner(
         val mainExecutor = ContextCompat.getMainExecutor(activity)
 
         cameraProviderFuture.addListener({
-            cameraProvider = cameraProviderFuture.get()
-            val numberOfCameras = cameraProvider?.availableCameraInfos?.size
+            try {
+                cameraProvider = cameraProviderFuture.get()
+            } catch (e: Exception) {
+                // CameraX can fail to initialize on some devices (e.g.
+                // "Available cameras: 0", camera held by another process, or a
+                // transient HAL error). get() rethrows that as an uncaught
+                // ExecutionException here, which crashes the host app. Route it
+                // through the normal error callback instead so the Dart side can
+                // surface it via errorBuilder rather than terminating.
+                mobileScannerErrorCallback(NoCamera())
+
+                return@addListener
+            }
+            // Listing the cameras can throw. Example (#1872): a production crash,
+            // seen sporadically during start, where this call threw
+            // "NullPointerException: Attempt to invoke interface method
+            // 'CameraInfo CameraInternal.getCameraInfo()' on a null object
+            // reference", which escaped this listener and terminated the host app.
+            // The count is only passed on in the start parameters and is not
+            // needed to bind the camera, so report it as unknown (null) and
+            // continue binding the camera as usual.
+            val numberOfCameras = try {
+                cameraProvider?.availableCameraInfos?.size
+            } catch (_: Exception) {
+                null
+            }
 
             if (cameraProvider == null) {
                 mobileScannerErrorCallback(CameraError())
@@ -458,10 +549,14 @@ class MobileScanner(
             }
 
             camera?.let {
+                if (autoTorchEnabled && !torch && it.cameraInfo.hasFlashUnit()) {
+                    startAutoTorch(it)
+                }
+
                 // Register the torch listener
                 it.cameraInfo.torchState.observe(activity as LifecycleOwner) { state ->
                     // TorchState.OFF = 0; TorchState.ON = 1
-                    torchStateCallback(state)
+                    torchStateCallback(if (autoTorch != null) AutoTorch.TORCH_STATE_AUTO else state)
                 }
 
                 // Register the zoom scale listener
@@ -482,6 +577,7 @@ class MobileScanner(
                             it.cameraControl.setZoomRatio(initialZoom.toFloat())
                         }
                     } catch (e: Exception) {
+                        stopAutoTorch()
                         mobileScannerErrorCallback(ZoomNotInRange())
 
                         return@addListener
@@ -504,7 +600,11 @@ class MobileScanner(
                     return@let
                 }
 
-                currentTorchState = it.torchState.value ?: -1
+                currentTorchState = if (autoTorch != null) {
+                    AutoTorch.TORCH_STATE_AUTO
+                } else {
+                    it.torchState.value ?: -1
+                }
             }
 
             deviceOrientationListener.start()
@@ -518,7 +618,7 @@ class MobileScanner(
                     surfaceProducer!!.handlesCropAndRotation(),
                     currentTorchState,
                     surfaceProducer!!.id(),
-                    numberOfCameras ?: 0,
+                    numberOfCameras,
                     cameraDirection,
                 )
             )
@@ -557,6 +657,8 @@ class MobileScanner(
     }
 
     private fun pauseCamera() {
+        stopAutoTorch()
+
         // Pause camera by unbinding all use cases
         cameraProvider?.unbindAll()
         isPaused = true
@@ -572,6 +674,8 @@ class MobileScanner(
 //    }
 
     private fun releaseCamera() {
+        stopAutoTorch()
+
         val owner = activity as LifecycleOwner
         // Release the camera observers first.
         camera?.cameraInfo?.let {
@@ -600,6 +704,45 @@ class MobileScanner(
         analysisExecutor = Executors.newSingleThreadExecutor()
     }
 
+    private fun startAutoTorch(camera: Camera) {
+        val sensorManager = activity.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val candidate = AutoTorch(sensorManager) { enabled, onFailure ->
+            val future = this.camera?.cameraControl?.enableTorch(enabled)
+            if (future == null) onFailure() else future.onFailure(onFailure)
+        }
+
+        // Without a light sensor, the torch state is reported as is.
+        if (!candidate.start()) {
+            return
+        }
+
+        autoTorch = candidate
+
+        // The torch is turned off while the camera is closed, so only listen while it is open.
+        camera.cameraInfo.cameraState.observe(activity as LifecycleOwner) { state ->
+            when (state.type) {
+                CameraState.Type.OPEN -> autoTorch?.resume()
+                CameraState.Type.OPENING -> {}
+                else -> autoTorch?.stop()
+            }
+        }
+    }
+
+    private fun stopAutoTorch() {
+        autoTorch?.stop()
+        autoTorch = null
+    }
+
+    private fun ListenableFuture<Void>.onFailure(block: () -> Unit) {
+        addListener({
+            try {
+                get()
+            } catch (_: Exception) {
+                block()
+            }
+        }, ContextCompat.getMainExecutor(activity))
+    }
+
     private fun isStopped() = camera == null && preview == null
 
     /**
@@ -611,9 +754,22 @@ class MobileScanner(
                 return@let
             }
 
-            when(it.cameraInfo.torchState.value) {
+            // A manual toggle ends the automatic mode.
+            val wasAuto = autoTorch != null
+            stopAutoTorch()
+
+            val future = when(it.cameraInfo.torchState.value) {
                 TorchState.OFF -> it.cameraControl.enableTorch(true)
                 TorchState.ON -> it.cameraControl.enableTorch(false)
+                else -> null
+            }
+
+            if (wasAuto) {
+                // Dart still shows the auto state, which only a torch change would replace.
+                val reportTorchState: () -> Unit = {
+                    torchStateCallback?.invoke(it.cameraInfo.torchState.value ?: TorchState.OFF)
+                }
+                if (future == null) reportTorchState() else future.onFailure(reportTorchState)
             }
         }
     }
