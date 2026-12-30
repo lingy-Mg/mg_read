@@ -3,6 +3,44 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read/features/tv_companion/presentation/manual_tv_address_dialog.dart';
 
 void main() {
+  testWidgets('manual TV connection advances to the port and keeps validation editable with a keyboard', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 580));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    ManualTvAddress? selected;
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.6), viewInsets: const EdgeInsets.only(bottom: 190)),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) =>
+                TextButton(onPressed: () async => selected = await showManualTvAddressDialog(context), child: const Text('手动')),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('手动'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('companion-manual-address')), '192.168.1.30');
+    await tester.testTextInput.receiveAction(TextInputAction.next);
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(find.byType(EditableText).last).focusNode.hasFocus, isTrue);
+    tester.testTextInput.enterText('70000');
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('65535'), findsOneWidget);
+    expect(selected, isNull);
+    tester.testTextInput.enterText('47233');
+    await tester.pump();
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(selected, (address: '192.168.1.30', port: 47233));
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('invalid address and port remain editable with inline validation', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

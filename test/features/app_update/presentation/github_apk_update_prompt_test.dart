@@ -82,6 +82,36 @@ void main() {
     });
   }
 
+  testWidgets('a short large-type prompt scrolls to the release link and Enter defers installation', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(520, 300));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    bool? install;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(onPressed: () async => install = await showGitHubApkUpdatePrompt(context, release), child: const Text('Show')),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Show'));
+    await tester.pumpAndSettle();
+    final link = find.byKey(const Key('github-apk-update-release-link'));
+    await tester.ensureVisible(link);
+    await tester.pumpAndSettle();
+    expect(link.hitTestable(), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(install, isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('shows only release notes and opens this version on GitHub', (tester) async {
     Uri? openedRelease;
 

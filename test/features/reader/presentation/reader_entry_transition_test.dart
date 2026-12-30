@@ -214,7 +214,7 @@ void main() {
     expect(find.text('暂无章节').hitTestable(), findsOneWidget);
     expect(find.byKey(const Key('reader-entry-back')), findsNothing);
     expect(observer.firstFrames, isEmpty);
-    await tester.tap(find.widgetWithText(TextButton, '返回'));
+    await tester.tap(find.text('返回').hitTestable());
     await tester.pumpAndSettle();
     expect(observer.exitRequests, 1);
   });
@@ -296,6 +296,24 @@ void main() {
     await tester.tap(find.byKey(const Key('reader-entry-retry')));
     await _pumpReader(tester);
     expect(find.textContaining('第一章正文'), findsOneWidget);
+  });
+
+  testWidgets('large text on a short cover screen keeps the exit clear and retry reachable', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(420, 182));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(_readerApp(_request(dataSource: _FailThenSucceedDataSource(), coverBytes: _onePixelPng)));
+    await _pumpReader(tester);
+    final exit = find.byKey(const Key('reader-entry-back'));
+    final status = find.byKey(const Key('reader-entry-status'));
+    expect(tester.getBottomLeft(exit).dy, lessThanOrEqualTo(tester.getTopLeft(status).dy));
+    final retry = find.byKey(const Key('reader-entry-retry'));
+    await tester.ensureVisible(retry);
+    await tester.pump();
+    expect(exit.hitTestable(), findsOneWidget);
+    expect(retry.hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('reduce motion completes the handoff without waiting for a tween', (WidgetTester tester) async {

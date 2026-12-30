@@ -83,6 +83,21 @@ void main() {
     expect(find.byKey(_menuKey), findsNothing);
   });
 
+  testWidgets('keyboard cannot repeat an action while its menu is closing', (tester) async {
+    int selected = 0;
+    await tester.pumpWidget(_menuHost(onSelected: () => selected++));
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump(const Duration(milliseconds: 30));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(selected, 1);
+    expect(find.byKey(_menuKey), findsNothing);
+    expect(Focus.of(tester.element(find.byIcon(Icons.more_vert))).hasFocus, isTrue);
+  });
+
   testWidgets('back closes the menu before leaving its page and disposal clears the overlay', (tester) async {
     await tester.pumpWidget(_menuHost());
     await tester.tap(find.byTooltip('测试菜单'));

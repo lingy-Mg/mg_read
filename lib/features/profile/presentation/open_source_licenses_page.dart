@@ -97,8 +97,13 @@ class _LicenseList extends StatelessWidget {
         }
         final license = licenses[index - 1];
         final key = ValueKey<String>('open-source-license-${index - 1}');
-        final title = Text(license.packages.isEmpty ? '未命名组件' : license.packages, maxLines: 2, overflow: TextOverflow.ellipsis);
-        final subtitle = Text('${license.paragraphs.length} 段许可文本', style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText));
+        final title = Text(
+          license.packages.isEmpty ? '未命名组件' : license.packages,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.titleMedium,
+        );
+        final subtitle = Text('${license.paragraphs.length} 段许可文本', style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText));
         if (TvModeScope.isEnabled(context)) {
           return Padding(
             padding: const EdgeInsets.only(bottom: 10),
@@ -113,13 +118,13 @@ class _LicenseList extends StatelessWidget {
           padding: const EdgeInsets.only(bottom: 10),
           child: MotionMaterial(
             color: tokens.surface,
-            shape: RoundedRectangleBorder(
-              borderRadius: AppRadii.detailCard,
-              side: BorderSide(color: tokens.mutedText.withValues(alpha: 0.16), width: 0.8),
-            ),
+            borderRadius: AppRadii.detailCard,
             clipBehavior: Clip.antiAlias,
             child: ExpansionTile(
               key: key,
+              shape: const Border(),
+              collapsedShape: const Border(),
+              expandedCrossAxisAlignment: CrossAxisAlignment.start,
               iconColor: tokens.accent,
               collapsedIconColor: tokens.mutedText,
               title: title,
@@ -129,7 +134,7 @@ class _LicenseList extends StatelessWidget {
                 const Divider(height: 1),
                 const SizedBox(height: 14),
                 for (int paragraphIndex = 0; paragraphIndex < license.paragraphs.length; paragraphIndex++) ...<Widget>[
-                  SelectableText(license.paragraphs[paragraphIndex], style: theme.textTheme.bodySmall?.copyWith(height: 1.55)),
+                  SelectableText(license.paragraphs[paragraphIndex], style: theme.textTheme.bodyMedium?.copyWith(height: 1.55)),
                   if (paragraphIndex < license.paragraphs.length - 1) const SizedBox(height: 12),
                 ],
               ],

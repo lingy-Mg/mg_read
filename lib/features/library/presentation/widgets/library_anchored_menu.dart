@@ -154,6 +154,7 @@ class _LibraryAnchoredMenuState extends State<LibraryAnchoredMenu> with SingleTi
                 child: FocusScope(
                   node: _focusScopeNode,
                   onKeyEvent: (FocusNode node, KeyEvent event) {
+                    if (!_isOpen) return KeyEventResult.handled;
                     if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) {
                       _dismiss();
                       return KeyEventResult.handled;
@@ -175,6 +176,7 @@ class _LibraryAnchoredMenuState extends State<LibraryAnchoredMenu> with SingleTi
                     child: IgnorePointer(
                       ignoring: !_isOpen,
                       child: Semantics(
+                        hidden: !_isOpen,
                         container: true,
                         explicitChildNodes: true,
                         scopesRoute: true,
@@ -184,11 +186,11 @@ class _LibraryAnchoredMenuState extends State<LibraryAnchoredMenu> with SingleTi
                           key: widget.menuKey,
                           color: tokens.surface,
                           surfaceTintColor: Colors.transparent,
-                          elevation: 4,
-                          shadowColor: tokens.shadow.withValues(alpha: 0.12),
+                          elevation: theme.brightness == Brightness.light ? 6 : 0,
+                          shadowColor: tokens.shadow,
                           shape: RoundedRectangleBorder(
                             borderRadius: AppRadii.card,
-                            side: BorderSide(color: tokens.divider),
+                            side: theme.brightness == Brightness.dark ? BorderSide(color: tokens.divider) : BorderSide.none,
                           ),
                           clipBehavior: Clip.antiAlias,
                           child: SingleChildScrollView(
@@ -211,6 +213,8 @@ class _LibraryAnchoredMenuState extends State<LibraryAnchoredMenu> with SingleTi
                                     key: action.key,
                                     autofocus: index == 0,
                                     onPressed: () {
+                                      // Keyboard and accessibility activation can outlive the first pointer event.
+                                      if (!_isOpen) return;
                                       _dismiss();
                                       action.onSelected();
                                     },
@@ -308,20 +312,16 @@ class _BookMenuHeading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = AppThemeTokens.of(context);
     return Semantics(
       header: true,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: AppSpacing.unit),
+      child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: AppSpacing.regular, vertical: AppSpacing.compact),
-        decoration: BoxDecoration(color: tokens.accentSoft, borderRadius: AppRadii.discoveryTile),
-        child: Row(
-          children: <Widget>[
-            Icon(Icons.bookmark_rounded, color: tokens.accent, size: 20),
-            const SizedBox(width: AppSpacing.regular),
-            Expanded(
-              child: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium),
-            ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: AppSpacing.regular),
+            const Divider(height: 1),
           ],
         ),
       ),

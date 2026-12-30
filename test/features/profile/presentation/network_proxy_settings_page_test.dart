@@ -10,6 +10,41 @@ import 'package:mg_read/features/profile/presentation/network_proxy_settings_pag
 import '../../../core/settings/settings_testkit.dart';
 
 void main() {
+  testWidgets('large type keeps each protocol reachable and changes only the editable proxy preview', (tester) async {
+    final settings = AppSettingsManager(store: FakeSettingsStore(), registry: AppSettingKeys.registry);
+    await settings.initialize();
+    addTearDown(settings.close);
+    await tester.binding.setSurfaceSize(const Size(320, 640));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [appSettingsProvider.overrideWithValue(settings)],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.8)),
+            child: child!,
+          ),
+          home: NetworkProxySettingsPage(onBackRequested: () {}),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    for (final protocol in ['socks5', 'https', 'http']) {
+      final option = find.byKey(Key('network-proxy-protocol-$protocol'));
+      await Scrollable.ensureVisible(tester.element(option), alignment: .5);
+      await tester.pumpAndSettle();
+      await tester.tap(option);
+      await tester.pumpAndSettle();
+      final position = Scrollable.of(tester.element(option)).position;
+      position.jumpTo(position.minScrollExtent);
+      await tester.pumpAndSettle();
+      expect(find.text('${protocol.toUpperCase()}://127.0.0.1:9000'), findsOneWidget);
+      expect(find.text('使用系统'), findsOneWidget);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('enables forced Runtime routing after a Windows media route is selected', (tester) async {
     if (!Platform.isWindows) return;
     final settings = AppSettingsManager(store: FakeSettingsStore(), registry: AppSettingKeys.registry);

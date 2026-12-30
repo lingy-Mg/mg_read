@@ -54,12 +54,16 @@ final class _TorrentNetworkSettingsState extends State<_TorrentNetworkSettings> 
   late final _fields = {for (final (key, _, _) in _limits) key: TextEditingController(text: widget.settings.get(key).toString())};
   late int _parallel = widget.settings.get(AppSettingKeys.torrentParallel);
   final _fieldKeys = {for (final (key, _, _) in _limits) key: GlobalKey()};
+  final _focus = {for (final (key, _, _) in _limits) key: FocusNode()};
   SettingKey<int>? _invalid;
   String? _error;
   bool _saving = false;
 
   @override
   void dispose() {
+    for (final node in _focus.values) {
+      node.dispose();
+    }
     for (final field in _fields.values) {
       field.dispose();
     }
@@ -76,8 +80,13 @@ final class _TorrentNetworkSettingsState extends State<_TorrentNetworkSettings> 
         values[key] = value;
       } on Object {
         setState(() => _invalid = key);
-        final field = _fieldKeys[key]?.currentContext;
-        if (field != null) return Scrollable.ensureVisible(field, alignment: .35);
+        _focus[key]!.requestFocus();
+        // The error may add several lines. Scroll the complete field after it has been laid out.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _invalid != key) return;
+          final field = _fieldKeys[key]?.currentContext;
+          if (field != null) Scrollable.ensureVisible(field, alignment: .35);
+        });
         return;
       }
     }
@@ -106,6 +115,7 @@ final class _TorrentNetworkSettingsState extends State<_TorrentNetworkSettings> 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final secondary = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     return MotionAlertDialog(
       scrollable: true,
       insetPadding: const EdgeInsets.all(AppSpacing.regular),
@@ -119,7 +129,7 @@ final class _TorrentNetworkSettingsState extends State<_TorrentNetworkSettings> 
             MotionListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('公共 Tracker 管理'),
-              subtitle: const Text('每日更新、订阅与测速'),
+              subtitle: Text('每日更新、订阅与测速', style: secondary),
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: _saving
                   ? null
@@ -128,13 +138,14 @@ final class _TorrentNetworkSettingsState extends State<_TorrentNetworkSettings> 
                       widget.openTrackers(context);
                     },
             ),
-            const Divider(),
-            Text('每个 BT 会话单独限速，0 表示不限速。优先缓冲播放位置，同时向其他节点上传已校验分片。', style: theme.textTheme.bodySmall),
+            const Divider(height: AppSpacing.page),
+            Text('每个 BT 会话单独限速，0 表示不限速。优先缓冲播放位置，同时向其他节点上传已校验分片。', style: secondary),
             for (final (key, label, message) in _limits) ...[
               const SizedBox(height: AppSpacing.regular),
               MotionTextField(
                 key: _fieldKeys[key],
                 controller: _fields[key],
+                focusNode: _focus[key],
                 enabled: !_saving,
                 keyboardType: TextInputType.number,
                 textInputAction: key == AppSettingKeys.torrentPeers ? TextInputAction.done : TextInputAction.next,
@@ -145,27 +156,32 @@ final class _TorrentNetworkSettingsState extends State<_TorrentNetworkSettings> 
                   labelText: label,
                   suffixText: key == AppSettingKeys.torrentPeers ? null : 'KiB/s',
                   helperText: key == AppSettingKeys.torrentPeers ? '0 为自动，手动可设 16 至 256' : null,
+                  helperMaxLines: 3,
                   errorText: _invalid == key ? message : null,
-                  errorMaxLines: 2,
+                  errorMaxLines: 4,
                 ),
               ),
             ],
-            const SizedBox(height: AppSpacing.regular),
+            const SizedBox(height: AppSpacing.comfortable),
             Text('同时下载的 BT 任务数', style: theme.textTheme.titleSmall),
+            const SizedBox(height: AppSpacing.unit),
             Wrap(
               spacing: AppSpacing.compact,
+              runSpacing: AppSpacing.unit,
               children: [
                 for (var count = 1; count <= 4; count++)
-                  ChoiceChip(
+                  MotionChoiceChip(
                     label: Text('$count'),
                     selected: _parallel == count,
-                    showCheckmark: false,
+                    chipAnimationStyle: motionChipAnimationStyle(context),
+                    showCheckmark: true,
                     onSelected: _saving ? null : (_) => setState(() => _parallel = count),
                   ),
               ],
             ),
-            Text('调低并发数后，正在下载的任务仍会继续。', style: theme.textTheme.bodySmall),
-            if (_error case final error?) Text(error, style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.error)),
+            const SizedBox(height: AppSpacing.unit),
+            Text('调低并发数后，正在下载的任务仍会继续。', style: secondary),
+            if (_error case final error?) Text(error, style: secondary?.copyWith(color: theme.colorScheme.error)),
           ],
         ),
       ),

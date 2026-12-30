@@ -307,35 +307,26 @@ final class _MetadataRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 4),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SizedBox(
-          width: 76,
-          child: Text(
-            label,
-            style: const TextStyle(
-              color: videoPlayerSecondary,
-              fontSize: 12,
-              height: 1.4,
-            ),
-          ),
+    child: VideoPlayerInfoRow(
+      fontSize: 12,
+      labelEm: 6.5,
+      label: Text(
+        label,
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+          color: videoPlayerSecondary,
+          height: 1.4,
         ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Text(
-            value,
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: videoPlayerForeground,
-              fontSize: 12,
-              height: 1.4,
-              fontFeatures: [FontFeature.tabularFigures()],
-            ),
-          ),
+      ),
+      value: Text(
+        value,
+        maxLines: 3,
+        overflow: TextOverflow.ellipsis,
+        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+          color: videoPlayerForeground,
+          height: 1.4,
+          fontFeatures: const [FontFeature.tabularFigures()],
         ),
-      ],
+      ),
     ),
   );
 }

@@ -70,6 +70,67 @@ void main() {
   );
 
   testWidgets(
+    'a long book can be cached on a narrow screen with large text and keyboard',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetViewInsets);
+      final capability = _RecordingChapterCacheCapability();
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: const TextScaler.linear(1.8)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: TextReaderView(
+              bookId: 'cache-large-book',
+              dataSource: const _CacheDialogDataSource(total: 17928),
+              stateStore: const _CacheDialogStateStore(),
+              extensions: ReaderExtensions(chapterCacheCapability: capability),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(TextReaderView));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('reader-top-overflow')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('缓存章节'));
+      await tester.pumpAndSettle();
+      tester
+          .widget<Slider>(
+            find.byKey(const ValueKey('reader-cache-chapter-slider')),
+          )
+          .onChanged!(12345);
+      await tester.pumpAndSettle();
+      expect(find.text('12345 / 17928'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      tester.view.viewInsets = const FakeViewPadding(bottom: 252);
+      await tester.pumpAndSettle();
+      final delay = find.byKey(const ValueKey('reader-cache-delay'));
+      await tester.ensureVisible(delay);
+      await tester.enterText(delay, '61');
+      final start = find.byKey(const ValueKey('reader-cache-start'));
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect(capability.request, isNull);
+      await tester.ensureVisible(delay);
+      await tester.enterText(delay, '8');
+      await tester.tap(start);
+      await tester.pumpAndSettle();
+      expect(capability.request?.chapterCount, 12345);
+      expect(capability.request?.delay, const Duration(seconds: 8));
+    },
+  );
+
+  testWidgets(
     'dialog grows to available width and keeps concurrency and delay in one row',
     (WidgetTester tester) async {
       await tester.binding.setSurfaceSize(const Size(500, 800));
@@ -151,7 +212,8 @@ final class _RecordingChapterCacheCapability
 }
 
 final class _CacheDialogDataSource implements TextReaderDataSource {
-  const _CacheDialogDataSource();
+  const _CacheDialogDataSource({this.total = 3});
+  final int total;
 
   static const chapters = <ReaderChapterInfo>[
     ReaderChapterInfo(id: 'chapter-1', title: '第一章', index: 0),
@@ -161,7 +223,7 @@ final class _CacheDialogDataSource implements TextReaderDataSource {
 
   @override
   Future<ReaderBookInfo> loadBookInfo(String bookId) async =>
-      ReaderBookInfo(id: bookId, title: '缓存弹窗测试书', chapterCount: 3);
+      ReaderBookInfo(id: bookId, title: '缓存弹窗测试书', chapterCount: total);
 
   @override
   Future<ChapterCatalogPage> loadChapterCatalog(
@@ -170,8 +232,9 @@ final class _CacheDialogDataSource implements TextReaderDataSource {
     int pageSize = 100,
   }) async => ChapterCatalogPage(
     items: chapters,
-    total: chapters.length,
-    hasMore: false,
+    total: total,
+    hasMore: total > chapters.length,
+    nextCursor: total > chapters.length ? 'page-2' : null,
   );
 
   @override

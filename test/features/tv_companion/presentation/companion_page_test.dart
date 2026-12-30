@@ -44,6 +44,57 @@ void main() {
     ),
   );
 
+  testWidgets('large-type companion choices distinguish duplicate labels, paging and cancellation', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(340, 430));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    int? result;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.8)),
+          child: child!,
+        ),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async => result = await showCompanionChoices(
+                context,
+                title: '切换正在播放的分组与章节',
+                labels: const ['第一集', '第一集', '第三集', '第四集', '第五集', '第六集'],
+                selectedIndex: 1,
+                moreLabel: '下一页',
+              ),
+              child: const Text('选择'),
+            ),
+          ),
+        ),
+      ),
+    );
+    Future<void> open() async {
+      await tester.tap(find.text('选择'));
+      await tester.pumpAndSettle();
+    }
+
+    await open();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(result, 1);
+    await open();
+    await tester.scrollUntilVisible(find.text('下一页'), 100);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('下一页'));
+    await tester.pumpAndSettle();
+    expect(result, 6);
+    await open();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(result, isNull);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('discovery filters expired and non-receiving devices and gates offline tabs', (tester) async {
     final container = await _mount(tester);
     final service = container.read(companionControllerProvider);

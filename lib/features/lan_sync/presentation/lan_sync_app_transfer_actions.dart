@@ -64,10 +64,12 @@ extension _LanSyncAppTransferActions on _LanSyncPageState {
       builder: motionOverlayBuilder(
         context,
         (context) => MotionAlertDialog(
+          scrollable: true,
+          insetPadding: const EdgeInsets.all(AppSpacing.comfortable),
           title: Text(force ? '强制安装此版本？' : '从在线设备升级 App？'),
           content: AppVersionComparisonCard(local: local, remote: offer.version, pairingCode: null),
           actions: <Widget>[
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+            TextButton(autofocus: true, onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
             FilledButton(
               key: const Key('paired-app-update-confirm'),
               onPressed: () => Navigator.pop(context, true),

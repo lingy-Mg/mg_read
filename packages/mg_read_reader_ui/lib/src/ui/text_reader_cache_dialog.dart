@@ -109,7 +109,65 @@ extension _TextReaderCacheDialog on _TextReaderViewState {
     int chapterCount = 0;
     int concurrency = 1;
     int delaySeconds = 3;
-    final ThemeData readerTheme = readerThemeData(_palette);
+    final palette = _palette;
+    final theme = readerThemeData(palette);
+    final label = ReaderSettingsTokens.labelStyle.copyWith(
+      color: palette.text,
+      fontFamily: readerPackageFontFamily,
+    );
+    final note = label.copyWith(fontSize: 13, color: palette.secondaryText);
+    final accent = ReaderSettingsTokens.accentText(palette);
+    final readerTheme = theme.copyWith(
+      textTheme: theme.textTheme.copyWith(
+        bodyLarge: label.copyWith(fontSize: 16),
+      ),
+    );
+
+    Widget numberField({
+      required Key key,
+      required String title,
+      required int initial,
+      required int min,
+      required int max,
+      required ValueChanged<int> onChanged,
+      String? suffix,
+    }) {
+      final range = '$min–$max';
+      return MotionTextFormField(
+        key: key,
+        initialValue: '$initial',
+        keyboardType: TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        decoration: InputDecoration(
+          labelText: title,
+          labelStyle: label,
+          floatingLabelStyle: label.copyWith(color: accent),
+          helperText: range,
+          helperStyle: note,
+          suffixText: suffix,
+          suffixStyle: label,
+          filled: true,
+          fillColor: ReaderSettingsTokens.mutedControl(palette),
+          border: OutlineInputBorder(
+            borderSide: BorderSide.none,
+            borderRadius: BorderRadius.circular(
+              ReaderSettingsTokens.controlRadius,
+            ),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderSide: BorderSide(color: accent),
+            borderRadius: BorderRadius.circular(
+              ReaderSettingsTokens.controlRadius,
+            ),
+          ),
+        ),
+        validator: (value) {
+          final parsed = int.tryParse(value ?? '');
+          return parsed == null || parsed < min || parsed > max ? range : null;
+        },
+        onChanged: (value) => onChanged(int.tryParse(value) ?? -1),
+      );
+    }
 
     final ReaderChapterCacheRequest?
     request = await showDialog<ReaderChapterCacheRequest>(
@@ -127,160 +185,149 @@ extension _TextReaderCacheDialog on _TextReaderViewState {
                 MotionAlertDialog(
                   insetPadding: const EdgeInsets.symmetric(
                     horizontal: 12,
-                    vertical: 24,
+                    vertical: 12,
                   ),
                   constraints: const BoxConstraints(maxWidth: 560),
-                  title: Text(
-                    ReaderStrings.cacheChapters,
-                    style: ReaderSettingsTokens.titleStyle.copyWith(
-                      fontFamily: readerPackageFontFamily,
-                    ),
+                  title: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 12,
+                    children: [
+                      const Text(ReaderStrings.cacheChapters),
+                      Text(
+                        '$chapterCount / $total',
+                        key: const ValueKey<String>(
+                          'reader-cache-chapter-value',
+                        ),
+                        semanticsLabel:
+                            '${ReaderStrings.cacheChapterCount} $chapterCount，共 $total 章',
+                        style: label.copyWith(
+                          color: accent,
+                          fontWeight: ReaderSettingsTokens.medium,
+                        ),
+                      ),
+                    ],
                   ),
-                  contentPadding: const EdgeInsets.fromLTRB(24, 8, 24, 12),
+                  titleTextStyle: ReaderSettingsTokens.titleStyle.copyWith(
+                    color: palette.text,
+                    fontFamily: readerPackageFontFamily,
+                  ),
+                  titlePadding: const EdgeInsets.fromLTRB(20, 18, 20, 0),
+                  contentPadding: const EdgeInsets.fromLTRB(20, 4, 20, 6),
+                  actionsPadding: const EdgeInsets.fromLTRB(12, 6, 16, 14),
+                  scrollable: true,
                   content: SizedBox(
                     width: double.maxFinite,
                     child: Form(
                       key: formKey,
-                      child: SingleChildScrollView(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Text(
-                              '${ReaderStrings.chapterCountRange}：${ReaderStrings.chapterCountRangeLabel(total)}',
-                              style: Theme.of(
-                                dialogContext,
-                              ).textTheme.bodySmall,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          MotionSlider(
+                            key: const ValueKey<String>(
+                              'reader-cache-chapter-slider',
                             ),
-                            const SizedBox(height: 4),
-                            Text(
-                              ReaderStrings.cacheChapterRangeHint,
-                              style: Theme.of(
-                                dialogContext,
-                              ).textTheme.bodySmall,
-                            ),
-                            const SizedBox(height: 16),
-                            Row(
-                              children: <Widget>[
-                                const Text(ReaderStrings.cacheChapterCount),
-                                const Spacer(),
-                                Text(
-                                  '$chapterCount / $total',
-                                  key: const ValueKey<String>(
-                                    'reader-cache-chapter-value',
-                                  ),
-                                  style: Theme.of(
-                                    dialogContext,
-                                  ).textTheme.titleSmall,
-                                ),
-                              ],
-                            ),
-                            MotionSlider(
-                              key: const ValueKey<String>(
-                                'reader-cache-chapter-slider',
-                              ),
-                              value: chapterCount.toDouble(),
-                              min: 0,
-                              max: total == 0 ? 1 : total.toDouble(),
-                              divisions: total == 0 ? null : total,
-                              label: '$chapterCount',
-                              semanticFormatterCallback: (double value) =>
-                                  '缓存 ${value.round()} 章，共 $total 章',
-                              onChanged: total == 0
-                                  ? null
-                                  : (double value) {
-                                      setDialogState(() {
-                                        chapterCount = value.round().clamp(
-                                          0,
-                                          total,
-                                        );
-                                      });
-                                    },
-                            ),
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: <Widget>[Text('0'), Text('$total')],
-                            ),
-                            const SizedBox(height: 14),
-                            Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: <Widget>[
-                                Expanded(
-                                  child: MotionTextFormField(
-                                    key: const ValueKey<String>(
-                                      'reader-cache-concurrency',
-                                    ),
-                                    initialValue: '1',
-                                    keyboardType: TextInputType.number,
-                                    inputFormatters: <TextInputFormatter>[
-                                      FilteringTextInputFormatter.digitsOnly,
-                                    ],
-                                    decoration: const InputDecoration(
-                                      labelText: ReaderStrings.cacheConcurrency,
-                                      helperText: '1–8',
-                                      border: OutlineInputBorder(),
-                                    ),
-                                    validator: (String? value) {
-                                      final int? parsed = int.tryParse(
-                                        value ?? '',
+                            value: chapterCount.toDouble(),
+                            min: 0,
+                            max: total == 0 ? 1 : total.toDouble(),
+                            divisions: total == 0 ? null : total,
+                            label: '$chapterCount',
+                            semanticFormatterCallback: (double value) =>
+                                '缓存 ${value.round()} 章，共 $total 章',
+                            onChanged: total == 0
+                                ? null
+                                : (value) {
+                                    setDialogState(() {
+                                      chapterCount = value.round().clamp(
+                                        0,
+                                        total,
                                       );
-                                      return parsed == null ||
-                                              parsed < 1 ||
-                                              parsed > 8
-                                          ? '1–8'
-                                          : null;
-                                    },
-                                    onChanged: (String value) {
-                                      concurrency = int.tryParse(value) ?? 0;
-                                    },
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: MotionTextFormField(
-                                    key: const ValueKey<String>(
-                                      'reader-cache-delay',
+                                    });
+                                  },
+                          ),
+                          Text(
+                            '${ReaderStrings.chapterCountRange}：${ReaderStrings.chapterCountRangeLabel(total)}',
+                            style: note,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            ReaderStrings.cacheChapterRangeHint,
+                            style: note,
+                          ),
+                          const SizedBox(height: 16),
+                          Builder(
+                            builder: (context) {
+                              // AlertDialog 会预先测量内容高度，表单内不能使用 LayoutBuilder。
+                              // 保持 Flex 和两个表单域的层级稳定，横竖屏切换时保留已输入值。
+                              final stacked =
+                                  MediaQuery.sizeOf(context).width <
+                                  MediaQuery.textScalerOf(context).scale(14) *
+                                          8 +
+                                      128;
+                              return Flex(
+                                direction: stacked
+                                    ? Axis.vertical
+                                    : Axis.horizontal,
+                                crossAxisAlignment: stacked
+                                    ? CrossAxisAlignment.stretch
+                                    : CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                spacing: 12,
+                                children: [
+                                  Expanded(
+                                    flex: stacked ? 0 : 1,
+                                    child: numberField(
+                                      key: const ValueKey<String>(
+                                        'reader-cache-concurrency',
+                                      ),
+                                      title: ReaderStrings.cacheConcurrency,
+                                      initial: 1,
+                                      min: 1,
+                                      max: 8,
+                                      onChanged: (value) => concurrency = value,
                                     ),
-                                    initialValue: '3',
-                                    keyboardType: TextInputType.number,
-                                    inputFormatters: <TextInputFormatter>[
-                                      FilteringTextInputFormatter.digitsOnly,
-                                    ],
-                                    decoration: const InputDecoration(
-                                      labelText: ReaderStrings.cacheDelay,
-                                      suffixText:
-                                          ReaderStrings.cacheDelaySeconds,
-                                      helperText: '0–60',
-                                      border: OutlineInputBorder(),
-                                    ),
-                                    validator: (String? value) {
-                                      final int? parsed = int.tryParse(
-                                        value ?? '',
-                                      );
-                                      return parsed == null ||
-                                              parsed < 0 ||
-                                              parsed > 60
-                                          ? '0–60'
-                                          : null;
-                                    },
-                                    onChanged: (String value) {
-                                      delaySeconds = int.tryParse(value) ?? -1;
-                                    },
                                   ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
+                                  Expanded(
+                                    flex: stacked ? 0 : 1,
+                                    child: numberField(
+                                      key: const ValueKey<String>(
+                                        'reader-cache-delay',
+                                      ),
+                                      title: ReaderStrings.cacheDelay,
+                                      suffix: ReaderStrings.cacheDelaySeconds,
+                                      initial: 3,
+                                      min: 0,
+                                      max: 60,
+                                      onChanged: (value) =>
+                                          delaySeconds = value,
+                                    ),
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+                        ],
                       ),
                     ),
                   ),
                   actions: <Widget>[
                     TextButton(
+                      style: TextButton.styleFrom(
+                        textStyle: label,
+                        foregroundColor: palette.secondaryText,
+                      ),
                       onPressed: () => Navigator.of(dialogContext).pop(),
                       child: const Text(ReaderStrings.close),
                     ),
                     FilledButton(
+                      style: FilledButton.styleFrom(
+                        textStyle: label.copyWith(
+                          fontWeight: ReaderSettingsTokens.medium,
+                        ),
+                        backgroundColor: accent,
+                        foregroundColor: theme.colorScheme.onPrimary,
+                      ),
                       key: const ValueKey<String>('reader-cache-start'),
                       onPressed: () {
                         if (formKey.currentState?.validate() != true) return;

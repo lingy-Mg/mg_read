@@ -153,48 +153,74 @@ class AppVersionComparisonCard extends StatelessWidget {
   final String remoteLabel;
 
   @override
-  Widget build(BuildContext context) => MotionCard(
-    key: const Key('app-transfer-version-comparison'),
-    child: Padding(
-      padding: const EdgeInsets.all(AppSpacing.regular),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Text('核对 App 版本', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: AppSpacing.compact),
-          _VersionRow(label: localLabel, value: local),
-          const SizedBox(height: AppSpacing.unit),
-          _VersionRow(label: remoteLabel, value: remote),
-          if (pairingCode != null) ...<Widget>[
-            const Divider(height: AppSpacing.section),
-            const Text('两台设备应显示相同确认码', textAlign: TextAlign.center),
-            const SizedBox(height: AppSpacing.compact),
-            SelectableText(
-              pairingCode!,
-              key: const Key('app-transfer-pairing-code'),
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.headlineMedium?.copyWith(letterSpacing: 5),
+  Widget build(BuildContext context) {
+    final samePlatform = local?.platform == remote?.platform && local != null;
+    return MotionMaterial(
+      key: const Key('app-transfer-version-comparison'),
+      color: AppThemeTokens.of(context).mutedSurface,
+      borderRadius: AppRadii.detailControl,
+      child: Padding(
+        padding: const EdgeInsets.all(AppSpacing.regular),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: AppSpacing.compact,
+              children: [
+                Text('核对 App 版本', style: Theme.of(context).textTheme.titleSmall),
+                if (samePlatform)
+                  Text(
+                    local!.platform.name.toUpperCase(),
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppThemeTokens.of(context).mutedText),
+                  ),
+              ],
             ),
+            const SizedBox(height: AppSpacing.regular),
+            _VersionRow(label: localLabel, value: local, showPlatform: !samePlatform),
+            const SizedBox(height: AppSpacing.compact),
+            _VersionRow(label: remoteLabel, value: remote, showPlatform: !samePlatform),
+            if (pairingCode != null) ...<Widget>[
+              const Divider(height: AppSpacing.section),
+              const Text('两台设备应显示相同确认码', textAlign: TextAlign.center),
+              const SizedBox(height: AppSpacing.compact),
+              SelectableText(
+                pairingCode!,
+                key: const Key('app-transfer-pairing-code'),
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.headlineMedium?.copyWith(letterSpacing: 5),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class _VersionRow extends StatelessWidget {
-  const _VersionRow({required this.label, required this.value});
+  const _VersionRow({required this.label, required this.value, required this.showPlatform});
   final String label;
   final AppVersionInfo? value;
+  final bool showPlatform;
 
   @override
-  Widget build(BuildContext context) => Row(
-    children: <Widget>[
-      SizedBox(width: 84, child: Text(label, style: Theme.of(context).textTheme.bodySmall)),
-      Expanded(child: Text(value?.displayVersion ?? '--', style: Theme.of(context).textTheme.titleSmall)),
-      Text(value?.platform.name.toUpperCase() ?? '', style: Theme.of(context).textTheme.labelSmall),
-    ],
-  );
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final secondary = theme.textTheme.bodyMedium?.copyWith(color: AppThemeTokens.of(context).mutedText);
+    // A dialog can be narrower than the platform and build number combined.
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: AppSpacing.compact,
+      runSpacing: AppSpacing.unit,
+      children: [
+        Text(showPlatform && value != null ? '$label · ${value!.platform.name.toUpperCase()}' : label, style: secondary),
+        Text(value?.displayVersion ?? '--', style: theme.textTheme.titleSmall),
+      ],
+    );
+  }
 }
 
 class _AppStatusCard extends StatelessWidget {

@@ -115,6 +115,43 @@ void main() {
     await _disposePage(tester, container);
   });
 
+  testWidgets('short large-type device settings keep unpair confirmation cancellable by keyboard', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(320, 520));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final container = await _pumpPage(
+      tester,
+      DeviceSyncState(
+        started: true,
+        devices: [_device(deviceId, label: '客厅的家庭投影电视')],
+        localAppVersion: localVersion,
+      ),
+      scale: 1.8,
+    );
+    final manage = find.byKey(const Key('device-sync-manage-$deviceId'));
+    await Scrollable.ensureVisible(tester.element(manage), alignment: .5);
+    await tester.pumpAndSettle();
+    await tester.tap(manage);
+    await tester.pumpAndSettle();
+    expect(find.text('仅接收'), findsOneWidget);
+    final remove = find.byKey(const Key('device-sync-remove-device'));
+    await tester.ensureVisible(remove);
+    await tester.pumpAndSettle();
+    await tester.tap(remove);
+    await tester.pumpAndSettle();
+    expect(find.text('解除配对？'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('解除配对？'), findsNothing);
+    expect(container.read(deviceSyncControllerProvider).devices.single.deviceId, deviceId);
+    await tester.ensureVisible(find.byTooltip('关闭设备设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('关闭设备设置'));
+    await tester.pumpAndSettle();
+    expect(remove, findsNothing);
+    expect(tester.takeException(), isNull);
+    await _disposePage(tester, container);
+  });
+
   testWidgets('LanSyncPage requires explicit confirmation for same-version force install', (tester) async {
     final container = await _pumpPage(
       tester,
@@ -164,7 +201,7 @@ void main() {
   });
 }
 
-Future<ProviderContainer> _pumpPage(WidgetTester tester, DeviceSyncState initialState, {bool tv = false}) async {
+Future<ProviderContainer> _pumpPage(WidgetTester tester, DeviceSyncState initialState, {bool tv = false, double scale = 1}) async {
   final localVersion = initialState.localAppVersion!;
   final container = ProviderContainer(
     overrides: [
@@ -185,7 +222,10 @@ Future<ProviderContainer> _pumpPage(WidgetTester tester, DeviceSyncState initial
       container: container,
       child: MaterialApp(
         theme: AppTheme.light(),
-        builder: (context, child) => TvModeScope(enabled: tv, onChanged: (_) {}, child: child!),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+          child: TvModeScope(enabled: tv, onChanged: (_) {}, child: child!),
+        ),
         home: LanSyncPage(onBackRequested: () {}, onDestinationRequested: (_) {}),
       ),
     ),

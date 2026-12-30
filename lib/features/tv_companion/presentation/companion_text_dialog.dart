@@ -3,7 +3,7 @@
 library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
-import 'package:mg_read/shared/presentation/motion/app_motion.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../application/companion_controller.dart';
@@ -135,6 +135,7 @@ class _CompanionTextDialogState extends State<_CompanionTextDialog> {
     },
     child: MotionAlertDialog(
       scrollable: true,
+      insetPadding: const EdgeInsets.all(AppSpacing.comfortable),
       title: const Text('输入 TV 搜索词'),
       content: SizedBox(
         width: 440,
@@ -142,7 +143,11 @@ class _CompanionTextDialogState extends State<_CompanionTextDialog> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('中文输入法组词留在手机，完成的文字会显示在 TV。提交前不会搜索。'),
+            Text(
+              '选字后会同步到 TV，提交后才搜索。',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: AppSpacing.regular),
             MotionTextField(
               controller: _editor,
               autofocus: true,
@@ -152,7 +157,11 @@ class _CompanionTextDialogState extends State<_CompanionTextDialog> {
               textInputAction: TextInputAction.search,
               onSubmitted: (_) => _submit(),
             ),
-            if (_error != null) Text(_error!),
+            if (_error != null)
+              Semantics(
+                liveRegion: true,
+                child: Text(_error!, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.error)),
+              ),
             if (_busy) const MotionLinearProgressIndicator(),
           ],
         ),

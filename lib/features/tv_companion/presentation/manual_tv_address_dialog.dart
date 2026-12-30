@@ -26,6 +26,8 @@ final class _ManualTvAddressDialog extends StatefulWidget {
 final class _ManualTvAddressDialogState extends State<_ManualTvAddressDialog> {
   final TextEditingController _address = TextEditingController();
   final TextEditingController _port = TextEditingController(text: '$lanPeerDefaultPort');
+  final _addressFocus = FocusNode();
+  final _portFocus = FocusNode();
   final _form = GlobalKey<FormState>();
 
   bool _combined = false;
@@ -35,14 +37,27 @@ final class _ManualTvAddressDialogState extends State<_ManualTvAddressDialog> {
     return port != null && port > 0 && port <= 65535;
   }
 
+  String? _addressError(String? value) {
+    final parts = (value ?? '').trim().split(':');
+    if (!isLanSyncPrivateIpv4(parts.first)) return '请输入有效的局域网 IPv4 地址';
+    if (parts.length > 1 && (parts.length != 2 || !_validPort(parts.last))) return '请输入 1–65535 之间的端口';
+    return null;
+  }
+
   void _submit() {
-    if (_form.currentState?.validate() != true) return;
+    if (ModalRoute.of(context)?.isCurrent != true) return;
+    if (_form.currentState?.validate() != true) {
+      (_addressError(_address.text) == null && !_combined ? _portFocus : _addressFocus).requestFocus();
+      return;
+    }
     final parts = _address.text.trim().split(':');
     Navigator.pop(context, (address: parts.first, port: int.parse(_combined ? parts.last : _port.text.trim())));
   }
 
   @override
   void dispose() {
+    _addressFocus.dispose();
+    _portFocus.dispose();
     _address.dispose();
     _port.dispose();
     super.dispose();
@@ -51,6 +66,8 @@ final class _ManualTvAddressDialogState extends State<_ManualTvAddressDialog> {
   @override
   Widget build(BuildContext context) => MotionAlertDialog(
     scrollable: true,
+    insetPadding: const EdgeInsets.all(AppSpacing.comfortable),
+    constraints: const BoxConstraints(maxWidth: 480),
     title: const Text('手动连接 TV'),
     content: Form(
       key: _form,
@@ -58,48 +75,39 @@ final class _ManualTvAddressDialogState extends State<_ManualTvAddressDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('在电视上打开“手机辅助 TV”，输入电视的 IP，或粘贴完整地址。如果电视显示其他端口，请一并修改。'),
-          const SizedBox(height: AppSpacing.section),
+          Text(
+            '打开电视上的“手机辅助 TV”，输入显示的 IP 和端口，也可粘贴完整地址。',
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: AppSpacing.comfortable),
           MotionTextFormField(
             key: const Key('companion-manual-address'),
+            focusNode: _addressFocus,
             controller: _address,
             onChanged: (value) {
               final combined = value.contains(':');
               if (combined != _combined) setState(() => _combined = combined);
             },
-            decoration: const InputDecoration(
-              labelText: 'TV 的局域网地址',
-              hintText: '例如 192.168.1.20',
-              prefixIcon: Icon(Icons.tv_rounded),
-              errorMaxLines: 3,
-            ),
-            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: const InputDecoration(labelText: 'TV 地址', hintText: '192.168.1.20', errorMaxLines: 3),
+            keyboardType: TextInputType.url,
             textInputAction: _combined ? TextInputAction.done : TextInputAction.next,
-            onFieldSubmitted: _combined ? (_) => _submit() : null,
+            onFieldSubmitted: (_) => _combined ? _submit() : _portFocus.requestFocus(),
             autocorrect: false,
-            validator: (value) {
-              final parts = (value ?? '').trim().split(':');
-              if (!isLanSyncPrivateIpv4(parts.first)) return '请输入有效的局域网 IPv4 地址';
-              if (parts.length > 1 && (parts.length != 2 || !_validPort(parts.last))) return '请输入 1–65535 之间的端口';
-              return null;
-            },
+            validator: _addressError,
           ),
-          const SizedBox(height: AppSpacing.comfortable),
-          if (!_combined)
+          if (!_combined) ...[
+            const SizedBox(height: AppSpacing.comfortable),
             MotionTextFormField(
               key: const Key('companion-manual-port'),
+              focusNode: _portFocus,
               controller: _port,
-              decoration: const InputDecoration(
-                labelText: '端口',
-                hintText: '填写 TV 上显示的端口',
-                prefixIcon: Icon(Icons.lan_outlined),
-                errorMaxLines: 3,
-              ),
+              decoration: const InputDecoration(labelText: '端口', hintText: '填写 TV 上显示的端口', errorMaxLines: 3),
               keyboardType: TextInputType.number,
               textInputAction: TextInputAction.done,
               onFieldSubmitted: (_) => _submit(),
               validator: (value) => _validPort(value ?? '') ? null : '请输入 1–65535 之间的端口',
             ),
+          ],
         ],
       ),
     ),

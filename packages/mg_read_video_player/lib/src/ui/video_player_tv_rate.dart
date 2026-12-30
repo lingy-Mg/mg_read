@@ -7,30 +7,34 @@ class _TvRatePicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fontSize = MediaQuery.textScalerOf(context).scale(22);
+    final compact = MediaQuery.sizeOf(context).height < 480;
+    final labelSize = compact ? 18.0 : 22.0;
+    final fontSize = MediaQuery.textScalerOf(context).scale(labelSize);
     final initial = videoPlayerRates.contains(rate) ? rate : 1.0;
     return MotionDialog(
       key: const Key('tv-video-rate-picker'),
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       constraints: const BoxConstraints(maxWidth: 620),
-      backgroundColor: videoPlayerGlass,
+      backgroundColor: videoPlayerPanel,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
+        padding: compact
+            ? const EdgeInsets.fromLTRB(12, 8, 12, 12)
+            : const EdgeInsets.fromLTRB(20, 14, 20, 22),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Text(
                     '播放速度',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: videoPlayerForeground,
-                      fontSize: 24,
+                      fontSize: compact ? 20 : 24,
                       fontWeight: videoPlayerMedium,
                     ),
                   ),
@@ -43,16 +47,18 @@ class _TvRatePicker extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 16),
+            SizedBox(height: compact ? 8 : 16),
             Flexible(
               child: SingleChildScrollView(
                 child: LayoutBuilder(
                   builder: (context, constraints) {
-                    const gap = 12.0;
+                    final gap = compact ? 8.0 : 12.0;
                     final available = constraints.maxWidth + gap;
-                    final columns = available >= (fontSize * 3.4 + 48) * 4
+                    // Reserve room for the selection mark even on the widest rate.
+                    final cell = fontSize * 3.4 + labelSize + 4 + 8 + gap;
+                    final columns = available >= cell * 4
                         ? 4
-                        : available >= (fontSize * 3.4 + 48) * 2
+                        : available >= cell * 2
                         ? 2
                         : 1;
                     return Wrap(
@@ -64,7 +70,7 @@ class _TvRatePicker extends StatelessWidget {
                             width: available / columns - gap,
                             child: Builder(
                               builder: (context) =>
-                                  _choice(context, option, initial),
+                                  _choice(context, option, initial, labelSize),
                             ),
                           ),
                       ],
@@ -79,40 +85,48 @@ class _TvRatePicker extends StatelessWidget {
     );
   }
 
-  Widget _choice(BuildContext context, double option, double initial) =>
-      Semantics(
-        selected: option == rate,
-        child: FilledButton(
-          key: Key('tv-video-rate-$option'),
-          autofocus: option == initial,
-          onFocusChange: (focused) {
-            if (focused) {
-              Scrollable.ensureVisible(context, alignment: .5);
-            }
-          },
-          style: videoPlayerTvButtonStyle(context, selected: option == rate),
-          onPressed: () => Navigator.pop(context, option),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (option == rate) ...[
-                const Icon(Icons.check_rounded, color: videoPlayerAccent),
-                const SizedBox(width: 4),
-              ],
-              Flexible(
-                child: Text(
-                  videoPlayerRateLabel(option),
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: option == rate
-                        ? videoPlayerMedium
-                        : videoPlayerRegular,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
+  Widget _choice(
+    BuildContext context,
+    double option,
+    double initial,
+    double labelSize,
+  ) => Semantics(
+    selected: option == rate,
+    child: FilledButton(
+      key: Key('tv-video-rate-$option'),
+      autofocus: option == initial,
+      onFocusChange: (focused) {
+        if (focused) {
+          Scrollable.ensureVisible(context, alignment: .5);
+        }
+      },
+      style: videoPlayerTvButtonStyle(context, selected: option == rate),
+      onPressed: () => Navigator.pop(context, option),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          if (option == rate) ...[
+            Icon(
+              Icons.check_rounded,
+              size: labelSize,
+              color: videoPlayerAccent,
+            ),
+            const SizedBox(width: 4),
+          ],
+          Flexible(
+            child: Text(
+              videoPlayerRateLabel(option),
+              style: TextStyle(
+                fontSize: labelSize,
+                fontWeight: option == rate
+                    ? videoPlayerMedium
+                    : videoPlayerRegular,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
-            ],
+            ),
           ),
-        ),
-      );
+        ],
+      ),
+    ),
+  );
 }

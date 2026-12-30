@@ -132,7 +132,7 @@ final class _TrackerSettingsState extends State<_TrackerSettings> {
   Widget build(BuildContext context) {
     final service = widget.service;
     final theme = Theme.of(context);
-    final small = theme.textTheme.bodySmall;
+    final secondary = theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     return ListenableBuilder(
       listenable: service,
       builder: (context, _) {
@@ -150,7 +150,7 @@ final class _TrackerSettingsState extends State<_TrackerSettings> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SwitchListTile(
+                MotionSwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: const Text('每日自动更新'),
                   value: _auto,
@@ -161,7 +161,7 @@ final class _TrackerSettingsState extends State<_TrackerSettings> {
                           _edited();
                         },
                 ),
-                Text('仅为没有自带 Tracker 的资源补充 HTTP、UDP 节点。按实测延迟保留最多 10 个，延迟接近时优先国内常用节点。', style: small),
+                Text('仅为没有自带 Tracker 的资源补充 HTTP、UDP 节点。按实测延迟保留最多 10 个，延迟接近时优先国内常用节点。', style: secondary),
                 const SizedBox(height: AppSpacing.regular),
                 MotionTextField(
                   key: _field,
@@ -183,7 +183,7 @@ final class _TrackerSettingsState extends State<_TrackerSettings> {
                   ),
                 ),
                 const SizedBox(height: AppSpacing.compact),
-                Text('每行一个公网 HTTPS 地址，最多 5 个。自定义订阅会替换默认列表，留空恢复 XIU2。', style: small),
+                Text('每行一个公网 HTTPS 地址，最多 5 个。自定义订阅会替换默认列表，留空恢复 XIU2。', style: secondary),
                 if (_urls.text.isNotEmpty)
                   Align(
                     alignment: Alignment.centerRight,
@@ -199,9 +199,9 @@ final class _TrackerSettingsState extends State<_TrackerSettings> {
                   ),
                 const SizedBox(height: AppSpacing.compact),
                 if (dirty)
-                  Text('请先保存修改，再手动更新。', style: small)
+                  Text('请先保存修改，再手动更新。', style: secondary)
                 else if (_saved)
-                  Text(_auto ? '已保存 Tracker 设置。' : '已保存。自动更新已关闭，请手动更新并测速。', style: small),
+                  Text(_auto ? '已保存 Tracker 设置。' : '已保存。自动更新已关闭，请手动更新并测速。', style: secondary),
                 OutlinedButton.icon(
                   onPressed: busy || _saving || dirty ? null : _refresh,
                   icon: const Icon(Icons.refresh_rounded),
@@ -209,11 +209,11 @@ final class _TrackerSettingsState extends State<_TrackerSettings> {
                 ),
                 if (busy) const MotionLinearProgressIndicator(),
                 if (_error case final error?)
-                  Text(error, style: small?.copyWith(color: theme.colorScheme.error))
+                  Text(error, style: secondary?.copyWith(color: theme.colorScheme.error))
                 else if (service.message case final message? when message.isNotEmpty)
-                  Text(_trackerMessage(message, '暂时无法获取测速结果，请稍后重试。'), style: small),
+                  Text(_trackerMessage(message, '暂时无法获取测速结果，请稍后重试。'), style: secondary),
                 const SizedBox(height: AppSpacing.regular),
-                Text(last == null ? '尚未成功更新' : '上次更新  ${_trackerTime(last)}', style: small),
+                Text(last == null ? '尚未成功更新' : '上次更新  ${_trackerTime(last)}', style: secondary),
                 const SizedBox(height: AppSpacing.compact),
                 if (selected.isEmpty)
                   const Text('当前使用内置备用列表')
@@ -225,9 +225,9 @@ final class _TrackerSettingsState extends State<_TrackerSettings> {
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Expanded(child: Text(_trackerEndpoint(node.url), style: small)),
+                          Expanded(child: Text(_trackerEndpoint(node.url), style: secondary)),
                           const SizedBox(width: AppSpacing.compact),
-                          Text('${node.milliseconds} ms', style: small),
+                          Text('${node.milliseconds} ms', style: theme.textTheme.labelMedium),
                         ],
                       ),
                     ),

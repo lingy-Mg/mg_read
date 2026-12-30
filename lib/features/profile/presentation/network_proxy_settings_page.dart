@@ -295,6 +295,7 @@ class _ProxyEndpointCard extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.comfortable),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
             if (tv)
               Wrap(
@@ -311,18 +312,33 @@ class _ProxyEndpointCard extends StatelessWidget {
                 ],
               )
             else
-              MotionDropdownButtonFormField<NetworkProxyProtocol>(
+              Semantics(
                 key: const Key('network-proxy-protocol'),
-                initialValue: protocol,
-                isExpanded: true,
-                decoration: _fieldDecoration(context, label: '代理协议', icon: Icons.swap_horiz_rounded),
-                items: NetworkProxyProtocol.values
-                    .map(
-                      (NetworkProxyProtocol value) =>
-                          DropdownMenuItem<NetworkProxyProtocol>(value: value, child: Text(value.name.toUpperCase())),
-                    )
-                    .toList(growable: false),
-                onChanged: enabled ? (NetworkProxyProtocol? value) => onProtocolChanged(value!) : null,
+                label: '代理协议',
+                container: true,
+                child: LayoutBuilder(
+                  builder: (context, bounds) {
+                    final optionWidth = MediaQuery.textScalerOf(context).scale(AppTypography.action) * 4.5 + AppSpacing.page;
+                    return SegmentedButton<NetworkProxyProtocol>(
+                      direction: bounds.maxWidth < optionWidth * NetworkProxyProtocol.values.length ? Axis.vertical : Axis.horizontal,
+                      style: SegmentedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.unit),
+                        minimumSize: const Size(0, AppSpacing.minimumTouchTarget),
+                        side: BorderSide(color: AppThemeTokens.of(context).divider),
+                        shape: const RoundedRectangleBorder(borderRadius: AppRadii.detailControl),
+                      ),
+                      segments: [
+                        for (final value in NetworkProxyProtocol.values)
+                          ButtonSegment(
+                            value: value,
+                            label: Text(value.name.toUpperCase(), key: Key('network-proxy-protocol-${value.name}')),
+                          ),
+                      ],
+                      selected: {protocol},
+                      onSelectionChanged: enabled ? (values) => onProtocolChanged(values.single) : null,
+                    );
+                  },
+                ),
               ),
             const SizedBox(height: AppSpacing.regular),
             Flex(

@@ -37,41 +37,42 @@ Future<bool?> showGitHubApkUpdatePrompt(
           )
         : MotionAlertDialog(
             key: const Key('github-apk-update-prompt'),
+            scrollable: true,
+            insetPadding: const EdgeInsets.all(16),
             title: const Text('发现新版本'),
             content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560, maxHeight: 520),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      '更新内容',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-                    ),
-                    const SizedBox(height: 8),
-                    SelectableText(
-                      _releaseNotesForPrompt(release.releaseNotes),
-                      key: const Key('github-apk-update-release-notes'),
-                      style: Theme.of(context).textTheme.bodyLarge,
-                    ),
-                    const SizedBox(height: 12),
-                    TextButton.icon(
-                      key: const Key('github-apk-update-release-link'),
-                      onPressed: () async {
-                        final open = openReleasePage ?? _openReleasePage;
-                        await open(release.releaseUrl);
-                      },
-                      icon: const Icon(Icons.open_in_new, size: 16),
-                      label: const Text('在 GitHub 查看此版本'),
-                    ),
-                  ],
-                ),
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    '更新内容',
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 8),
+                  SelectableText(
+                    _releaseNotesForPrompt(release.releaseNotes),
+                    key: const Key('github-apk-update-release-notes'),
+                    style: Theme.of(context).textTheme.bodyLarge,
+                  ),
+                  const SizedBox(height: 12),
+                  TextButton.icon(
+                    key: const Key('github-apk-update-release-link'),
+                    onPressed: () async {
+                      final open = openReleasePage ?? _openReleasePage;
+                      await open(release.releaseUrl);
+                    },
+                    icon: const Icon(Icons.open_in_new, size: 16),
+                    label: const Text('在 GitHub 查看此版本'),
+                  ),
+                ],
               ),
             ),
             actions: <Widget>[
               TextButton(
                 key: const Key('github-apk-update-later'),
+                autofocus: true,
                 style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant),
                 onPressed: () => Navigator.of(context).pop(false),
                 child: const Text('稍后'),

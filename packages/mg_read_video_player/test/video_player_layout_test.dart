@@ -173,6 +173,87 @@ void main() {
     },
   );
 
+  testWidgets(
+    'large text on a narrow screen keeps guide actions and playback details readable',
+    (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final backend = _Backend();
+      await tester.pumpWidget(_playerApp(backend: backend, textScale: 1.85));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('video-player-settings')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('手势指南'));
+      await tester.tap(find.text('手势指南'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(find.text('显示或隐藏控制栏')).top,
+        greaterThanOrEqualTo(tester.getRect(find.text('轻点画面')).bottom),
+      );
+      await tester.tap(find.byKey(const Key('video-player-guide-close')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('video-player-settings-close')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('video-player-details')));
+      await tester.pumpAndSettle();
+      final technical = find.byKey(const Key('video-details-technical'));
+      await tester.ensureVisible(technical);
+      await tester.tap(technical);
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('episode-1'));
+      expect(
+        tester.getRect(find.text('episode-1')).top,
+        greaterThanOrEqualTo(tester.getRect(find.text('选集 ID')).bottom),
+      );
+      await tester.tap(find.byKey(const Key('video-details-close')));
+      await tester.pumpAndSettle();
+      expect(backend.state.value.playing, isTrue);
+    },
+    variant: TargetPlatformVariant.only(TargetPlatform.android),
+  );
+
+  testWidgets(
+    'a compact TV can select the last rate using the remote with enlarged labels',
+    (tester) async {
+      tester.view.physicalSize = const Size(600, 338);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final backend = _Backend();
+      await tester.pumpWidget(
+        _playerApp(backend: backend, tvMode: true, textScale: 1.6),
+      );
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('tv-video-rate')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('tv-video-rate-3.0')).hitTestable(),
+        findsOneWidget,
+      );
+      for (final key in [
+        LogicalKeyboardKey.arrowRight,
+        LogicalKeyboardKey.arrowDown,
+        LogicalKeyboardKey.select,
+      ]) {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
+      expect(backend.rates.last, 3.0);
+      expect(find.text('播放速度'), findsNothing);
+      expect(
+        tester
+            .widget<FilledButton>(find.byKey(const Key('tv-video-rate')))
+            .focusNode!
+            .hasFocus,
+        isTrue,
+      );
+    },
+  );
+
   testWidgets('opens current playback details from the top bar', (
     tester,
   ) async {
@@ -432,8 +513,19 @@ Widget _playerApp({
   VideoPlayerObserver? observer,
   VideoPlayerController? controller,
   Duration controlsDelay = const Duration(hours: 1),
+  double? textScale,
+  bool tvMode = false,
 }) => MaterialApp(
+  builder: textScale == null
+      ? null
+      : (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
   home: VideoPlayerView(
+    tvMode: tvMode,
     contentId: 'show',
     dataSource: const _Source(),
     stateStore: const _Store(),

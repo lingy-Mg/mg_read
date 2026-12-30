@@ -34,32 +34,24 @@ Future<void> showVideoPlayerInputGuide(BuildContext context) {
             for (final (input, action) in pointer ? _desktop : _touch)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 7),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      flex: pointer ? 4 : 3,
-                      child: Text(
-                        input,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: videoPlayerRegular,
-                          color: videoPlayerForeground,
-                        ),
-                      ),
+                child: VideoPlayerInfoRow(
+                  fontSize: 13,
+                  labelEm: pointer ? 8 : 6.5,
+                  label: Text(
+                    input,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: videoPlayerMedium,
+                      color: videoPlayerForeground,
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      flex: 6,
-                      child: Text(
-                        action,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: videoPlayerSecondary,
-                        ),
-                      ),
+                  ),
+                  value: Text(
+                    action,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: videoPlayerSecondary,
                     ),
-                  ],
+                  ),
                 ),
               ),
           ],
@@ -125,13 +117,18 @@ class _TapZones extends StatelessWidget {
                 children: [
                   Icon(icon, color: videoPlayerForeground),
                   const SizedBox(height: 6),
-                  Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: videoPlayerForeground,
-                    ),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final twoLines =
+                          constraints.maxWidth <
+                          MediaQuery.textScalerOf(context).scale(12) * 4;
+                      return Text(
+                        twoLines ? label.replaceFirst('双击', '双击\n') : label,
+                        semanticsLabel: label,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      );
+                    },
                   ),
                 ],
               ),

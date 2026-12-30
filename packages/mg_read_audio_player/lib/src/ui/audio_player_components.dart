@@ -514,49 +514,48 @@ final class AudioInlineFailure extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final secondary = text.bodySmall?.copyWith(color: AudioPlayerColors.muted);
     return AudioSurfacePanel(
       key: const Key('audio-inline-failure'),
-      padding: const EdgeInsets.fromLTRB(14, 11, 8, 11),
-      borderRadius: BorderRadius.circular(18),
-      tone: AudioSurfaceTone.warning,
-      child: Row(
-        children: <Widget>[
-          const Icon(
-            Icons.error_outline_rounded,
-            color: AudioPlayerColors.warning,
-            size: 20,
-          ),
-          const SizedBox(width: 9),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
+      padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+      tone: AudioSurfaceTone.strong,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 5,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.error_outline_rounded,
+                color: AudioPlayerColors.warning,
+                size: 20,
+              ),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(
                   failure.message,
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  style: text.titleSmall?.copyWith(
                     color: AudioPlayerColors.warning,
                   ),
                 ),
-                const SizedBox(height: 3),
-                Text(
-                  '发生位置：${failure.location}  ·  诊断编号：${failure.code}',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: AudioPlayerColors.warning,
+              ),
+              TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size.square(
+                    AudioPlayerMetrics.minimumTapTarget,
                   ),
+                  textStyle: text.labelLarge,
                 ),
-                if (failure.debugDetail case final detail?) ...<Widget>[
-                  const SizedBox(height: 3),
-                  SelectableText(
-                    '技术原因：$detail',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: AudioPlayerColors.warning,
-                    ),
-                  ),
-                ],
-              ],
-            ),
+                onPressed: onRetry,
+                child: const Text('重试'),
+              ),
+            ],
           ),
-          TextButton(onPressed: onRetry, child: const Text('重试')),
+          Text('发生位置：${failure.location}', style: secondary),
+          Text('诊断编号：${failure.code}', style: secondary),
+          if (failure.debugDetail case final detail?)
+            SelectableText('技术原因：$detail', style: secondary),
         ],
       ),
     );

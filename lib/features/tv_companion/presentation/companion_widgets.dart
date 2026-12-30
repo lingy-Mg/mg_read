@@ -8,6 +8,93 @@ import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 
+/// The extra row returns labels.length, keeping paging separate from real
+/// source, group and episode IDs (including an ID called "__more__").
+Future<int?> showCompanionChoices(
+  BuildContext context, {
+  required String title,
+  required List<String> labels,
+  int selectedIndex = -1,
+  String? moreLabel,
+}) => showDialog<int>(
+  context: context,
+  animationStyle: AppMotion.overlayStyle(context),
+  builder: motionOverlayBuilder(context, (context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    void finish([int? index]) {
+      if (ModalRoute.of(context)?.isCurrent == true) Navigator.of(context).pop(index);
+    }
+
+    return MotionDialog(
+      insetPadding: const EdgeInsets.all(AppSpacing.comfortable),
+      clipBehavior: Clip.antiAlias,
+      child: SizedBox(
+        width: 440,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 8, 8, 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      child: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleLarge),
+                    ),
+                  ),
+                  MotionIconButtonSurface(
+                    child: IconButton(tooltip: '关闭', onPressed: finish, icon: const Icon(Icons.close_rounded)),
+                  ),
+                ],
+              ),
+            ),
+            if (labels.isEmpty && moreLabel == null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                child: Text('暂无可选项', style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant)),
+              ),
+            Flexible(
+              child: ListView.builder(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+                itemCount: labels.length + (moreLabel == null ? 0 : 1),
+                itemBuilder: (context, index) {
+                  final more = index == labels.length;
+                  final selected = !more && index == selectedIndex;
+                  return MotionListTile(
+                    autofocus: index == 0,
+                    minTileHeight: AppSpacing.minimumTouchTarget,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.regular),
+                    shape: const RoundedRectangleBorder(borderRadius: AppRadii.control),
+                    selected: selected,
+                    selectedTileColor: colors.primary.withValues(alpha: .08),
+                    title: Text(
+                      more ? moreLabel! : labels[index],
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        color: selected || more ? colors.primary : colors.onSurface,
+                        fontWeight: selected ? AppTypography.medium : AppTypography.regular,
+                      ),
+                    ),
+                    trailing: selected
+                        ? Icon(Icons.check_rounded, size: 20, color: colors.primary)
+                        : more
+                        ? Icon(Icons.chevron_right_rounded, size: 20, color: colors.primary)
+                        : null,
+                    onTap: () => finish(index),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }),
+);
+
 class CompanionPanel extends StatelessWidget {
   const CompanionPanel({required this.child, this.tonal = false, this.padding = AppSpacing.comfortable, super.key});
   final Widget child;

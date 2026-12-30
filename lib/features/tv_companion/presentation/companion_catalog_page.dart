@@ -255,26 +255,14 @@ class _CompanionCatalogPageState extends State<CompanionCatalogPage> {
       var choices = [for (final raw in variants) companionMap(raw)];
       var hasMore = (item['variantCount'] as int? ?? choices.length) > choices.length;
       while (mounted) {
-        final choice = await showDialog<Object>(
-          context: context,
-          animationStyle: AppMotion.overlayStyle(context),
-          builder: motionOverlayBuilder(
-            context,
-            (context) => SimpleDialog(
-              title: const Text('选择来源'),
-              children: [
-                for (final raw in choices)
-                  SimpleDialogOption(
-                    onPressed: () => Navigator.pop(context, companionMap(raw)),
-                    child: Text(companionMap(raw)['sourceName'] as String),
-                  ),
-                if (hasMore) SimpleDialogOption(onPressed: () => Navigator.pop(context, 'more'), child: const Text('更多来源')),
-              ],
-            ),
-          ),
+        final choice = await showCompanionChoices(
+          context,
+          title: '选择来源',
+          labels: [for (final variant in choices) variant['sourceName'] as String],
+          moreLabel: hasMore ? '更多来源' : null,
         );
-        if (choice == null) return;
-        if (choice == 'more') {
+        if (choice == null || !mounted) return;
+        if (choice == choices.length) {
           try {
             final result = await widget.service.request('variants', arguments: {'resultKey': item['resultKey'], 'offset': choices.length});
             choices = [...choices, for (final raw in result['items'] as List) companionMap(raw)];
@@ -285,7 +273,7 @@ class _CompanionCatalogPageState extends State<CompanionCatalogPage> {
           }
           continue;
         }
-        selected = companionMap(choice);
+        selected = choices[choice];
         break;
       }
     }

@@ -283,10 +283,13 @@ class _SearchResultsSectionState extends State<SearchResultsSection> {
           onSortOrderChanged: onSortOrderChanged,
           isSearching: isSearching && searchResult.items.isNotEmpty,
         ),
-        if (error != null) ...<Widget>[const SizedBox(height: AppSpacing.compact), _InlineSearchFailure(error: error, onRetry: onRetry)],
+        if (error != null) ...<Widget>[
+          const SizedBox(height: AppSpacing.compact),
+          _SearchRetry(message: _sourceErrorTitle(error), action: '重试', onRetry: onRetry),
+        ],
         if (searchResult.failedSources.isNotEmpty) ...<Widget>[
           const SizedBox(height: AppSpacing.compact),
-          _PartialSearchFailure(result: searchResult, onRetry: onRetry),
+          _SearchRetry(message: '${searchResult.failedSources.length} 个数据源搜索失败，已展示其他来源结果。', action: '重试失败来源', onRetry: onRetry),
         ],
         const SizedBox(height: AppSpacing.compact),
         if (searchResult.items.isEmpty && isSearching && !searchResult.isComplete)
@@ -531,22 +534,20 @@ class _ResultHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final count = result.items.length;
     final tokens = AppThemeTokens.of(context);
+    final text = Theme.of(context).textTheme;
+    final secondary = text.bodyMedium?.copyWith(color: tokens.mutedText);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Row(
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: AppSpacing.compact,
           children: <Widget>[
-            Text('搜索结果', style: Theme.of(context).textTheme.titleMedium),
-            const Spacer(),
-            if (isSearching)
-              Text(
-                '搜索中',
-                semanticsLabel: '搜索中，新结果追加在下方',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.mutedText),
-              ),
+            Text('搜索结果', style: text.titleMedium),
             MotionPopupMenuSurface(
               child: PopupMenuButton<SearchResultSortOrder>(
-                popUpAnimationStyle: motionDisabled(context) ? AnimationStyle.noAnimation : null,
+                popUpAnimationStyle: AppMotion.overlayStyle(context),
                 key: const Key('search-result-sort'),
                 tooltip: '选择搜索结果排序',
                 onSelected: onSortOrderChanged,
@@ -554,21 +555,29 @@ class _ResultHeader extends StatelessWidget {
                   for (final order in SearchResultSortOrder.values)
                     PopupMenuItem<SearchResultSortOrder>(
                       value: order,
-                      child: Row(
-                        children: <Widget>[
-                          SizedBox(width: 24, child: order == sortOrder ? const Icon(Icons.check_rounded, size: 18) : null),
-                          Text(order.label),
-                        ],
+                      child: Semantics(
+                        selected: order == sortOrder,
+                        child: Row(
+                          children: <Widget>[
+                            SizedBox(
+                              width: 28,
+                              child: order == sortOrder ? Icon(Icons.check_rounded, color: tokens.accent, size: 20) : null,
+                            ),
+                            Expanded(
+                              child: Text(order.label, style: text.bodyLarge?.copyWith(color: order == sortOrder ? tokens.accent : null)),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                 ],
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.unit, vertical: AppSpacing.unit),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: AppSpacing.minimumTouchTarget),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
-                      Text(sortOrder.label, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.mutedText)),
-                      Icon(Icons.arrow_drop_down_rounded, color: tokens.mutedText),
+                      Flexible(child: Text(sortOrder.label, style: secondary)),
+                      Icon(Icons.expand_more_rounded, color: tokens.mutedText, size: 20),
                     ],
                   ),
                 ),
@@ -576,16 +585,13 @@ class _ResultHeader extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: AppSpacing.unit),
         Wrap(
           spacing: AppSpacing.compact,
           runSpacing: AppSpacing.unit,
           children: <Widget>[
-            Text('（已聚合 $count 条）', style: Theme.of(context).textTheme.bodyMedium),
-            Text(
-              '已完成 ${result.completedSourceCount}/${result.totalSourceCount} 个来源',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
-            ),
+            if (isSearching) Text('搜索中', semanticsLabel: '搜索中，新结果追加在下方', style: secondary),
+            Text('（已聚合 $count 条）', style: secondary),
+            Text('已完成 ${result.completedSourceCount}/${result.totalSourceCount} 个来源', style: secondary),
           ],
         ),
       ],
@@ -593,10 +599,10 @@ class _ResultHeader extends StatelessWidget {
   }
 }
 
-class _PartialSearchFailure extends StatelessWidget {
-  const _PartialSearchFailure({required this.result, required this.onRetry});
-
-  final AggregatedSearchResult result;
+class _SearchRetry extends StatelessWidget {
+  const _SearchRetry({required this.message, required this.action, required this.onRetry});
+  final String message;
+  final String action;
   final VoidCallback onRetry;
 
   @override
@@ -605,30 +611,13 @@ class _PartialSearchFailure extends StatelessWidget {
     borderRadius: AppRadii.control,
     child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: AppSpacing.regular, vertical: AppSpacing.compact),
-      child: Row(
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: AppSpacing.compact,
         children: <Widget>[
-          Expanded(child: Text('${result.failedSources.length} 个数据源搜索失败，已展示其他来源结果。', maxLines: 2, overflow: TextOverflow.ellipsis)),
-          TextButton(onPressed: onRetry, child: const Text('重试失败来源')),
-        ],
-      ),
-    ),
-  );
-}
-
-class _InlineSearchFailure extends StatelessWidget {
-  const _InlineSearchFailure({required this.error, required this.onRetry});
-  final AppError error;
-  final VoidCallback onRetry;
-  @override
-  Widget build(BuildContext context) => MotionMaterial(
-    color: Theme.of(context).colorScheme.errorContainer,
-    borderRadius: AppRadii.control,
-    child: Padding(
-      padding: const EdgeInsets.all(AppSpacing.regular),
-      child: Row(
-        children: <Widget>[
-          Expanded(child: Text(_sourceErrorTitle(error))),
-          TextButton(onPressed: onRetry, child: const Text('重试')),
+          Text(message, style: Theme.of(context).textTheme.bodyMedium),
+          TextButton.icon(onPressed: onRetry, icon: const Icon(Icons.refresh_rounded, size: 18), label: Text(action)),
         ],
       ),
     ),

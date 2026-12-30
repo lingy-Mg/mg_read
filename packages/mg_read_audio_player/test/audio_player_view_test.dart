@@ -199,6 +199,46 @@ void main() {
     expect(find.byKey(const Key('audio-error-glass')), findsOneWidget);
   });
 
+  testWidgets(
+    'a short display can retry before scrolling through audio diagnostics',
+    (tester) async {
+      tester.view.physicalSize = const Size(568, 300);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final first = Completer<AudioPlaylist>();
+      final source = _SequencedDataSource(first);
+      await tester.pumpWidget(
+        _testHost(
+          backend: _FakeAudioBackend(),
+          store: _FakeAudioStateStore(),
+          observer: const AudioPlayerObserver(),
+          dataSource: source,
+          size: const Size(568, 300),
+          textScale: 1.7,
+        ),
+      );
+      await tester.pump();
+      first.completeError(
+        AudioPlayerLoadException(
+          code: 'audio_selected_resource_unavailable',
+          location: '获取所选章节的播放地址',
+          message: '暂时无法读取此章节。',
+          debugDetail: 'request failed ' * 30,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('audio-back')).hitTestable(), findsOneWidget);
+      final retry = find.byKey(const Key('audio-retry'));
+      expect(retry.hitTestable(), findsOneWidget);
+      await tester.tap(retry);
+      await tester.pump();
+      await tester.pump();
+      expect(source.calls, 2);
+      expect(find.text('重试后的队列'), findsOneWidget);
+    },
+  );
+
   testWidgets('controls transport and saves before switching tracks', (
     tester,
   ) async {
@@ -691,14 +731,16 @@ Widget _testHost({
   AudioPlayerController? controller,
   AudioPlayerDataSource? dataSource,
   bool reduceMotion = true,
+  Size size = const Size(390, 844),
+  double textScale = 1.15,
 }) {
   return MaterialApp(
     debugShowCheckedModeBanner: false,
     theme: ThemeData.light(useMaterial3: true),
     home: MediaQuery(
       data: MediaQueryData(
-        size: const Size(390, 844),
-        textScaler: const TextScaler.linear(1.15),
+        size: size,
+        textScaler: TextScaler.linear(textScale),
         disableAnimations: reduceMotion,
       ),
       child: AudioPlayerView(

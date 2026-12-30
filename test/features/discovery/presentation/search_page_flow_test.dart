@@ -179,6 +179,72 @@ void main() {
     expect(find.text('已完成 999/999 个来源'), findsOneWidget);
   });
 
+  testWidgets('large type keeps the long sort option and failed-source retry reachable', (tester) async {
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.binding.setSurfaceSize(const Size(320, 540));
+    var retries = 0;
+    var selected = SearchResultSortOrder.pluginReturnOrder;
+    final source = _source('source.test', '测试来源');
+    final hit = SourceSearchHit(source: source, content: _content('book'), sourceIndex: 0, sourceRank: 0);
+    final result = AggregatedSearchResult(
+      query: '搜索',
+      items: [
+        AggregatedSearchItem(key: 'book', primary: hit, variants: [hit], score: 1),
+      ],
+      sourceStates: [
+        BatchSearchSourceState.pending(source).copyWith(status: BatchSearchSourceStatus.success, hits: [hit]),
+        BatchSearchSourceState.pending(_source('failed', '失败来源')).copyWith(status: BatchSearchSourceStatus.failure),
+        BatchSearchSourceState.pending(_source('busy', '搜索中来源')),
+      ],
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: AppTheme.dark(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.8), disableAnimations: true),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(AppSpacing.comfortable),
+              child: SearchResultsSection(
+                result: result,
+                status: SearchPageStatus.searching,
+                query: result.query,
+                error: null,
+                sortOrder: selected,
+                onSortOrderChanged: (order) => selected = order,
+                onContentPressed: (_) {},
+                onRetry: () => retries++,
+                onLoadMore: () {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('搜索中'), findsOneWidget);
+    final sort = find.byKey(const Key('search-result-sort'));
+    expect(tester.getSize(sort).height, greaterThanOrEqualTo(48));
+    await tester.tap(sort);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('更新时间'));
+    await tester.pumpAndSettle();
+    expect(selected, SearchResultSortOrder.updatedAt);
+    await tester.tap(sort);
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('更新时间'), findsNothing);
+    final retry = find.text('重试失败来源');
+    await tester.ensureVisible(retry);
+    await tester.tap(retry);
+    expect(retries, 1);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('does not search until the user selects a history keyword', (tester) async {
     final gateway = _SearchGateway();
     await tester.pumpWidget(

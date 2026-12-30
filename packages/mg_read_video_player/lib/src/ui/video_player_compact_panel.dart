@@ -96,3 +96,43 @@ class VideoPlayerCompactPanel extends StatelessWidget {
     );
   }
 }
+
+/// Keep short captions readable when a two-column guide or details row would
+/// leave one character on a line at the user's text scale.
+class VideoPlayerInfoRow extends StatelessWidget {
+  const VideoPlayerInfoRow({
+    required this.label,
+    required this.value,
+    required this.fontSize,
+    required this.labelEm,
+    super.key,
+  });
+
+  final Widget label;
+  final Widget value;
+  final double fontSize;
+  final double labelEm;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final em = MediaQuery.textScalerOf(context).scale(fontSize);
+      final labelWidth = em * labelEm;
+      if (constraints.maxWidth < labelWidth + 12 + em * 10) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 3,
+          children: [label, value],
+        );
+      }
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 12,
+        children: [
+          SizedBox(width: labelWidth, child: label),
+          Expanded(child: value),
+        ],
+      );
+    },
+  );
+}

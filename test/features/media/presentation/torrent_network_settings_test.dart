@@ -183,19 +183,21 @@ void main() {
     await open(tester);
     final writes = store.writeCalls;
     expect(find.text('BT 网络设置'), findsOneWidget);
-    expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '2')).selected, isTrue);
+    expect(tester.getSemantics(find.text('2')), isSemantics(isSelected: true));
     await enter(tester, 0, '1048577');
     await enter(tester, 1, '512');
     await enter(tester, 2, '15');
     await save(tester);
     expect(find.textContaining('1048576'), findsOneWidget);
+    expect(tester.widget<EditableText>(find.byType(EditableText).first).focusNode.hasFocus, isTrue);
     await enter(tester, 0, '1048576');
     await save(tester);
     expect(find.text('请输入 0 或 16 至 256 的整数'), findsOneWidget);
+    expect(tester.widget<EditableText>(find.byType(EditableText).last).focusNode.hasFocus, isTrue);
     expect(settings.get(AppSettingKeys.torrentUpKiB), 0);
     expect(store.writeCalls, writes);
     await enter(tester, 2, '128');
-    final four = find.widgetWithText(ChoiceChip, '4');
+    final four = find.text('4');
     await tester.ensureVisible(four);
     await tester.tap(four);
     await tester.pumpAndSettle();
@@ -215,7 +217,7 @@ void main() {
   testWidgets('cancelling discards changed rates and concurrency', (tester) async {
     await open(tester);
     await enter(tester, 1, '400');
-    final one = find.widgetWithText(ChoiceChip, '1');
+    final one = find.text('1');
     await tester.ensureVisible(one);
     await tester.tap(one);
     await tester.pumpAndSettle();

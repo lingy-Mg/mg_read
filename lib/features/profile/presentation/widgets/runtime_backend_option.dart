@@ -15,14 +15,14 @@ Future<bool?> showRuntimeRestartPrompt(BuildContext context, String message) => 
   context: context,
   animationStyle: AppMotion.overlayStyle(context),
   builder: motionOverlayBuilder(context, (context) {
-    final tv = TvModeScope.isEnabled(context);
     return TvFocusRegion(
       child: MotionAlertDialog(
         scrollable: true,
+        insetPadding: const EdgeInsets.all(AppSpacing.comfortable),
         title: const Text('重启后生效'),
         content: Text(message),
         actions: [
-          TextButton(autofocus: tv, onPressed: () => Navigator.pop(context, false), child: const Text('稍后重启')),
+          TextButton(autofocus: true, onPressed: () => Navigator.pop(context, false), child: const Text('稍后重启')),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('立即重启')),
         ],
       ),
@@ -74,7 +74,7 @@ class RuntimeBackendOption extends StatelessWidget {
           subtitle: Text(description, style: style.bodyMedium?.copyWith(color: tokens.mutedText)),
           selected: selected,
           trailing: Icon(
-            selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+            selected ? Icons.check_rounded : Icons.radio_button_unchecked_rounded,
             color: selected ? tokens.accent : tokens.mutedText,
           ),
           enabled: !busy && supported,

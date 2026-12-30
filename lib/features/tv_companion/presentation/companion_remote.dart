@@ -440,16 +440,17 @@ class _CompanionRemoteState extends State<CompanionRemote> {
       builder: motionOverlayBuilder(
         context,
         (context) => MotionAlertDialog(
+          scrollable: true,
           title: const Text('退出 TV 播放？'),
           content: const Text('TV 会保存进度并退出当前视频。仅断开遥控不会停止播放。'),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
+            TextButton(autofocus: true, onPressed: () => Navigator.pop(context, false), child: const Text('取消')),
             FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('退出播放')),
           ],
         ),
       ),
     );
-    if (confirmed == true) await _send(CompanionCommandType.exitPlayback);
+    if (mounted && confirmed == true) await _send(CompanionCommandType.exitPlayback);
   }
 
   Future<void> _input() async {
@@ -475,30 +476,20 @@ class _CompanionRemoteState extends State<CompanionRemote> {
           arguments: {'pluginId': content.pluginId, 'contentId': content.contentId, 'offset': groupOffset},
         );
         if (!mounted) return;
-        final choice = await showDialog<Object>(
-          context: context,
-          animationStyle: AppMotion.overlayStyle(context),
-          builder: motionOverlayBuilder(
-            context,
-            (context) => SimpleDialog(
-              title: const Text('选择分组'),
-              children: [
-                for (final raw in catalog['groups'] as List)
-                  SimpleDialogOption(
-                    onPressed: () => Navigator.pop(context, companionMap(raw)),
-                    child: Text(companionMap(raw)['title'] as String),
-                  ),
-                if (catalog['nextOffset'] != null)
-                  SimpleDialogOption(onPressed: () => Navigator.pop(context, 'more'), child: const Text('下一页分组')),
-              ],
-            ),
-          ),
+        final groups = [for (final raw in catalog['groups'] as List) companionMap(raw)];
+        final choice = await showCompanionChoices(
+          context,
+          title: '选择分组',
+          labels: [for (final group in groups) group['title'] as String],
+          selectedIndex: groups.indexWhere((group) => group['id'] == content.groupId),
+          moreLabel: catalog['nextOffset'] == null ? null : '下一页分组',
         );
-        if (choice == 'more') {
+        if (!mounted || choice == null) return;
+        if (choice == groups.length) {
           groupOffset = catalog['nextOffset'] as int;
           continue;
         }
-        if (choice != null) group = companionMap(choice);
+        group = groups[choice];
         break;
       }
       if (group == null || !mounted) return;
@@ -510,30 +501,20 @@ class _CompanionRemoteState extends State<CompanionRemote> {
           arguments: {'pluginId': content.pluginId, 'contentId': content.contentId, 'groupId': selectedGroup['id'], 'offset': offset},
         );
         if (!mounted) return;
-        final selected = await showDialog<String>(
-          context: context,
-          animationStyle: AppMotion.overlayStyle(context),
-          builder: motionOverlayBuilder(
-            context,
-            (context) => SimpleDialog(
-              title: Text(selectedGroup['title'] as String),
-              children: [
-                for (final raw in episodes['items'] as List)
-                  SimpleDialogOption(
-                    onPressed: () => Navigator.pop(context, companionMap(raw)['id'] as String),
-                    child: Text(companionMap(raw)['title'] as String),
-                  ),
-                if (episodes['nextOffset'] != null)
-                  SimpleDialogOption(onPressed: () => Navigator.pop(context, '__more__'), child: const Text('下一页')),
-              ],
-            ),
-          ),
+        final items = [for (final raw in episodes['items'] as List) companionMap(raw)];
+        final selected = await showCompanionChoices(
+          context,
+          title: selectedGroup['title'] as String,
+          labels: [for (final item in items) item['title'] as String],
+          selectedIndex: selectedGroup['id'] == content.groupId ? items.indexWhere((item) => item['id'] == content.episodeId) : -1,
+          moreLabel: episodes['nextOffset'] == null ? null : '下一页',
         );
-        if (selected == '__more__') {
+        if (!mounted || selected == null) return;
+        if (selected == items.length) {
           offset = episodes['nextOffset'] as int;
           continue;
         }
-        if (selected != null) await _send(CompanionCommandType.selectEpisode, {'groupId': selectedGroup['id'], 'episodeId': selected});
+        await _send(CompanionCommandType.selectEpisode, {'groupId': selectedGroup['id'], 'episodeId': items[selected]['id'] as String});
         return;
       }
     } on Object catch (error) {

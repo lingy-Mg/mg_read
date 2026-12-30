@@ -112,173 +112,126 @@ final class AudioErrorView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final text = Theme.of(context).textTheme;
+    final diagnosticStyle = text.bodySmall?.copyWith(
+      color: AudioPlayerColors.muted,
+    );
+    final compact = MediaQuery.sizeOf(context).height < 420;
     return Stack(
       fit: StackFit.expand,
-      children: <Widget>[
+      children: [
         const AudioPlayerAmbientBackground(),
         SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: AudioSurfacePanel(
-                    borderRadius: BorderRadius.circular(99),
-                    child: MotionIconButtonSurface(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+                child: Row(
+                  children: [
+                    MotionIconButtonSurface(
                       child: IconButton(
                         key: const Key('audio-back'),
                         tooltip: '返回',
                         onPressed: onBack,
-                        style: IconButton.styleFrom(
-                          fixedSize: const Size.square(44),
-                          foregroundColor: AudioPlayerColors.ink,
-                        ),
-                        icon: const Icon(
-                          Icons.arrow_back_ios_new_rounded,
-                          size: 20,
-                        ),
+                        icon: const Icon(Icons.arrow_back_rounded),
                       ),
                     ),
-                  ),
+                    if (compact)
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: text.titleLarge,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
                 ),
-                Expanded(
-                  child: SingleChildScrollView(
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 420),
-                        child: AudioSurfacePanel(
-                          key: const Key('audio-error-glass'),
-                          padding: const EdgeInsets.fromLTRB(24, 30, 24, 24),
-                          tone: AudioSurfaceTone.strong,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              Container(
-                                width: 72,
-                                height: 72,
-                                decoration: const BoxDecoration(
-                                  color: AudioPlayerColors.warningSoft,
-                                  shape: BoxShape.circle,
-                                ),
-                                child: const Icon(
-                                  Icons.headset_off_rounded,
-                                  size: 34,
-                                  color: AudioPlayerColors.warning,
-                                ),
-                              ),
-                              const SizedBox(height: 20),
-                              Text(
-                                title,
-                                textAlign: TextAlign.center,
-                                style: theme.textTheme.titleLarge,
-                              ),
-                              const SizedBox(height: 9),
-                              Text(
-                                message,
-                                textAlign: TextAlign.center,
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: AudioPlayerColors.muted,
-                                  height: 1.55,
-                                ),
-                              ),
-                              if (location != null ||
-                                  diagnosticCode != null ||
-                                  technicalDetail != null) ...[
-                                const SizedBox(height: 18),
-                                SizedBox(
-                                  width: double.infinity,
-                                  child: AudioSurfacePanel(
-                                    padding: const EdgeInsets.all(13),
-                                    borderRadius: BorderRadius.circular(15),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: <Widget>[
-                                        if (location != null)
-                                          Text(
-                                            '发生位置：$location',
-                                            style: theme.textTheme.bodySmall
-                                                ?.copyWith(
-                                                  color:
-                                                      AudioPlayerColors.muted,
-                                                ),
-                                          ),
-                                        if (location != null &&
-                                            diagnosticCode != null)
-                                          const SizedBox(height: 5),
-                                        if (diagnosticCode != null)
-                                          Text(
-                                            '诊断编号：$diagnosticCode',
-                                            style: theme.textTheme.bodySmall
-                                                ?.copyWith(
-                                                  color:
-                                                      AudioPlayerColors.muted,
-                                                ),
-                                          ),
-                                        if (technicalDetail !=
-                                            null) ...<Widget>[
-                                          if (location != null ||
-                                              diagnosticCode != null)
-                                            const SizedBox(height: 5),
-                                          Text(
-                                            '技术原因：',
-                                            style: theme.textTheme.bodySmall
-                                                ?.copyWith(
-                                                  color:
-                                                      AudioPlayerColors.muted,
-                                                ),
-                                          ),
-                                          const SizedBox(height: 3),
-                                          SelectableText(
-                                            technicalDetail!,
-                                            style: theme.textTheme.bodySmall
-                                                ?.copyWith(
-                                                  color:
-                                                      AudioPlayerColors.muted,
-                                                ),
-                                          ),
-                                        ],
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                              const SizedBox(height: 22),
-                              SizedBox(
-                                width: double.infinity,
-                                child: FilledButton.icon(
-                                  key: const Key('audio-retry'),
-                                  onPressed: onRetry,
-                                  style: FilledButton.styleFrom(
-                                    minimumSize: const Size.fromHeight(50),
-                                    backgroundColor: AudioPlayerColors.accent,
-                                    foregroundColor:
-                                        AudioPlayerColors.backgroundBottom,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(17),
-                                    ),
-                                  ),
-                                  icon: const Icon(Icons.refresh_rounded),
-                                  label: const Text('重新加载'),
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              TextButton(
-                                onPressed: onBack,
-                                child: const Text('返回上一页'),
-                              ),
-                            ],
+              ),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: EdgeInsets.fromLTRB(20, compact ? 8 : 26, 20, 24),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 420),
+                      child: Column(
+                        key: const Key('audio-error-glass'),
+                        children: [
+                          if (!compact) ...[
+                            const Icon(
+                              Icons.headset_off_rounded,
+                              size: 40,
+                              color: AudioPlayerColors.warning,
+                            ),
+                            const SizedBox(height: 14),
+                            Text(
+                              title,
+                              textAlign: TextAlign.center,
+                              style: text.titleLarge,
+                            ),
+                            const SizedBox(height: 8),
+                          ],
+                          Text(
+                            message,
+                            textAlign: TextAlign.center,
+                            style: text.bodyMedium?.copyWith(
+                              color: AudioPlayerColors.muted,
+                              height: 1.5,
+                            ),
                           ),
-                        ),
+                          const SizedBox(height: 16),
+                          FilledButton.icon(
+                            key: const Key('audio-retry'),
+                            onPressed: onRetry,
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(146, 48),
+                              backgroundColor: AudioPlayerColors.accent,
+                              foregroundColor:
+                                  AudioPlayerColors.backgroundBottom,
+                              textStyle: text.labelLarge,
+                            ),
+                            icon: const Icon(Icons.refresh_rounded),
+                            label: const Text('重新加载'),
+                          ),
+                          if (location != null ||
+                              diagnosticCode != null ||
+                              technicalDetail != null) ...[
+                            const SizedBox(height: 24),
+                            AudioSurfacePanel(
+                              padding: const EdgeInsets.all(16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                spacing: 6,
+                                children: [
+                                  if (location != null)
+                                    Text(
+                                      '发生位置：$location',
+                                      style: diagnosticStyle,
+                                    ),
+                                  if (diagnosticCode != null)
+                                    Text(
+                                      '诊断编号：$diagnosticCode',
+                                      style: diagnosticStyle,
+                                    ),
+                                  if (technicalDetail != null) ...[
+                                    Text('技术原因：', style: diagnosticStyle),
+                                    SelectableText(
+                                      technicalDetail!,
+                                      style: diagnosticStyle,
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
         ),
       ],
