@@ -3,7 +3,10 @@ param(
     [ValidateSet('small', 'large')]
     [string]$ChangeType = 'small',
 
-    [string]$PubspecPath = (Join-Path $PSScriptRoot '..\pubspec.yaml')
+    [string]$PubspecPath = (Join-Path $PSScriptRoot '..\pubspec.yaml'),
+
+    # An explicit 0.x release can skip minor versions in a single build.
+    [int]$TargetMinor
 )
 
 Set-StrictMode -Version Latest
@@ -30,7 +33,13 @@ if ($major -ne 0) {
 }
 
 $oldVersion = "$major.$minor.$patch"
-if ($ChangeType -eq 'small') {
+if ($PSBoundParameters.ContainsKey('TargetMinor')) {
+    if ($ChangeType -ne 'large' -or $TargetMinor -le $minor) {
+        throw "TargetMinor requires a large change and must be greater than $minor."
+    }
+    $minor = $TargetMinor
+    $patch = 0
+} elseif ($ChangeType -eq 'small') {
     $patch++
 } else {
     $minor++
