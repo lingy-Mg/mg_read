@@ -319,8 +319,11 @@ void main() {
     final switching = controller.selectEpisode(controller.snapshot.activeGroupId!, '2');
     await tester.pump();
     expect(controller.snapshot.activeEpisodeId, '2');
-    expect(controller.snapshot.duration, const Duration(minutes: 24));
+    // The backend still reports the old file while the new URL resolves.
+    expect(backend.state.value.duration, const Duration(minutes: 24));
+    expect(controller.snapshot.duration, Duration.zero);
     backend.state.value = backend.state.value.copyWith(duration: const Duration(minutes: 25));
+    expect(controller.snapshot.duration, Duration.zero);
     expect(session.updates, hasLength(2));
     session.proceed.complete();
     await switching;
