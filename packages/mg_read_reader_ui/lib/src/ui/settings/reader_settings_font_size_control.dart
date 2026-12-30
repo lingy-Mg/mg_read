@@ -76,10 +76,15 @@ class ReaderSettingsFontSizeControl extends StatelessWidget {
             SizedBox(
               key: const ValueKey<String>('reader-settings-font-size-value'),
               width: 34,
-              child: Text(
-                value.round().toString(),
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontWeight: FontWeight.w700),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  value.round().toString(),
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
             ),
 

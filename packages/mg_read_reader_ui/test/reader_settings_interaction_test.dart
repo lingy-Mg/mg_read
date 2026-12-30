@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -68,11 +70,108 @@ void main() {
     await gesture.up();
     await tester.pumpAndSettle();
     expect(commits.single, previews.last);
-    await tester.tap(find.text('跟随系统'));
+    final restore = find.byKey(
+      const ValueKey('reader-settings-brightness-mode'),
+    );
+    await tester.tap(restore);
     await tester.pumpAndSettle();
     expect(commits.last.brightnessMode, ReaderBrightnessMode.system);
     expect(commits.last.brightness, commits.first.brightness);
+    await tester.tap(restore);
+    await tester.pumpAndSettle();
+    expect(commits, hasLength(2));
+    expect(commits.last.brightnessMode, ReaderBrightnessMode.system);
   });
+
+  testWidgets('only the latest system brightness read can move the thumb', (
+    tester,
+  ) async {
+    final previous = ReaderPlatform.instance;
+    final platform = _DelayedBrightness();
+    ReaderPlatform.instance = platform;
+    addTearDown(() => ReaderPlatform.instance = previous);
+    await open(tester, const Size(360, 774));
+    final slider = find.byKey(
+      const ValueKey('reader-settings-brightness-slider'),
+    );
+    final restore = find.byKey(
+      const ValueKey('reader-settings-brightness-mode'),
+    );
+    double thumb() => tester.widget<Slider>(slider).value;
+
+    await tester.tap(slider);
+    await tester.pumpAndSettle();
+    final manual = commits.single.brightness;
+    expect(thumb(), manual);
+    await tester.tap(restore);
+    await tester.pumpAndSettle();
+    platform.reads.last.complete(.25);
+    await tester.pumpAndSettle();
+    expect(thumb(), .25);
+    platform.reads.first.complete(.95);
+    await tester.pumpAndSettle();
+    expect(thumb(), .25);
+    expect(commits.last.brightness, manual);
+    expect(commits.last.brightnessMode, ReaderBrightnessMode.system);
+    expect(commits, hasLength(2));
+  });
+
+  testWidgets(
+    'paper preview can change the page without opening another panel',
+    (tester) async {
+      await open(tester, const Size(360, 774));
+      await tester.tap(find.text('雾山'));
+      await tester.pumpAndSettle();
+      expect(commits.single.background, ReaderBackgroundPreset.mistMountains);
+      expect(
+        find
+            .byKey(const ValueKey('reader-settings-brightness-slider'))
+            .hitTestable(),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('排版'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('reader-layout-preview')),
+        findsOneWidget,
+      );
+    },
+  );
+
+  testWidgets(
+    'narrow phones keep the chosen day and night colors within reach',
+    (tester) async {
+      await open(tester, const Size(324, 718));
+      final picker = find.byKey(const ValueKey('reader-settings-paper'));
+      Finder swatch(ReaderThemePreset shade) => find
+          .byWidgetPredicate(
+            (widget) => widget is ReaderThemeSwatch && widget.preset == shade,
+          )
+          .hitTestable();
+
+      const day = ReaderThemePreset.mistBlue;
+      const night = ReaderThemePreset.deepNight;
+      await tester.tap(picker);
+      await tester.pumpAndSettle();
+      for (final shade in [day, night]) {
+        await tester.tap(swatch(shade));
+        await tester.pumpAndSettle();
+      }
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      for (final shade in [day, night]) {
+        final target = swatch(shade);
+        expect(tester.getSize(target).shortestSide, greaterThanOrEqualTo(48));
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+        expect(commits.last.theme, shade);
+      }
+      await tester.tap(find.byKey(const ValueKey('reader-settings-done')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ReaderSettingsSheet), findsNothing);
+    },
+  );
 
   testWidgets(
     'all colors are clickable without a horizontal drag and a wheel reveals textures',
@@ -111,4 +210,15 @@ void main() {
       expect(tester.widget<ReaderThemeSwatch>(color).selected, isTrue);
     },
   );
+}
+
+final class _DelayedBrightness extends ReaderPlatform {
+  final reads = <Completer<double?>>[];
+
+  @override
+  Future<double?> readSystemBrightness() {
+    final read = Completer<double?>();
+    reads.add(read);
+    return read.future;
+  }
 }

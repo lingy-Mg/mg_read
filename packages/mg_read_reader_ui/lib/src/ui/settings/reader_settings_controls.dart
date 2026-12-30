@@ -9,11 +9,13 @@ class ReaderSettingsSectionRow extends StatelessWidget {
   const ReaderSettingsSectionRow({
     super.key,
     required this.label,
+    required this.icon,
     required this.child,
     this.value,
   });
 
   final String label;
+  final IconData icon;
   final Widget child;
   final String? value;
 
@@ -27,22 +29,25 @@ class ReaderSettingsSectionRow extends StatelessWidget {
         children: [
           SizedBox(
             width: ReaderSettingsTokens.labelWidth,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(label, style: ReaderSettingsTokens.labelStyle),
-                if (value != null)
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      value!,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Tooltip(
+                message: label,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, size: 22),
+                    if (value != null)
+                      FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          value!,
+                          style: const TextStyle(fontSize: 10, height: 1.2),
+                        ),
                       ),
-                    ),
-                  ),
-              ],
+                  ],
+                ),
+              ),
             ),
           ),
           Expanded(child: child),
@@ -209,7 +214,7 @@ class ReaderSettingsSegmentedControl<T> extends StatelessWidget {
                 maxLines: 1,
                 style: TextStyle(
                   fontSize: ReaderSettingsTokens.controlTextSize,
-                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
                   color: isSelected
                       ? ReaderSettingsTokens.accentText(palette)
                       : palette.secondaryText,
@@ -260,20 +265,17 @@ class ReaderThemeSwatch extends StatelessWidget {
               color: palette.background,
               border: Border.all(
                 width: selected ? ReaderSettingsTokens.selectedBorderWidth : 1,
-                color: selected ? palette.text : palette.divider,
+                color: selected ? palette.accent : palette.divider,
               ),
-              boxShadow: <BoxShadow>[
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: .06),
-                  blurRadius: 3,
-                  offset: const Offset(0, 1),
-                ),
-              ],
             ),
           ),
           child: Center(
             child: selected
-                ? Icon(Icons.check_rounded, size: 17, color: palette.text)
+                ? Icon(
+                    Icons.check_rounded,
+                    size: 17,
+                    color: ReaderSettingsTokens.accentText(palette),
+                  )
                 : null,
           ),
         ),

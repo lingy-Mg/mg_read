@@ -69,8 +69,8 @@ void main() {
     await tester.tapAt(Offset(20, subpageTop - 8));
     await tester.pumpAndSettle();
     expect(find.text('自动阅读速度'), findsNothing);
-    expect(find.text('亮度'), findsOneWidget);
-    await tester.tap(find.text('完成'));
+    expect(find.byKey(const ValueKey('reader-settings-brightness-slider')).hitTestable(), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('reader-settings-done')));
     await tester.pumpAndSettle();
     expect(settingsSheet, findsNothing);
     expect(settings.hitTestable(), findsNothing);
@@ -106,7 +106,7 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
 
-    expect(find.text('亮度'), findsOneWidget);
+    expect(find.byKey(const ValueKey('reader-settings-brightness-slider')).hitTestable(), findsOneWidget);
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     final Finder readerSurface = find.byKey(const ValueKey<String>('reader-content-surface'));
@@ -149,33 +149,35 @@ void main() {
       final Finder settings = find.byKey(const Key('reader-toolbar-settings'));
       expect(settings, findsOneWidget);
 
+      final brightness = find.byKey(const ValueKey('reader-settings-brightness-slider'));
       double? expectedSheetTop;
       double? expectedBrightnessOffset;
       for (int cycle = 0; cycle < 4; cycle += 1) {
         await tester.tap(settings);
         await tester.pumpAndSettle();
-        expect(find.text('亮度'), findsOneWidget);
+        expect(brightness.hitTestable(), findsOneWidget);
 
         final Finder settingsSheet = find.byWidgetPredicate((Widget widget) => widget.runtimeType.toString() == 'ReaderSettingsSheet');
         final double sheetTop = tester.getTopLeft(settingsSheet).dy;
-        final double brightnessOffset = tester.getTopLeft(find.text('亮度')).dy - sheetTop;
+        final double brightnessOffset = tester.getTopLeft(brightness).dy - sheetTop;
         expectedSheetTop ??= sheetTop;
         expectedBrightnessOffset ??= brightnessOffset;
         expect(sheetTop, closeTo(expectedSheetTop, 0.01), reason: 'sheet cycle $cycle');
         expect(brightnessOffset, closeTo(expectedBrightnessOffset, 0.01), reason: 'main page cycle $cycle');
 
         final double viewHeight = tester.view.physicalSize.height / tester.view.devicePixelRatio;
-        // The quick sheet should leave most of the current page visible, even
-        // when the host reserves a bottom system bar.
-        expect(viewHeight - sheetTop, lessThanOrEqualTo(290));
+        // Keep at least half the page visible above the wide settings panel,
+        // including the space reserved for the bottom system bar.
+        expect(sheetTop, greaterThanOrEqualTo(viewHeight / 2));
         final done = find.byKey(const ValueKey('reader-settings-done'));
         expect(tester.getBottomRight(done).dy, lessThanOrEqualTo(viewHeight - 20));
         expect(done.hitTestable(), findsOneWidget);
+        expect(tester.getBottomRight(find.text('更多')).dy, lessThanOrEqualTo(viewHeight - 20));
         if (cycle == 0) {
           await tester.tap(find.text('更多'));
           await tester.pumpAndSettle();
           expect(find.text('自动阅读速度'), findsOneWidget);
-          expect(find.text('亮度'), findsNothing);
+          expect(brightness, findsNothing);
           final singleHand = find.ancestor(of: find.text('单手模式'), matching: find.byType(SwitchListTile));
           final title = tester.getRect(find.text('更多设置'));
           expect(tester.getSize(singleHand).height, greaterThanOrEqualTo(48));
@@ -193,7 +195,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(settings, findsOneWidget);
         expect(settingsSheet, findsNothing);
-        expect(find.text('亮度'), findsNothing);
+        expect(brightness, findsNothing);
         expect(tester.takeException(), isNull, reason: 'cycle $cycle');
       }
     } finally {

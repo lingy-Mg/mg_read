@@ -45,25 +45,28 @@ extension _ReaderSettingsSubpageSections on _ReaderSettingsSheetState {
         start < ReaderBackgroundPreset.values.length;
         start += 3
       )
-        Row(
-          spacing: 8,
-          children: [
-            for (final preset
-                in ReaderBackgroundPreset.values.skip(start).take(3))
-              Expanded(
-                child: ReaderBackgroundChoice(
-                  preset: preset,
-                  palette: palette,
-                  selected: preset == _preferences.background,
-                  label: _backgroundLabel(preset),
-                  onTap: () =>
-                      _commit(_preferences.copyWith(background: preset)),
-                ),
-              ),
-          ],
-        ),
+        _textureRow(palette, ReaderBackgroundPreset.values.skip(start).take(3)),
     ]);
   }
+
+  Widget _textureRow(
+    ReaderPalette palette,
+    Iterable<ReaderBackgroundPreset> presets,
+  ) => Row(
+    spacing: 6,
+    children: [
+      for (final preset in presets)
+        Expanded(
+          child: ReaderBackgroundChoice(
+            preset: preset,
+            palette: palette,
+            selected: preset == _preferences.background,
+            label: _backgroundLabel(preset),
+            onTap: () => _commit(_preferences.copyWith(background: preset)),
+          ),
+        ),
+    ],
+  );
 
   Widget _buildCommentsPage(ReaderPalette palette) => _detailList([
     _settingsSwitch(

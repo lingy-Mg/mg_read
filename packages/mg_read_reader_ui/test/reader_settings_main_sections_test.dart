@@ -54,8 +54,15 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(swatch(ReaderThemePreset.oled));
       await tester.pumpAndSettle();
-      await tap('跟随系统');
-      expect(find.text('50%'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('reader-settings-brightness-slider')),
+      );
+      await tester.pumpAndSettle();
+      expect(saved!.brightnessMode, ReaderBrightnessMode.manual);
+      expect(
+        find.text('${(saved!.brightness * 100).round()}%'),
+        findsOneWidget,
+      );
       await tap(ReaderStrings.noAnimation);
       await tester.tap(find.byKey(const ValueKey('reader-settings-paper')));
       await tester.pumpAndSettle();
@@ -209,11 +216,14 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('font controls share one adaptive row with a section label', (
+  testWidgets('font controls share one adaptive row with a labeled icon', (
     WidgetTester tester,
   ) async {
-    addTearDown(() => tester.binding.setSurfaceSize(null));
-    await tester.binding.setSurfaceSize(const Size(360, 500));
+    // Update both layout and MediaQuery, which limits the sheet height.
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 500);
     await tester.pumpWidget(_host());
     await tester.pumpAndSettle();
 
@@ -225,13 +235,13 @@ void main() {
     final Rect sizeRect = tester.getRect(sizeControl);
     final Rect fontRect = tester.getRect(fontControl);
 
-    expect(find.text(ReaderStrings.fontSize), findsOneWidget);
+    expect(find.byTooltip(ReaderStrings.fontSize), findsOneWidget);
     expect(sizeRect.top, fontRect.top);
     expect(sizeRect.height, fontRect.height);
     expect(sizeRect.right, lessThan(fontRect.left));
     expect(fontRect.right, lessThanOrEqualTo(360));
 
-    await tester.binding.setSurfaceSize(const Size(600, 500));
+    tester.view.physicalSize = const Size(600, 740);
     await tester.pumpWidget(_host());
     await tester.pumpAndSettle();
 

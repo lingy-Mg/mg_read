@@ -9,6 +9,8 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
   late bool _layoutDebugMode;
   bool _advanced = false;
   _SettingsPage _page = _SettingsPage.main;
+  double? _systemBrightness;
+  int _brightnessRequest = 0;
 
   ReaderPalette get _palette => ReaderPalette.fromPreset(_preferences.theme);
 
@@ -18,6 +20,29 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
     _preferences = widget.preferences.normalized();
     _autoReadingPace = widget.autoReadingPace;
     _layoutDebugMode = widget.layoutDebugMode;
+    if (_preferences.brightnessMode == ReaderBrightnessMode.system) {
+      unawaited(_readSystemBrightness());
+    }
+  }
+
+  // OS brightness is only a hint for the thumb. Never persist it in place
+  // of the reader's manual setting or let a late result take over a drag.
+  Future<void> _readSystemBrightness() async {
+    final request = ++_brightnessRequest;
+    final value = await ReaderPlatform.instance.readSystemBrightness();
+    if (!mounted ||
+        request != _brightnessRequest ||
+        _preferences.brightnessMode != ReaderBrightnessMode.system ||
+        value == _systemBrightness) {
+      return;
+    }
+    setState(() => _systemBrightness = value);
+  }
+
+  void _followSystemBrightness() {
+    if (_preferences.brightnessMode == ReaderBrightnessMode.system) return;
+    _commit(_preferences.copyWith(brightnessMode: ReaderBrightnessMode.system));
+    unawaited(_readSystemBrightness());
   }
 
   @override

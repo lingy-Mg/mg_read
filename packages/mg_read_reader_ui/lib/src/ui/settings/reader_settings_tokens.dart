@@ -5,11 +5,11 @@ import '../reader_theme.dart';
 abstract final class ReaderSettingsTokens {
   static const double maxContentWidth = 560;
   static const double contentHorizontalPadding = 16;
-  static const double labelWidth = 44;
+  static const double labelWidth = 38;
   static const double sectionLabelFontSize = 14;
   static const double controlTextSize = 13;
   static const double rowMinHeight = 48;
-  static const double controlHeight = 34;
+  static const double controlHeight = 38;
   static const double touchTarget = 48;
   static const double swatchSize = 32;
   static const double backgroundPreviewHeight = 38;
@@ -17,7 +17,7 @@ abstract final class ReaderSettingsTokens {
   static const double fontCatalogCardRadius = 11;
   static const double smallRadius = 8;
   static const double controlRadius = 12;
-  static const double sheetRadius = 18;
+  static const double sheetRadius = 22;
   static const double selectedBorderWidth = 2;
   static const TextStyle labelStyle = TextStyle(
     fontSize: sectionLabelFontSize,

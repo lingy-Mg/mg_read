@@ -150,7 +150,15 @@ void main() {
 
     expect(settings, findsNothing);
     expect(find.text('自动阅读').hitTestable(), findsOneWidget);
-    expect(tester.getTopLeft(find.text('亮度')).dy, greaterThan(120));
+    final brightness = find.byKey(
+      const ValueKey('reader-settings-brightness-slider'),
+    );
+    expect(brightness.hitTestable(), findsOneWidget);
+    final close = find.byKey(const ValueKey('reader-settings-done'));
+    expect(close.hitTestable(), findsOneWidget);
+    // Even on this short screen the header leaves some of the page visible.
+    final height = tester.getSize(find.byType(MaterialApp)).height;
+    expect(tester.getTopLeft(close).dy, greaterThanOrEqualTo(height / 4));
     await tester.tap(find.byKey(const ValueKey('reader-settings-paper')));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('远景'));
@@ -165,7 +173,7 @@ void main() {
     await tester.tap(find.text('完成'));
     await tester.pumpAndSettle();
     expect(settings.hitTestable(), findsNothing);
-    expect(find.text('亮度'), findsNothing);
+    expect(brightness, findsNothing);
     await controller.showControls();
     await tester.pumpAndSettle();
     expect(settings.hitTestable(), findsOneWidget);
@@ -194,7 +202,10 @@ void main() {
     await tester.pump(const Duration(milliseconds: 350));
     expect(controller.snapshot.isAutoReading, isTrue);
     expect(settings.hitTestable(), findsNothing);
-    expect(find.text('亮度'), findsNothing);
+    expect(
+      find.byKey(const ValueKey('reader-settings-brightness-slider')),
+      findsNothing,
+    );
     await controller.stopAutoReading();
     await tester.pumpAndSettle();
   });

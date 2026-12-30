@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart' show RenderRepaintBoundary;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -474,19 +475,34 @@ void main() {
   });
 
   testWidgets(
-    'forward chapter handoff keeps readable content visible on every frame',
+    'forward chapter handoff keeps content visible and respects system brightness',
     (WidgetTester tester) async {
       final controller = TextReaderController();
       final observer = _PerformanceObserver();
+      final viewportKey = GlobalKey();
+      Future<int?> backgroundPixel() => tester.runAsync(() async {
+        final boundary = tester.renderObject<RenderRepaintBoundary>(
+          find.byKey(viewportKey),
+        );
+        final frame = await boundary.toImage(pixelRatio: .25);
+        try {
+          return (await frame.toByteData())!.getUint32(0);
+        } finally {
+          frame.dispose();
+        }
+      });
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: TextReaderView(
-              bookId: 'chapter-boundary-animation-book',
-              controller: controller,
-              dataSource: const _PreviousChapterDataSource(),
-              stateStore: const _EmptyStateStore(),
-              observer: observer,
+            body: RepaintBoundary(
+              key: viewportKey,
+              child: TextReaderView(
+                bookId: 'chapter-boundary-animation-book',
+                controller: controller,
+                dataSource: const _PreviousChapterDataSource(),
+                stateStore: const _EmptyStateStore(brightness: .2),
+                observer: observer,
+              ),
             ),
           ),
         ),
@@ -529,10 +545,25 @@ void main() {
       }
       expect(_hasAdjacentPreparationSucceeded(observer), isTrue);
 
+      final baseline = await backgroundPixel();
+      expect(baseline, isNotNull);
       unawaited(controller.nextPage());
       var reachedNextChapter = false;
+      var checkedHandoff = false;
       for (var frame = 0; frame < 24; frame++) {
         await tester.pump(const Duration(milliseconds: 16));
+        if (!checkedHandoff &&
+            find
+                .byKey(const Key('reader-chapter-handoff-page'))
+                .evaluate()
+                .isNotEmpty) {
+          expect(
+            await backgroundPixel(),
+            baseline,
+            reason: 'A saved manual value must not darken the handoff.',
+          );
+          checkedHandoff = true;
+        }
         final bool tailVisible = _overlapsAny(
           tester,
           previousTail,
@@ -556,6 +587,7 @@ void main() {
       }
 
       await tester.pumpAndSettle();
+      expect(checkedHandoff, isTrue);
       expect(reachedNextChapter, isTrue);
       expect(controller.snapshot.chapter?.id, 'chapter-2');
       expect(controller.snapshot.progress?.paragraphId, 'chapter-2-body');
@@ -871,7 +903,9 @@ class _InitialChapterDataSource implements TextReaderDataSource {
 }
 
 class _EmptyStateStore implements TextReaderStateStore {
-  const _EmptyStateStore();
+  const _EmptyStateStore({this.brightness = 1});
+
+  final double brightness;
 
   @override
   Future<List<ReaderBookmark>> loadBookmarks(String bookId) async =>
@@ -879,7 +913,7 @@ class _EmptyStateStore implements TextReaderStateStore {
 
   @override
   Future<TextReaderPreferences?> loadPreferences() async =>
-      const TextReaderPreferences(keepScreenOn: false);
+      TextReaderPreferences(keepScreenOn: false, brightness: brightness);
 
   @override
   Future<ReaderProgress?> loadProgress(String bookId) async => null;

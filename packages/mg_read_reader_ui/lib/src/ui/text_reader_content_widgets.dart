@@ -23,31 +23,23 @@ final class _HorizontalChapterHandoff {
 
 extension _TextReaderContentWidgets on _TextReaderViewState {
   Widget _buildHorizontalChapterHandoff(_HorizontalChapterHandoff handoff) {
+    // The reader already owns application brightness for the whole route.
+    // A second overlay here would dim only the chapter transition.
     return ExcludeSemantics(
       child: IgnorePointer(
-        child: Stack(
-          fit: StackFit.expand,
-          children: <Widget>[
-            ReaderBackgroundSurface(
-              preset: _preferences.background,
-              palette: _palette,
-              child: KeyedSubtree(
-                key: const ValueKey<String>('reader-chapter-handoff-page'),
-                child: _buildPage(
-                  handoff.page,
-                  handoff.pageIndex,
-                  pageContent: handoff.content,
-                  pageCount: handoff.pageCount,
-                  bookFraction: handoff.bookFraction,
-                ),
-              ),
+        child: ReaderBackgroundSurface(
+          preset: _preferences.background,
+          palette: _palette,
+          child: KeyedSubtree(
+            key: const ValueKey<String>('reader-chapter-handoff-page'),
+            child: _buildPage(
+              handoff.page,
+              handoff.pageIndex,
+              pageContent: handoff.content,
+              pageCount: handoff.pageCount,
+              bookFraction: handoff.bookFraction,
             ),
-            ColoredBox(
-              color: Colors.black.withValues(
-                alpha: (1 - _preferences.brightness) * 0.65,
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
