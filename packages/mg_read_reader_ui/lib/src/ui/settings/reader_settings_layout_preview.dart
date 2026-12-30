@@ -24,6 +24,10 @@ extension _ReaderSettingsLayoutPreview on _ReaderSettingsSheetState {
         )
         .firstOrNull;
     final style = TextStyle(
+      fontFamily: preferences.font == ReaderFontPreset.system
+          ? readerPackageFontFamily
+          : readerFontFamily(preferences.font),
+      fontFamilyFallback: readerFontFallback(preferences.font),
       fontSize: preferences.fontSize,
       height: preferences.lineHeight,
       letterSpacing: preferences.letterSpacing,
@@ -219,7 +223,7 @@ class _LayoutAdjustmentsState extends State<_LayoutAdjustments> {
         widget.paragraphSummary,
         widget.paragraphs,
       ),
-      Divider(color: widget.palette.divider, height: 1),
+      Divider(color: widget.palette.divider, height: 1, thickness: .5),
       _group(
         _LayoutGroup.margins,
         ReaderStrings.pageMargin,
@@ -281,6 +285,7 @@ class _LayoutAdjustmentsState extends State<_LayoutAdjustments> {
                         style: TextStyle(
                           color: palette.secondaryText,
                           fontSize: ReaderSettingsTokens.controlTextSize,
+                          fontWeight: ReaderSettingsTokens.regular,
                         ),
                       ),
                     ),

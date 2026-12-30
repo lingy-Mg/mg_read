@@ -133,11 +133,14 @@ void main() {
     },
   );
 
-  testWidgets('landscape uses a small panel and Done returns to the book', (
+  testWidgets('landscape scrolls one column under a fixed settings header', (
     tester,
   ) async {
-    await tester.binding.setSurfaceSize(const Size(640, 300));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+    const viewport = Size(640, 300);
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = viewport;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     final controller = TextReaderController();
     final store = _MemoryStore(TextReaderPreferences.defaults);
     await tester.pumpWidget(_reader(store, controller));
@@ -156,10 +159,33 @@ void main() {
     expect(brightness.hitTestable(), findsOneWidget);
     final close = find.byKey(const ValueKey('reader-settings-done'));
     expect(close.hitTestable(), findsOneWidget);
-    // Even on this short screen the header leaves some of the page visible.
-    final height = tester.getSize(find.byType(MaterialApp)).height;
-    expect(tester.getTopLeft(close).dy, greaterThanOrEqualTo(height / 4));
-    await tester.tap(find.byKey(const ValueKey('reader-settings-paper')));
+    final headerButton = tester.getRect(close);
+    expect(headerButton.top, greaterThanOrEqualTo(viewport.height * .1));
+    final size = find.byKey(const ValueKey('reader-settings-font-size-value'));
+    final paging = find.text('无动画');
+    final paper = find.byKey(const ValueKey('reader-settings-paper'));
+    final more = find.text('更多');
+    expect(
+      tester.getCenter(size).dy,
+      greaterThan(tester.getCenter(brightness).dy),
+    );
+    expect(tester.getCenter(paging).dy, greaterThan(tester.getCenter(size).dy));
+    expect(
+      tester.getCenter(paper).dy,
+      greaterThan(tester.getCenter(paging).dy),
+    );
+    expect(more.hitTestable(), findsNothing);
+    await tester.drag(paging, const Offset(0, -220));
+    await tester.pumpAndSettle();
+    expect(tester.getRect(close), headerButton);
+    expect(close.hitTestable(), findsOneWidget);
+    expect(find.text('自动阅读').hitTestable(), findsOneWidget);
+    expect(find.text('远景').hitTestable(), findsOneWidget);
+    expect(find.text('排版').hitTestable(), findsOneWidget);
+    expect(more.hitTestable(), findsOneWidget);
+    await tester.ensureVisible(paper);
+    await tester.pumpAndSettle();
+    await tester.tap(paper);
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('远景'));
     await tester.pumpAndSettle();
@@ -167,7 +193,10 @@ void main() {
     await tester.pumpAndSettle();
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('更多'));
+    // Back from the paper picker keeps the previous scroll position.
+    expect(more.hitTestable(), findsOneWidget);
+    expect(tester.getRect(close), headerButton);
+    await tester.tap(more);
     await tester.pumpAndSettle();
     expect(find.text('自动阅读速度'), findsOneWidget);
     await tester.tap(find.text('完成'));
@@ -227,6 +256,8 @@ void main() {
     await controller.showControls();
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('reader-toolbar-settings')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('更多'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('更多'));
     await tester.pumpAndSettle();

@@ -16,8 +16,10 @@ void main() {
   Future<void> open(WidgetTester tester, Size size) async {
     commits.clear();
     previews.clear();
-    await tester.binding.setSurfaceSize(size);
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = size;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -138,6 +140,43 @@ void main() {
     },
   );
 
+  testWidgets('rotation keeps font and spacing samples above their controls', (
+    tester,
+  ) async {
+    await open(tester, const Size(360, 774));
+    await tester.tap(find.text('MiSans'));
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(774, 360);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getBottomLeft(find.text('清风').first).dy,
+      lessThan(tester.getTopLeft(find.text('字号')).dy),
+    );
+    await tester.tap(find.text('宋体'));
+    await tester.pumpAndSettle();
+    expect(commits.last.font, ReaderFontPreset.serif);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    final layout = find.text('排版');
+    await tester.ensureVisible(layout);
+    await tester.pumpAndSettle();
+    await tester.tap(layout);
+    await tester.pumpAndSettle();
+    final sample = find.byKey(const ValueKey('reader-layout-preview'));
+    final adjustments = find.text('段落细调');
+    expect(
+      tester.getBottomLeft(sample).dy,
+      lessThanOrEqualTo(tester.getTopLeft(adjustments).dy),
+    );
+    tester.view.physicalSize = const Size(360, 774);
+    await tester.pumpAndSettle();
+    expect(sample, findsOneWidget);
+    expect(adjustments.hitTestable(), findsOneWidget);
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ReaderSettingsSheet), findsNothing);
+  });
+
   testWidgets(
     'narrow phones keep the chosen day and night colors within reach',
     (tester) async {
@@ -177,7 +216,10 @@ void main() {
     'all colors are clickable without a horizontal drag and a wheel reveals textures',
     (tester) async {
       await open(tester, const Size(600, 280));
-      await tester.tap(find.byKey(const ValueKey('reader-settings-paper')));
+      final paper = find.byKey(const ValueKey('reader-settings-paper'));
+      await tester.ensureVisible(paper);
+      await tester.pumpAndSettle();
+      await tester.tap(paper);
       await tester.pumpAndSettle();
       expect(
         find.byType(ReaderThemeSwatch).hitTestable(),

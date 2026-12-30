@@ -3,82 +3,70 @@
 part of 'reader_settings_sheet.dart';
 
 extension _ReaderSettingsMainSections on _ReaderSettingsSheetState {
-  Widget _buildMainPage(ReaderPalette palette) => LayoutBuilder(
-    builder: (context, constraints) {
-      final horizontal =
-          constraints.maxWidth >= 544 && constraints.maxHeight < 480;
-      // On short screens the full paper picker stays reachable from the
-      // color row without pushing the frequent controls below the fold.
-      final previewPaper = !horizontal && constraints.maxHeight >= 460;
-      final gap = previewPaper ? 6.0 : 2.0;
-      final first = [_brightness(palette), _fontSize(palette)];
-      return Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _header(palette),
-          Divider(height: 1, color: palette.divider),
-          Flexible(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (horizontal)
-                    Row(
-                      spacing: 20,
-                      children: [
-                        Expanded(child: Column(children: first)),
-                        Expanded(
-                          child: Column(
-                            children: [_paging(palette), _backgrounds(palette)],
-                          ),
-                        ),
-                      ],
-                    )
-                  else ...[
-                    Column(
-                      spacing: gap,
-                      children: [...first, _paging(palette)],
-                    ),
-                    Divider(
-                      height: previewPaper ? 16 : 8,
-                      color: palette.divider,
-                    ),
-                    _backgrounds(palette),
-                    if (previewPaper) ...[
-                      SizedBox(height: gap),
-                      _textureRow(palette, ReaderBackgroundPreset.values),
-                    ],
+  Widget _buildMainPage(ReaderPalette palette) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      _header(palette),
+      Flexible(
+        child: MotionScrollbar(
+          controller: _mainScroll,
+          thumbVisibility: true,
+          thickness: 2,
+          child: SingleChildScrollView(
+            controller: _mainScroll,
+            // Preserve the user's place when returning from a subpage. The
+            // same order and paper previews apply at every window size.
+            key: const PageStorageKey<String>('reader-settings-main'),
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+            child: Column(
+              children: [
+                Column(
+                  spacing: 6,
+                  children: [
+                    _brightness(palette),
+                    _fontSize(palette),
+                    _paging(palette),
                   ],
-                  SizedBox(height: gap),
-                  Row(
-                    spacing: 10,
-                    children: [
-                      _entry(
-                        palette,
-                        Icons.format_line_spacing_rounded,
-                        '排版',
-                        _SettingsPage.spacing,
+                ),
+                Divider(height: 20, thickness: .5, color: palette.divider),
+                _backgrounds(palette),
+                const SizedBox(height: 8),
+                _textureRow(palette, ReaderBackgroundPreset.values),
+                Divider(height: 22, thickness: .5, color: palette.divider),
+                Row(
+                  children: [
+                    _entry(
+                      palette,
+                      Icons.format_line_spacing_rounded,
+                      '排版',
+                      _SettingsPage.spacing,
+                    ),
+                    SizedBox(
+                      height: 16,
+                      child: VerticalDivider(
+                        width: 1,
+                        thickness: .5,
+                        color: palette.divider,
                       ),
-                      _entry(
-                        palette,
-                        Icons.more_horiz_rounded,
-                        ReaderStrings.moreSettings,
-                        _SettingsPage.more,
-                      ),
-                    ],
-                  ),
-                ],
-              ),
+                    ),
+                    _entry(
+                      palette,
+                      Icons.more_horiz_rounded,
+                      ReaderStrings.moreSettings,
+                      _SettingsPage.more,
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
-        ],
-      );
-    },
+        ),
+      ),
+    ],
   );
 
   Widget _header(ReaderPalette palette) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+    padding: const EdgeInsets.fromLTRB(18, 6, 6, 2),
     child: Row(
       children: [
         Expanded(
@@ -90,7 +78,7 @@ extension _ReaderSettingsMainSections on _ReaderSettingsSheetState {
                 fit: BoxFit.scaleDown,
                 child: Text(
                   ReaderStrings.readerSettings,
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                  style: ReaderSettingsTokens.titleStyle,
                 ),
               ),
             ),
@@ -100,33 +88,25 @@ extension _ReaderSettingsMainSections on _ReaderSettingsSheetState {
         TextButton.icon(
           style: TextButton.styleFrom(
             foregroundColor: ReaderSettingsTokens.accentText(palette),
-            backgroundColor: palette.accent.withValues(alpha: .12),
-            minimumSize: const Size(0, 34),
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            padding: const EdgeInsets.symmetric(horizontal: 8),
           ),
-          icon: const Icon(Icons.play_arrow_rounded, size: 19),
+          icon: const Icon(Icons.play_circle_outline_rounded, size: 18),
           label: const Text(
             ReaderStrings.autoReading,
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: ReaderSettingsTokens.regular,
+            ),
           ),
           onPressed: () => _finish(autoRead: true),
         ),
-        const SizedBox(width: 4),
         MotionIconButtonSurface(
           child: IconButton(
             key: const ValueKey('reader-settings-done'),
             tooltip: '关闭设置，返回正文',
             onPressed: _finish,
-            icon: DecoratedBox(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: ReaderSettingsTokens.mutedControl(palette),
-              ),
-              child: const Padding(
-                padding: EdgeInsets.all(6),
-                child: Icon(Icons.close_rounded, size: 20),
-              ),
-            ),
+            color: palette.secondaryText,
+            icon: const Icon(Icons.close_rounded, size: 20),
           ),
         ),
       ],
@@ -139,19 +119,13 @@ extension _ReaderSettingsMainSections on _ReaderSettingsSheetState {
     String label,
     _SettingsPage page,
   ) => Expanded(
-    child: ReaderSettingsCapsule(
-      palette: palette,
-      onTap: () => _openPage(page),
-      semanticLabel: label,
-      child: FittedBox(
-        fit: BoxFit.scaleDown,
-        child: Row(
-          spacing: 8,
-          children: [
-            Icon(icon, size: 19, color: palette.secondaryText),
-            Text(label, style: const TextStyle(fontSize: 14)),
-          ],
-        ),
+    child: TextButton.icon(
+      onPressed: () => _openPage(page),
+      icon: Icon(icon, size: 19, color: palette.secondaryText),
+      label: Text(label, style: ReaderSettingsTokens.labelStyle),
+      style: TextButton.styleFrom(
+        foregroundColor: palette.text,
+        minimumSize: const Size(0, ReaderSettingsTokens.touchTarget),
       ),
     ),
   );
@@ -166,7 +140,9 @@ extension _ReaderSettingsMainSections on _ReaderSettingsSheetState {
       brightnessMode: ReaderBrightnessMode.manual,
       brightness: value,
     );
-    final active = system ? palette.secondaryText : palette.accent;
+    final active = system
+        ? Color.lerp(palette.panel, palette.secondaryText, .8)!
+        : palette.accent;
     return ReaderSettingsSectionRow(
       icon: Icons.light_mode_outlined,
       label: ReaderStrings.brightness,
@@ -176,12 +152,12 @@ extension _ReaderSettingsMainSections on _ReaderSettingsSheetState {
           Expanded(
             child: SliderTheme(
               data: SliderThemeData(
-                trackHeight: 4,
+                trackHeight: 3,
                 activeTrackColor: system ? palette.divider : active,
                 inactiveTrackColor: palette.divider,
                 thumbColor: active,
                 thumbShape: const RoundSliderThumbShape(
-                  enabledThumbRadius: 8,
+                  enabledThumbRadius: 7,
                   elevation: 0,
                 ),
                 tickMarkShape: SliderTickMarkShape.noTickMark,
@@ -223,28 +199,14 @@ extension _ReaderSettingsMainSections on _ReaderSettingsSheetState {
                 child: IconButton(
                   onPressed: system ? null : _followSystemBrightness,
                   padding: EdgeInsets.zero,
-                  icon: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: system
-                          ? palette.accent.withValues(alpha: .12)
-                          : ReaderSettingsTokens.mutedControl(palette),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
-                      ),
-                      child: Icon(
-                        system
-                            ? Icons.brightness_auto_rounded
-                            : Icons.brightness_auto_outlined,
-                        size: 22,
-                        color: system
-                            ? ReaderSettingsTokens.accentText(palette)
-                            : palette.secondaryText,
-                      ),
-                    ),
+                  icon: Icon(
+                    system
+                        ? Icons.brightness_auto_rounded
+                        : Icons.brightness_auto_outlined,
+                    size: 21,
+                    color: system
+                        ? ReaderSettingsTokens.accentText(palette)
+                        : palette.secondaryText,
                   ),
                 ),
               ),

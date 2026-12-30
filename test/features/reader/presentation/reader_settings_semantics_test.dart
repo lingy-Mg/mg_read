@@ -3,6 +3,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:novel_reader_ui/novel_reader_ui.dart';
 
 void main() {
+  Future<void> revealMore(WidgetTester tester) async {
+    final more = find.text('更多');
+    await tester.ensureVisible(more);
+    await tester.pumpAndSettle();
+    expect(more.hitTestable(), findsOneWidget);
+  }
+
   testWidgets('reader controls and settings lock content interactions', (WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -51,6 +58,7 @@ void main() {
 
     await tester.tap(settings);
     await tester.pumpAndSettle();
+    await revealMore(tester);
     await tester.tap(find.text('更多'));
     await tester.pumpAndSettle();
     expect(find.text('自动阅读速度'), findsOneWidget);
@@ -95,6 +103,7 @@ void main() {
     final Finder settings = find.byKey(const Key('reader-toolbar-settings'));
     await tester.tap(settings);
     await tester.pumpAndSettle();
+    await revealMore(tester);
     await tester.tap(find.text('更多'));
     await tester.pumpAndSettle();
 
@@ -166,11 +175,14 @@ void main() {
         expect(brightnessOffset, closeTo(expectedBrightnessOffset, 0.01), reason: 'main page cycle $cycle');
 
         final double viewHeight = tester.view.physicalSize.height / tester.view.devicePixelRatio;
-        // Keep at least half the page visible above the wide settings panel,
-        // including the space reserved for the bottom system bar.
-        expect(sheetTop, greaterThanOrEqualTo(viewHeight / 2));
+        // The single-column sheet must leave the page above it tappable.
+        expect(viewHeight - sheetTop, lessThanOrEqualTo(viewHeight * .78));
         final done = find.byKey(const ValueKey('reader-settings-done'));
-        expect(tester.getBottomRight(done).dy, lessThanOrEqualTo(viewHeight - 20));
+        final headerButton = tester.getRect(done);
+        expect(headerButton.bottom, lessThanOrEqualTo(viewHeight - 20));
+        expect(done.hitTestable(), findsOneWidget);
+        await revealMore(tester);
+        expect(tester.getRect(done), headerButton);
         expect(done.hitTestable(), findsOneWidget);
         expect(tester.getBottomRight(find.text('更多')).dy, lessThanOrEqualTo(viewHeight - 20));
         if (cycle == 0) {

@@ -9,10 +9,17 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
   late bool _layoutDebugMode;
   bool _advanced = false;
   _SettingsPage _page = _SettingsPage.main;
+  final _mainScroll = ScrollController();
   double? _systemBrightness;
   int _brightnessRequest = 0;
 
   ReaderPalette get _palette => ReaderPalette.fromPreset(_preferences.theme);
+
+  @override
+  void dispose() {
+    _mainScroll.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -136,7 +143,9 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
           textScaler: media.textScaler.clamp(maxScaleFactor: 1.3),
         ),
         child: MotionTheme(
-          data: readerThemeData(palette, font: _preferences.font),
+          data: readerThemeData(
+            palette,
+          ).copyWith(iconTheme: IconThemeData(color: palette.secondaryText)),
           child: Align(
             alignment: Alignment.bottomCenter,
             heightFactor: 1,
@@ -212,20 +221,14 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
                 Expanded(
                   child: Semantics(
                     header: true,
-                    child: Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+                    child: Text(title, style: ReaderSettingsTokens.titleStyle),
                   ),
                 ),
                 _doneButton(palette),
               ],
             ),
           ),
-          Divider(height: 1, color: palette.divider),
+          Divider(height: 1, thickness: .5, color: palette.divider),
           Flexible(child: body),
         ],
       ),
@@ -237,13 +240,12 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
     onPressed: _finish,
     style: TextButton.styleFrom(
       foregroundColor: ReaderSettingsTokens.accentText(palette),
-      backgroundColor: palette.accent.withValues(alpha: .12),
       padding: const EdgeInsets.symmetric(horizontal: 14),
       minimumSize: const Size(0, 32),
     ),
     child: const Text(
       '完成',
-      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+      style: TextStyle(fontSize: 14, fontWeight: ReaderSettingsTokens.medium),
     ),
   );
 

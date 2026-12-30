@@ -72,7 +72,10 @@ extension _ReaderSettingsTypography on _ReaderSettingsSheetState {
                         : Icons.check_circle_rounded,
                     size: 18,
                   ),
-                  label: const Text(ReaderStrings.externalFonts),
+                  label: const Text(
+                    ReaderStrings.externalFonts,
+                    style: ReaderSettingsTokens.labelStyle,
+                  ),
                 ),
               TextButton.icon(
                 key: const ValueKey('reader-reset-type'),
@@ -82,7 +85,10 @@ extension _ReaderSettingsTypography on _ReaderSettingsSheetState {
                   padding: const EdgeInsets.symmetric(horizontal: 4),
                 ),
                 icon: const Icon(Icons.restart_alt_rounded, size: 18),
-                label: const Text('重置字体设置'),
+                label: const Text(
+                  '重置字体设置',
+                  style: ReaderSettingsTokens.labelStyle,
+                ),
               ),
             ],
           ),
@@ -110,14 +116,14 @@ extension _ReaderSettingsTypography on _ReaderSettingsSheetState {
       onTap: select,
       child: MotionMaterial(
         color: selected
-            ? palette.accent.withValues(alpha: .10)
+            ? palette.accent.withValues(alpha: .06)
             : ReaderSettingsTokens.mutedControl(palette),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(
             ReaderSettingsTokens.controlRadius,
           ),
           side: selected
-              ? BorderSide(color: palette.accent, width: 1.4)
+              ? BorderSide(color: palette.accent, width: 1)
               : BorderSide.none,
         ),
         clipBehavior: Clip.antiAlias,
@@ -168,8 +174,8 @@ extension _ReaderSettingsTypography on _ReaderSettingsSheetState {
                         color: selected ? accent : palette.secondaryText,
                         fontSize: ReaderSettingsTokens.controlTextSize,
                         fontWeight: selected
-                            ? FontWeight.w700
-                            : FontWeight.w500,
+                            ? ReaderSettingsTokens.medium
+                            : ReaderSettingsTokens.regular,
                       ),
                     ),
                   ),
@@ -184,12 +190,12 @@ extension _ReaderSettingsTypography on _ReaderSettingsSheetState {
 
   Widget _buildFontSizeControl(ReaderPalette palette) => SliderTheme(
     data: SliderThemeData(
-      trackHeight: 4,
+      trackHeight: 3,
       activeTrackColor: palette.accent,
       inactiveTrackColor: palette.divider,
       thumbColor: palette.accent,
       thumbShape: const RoundSliderThumbShape(
-        enabledThumbRadius: 8,
+        enabledThumbRadius: 7,
         elevation: 0,
       ),
       overlayShape: const RoundSliderOverlayShape(overlayRadius: 18),
@@ -249,32 +255,17 @@ extension _ReaderSettingsTypography on _ReaderSettingsSheetState {
   );
 
   Widget _typePanel({required Widget lead, required Widget controls}) =>
-      LayoutBuilder(
-        builder: (context, constraints) {
-          final wide =
-              constraints.maxWidth >= 500 && constraints.maxHeight < 300;
-          return MotionScrollbar(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(
-                horizontal: ReaderSettingsTokens.contentHorizontalPadding,
-                vertical: 4,
-              ),
-              child: wide
-                  ? Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Expanded(flex: 4, child: lead),
-                        const SizedBox(width: 16),
-                        Expanded(flex: 6, child: controls),
-                      ],
-                    )
-                  : Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [lead, controls],
-                    ),
-            ),
-          );
-        },
+      MotionScrollbar(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(
+            horizontal: ReaderSettingsTokens.contentHorizontalPadding,
+            vertical: 4,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [lead, controls],
+          ),
+        ),
       );
 
   Widget _typeChoice<T>(

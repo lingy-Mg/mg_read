@@ -294,7 +294,7 @@ class _ReaderFontTile extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: palette.text,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: ReaderSettingsTokens.medium,
                       ),
                     ),
                     const SizedBox(height: 2),

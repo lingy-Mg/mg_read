@@ -23,7 +23,11 @@ extension _ReaderSettingsSubpageSections on _ReaderSettingsSheetState {
             const SizedBox(width: 10),
             Text(
               value,
-              style: TextStyle(color: palette.secondaryText, fontSize: 13),
+              style: TextStyle(
+                color: palette.secondaryText,
+                fontSize: 13,
+                fontWeight: ReaderSettingsTokens.regular,
+              ),
             ),
           ],
         ],
@@ -38,14 +42,20 @@ extension _ReaderSettingsSubpageSections on _ReaderSettingsSheetState {
               if (_isNightTheme(theme) == dark) Expanded(child: _swatch(theme)),
           ],
         ),
-      Divider(height: 14, color: palette.divider),
+      Divider(height: 14, thickness: .5, color: palette.divider),
       label(ReaderStrings.background),
       for (
         var start = 0;
         start < ReaderBackgroundPreset.values.length;
         start += 3
       )
-        _textureRow(palette, ReaderBackgroundPreset.values.skip(start).take(3)),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: _textureRow(
+            palette,
+            ReaderBackgroundPreset.values.skip(start).take(3),
+          ),
+        ),
     ]);
   }
 
@@ -53,7 +63,7 @@ extension _ReaderSettingsSubpageSections on _ReaderSettingsSheetState {
     ReaderPalette palette,
     Iterable<ReaderBackgroundPreset> presets,
   ) => Row(
-    spacing: 6,
+    spacing: 8,
     children: [
       for (final preset in presets)
         Expanded(
@@ -124,7 +134,7 @@ extension _ReaderSettingsSubpageSections on _ReaderSettingsSheetState {
           onChanged: (value) =>
               _commit(_preferences.copyWith(immersiveMode: value)),
         ),
-      Divider(height: 12, color: palette.divider),
+      Divider(height: 12, thickness: .5, color: palette.divider),
       Row(
         children: [
           _fieldLabel(ReaderStrings.autoReadingSpeed, palette),
@@ -209,7 +219,7 @@ extension _ReaderSettingsSubpageSections on _ReaderSettingsSheetState {
     style: TextStyle(
       color: palette.text,
       fontSize: 14,
-      fontWeight: FontWeight.w500,
+      fontWeight: ReaderSettingsTokens.regular,
     ),
   );
 

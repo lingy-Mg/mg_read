@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../reader_theme.dart';
 
 abstract final class ReaderSettingsTokens {
-  static const double maxContentWidth = 560;
+  static const double maxContentWidth = 440;
   static const double contentHorizontalPadding = 16;
   static const double labelWidth = 38;
   static const double sectionLabelFontSize = 14;
@@ -12,16 +12,26 @@ abstract final class ReaderSettingsTokens {
   static const double controlHeight = 38;
   static const double touchTarget = 48;
   static const double swatchSize = 32;
-  static const double backgroundPreviewHeight = 38;
+  static const double backgroundPreviewHeight = 32;
   static const double fontCatalogPreviewSize = 52;
   static const double fontCatalogCardRadius = 11;
   static const double smallRadius = 8;
   static const double controlRadius = 12;
   static const double sheetRadius = 22;
-  static const double selectedBorderWidth = 2;
+  static const double selectedBorderWidth = 1.5;
+
+  // Named instances on the bundled MiSans VF weight axis. The menu stays
+  // in MiSans even when the book and its live samples use another family.
+  static const regular = FontWeight(330);
+  static const medium = FontWeight(380);
+  static const titleStyle = TextStyle(
+    fontSize: 17,
+    fontWeight: FontWeight(450),
+    height: 1.35,
+  );
   static const TextStyle labelStyle = TextStyle(
     fontSize: sectionLabelFontSize,
-    fontWeight: FontWeight.w600,
+    fontWeight: regular,
     height: 1.35,
   );
   static const Duration transitionDuration = Duration(milliseconds: 160);
@@ -35,7 +45,7 @@ abstract final class ReaderSettingsTokens {
   static Color mutedControl(ReaderPalette palette) => Color.lerp(
     palette.panel,
     palette.text,
-    palette.systemBrightness == Brightness.dark ? .08 : .045,
+    palette.systemBrightness == Brightness.dark ? .065 : .035,
   )!;
 
   static Color selectedControl(ReaderPalette palette) => Color.lerp(
@@ -50,7 +60,8 @@ abstract final class ReaderSettingsTokens {
       ? palette.accent
       : Color.lerp(palette.accent, palette.text, .32)!;
 
-  static Color sheetBarrier(ReaderPalette palette) => Colors.black.withValues(
-    alpha: palette.systemBrightness == Brightness.dark ? .22 : .15,
-  );
+  static Color sheetBarrier(ReaderPalette palette) =>
+      palette.systemBrightness == Brightness.dark
+      ? Colors.black.withValues(alpha: .22)
+      : Color.lerp(palette.panel, palette.text, .6)!.withValues(alpha: .23);
 }

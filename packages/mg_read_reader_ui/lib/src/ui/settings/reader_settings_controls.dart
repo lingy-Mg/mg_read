@@ -36,7 +36,7 @@ class ReaderSettingsSectionRow extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(icon, size: 22),
+                    Icon(icon, size: 20),
                     if (value != null)
                       FittedBox(
                         fit: BoxFit.scaleDown,
@@ -102,7 +102,7 @@ class ReaderSettingsCapsule extends StatelessWidget {
             child: DefaultTextStyle.merge(
               style: const TextStyle(
                 fontSize: ReaderSettingsTokens.controlTextSize,
-                fontWeight: FontWeight.w500,
+                fontWeight: ReaderSettingsTokens.regular,
               ),
               child: child,
             ),
@@ -196,7 +196,7 @@ class ReaderSettingsSegmentedControl<T> extends StatelessWidget {
             shadows: isSelected
                 ? [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: .09),
+                      color: Colors.black.withValues(alpha: .055),
                       blurRadius: 3,
                       offset: const Offset(0, 1),
                     ),
@@ -214,7 +214,9 @@ class ReaderSettingsSegmentedControl<T> extends StatelessWidget {
                 maxLines: 1,
                 style: TextStyle(
                   fontSize: ReaderSettingsTokens.controlTextSize,
-                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
+                  fontWeight: isSelected
+                      ? ReaderSettingsTokens.medium
+                      : ReaderSettingsTokens.regular,
                   color: isSelected
                       ? ReaderSettingsTokens.accentText(palette)
                       : palette.secondaryText,
@@ -264,7 +266,9 @@ class ReaderThemeSwatch extends StatelessWidget {
               shape: BoxShape.circle,
               color: palette.background,
               border: Border.all(
-                width: selected ? ReaderSettingsTokens.selectedBorderWidth : 1,
+                width: selected
+                    ? ReaderSettingsTokens.selectedBorderWidth
+                    : .75,
                 color: selected ? palette.accent : palette.divider,
               ),
             ),
@@ -273,7 +277,7 @@ class ReaderThemeSwatch extends StatelessWidget {
             child: selected
                 ? Icon(
                     Icons.check_rounded,
-                    size: 17,
+                    size: 16,
                     color: ReaderSettingsTokens.accentText(palette),
                   )
                 : null,
@@ -302,51 +306,66 @@ class ReaderBackgroundChoice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = ReaderSettingsTokens.accentText(palette);
     const radius = BorderRadius.all(
       Radius.circular(ReaderSettingsTokens.smallRadius),
     );
+    const previewHeight = ReaderSettingsTokens.backgroundPreviewHeight;
     return Semantics(
       button: true,
       selected: selected,
       label: label,
       onTap: onTap,
       excludeSemantics: true,
-      child: SizedBox(
-        height: ReaderSettingsTokens.touchTarget,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          minHeight: ReaderSettingsTokens.touchTarget,
+        ),
         child: ReaderControlInk(
-          visualHeight: ReaderSettingsTokens.backgroundPreviewHeight,
+          visualHeight: double.infinity,
           shape: const RoundedRectangleBorder(borderRadius: radius),
           onTap: onTap,
-          background: AnimatedContainer(
-            duration: ReaderSettingsTokens.effectiveDuration(context),
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              borderRadius: radius,
-              border: Border.all(
-                width: selected ? ReaderSettingsTokens.selectedBorderWidth : 1,
-                color: selected ? accent : palette.divider,
+          background: Align(
+            alignment: Alignment.topCenter,
+            child: AnimatedContainer(
+              width: double.infinity,
+              height: previewHeight,
+              duration: ReaderSettingsTokens.effectiveDuration(context),
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                borderRadius: radius,
+                border: Border.all(
+                  width: selected
+                      ? ReaderSettingsTokens.selectedBorderWidth
+                      : .75,
+                  color: selected ? palette.accent : palette.divider,
+                ),
               ),
-            ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(
-                ReaderSettingsTokens.smallRadius - 1,
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(
+                  ReaderSettingsTokens.smallRadius - 1,
+                ),
+                child: ReaderBackgroundSurface(
+                  preset: preset,
+                  palette: palette,
+                ),
               ),
-              child: ReaderBackgroundSurface(preset: preset, palette: palette),
             ),
           ),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: Center(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: ReaderSettingsTokens.controlTextSize,
-                    color: selected ? accent : palette.text,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  ),
+            padding: const EdgeInsets.only(top: previewHeight + 5),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.35,
+                  color: selected
+                      ? ReaderSettingsTokens.accentText(palette)
+                      : palette.secondaryText,
+                  fontWeight: selected
+                      ? ReaderSettingsTokens.medium
+                      : ReaderSettingsTokens.regular,
                 ),
               ),
             ),

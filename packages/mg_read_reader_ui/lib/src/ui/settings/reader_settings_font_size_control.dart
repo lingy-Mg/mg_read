@@ -82,7 +82,7 @@ class ReaderSettingsFontSizeControl extends StatelessWidget {
                   value.round().toString(),
                   style: const TextStyle(
                     fontSize: 16,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: ReaderSettingsTokens.medium,
                   ),
                 ),
               ),
@@ -118,6 +118,7 @@ class ReaderSettingsFontSizeControl extends StatelessWidget {
           key: key,
           tooltip: tooltip,
           onPressed: onPressed,
+          color: palette.secondaryText,
           padding: EdgeInsets.zero,
           iconSize: 20,
           icon: Icon(icon),
