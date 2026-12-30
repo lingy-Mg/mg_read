@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, HashSet},
+    fmt::Write as _,
     fs,
     io::{Cursor, Read},
     path::{Component, Path, PathBuf},
@@ -114,7 +115,11 @@ fn same_installed_build(stored: &Manifest, incoming: &Manifest) -> bool {
             .all(|(name, binary)| stored.targets.get(name).is_none_or(|known| known == binary))
 }
 pub fn hash(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    let mut hex = String::with_capacity(64);
+    for byte in Sha256::digest(bytes) {
+        write!(&mut hex, "{byte:02x}").expect("writing to a String cannot fail");
+    }
+    hex
 }
 /// Existing public transfer envelopes use IEEE CRC32; binary manifests use SHA256.
 pub fn transfer_checksum(bytes: &[u8]) -> String {
@@ -326,8 +331,11 @@ impl Catalog {
             let f = archive
                 .by_index(i)
                 .map_err(|_| invalid("Invalid archive entry"))?;
-            if !safe_relative(f.name())
-                || !seen.insert(f.name().to_string())
+            let name = f
+                .name()
+                .map_err(|_| invalid("Invalid archive entry name"))?;
+            if !safe_relative(&name)
+                || !seen.insert(name.into_owned())
                 || f.is_dir()
                 || f.unix_mode().is_some_and(|m| m & 0o170000 == 0o120000)
             {
@@ -515,6 +523,13 @@ pub fn usage(path: &Path) -> Result<(u64, u64)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn manifest_hash_is_lowercase_and_zero_padded() {
+        assert_eq!(
+            hash(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
     #[test]
     fn r18_defaults_false_for_older_manifests() {
         let without = r#"{"format":"mgread-native","engine":"native","abi":3,"id":"org.mgread.alice","name":"Alice","version":"0.1.0","description":"","contentKinds":["novel"],"capabilities":["search"],"targets":{}}"#;

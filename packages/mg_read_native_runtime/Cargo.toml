@@ -14,17 +14,17 @@ path = "src/main.rs"
 
 [dependencies]
 mgread-native-abi = { path = "abi" }
-serde = { version = "=1.0.228", features = ["derive"] }
-serde_json = "=1.0.151"
-semver = "=1.0.27"
-base64 = "=0.22.1"
-sha2 = "=0.10.9"
-libloading = "=0.8.9"
-url = "=2.5.8"
-reqwest = { version = "=0.12.28", default-features = false }
-zip = { version = "=2.4.2", default-features = false, features = ["deflate"] }
-tokio = { version = "=1.50.0", features = ["rt-multi-thread", "macros", "net", "sync", "time", "fs", "io-util"] }
-axum = { version = "=0.8.8", default-features = false, features = ["json", "http1", "tokio"] }
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
+semver = "=1.0.28"
+base64 = "=0.23.1"
+sha2 = "=0.11.3"
+libloading = "=0.9.1"
+url = "=2.5.9"
+reqwest = { version = "=0.13.6", default-features = false }
+zip = { version = "=9.10.1", default-features = false, features = ["deflate"] }
+tokio = { version = "=1.55.1", features = ["rt-multi-thread", "macros", "net", "sync", "time", "fs", "io-util"] }
+axum = { version = "=0.8.9", default-features = false, features = ["json", "http1", "tokio"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "=0.21.1"
