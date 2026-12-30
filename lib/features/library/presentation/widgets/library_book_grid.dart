@@ -413,6 +413,7 @@ class _GridBookMenuState extends State<_GridBookMenu> {
       button = LibraryAnchoredMenu(
         key: Key('library-grid-book-overflow-menu-${widget.book.id}'),
         tooltip: '书籍更多操作',
+        bookTitle: widget.book.title,
         menuKey: Key('library-grid-book-popup-${widget.book.id}'),
         onOpenChanged: (bool open) => setState(() => _isMenuOpen = open),
         actions: <LibraryAnchoredMenuAction>[

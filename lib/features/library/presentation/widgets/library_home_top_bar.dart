@@ -2,7 +2,7 @@
 ///
 /// 职责：
 /// - 展示首页主题切换与更多操作入口。
-/// - 将本地导入与低频操作收拢到底部菜单，关闭菜单后转发操作。
+/// - 将书架工具收拢到底部菜单，关闭菜单后再转发操作。
 ///
 /// 注意：
 /// - 不读取或写入书架数据。
@@ -18,6 +18,9 @@ import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/app_page_title.dart';
 import 'package:mg_read/features/library/presentation/library_home_view_data.dart';
+
+part 'library_home_menu.dart';
+part 'library_home_menu_icons.dart';
 
 /// 首页的顶层操作。
 class LibraryHomeTopBar extends StatelessWidget {
@@ -82,78 +85,59 @@ class LibraryHomeTopBar extends StatelessWidget {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      showDragHandle: true,
-      sheetAnimationStyle: AnimationStyle(
-        duration: AppMotion.effectiveDuration(context, AppMotion.destinationTransition),
-        reverseDuration: AppMotion.effectiveDuration(context, AppMotion.destinationReverseTransition),
-      ),
-      builder: motionOverlayBuilder(
-        context,
-        (BuildContext sheetContext) => SafeArea(
-          key: const Key('library-top-overflow-menu'),
-          top: false,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(AppSpacing.regular, 0, AppSpacing.regular, AppSpacing.comfortable),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Padding(
-                  padding: const EdgeInsets.only(left: AppSpacing.comfortable, bottom: AppSpacing.compact),
-                  child: Row(
-                    children: <Widget>[
-                      Expanded(child: Text('更多操作', style: Theme.of(sheetContext).textTheme.titleLarge)),
-                      MotionIconButtonSurface(
-                        child: IconButton(
-                          tooltip: '关闭菜单',
-                          onPressed: () => Navigator.pop(sheetContext),
-                          icon: const Icon(Icons.close_rounded),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (onImportLocal case final importLocal?)
-                  _LibraryHomeMenuAction(label: '导入本地书籍', icon: Icons.file_open_outlined, onSelected: importLocal, autofocus: true),
-                _LibraryHomeMenuAction(label: '刷新书架', icon: Icons.refresh_rounded, onSelected: onRefresh, autofocus: onImportLocal == null),
-                _LibraryHomeMenuAction(
-                  label: layoutMode == LibraryHomeLayoutMode.list ? '切换为卡片模式' : '切换为列表模式',
-                  icon: layoutMode == LibraryHomeLayoutMode.list ? Icons.grid_view_rounded : Icons.view_list_rounded,
-                  onSelected: onLayoutModeToggle,
-                ),
-                const Divider(indent: AppSpacing.comfortable, endIndent: AppSpacing.comfortable, height: AppSpacing.section),
-                _LibraryHomeMenuAction(label: '阅读记录', icon: Icons.history_rounded, onSelected: onReadingHistory),
-                _LibraryHomeMenuAction(label: '管理数据源', icon: Icons.dns_outlined, onSelected: onManageSources),
-                _LibraryHomeMenuAction(label: '隐私书架', icon: Icons.lock_outline_rounded, onSelected: onPrivacyLibrary),
-                if (mode != null)
-                  _LibraryHomeMenuAction(label: '切换到 TV 模式', icon: Icons.tv_rounded, onSelected: () => mode.onChanged(true)),
-              ],
-            ),
-          ),
-        ),
-      ),
+      showDragHandle: false,
+      sheetAnimationStyle: AppMotion.overlayStyle(context),
+      builder: motionOverlayBuilder(context, (sheetContext) => _buildMenu(sheetContext, mode)),
     );
     if (context.mounted) selected?.call();
   }
-}
 
-class _LibraryHomeMenuAction extends StatelessWidget {
-  const _LibraryHomeMenuAction({required this.label, required this.icon, required this.onSelected, this.autofocus = false});
+  Widget _buildMenu(BuildContext context, TvModeScope? mode) {
+    void select([VoidCallback? action]) {
+      // 关闭动画期间不再处理点击，避免连续点击弹出下一层路由。
+      if (ModalRoute.isCurrentOf(context) == true) Navigator.pop<VoidCallback>(context, action);
+    }
 
-  final String label;
-  final IconData icon;
-  final VoidCallback onSelected;
-  final bool autofocus;
-
-  @override
-  Widget build(BuildContext context) => MotionListTile(
-    autofocus: autofocus,
-    contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.comfortable, vertical: AppSpacing.unit),
-    shape: const RoundedRectangleBorder(borderRadius: AppRadii.control),
-    leading: Icon(icon, color: AppThemeTokens.of(context).accent),
-    title: Text(label),
-    onTap: () => Navigator.pop<VoidCallback>(context, onSelected),
-  );
+    final tools = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _ShelfShortcuts(
+          actions: [
+            if (onImportLocal case final importLocal?) (_ShelfTool.importLocal, () => select(importLocal)),
+            (_ShelfTool.refresh, () => select(onRefresh)),
+            (_ShelfTool.history, () => select(onReadingHistory)),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.comfortable),
+        _ShelfLayoutSelector(mode: layoutMode, onToggle: () => select(onLayoutModeToggle)),
+        const Divider(height: AppSpacing.comfortable, indent: AppSpacing.unit, endIndent: AppSpacing.unit),
+        _MenuDestination(label: '管理数据源', icon: Icons.dns_outlined, onTap: () => select(onManageSources)),
+        _MenuDestination(label: '隐私书架', icon: Icons.lock_outline_rounded, onTap: () => select(onPrivacyLibrary)),
+        if (mode != null) _MenuDestination(label: '切换到 TV 模式', icon: Icons.tv_rounded, onTap: () => select(() => mode.onChanged(true))),
+      ],
+    );
+    return SafeArea(
+      key: const Key('library-top-overflow-menu'),
+      top: false,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(AppSpacing.comfortable, AppSpacing.regular, AppSpacing.comfortable, AppSpacing.compact),
+            child: _MenuHeader(onClose: select),
+          ),
+          Flexible(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(AppSpacing.comfortable, 0, AppSpacing.comfortable, AppSpacing.comfortable),
+              child: tools,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class _LibraryTopBarAction extends StatelessWidget {

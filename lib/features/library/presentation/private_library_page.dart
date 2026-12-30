@@ -39,7 +39,7 @@ import 'package:mg_read/shared/presentation/widgets/app_loading_state.dart';
 import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
 
 const _restoreBookAction = LibraryBookListAction(id: 'restore-normal', label: '取消隐私');
-const _deleteBookAction = LibraryBookListAction(id: 'delete', label: '删除');
+const _deleteBookAction = LibraryBookListAction(id: 'delete', label: '删除', menuLabel: '从书架删除');
 
 /// The privacy-only bookshelf reached from the library's privacy entry.
 class PrivateLibraryPage extends ConsumerWidget {

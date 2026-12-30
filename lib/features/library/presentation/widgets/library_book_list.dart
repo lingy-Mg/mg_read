@@ -526,6 +526,7 @@ class _BookListTrailing extends StatelessWidget {
                 child: actions.isNotEmpty && onAction != null
                     ? LibraryAnchoredMenu(
                         tooltip: '书籍更多操作',
+                        bookTitle: data.title,
                         menuKey: Key('library-book-overflow-menu-${data.id}'),
                         actions: <LibraryAnchoredMenuAction>[
                           for (final action in actions) action.toMenuAction(data, onSelected: () => onAction!(action)),

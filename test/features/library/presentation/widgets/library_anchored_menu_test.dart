@@ -8,10 +8,12 @@ import 'package:flutter_test/flutter_test.dart';
 import '../../../../support/visual_evidence.dart';
 
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
+import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/features/library/presentation/library_home_view_data.dart';
 import 'package:mg_read/features/library/presentation/widgets/library_anchored_menu.dart';
 import 'package:mg_read/features/library/presentation/widgets/library_book_list.dart';
 import 'package:mg_read/features/library/presentation/widgets/library_home_shell.dart';
+import 'package:mg_read/features/library/presentation/widgets/library_home_top_bar.dart';
 
 const _menuKey = Key('test-menu');
 
@@ -49,7 +51,7 @@ void main() {
   testWidgets('short narrow viewport keeps large-text actions reachable by scrolling', (tester) async {
     await _viewport(tester, const Size(320, 320));
     int selected = 0;
-    await tester.pumpWidget(_menuHost(textScale: 2, actionCount: 8, onSelected: () => selected++));
+    await tester.pumpWidget(_menuHost(bookTitle: '小屏大字号下也能操作书名特别长的这一本书', textScale: 2, actionCount: 8, onSelected: () => selected++));
     await tester.tap(find.byTooltip('测试菜单'));
     await tester.pumpAndSettle();
 
@@ -132,11 +134,59 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('large-text shelf tools can scroll from local import to TV mode on a short screen', (tester) async {
+    await _viewport(tester, const Size(320, 320));
+    var tvEnabled = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.dark(color: AppDarkThemeColor.coolBlack),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(padding: const EdgeInsets.only(top: 24, bottom: 16), textScaler: const TextScaler.linear(2)),
+          child: child!,
+        ),
+        home: TvModeScope(
+          enabled: false,
+          onChanged: (value) => tvEnabled = value,
+          child: Scaffold(
+            body: SafeArea(
+              child: LibraryHomeTopBar(
+                onImportLocal: () {},
+                onRefresh: () {},
+                onManageSources: () {},
+                onReadingHistory: () {},
+                onPrivacyLibrary: () {},
+                layoutMode: LibraryHomeLayoutMode.card,
+                onLayoutModeToggle: () {},
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    expect(find.text('本地导入').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    final tv = find.text('切换到 TV 模式');
+    await tester.drag(find.byKey(const Key('library-top-overflow-menu')), const Offset(0, -900));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('关闭菜单').hitTestable(), findsOneWidget);
+    expect(tester.getRect(tv).bottom, lessThanOrEqualTo(304));
+    await tester.tap(tv);
+    await tester.pumpAndSettle();
+    expect(tvEnabled, isTrue);
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final brightness in Brightness.values) {
     for (final kind in <String>['top', 'list', 'card']) {
       testWidgets('$kind menu visual in ${brightness.name} theme', (tester) async {
         await _viewport(tester, const Size(390, 900));
-        await tester.pumpWidget(_homeHost(brightness: brightness, card: kind == 'card'));
+        final home = _homeHost(brightness: brightness, card: kind == 'card');
+        await tester.pumpWidget(kind == 'top' ? visualEvidenceHost(TvModeScope(enabled: false, onChanged: (_) {}, child: home)) : home);
         await settleWidgetImages(tester);
         final Finder popup;
         if (kind == 'top') {
@@ -160,19 +210,23 @@ void main() {
           expect(menu.left, 0);
           expect(menu.right, 390);
           expect(menu.bottom, 900);
+          expect(find.text('切换到 TV 模式').hitTestable(), findsOneWidget);
         } else {
+          expect(find.descendant(of: popup, matching: find.text('诡秘之主')), findsOneWidget);
           expect(menu.left, greaterThanOrEqualTo(12));
           expect(menu.right, lessThanOrEqualTo(378));
           expect(menu.bottom, lessThanOrEqualTo(888));
         }
-        await expectLater(popup, matchesGoldenFile('../goldens/library_${kind}_menu_${brightness.name}.png'));
+        final visual = kind == 'top' ? find.byKey(visualEvidenceBoundaryKey) : popup;
+        await expectLater(visual, matchesGoldenFile('../goldens/library_${kind}_menu_${brightness.name}.png'));
       });
     }
   }
 }
 
-Widget _testMenu({int actionCount = 3, VoidCallback? onSelected}) => LibraryAnchoredMenu(
+Widget _testMenu({String? bookTitle, int actionCount = 3, VoidCallback? onSelected}) => LibraryAnchoredMenu(
   tooltip: '测试菜单',
+  bookTitle: bookTitle,
   menuKey: _menuKey,
   actions: <LibraryAnchoredMenuAction>[
     for (int index = 0; index < actionCount; index++)
@@ -181,7 +235,13 @@ Widget _testMenu({int actionCount = 3, VoidCallback? onSelected}) => LibraryAnch
   triggerBuilder: (context, onPressed) => IconButton(tooltip: '测试菜单', onPressed: onPressed, icon: const Icon(Icons.more_vert)),
 );
 
-Widget _menuHost({Alignment alignment = Alignment.topRight, double textScale = 1, int actionCount = 3, VoidCallback? onSelected}) {
+Widget _menuHost({
+  String? bookTitle,
+  Alignment alignment = Alignment.topRight,
+  double textScale = 1,
+  int actionCount = 3,
+  VoidCallback? onSelected,
+}) {
   return MaterialApp(
     theme: AppTheme.light(),
     builder: (context, child) => MediaQuery(
@@ -194,7 +254,7 @@ Widget _menuHost({Alignment alignment = Alignment.topRight, double textScale = 1
           padding: const EdgeInsets.all(16),
           child: Align(
             alignment: alignment,
-            child: _testMenu(actionCount: actionCount, onSelected: onSelected),
+            child: _testMenu(bookTitle: bookTitle, actionCount: actionCount, onSelected: onSelected),
           ),
         ),
       ),
@@ -210,6 +270,7 @@ Widget _homeHost({required Brightness brightness, required bool card}) => Provid
       data: LibraryHomeFixtures.preview,
       initialLayoutMode: card ? LibraryHomeLayoutMode.card : LibraryHomeLayoutMode.list,
       isRefreshing: false,
+      onToggleTheme: () {},
       onRefresh: () async {},
       onLayoutModeChanged: (_) async {},
       callbacks: LibraryHomeCallbacks(

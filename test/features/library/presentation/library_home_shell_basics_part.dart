@@ -88,17 +88,32 @@ void _registerLibraryHomeShellBasics() {
     expect(selectedBook?.id, 'fixture-lord-of-mysteries');
   });
 
-  testWidgets('exposes data-source management from the top-right menu', (WidgetTester tester) async {
-    await tester.pumpWidget(_host());
+  testWidgets('history and source management work without a local import or TV entry', (WidgetTester tester) async {
+    final opened = <String>[];
+    await tester.pumpWidget(
+      _host(
+        callbacks: LibraryHomeCallbacks(onReadingHistory: () => opened.add('history'), onManageSources: () => opened.add('sources')),
+      ),
+    );
     await settleWidgetImages(tester);
 
     await tester.tap(find.byTooltip('更多操作'));
     await settleWidgetImages(tester);
-
-    expect(find.text('管理数据源'), findsOneWidget);
+    expect(find.text('本地导入'), findsNothing);
+    expect(find.text('切换到 TV 模式'), findsNothing);
+    await tester.tap(find.text('阅读记录'));
+    await settleWidgetImages(tester);
+    expect(find.byType(BottomSheet), findsNothing);
+    await tester.tap(find.byTooltip('更多操作'));
+    await settleWidgetImages(tester);
+    await tester.tap(find.text('管理数据源'));
+    await settleWidgetImages(tester);
+    expect(opened, ['history', 'sources']);
+    expect(find.byType(BottomSheet), findsNothing);
   });
 
   testWidgets('switches between list and card modes from the top menu', (WidgetTester tester) async {
+    final semantics = tester.ensureSemantics();
     final List<LibraryHomeLayoutMode> savedModes = <LibraryHomeLayoutMode>[];
     await tester.pumpWidget(
       _host(
@@ -114,8 +129,13 @@ void _registerLibraryHomeShellBasics() {
 
     await tester.tap(find.byTooltip('更多操作'));
     await settleWidgetImages(tester);
-    expect(find.text('切换为卡片模式'), findsOneWidget);
-    await tester.tap(find.text('切换为卡片模式'));
+    expect(tester.getSemantics(find.text('列表')).flagsCollection.isSelected, Tristate.isTrue);
+    expect(tester.getSemantics(find.text('卡片')).flagsCollection.isSelected, Tristate.isFalse);
+    await tester.tap(find.text('列表'));
+    await tester.pumpAndSettle();
+    expect(savedModes, isEmpty);
+    expect(find.byType(BottomSheet), findsOneWidget);
+    await tester.tap(find.text('卡片'));
     await settleWidgetImages(tester);
 
     expect(savedModes, <LibraryHomeLayoutMode>[LibraryHomeLayoutMode.card]);
@@ -124,7 +144,12 @@ void _registerLibraryHomeShellBasics() {
 
     await tester.tap(find.byTooltip('更多操作'));
     await settleWidgetImages(tester);
-    expect(find.text('切换为列表模式'), findsOneWidget);
+    expect(tester.getSemantics(find.text('卡片')).flagsCollection.isSelected, Tristate.isTrue);
+    await tester.tap(find.text('列表'));
+    await settleWidgetImages(tester);
+    expect(savedModes, <LibraryHomeLayoutMode>[LibraryHomeLayoutMode.card, LibraryHomeLayoutMode.list]);
+    expect(find.byType(LibraryBookSliverList), findsOneWidget);
+    semantics.dispose();
   });
 
   testWidgets('restores list mode when the card preference cannot be saved', (WidgetTester tester) async {
@@ -139,7 +164,7 @@ void _registerLibraryHomeShellBasics() {
 
     await tester.tap(find.byTooltip('更多操作'));
     await settleWidgetImages(tester);
-    await tester.tap(find.text('切换为卡片模式'));
+    await tester.tap(find.text('卡片'));
     await settleWidgetImages(tester);
 
     expect(find.byType(LibraryBookSliverList), findsOneWidget);
@@ -400,7 +425,7 @@ void _registerLibraryHomeShellBasics() {
     await tester.tap(find.text('书架'));
     await settleWidgetImages(tester);
     await _openHomeBookMenu(tester);
-    await tester.tap(find.text('刷新'));
+    await tester.tap(find.text('刷新书籍'));
     await settleWidgetImages(tester);
 
     expect(refreshedBook?.id, 'fixture-lord-of-mysteries');
@@ -456,7 +481,7 @@ void _registerLibraryHomeShellBasics() {
     await tester.tap(find.text('书架'));
     await settleWidgetImages(tester);
     await _openHomeBookMenu(tester);
-    await tester.tap(find.text('刷新'));
+    await tester.tap(find.text('刷新书籍'));
     await tester.pump();
     await tester.pump(AppMotion.destinationTransition);
 
@@ -534,7 +559,7 @@ void _registerLibraryHomeShellBasics() {
     await tester.tap(find.text('书架'));
     await settleWidgetImages(tester);
     await _openHomeBookMenu(tester);
-    await tester.tap(find.text('刷新'));
+    await tester.tap(find.text('刷新书籍'));
     await tester.pump(AppMotion.destinationTransition);
 
     expect(refreshRequested, isTrue);

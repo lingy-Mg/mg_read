@@ -38,10 +38,10 @@ import 'package:mg_read/shared/presentation/widgets/app_page_backdrop.dart';
 
 part 'library_home_shell_empty_states.dart';
 
-const _deleteBookAction = LibraryBookListAction(id: 'delete', label: '删除');
-const _setBookPrivateAction = LibraryBookListAction(id: 'set-private', label: '隐私');
-const _refreshBookAction = LibraryBookListAction(id: 'refresh', label: '刷新');
-const _openBookDetailAction = LibraryBookListAction(id: 'detail', label: '详情');
+const _deleteBookAction = LibraryBookListAction(id: 'delete', label: '删除', menuLabel: '从书架删除');
+const _setBookPrivateAction = LibraryBookListAction(id: 'set-private', label: '隐私', menuLabel: '移入隐私书架');
+const _refreshBookAction = LibraryBookListAction(id: 'refresh', label: '刷新', menuLabel: '刷新书籍');
+const _openBookDetailAction = LibraryBookListAction(id: 'detail', label: '详情', menuLabel: '查看详情');
 const _toggleBookCoverBlurAction = LibraryBookListAction(id: 'toggle-cover-blur', label: '模糊封面', labelBuilder: _coverBlurActionLabel);
 
 String _coverBlurActionLabel(LibraryBookListItemViewData book) => book.isCoverBlurred ? '取消模糊封面' : '模糊封面';

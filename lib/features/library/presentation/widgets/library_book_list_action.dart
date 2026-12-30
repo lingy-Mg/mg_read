@@ -16,11 +16,16 @@ import 'package:mg_read/features/library/presentation/library_book_list_view_dat
 /// One explicit book-list action supplied by the owning library surface.
 @immutable
 final class LibraryBookListAction {
-  const LibraryBookListAction({required this.id, required this.label, this.labelBuilder}) : assert(id != ''), assert(label != '');
+  const LibraryBookListAction({required this.id, required this.label, this.labelBuilder, this.menuLabel})
+    : assert(id != ''),
+      assert(label != '');
 
   final String id;
   final String label;
   final String Function(LibraryBookListItemViewData book)? labelBuilder;
+
+  /// 菜单能展示完整操作，侧滑按钮保留短文案。未指定时沿用书籍当前状态对应的文案。
+  final String? menuLabel;
 
   String labelFor(LibraryBookListItemViewData book) => labelBuilder?.call(book) ?? label;
 }

@@ -129,8 +129,8 @@ void _registerLibraryHomeShellActions() {
     await tester.tap(find.byTooltip('更多操作'));
     await settleWidgetImages(tester);
     expect(tester.getRect(find.byType(BottomSheet)).bottom, 900);
-    expect(find.text('导入本地书籍'), findsOneWidget);
-    await tester.tap(find.text('导入本地书籍'));
+    expect(find.bySemanticsLabel('导入本地书籍'), findsOneWidget);
+    await tester.tap(find.text('本地导入'));
     await settleWidgetImages(tester);
     expect(importCount, 1);
     expect(find.byType(BottomSheet), findsNothing);

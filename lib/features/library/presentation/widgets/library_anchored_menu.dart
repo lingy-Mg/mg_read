@@ -44,12 +44,14 @@ class LibraryAnchoredMenu extends StatefulWidget {
     required this.tooltip,
     required this.actions,
     required this.triggerBuilder,
+    this.bookTitle,
     this.menuKey,
     this.onOpenChanged,
     super.key,
   });
 
   final String tooltip;
+  final String? bookTitle;
   final List<LibraryAnchoredMenuAction> actions;
   final Widget Function(BuildContext context, VoidCallback onPressed) triggerBuilder;
   final Key? menuKey;
@@ -196,6 +198,7 @@ class _LibraryAnchoredMenuState extends State<LibraryAnchoredMenu> with SingleTi
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: <Widget>[
+                                if (widget.bookTitle?.trim() case final title? when title.isNotEmpty) _BookMenuHeading(title),
                                 for (final (index, action) in widget.actions.indexed) ...<Widget>[
                                   if (index > 0 && action.startsSection)
                                     Divider(
@@ -217,7 +220,8 @@ class _LibraryAnchoredMenuState extends State<LibraryAnchoredMenu> with SingleTi
                                       padding: const EdgeInsets.all(AppSpacing.regular),
                                       shape: const RoundedRectangleBorder(borderRadius: AppRadii.discoveryTile),
                                       foregroundColor: action.isDestructive ? theme.colorScheme.error : theme.colorScheme.onSurface,
-                                      textStyle: theme.textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w500),
+                                      iconColor: action.isDestructive ? theme.colorScheme.error : tokens.accent,
+                                      textStyle: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w500),
                                     ),
                                     child: Row(
                                       children: <Widget>[
@@ -294,6 +298,34 @@ class _LibraryAnchoredMenuState extends State<LibraryAnchoredMenu> with SingleTi
     }
     _isMountedInOverlay = false;
     _portalController.hide();
+  }
+}
+
+class _BookMenuHeading extends StatelessWidget {
+  const _BookMenuHeading(this.title);
+
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppThemeTokens.of(context);
+    return Semantics(
+      header: true,
+      child: Container(
+        margin: const EdgeInsets.only(bottom: AppSpacing.unit),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.regular, vertical: AppSpacing.compact),
+        decoration: BoxDecoration(color: tokens.accentSoft, borderRadius: AppRadii.discoveryTile),
+        child: Row(
+          children: <Widget>[
+            Icon(Icons.bookmark_rounded, color: tokens.accent, size: 20),
+            const SizedBox(width: AppSpacing.regular),
+            Expanded(
+              child: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }
 

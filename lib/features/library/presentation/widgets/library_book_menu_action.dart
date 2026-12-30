@@ -14,7 +14,7 @@ extension LibraryBookMenuAction on LibraryBookListAction {
   LibraryAnchoredMenuAction toMenuAction(LibraryBookListItemViewData book, {required VoidCallback onSelected, Key? key}) {
     return LibraryAnchoredMenuAction(
       key: key,
-      label: labelFor(book),
+      label: menuLabel ?? labelFor(book),
       icon: switch (id) {
         'detail' => Icons.info_outline_rounded,
         'refresh' => Icons.refresh_rounded,
