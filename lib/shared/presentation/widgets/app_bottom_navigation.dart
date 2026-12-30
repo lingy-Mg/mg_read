@@ -186,33 +186,45 @@ class _AppNavigationItem extends StatelessWidget {
           hoverColor: Colors.transparent,
           splashColor: Colors.transparent,
           highlightColor: Colors.transparent,
-          focusColor: AppMotion.disablesAnimations(context) ? Colors.transparent : tokens.focusRing.withValues(alpha: 0.16),
+          focusColor: tokens.focusRing.withValues(alpha: 0.16),
           child: TweenAnimationBuilder<Color?>(
             tween: ColorTween(end: foreground),
             duration: AppMotion.effectiveDuration(context, AppMotion.navigationSelection),
             curve: AppMotion.navigationCurve,
-            builder: (context, color, _) => Stack(
-              children: [
-                Align(
-                  alignment: const Alignment(0, AppMotion.bottomNavigationIconAlignmentY),
-                  child: Transform.translate(
-                    offset: data.opticalOffset,
-                    child: Icon(iconOverride ?? data.icon, size: AppSpacing.bottomNavigationIconSize, color: color),
-                  ),
+            builder: (context, color, _) {
+              final icon = Transform.translate(
+                offset: data.opticalOffset,
+                child: Icon(iconOverride ?? data.icon, size: AppSpacing.bottomNavigationIconSize, color: color),
+              );
+              final label = ExcludeSemantics(
+                child: Text(
+                  data.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: labelStyle.copyWith(color: color),
                 ),
-                Align(
-                  alignment: const Alignment(0, AppMotion.bottomNavigationLabelAlignmentY),
-                  child: ExcludeSemantics(
-                    child: Text(
-                      data.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: labelStyle.copyWith(color: color),
+              );
+              // 常规字号按原图形的视觉中心对齐。放大时先给文字留足一行，只有图标随剩余空间收缩。
+              final fontSize = labelStyle.fontSize ?? AppSpacing.bottomNavigationLabelSize;
+              if (MediaQuery.textScalerOf(context).scale(fontSize) > AppSpacing.bottomNavigationLabelSize) {
+                return Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Flexible(
+                      child: FittedBox(fit: BoxFit.scaleDown, child: icon),
                     ),
-                  ),
-                ),
-              ],
-            ),
+                    const SizedBox(height: AppSpacing.unit / 2),
+                    label,
+                  ],
+                );
+              }
+              return Stack(
+                children: [
+                  Align(alignment: const Alignment(0, AppMotion.bottomNavigationIconAlignmentY), child: icon),
+                  Align(alignment: const Alignment(0, AppMotion.bottomNavigationLabelAlignmentY), child: label),
+                ],
+              );
+            },
           ),
         ),
       ),

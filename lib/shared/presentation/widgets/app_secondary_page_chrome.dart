@@ -61,40 +61,34 @@ class AppSecondaryPageTopBar extends StatelessWidget {
         ),
       );
     }
+    final style = theme.textTheme.titleLarge?.copyWith(color: theme.colorScheme.onSurface, height: 1.2, letterSpacing: 0);
+    final lineHeight = MediaQuery.textScalerOf(context).scale(style?.fontSize ?? AppTypography.sectionTitle) * 1.2;
     return SizedBox(
       key: headerKey,
-      height: AppSpacing.minimumTouchTarget,
-      child: Stack(
-        fit: StackFit.expand,
-        children: <Widget>[
-          Positioned.fill(
-            left: AppDetailMetrics.backButtonExtent * (actions.isEmpty ? 1 : actions.length) + AppDetailMetrics.backButtonLeft,
-            right: AppDetailMetrics.backButtonExtent * (actions.isEmpty ? 1 : actions.length) + AppDetailMetrics.backButtonLeft,
-            child: Center(
-              child: Semantics(
-                header: true,
-                child: Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.titleLarge?.copyWith(color: theme.colorScheme.onSurface, height: 1.2, letterSpacing: 0),
-                ),
-              ),
-            ),
-          ),
-          Positioned(
-            left: AppDetailMetrics.backButtonLeft,
-            top: (AppSpacing.minimumTouchTarget - AppDetailMetrics.backButtonExtent) / 2,
+      height: lineHeight > AppSpacing.minimumTouchTarget ? lineHeight.ceilToDouble() : AppSpacing.minimumTouchTarget,
+      // 右侧可能是来源选择器或多个操作，按实际宽度避让，空间足够时标题仍居中。
+      child: NavigationToolbar(
+        middleSpacing: 0,
+        leading: Padding(
+          padding: const EdgeInsetsDirectional.only(start: AppDetailMetrics.backButtonLeft),
+          child: Center(
+            widthFactor: 1,
             child: AppSecondaryPageIconButton(key: backButtonKey, label: '返回', icon: Icons.arrow_back_ios_new_rounded, onPressed: onBack),
           ),
-          if (actions.isNotEmpty)
-            Positioned(
-              right: AppDetailMetrics.backButtonLeft,
-              top: (AppSpacing.minimumTouchTarget - AppDetailMetrics.backButtonExtent) / 2,
-              child: Row(mainAxisSize: MainAxisSize.min, children: actions),
-            ),
-        ],
+        ),
+        middle: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.compact),
+          child: Semantics(
+            header: true,
+            child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, textAlign: TextAlign.center, style: style),
+          ),
+        ),
+        trailing: actions.isEmpty
+            ? null
+            : Padding(
+                padding: const EdgeInsetsDirectional.only(end: AppDetailMetrics.backButtonLeft),
+                child: Row(mainAxisSize: MainAxisSize.min, children: actions),
+              ),
       ),
     );
   }

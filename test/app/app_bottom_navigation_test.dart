@@ -58,15 +58,31 @@ void main() {
     await tester.pump();
     _expectSelection(tester, AppNavigationDestination.discover);
   });
+
+  testWidgets('enlarged destination labels stay below icons and keep the whole tab tappable', (tester) async {
+    tester.view.physicalSize = const Size(320, 540);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await _mount(tester, scale: 2);
+    for (final destination in AppNavigationDestination.values) {
+      final icon = tester.getRect(_icon(destination));
+      final label = tester.getRect(_label(destination));
+      expect(label.top, greaterThan(icon.bottom));
+      expect(label.bottom, lessThanOrEqualTo(tester.getRect(_item(destination)).bottom));
+      await tester.tapAt(label.center);
+      await tester.pumpAndSettle();
+      _expectSelection(tester, destination);
+    }
+  });
 }
 
-Future<void> _mount(WidgetTester tester, {bool disableAnimations = false}) async {
+Future<void> _mount(WidgetTester tester, {bool disableAnimations = false, double scale = 1}) async {
   var selected = AppNavigationDestination.home;
   await tester.pumpWidget(
     MaterialApp(
       theme: AppTheme.light(),
       home: MediaQuery(
-        data: MediaQueryData(disableAnimations: disableAnimations),
+        data: MediaQueryData(disableAnimations: disableAnimations, textScaler: TextScaler.linear(scale)),
         child: StatefulBuilder(
           builder: (context, setState) => Scaffold(
             bottomNavigationBar: AppBottomNavigation(

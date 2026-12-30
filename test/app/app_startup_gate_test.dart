@@ -7,6 +7,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:mg_read/app/app_router.dart';
 import 'package:mg_read/app/app_startup.dart';
 import 'package:mg_read/app/app_startup_gate.dart';
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
@@ -157,6 +159,64 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('app-startup-mask')), findsNothing);
   }, timeout: const Timeout(Duration(minutes: 1)));
+
+  testWidgets('a short screen can open diagnostics above the router, return to the failure and retry', (tester) async {
+    tester.view.physicalSize = const Size(540, 214);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 1.8;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final startup = AppStartupController(
+      openResources: () async => const AppStartupResources(),
+      diagnostics: DiagnosticsManager(
+        sink: const NoopDiagnosticEventSink(),
+        registry: AppDiagnosticEvents.registry,
+        source: DiagnosticSource.app,
+      ),
+    )..state = const AppStartupState.retryableFailure('storage_read_failed');
+    addTearDown(startup.close);
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => const Scaffold(body: Text('书架')),
+        ),
+        GoRoute(
+          path: const DiagnosticsRoute().location,
+          builder: (context, _) => Scaffold(
+            body: TextButton(onPressed: () => context.pop(), child: const Text('返回启动页')),
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [appStartupControllerProvider.overrideWithValue(startup), appRouterProvider.overrideWithValue(router)],
+        child: MaterialApp.router(
+          theme: AppTheme.light(),
+          routerConfig: router,
+          builder: (context, child) => AppStartupGate(child: child!),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('storage_read_failed'), findsOneWidget);
+    expect(find.text('startup_failed'), findsNothing);
+    await tester.ensureVisible(find.byKey(const Key('startup-diagnostics')));
+    await tester.tap(find.byKey(const Key('startup-diagnostics')).hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('app-startup-mask')), findsNothing);
+    await tester.tap(find.text('返回启动页'));
+    await tester.pumpAndSettle();
+    expect(find.text('启动失败'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('startup-retry')));
+    await tester.tap(find.byKey(const Key('startup-retry')).hitTestable());
+    await tester.pumpAndSettle();
+    expect(startup.attemptNumber, 1);
+    expect(find.byKey(const Key('app-startup-mask')), findsNothing);
+    expect(find.text('书架').hitTestable(), findsOneWidget);
+  });
 
   testWidgets('failed startup can retry behind the same mask', (tester) async {
     final retryResources = Completer<AppStartupResources>();

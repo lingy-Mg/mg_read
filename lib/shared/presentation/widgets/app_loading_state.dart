@@ -17,18 +17,20 @@ class AppLoadingState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppThemeTokens tokens = AppThemeTokens.of(context);
+    final short = MediaQuery.sizeOf(context).height - MediaQuery.viewInsetsOf(context).bottom < 440;
     return Center(
       child: Semantics(
         label: label,
         liveRegion: true,
         child: ExcludeSemantics(
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.section),
+          child: SingleChildScrollView(
+            primary: false,
+            padding: EdgeInsets.symmetric(horizontal: AppSpacing.section, vertical: short ? AppSpacing.compact : AppSpacing.section),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 SizedBox.square(
-                  dimension: 56,
+                  dimension: short ? 40 : 56,
                   child: DecoratedBox(
                     decoration: BoxDecoration(color: tokens.accentSoft, shape: BoxShape.circle),
                     child: Stack(
@@ -46,7 +48,7 @@ class AppLoadingState extends StatelessWidget {
                     ),
                   ),
                 ),
-                const SizedBox(height: AppSpacing.regular),
+                SizedBox(height: short ? AppSpacing.compact : AppSpacing.regular),
                 Text(
                   message,
                   textAlign: TextAlign.center,

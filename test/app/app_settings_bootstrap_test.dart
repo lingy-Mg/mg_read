@@ -256,7 +256,7 @@ void main() {
     expect(mounted, isNotNull);
 
     await tester.pumpWidget(mounted!);
-    expect(find.text('startup_failed'), findsNothing);
+    expect(find.text('启动失败'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     await manager.close();
   });
@@ -276,7 +276,9 @@ void main() {
 
     expect(manager.state, SettingsState.failed);
     await tester.pumpWidget(mounted!);
-    expect(find.text('startup_failed'), findsOneWidget);
+    expect(find.text('启动失败'), findsOneWidget);
+    expect(find.text('暂时无法读取应用设置'), findsOneWidget);
+    expect(find.textContaining('诊断代码：'), findsOneWidget);
     expect(find.byKey(const Key('startup-retry')), findsOneWidget);
     expect(find.byKey(const Key('startup-diagnostics')), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());

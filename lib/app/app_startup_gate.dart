@@ -5,6 +5,7 @@
 library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -114,11 +115,7 @@ class _AppStartupGateState extends ConsumerState<AppStartupGate> {
                 child: ColoredBox(
                   key: const Key('app-startup-mask'),
                   color: AppThemeTokens.of(context).pageBackground,
-                  child: state.status == AppStartupStatus.retryableFailure
-                      ? _failure(context, startup, state)
-                      : _waitWarning
-                      ? _waiting(context, startup)
-                      : _loading(startup),
+                  child: state.status == AppStartupStatus.retryableFailure || _waitWarning ? _notice(startup, state) : _loading(startup),
                 ),
               ),
           ],
@@ -127,78 +124,121 @@ class _AppStartupGateState extends ConsumerState<AppStartupGate> {
     );
   }
 
-  Widget _loading(AppStartupController startup) => Semantics(
-    label: '正在准备书架',
-    liveRegion: true,
-    child: SafeArea(
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.auto_stories_rounded, size: 48),
-            const SizedBox(height: AppSpacing.comfortable),
-            Text('MgRead', style: Theme.of(context).textTheme.headlineSmall),
-            const SizedBox(height: AppSpacing.section),
-            SizedBox(width: 24, height: 24, child: _loadingArmed ? const MotionCircularProgressIndicator(strokeWidth: 2) : null),
-            const SizedBox(height: AppSpacing.regular),
-            Text(startup.activePhase.label, style: Theme.of(context).textTheme.bodyMedium),
-          ],
-        ),
-      ),
-    ),
-  );
-
-  void _openDiagnostics() {
-    setState(() => _showDiagnostics = true);
-    const DiagnosticsRoute().go(context);
-  }
-
-  Widget _waiting(BuildContext context, AppStartupController startup) => MotionMaterial(
-    color: Colors.transparent,
-    child: Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('启动耗时较长'),
-            const SizedBox(height: 12),
-            Text(startup.activePhase.label),
-            const SizedBox(height: 16),
-            FilledButton(
-              autofocus: true,
-              key: const Key('startup-continue-waiting'),
-              onPressed: () {
-                setState(() => _waitWarning = false);
-                _waitDeadline = null;
-                _armWaitDeadline(startup);
-              },
-              child: const Text('继续等待'),
-            ),
-            TextButton(onPressed: _openDiagnostics, child: const Text('查看诊断')),
-          ],
-        ),
-      ),
-    ),
-  );
-
-  Widget _failure(BuildContext context, AppStartupController startup, AppStartupState state) => MotionMaterial(
-    color: Colors.transparent,
-    child: Center(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
+  Widget _loading(AppStartupController startup) {
+    final theme = Theme.of(context);
+    return Semantics(
+      liveRegion: true,
+      label: startup.activePhase.label,
+      excludeSemantics: true,
+      child: _StartupContent(
         children: [
-          const Text('启动失败'),
-          const SizedBox(height: 8),
-          const Text('startup_failed'),
-          const SizedBox(height: 8),
-          Text('诊断代码：${state.errorCode ?? 'startup_failed'}'),
-          const SizedBox(height: 16),
-          FilledButton(autofocus: true, key: const Key('startup-retry'), onPressed: startup.retry, child: const Text('重试')),
-          const SizedBox(height: 8),
-          TextButton(key: const Key('startup-diagnostics'), onPressed: _openDiagnostics, child: const Text('查看诊断')),
+          Icon(Icons.auto_stories_rounded, size: 44, color: theme.colorScheme.primary),
+          const SizedBox(height: AppSpacing.regular),
+          Text('MgRead', style: theme.textTheme.headlineSmall),
+          const SizedBox(height: AppSpacing.section),
+          SizedBox.square(dimension: 24, child: _loadingArmed ? const MotionCircularProgressIndicator(strokeWidth: 2) : null),
+          const SizedBox(height: AppSpacing.regular),
+          Text(
+            startup.activePhase.label,
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          ),
         ],
       ),
-    ),
-  );
+    );
+  }
+
+  Future<void> _openDiagnostics() async {
+    if (_showDiagnostics) return;
+    // 遮罩位于 MaterialApp.builder，外层 context 没有 GoRouter。保留原路由，
+    // 诊断页返回时由启动状态决定是否仍需遮罩，避免绕过失败后的重试。
+    setState(() => _showDiagnostics = true);
+    try {
+      await ref.read(appRouterProvider).push<void>(const DiagnosticsRoute().location);
+    } finally {
+      if (mounted) setState(() => _showDiagnostics = false);
+    }
+  }
+
+  void _continueWaiting(AppStartupController startup) {
+    setState(() => _waitWarning = false);
+    _waitDeadline = null;
+    _armWaitDeadline(startup);
+  }
+
+  Widget _notice(AppStartupController startup, AppStartupState state) {
+    final theme = Theme.of(context);
+    final failed = state.status == AppStartupStatus.retryableFailure;
+    final description = switch (startup.activePhase) {
+      AppStartupPhase.persistence => '暂时无法打开本地书架',
+      AppStartupPhase.library => '暂时无法加载书架数据',
+      AppStartupPhase.settings => '暂时无法读取应用设置',
+      AppStartupPhase.firstFrame => '暂时无法显示书架',
+    };
+    return _StartupContent(
+      children: [
+        if (MediaQuery.sizeOf(context).height >= 400) ...[
+          Icon(
+            failed ? Icons.error_outline_rounded : Icons.hourglass_top_rounded,
+            color: failed ? theme.colorScheme.error : theme.colorScheme.primary,
+            size: 36,
+          ),
+          const SizedBox(height: AppSpacing.comfortable),
+        ],
+        Semantics(
+          liveRegion: true,
+          header: true,
+          child: Text(failed ? '启动失败' : '启动耗时较长', style: theme.textTheme.titleLarge, textAlign: TextAlign.center),
+        ),
+        const SizedBox(height: AppSpacing.compact),
+        Text(failed ? description : startup.activePhase.label, textAlign: TextAlign.center, style: theme.textTheme.bodyLarge),
+        if (failed) ...[
+          const SizedBox(height: AppSpacing.unit),
+          Text(
+            '诊断代码：${state.errorCode ?? 'startup_failed'}',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          ),
+        ],
+        const SizedBox(height: AppSpacing.comfortable),
+        Wrap(
+          alignment: WrapAlignment.center,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: AppSpacing.regular,
+          runSpacing: AppSpacing.unit,
+          children: [
+            FilledButton(
+              autofocus: true,
+              key: failed ? const Key('startup-retry') : const Key('startup-continue-waiting'),
+              onPressed: failed ? startup.retry : () => _continueWaiting(startup),
+              child: Text(failed ? '重试' : '继续等待'),
+            ),
+            TextButton(key: const Key('startup-diagnostics'), onPressed: _openDiagnostics, child: const Text('查看诊断')),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _StartupContent extends StatelessWidget {
+  const _StartupContent({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return MotionMaterial(
+      color: Colors.transparent,
+      child: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            primary: false,
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.comfortable, vertical: AppSpacing.compact),
+            child: Column(mainAxisSize: MainAxisSize.min, children: children),
+          ),
+        ),
+      ),
+    );
+  }
 }

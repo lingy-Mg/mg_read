@@ -24,40 +24,86 @@ class _TvDataSourceManagementRow extends StatelessWidget {
 
   Future<void> _showActions(BuildContext context) async {
     final available = source.enabled && source.canOpen && !pending;
-    final actions = <(String, String, VoidCallback?)>[
-      if (onDiscover != null) ('discover', '浏览内容', available ? onDiscover : null),
-      if (onSearch != null) ('search', '搜索内容', available ? onSearch : null),
-      ('detail', '查看详情', onDetail),
-      if (onOpenSourceUrl != null) ('open-url', '打开网站', onOpenSourceUrl),
-      if (!source.isDevelopment) ('toggle', source.enabled ? '停用数据源' : '启用数据源', writesLocked || pending ? null : onToggle),
+    final actions = <(String, IconData, String, VoidCallback?)>[
+      if (onDiscover != null) ('discover', Icons.explore_outlined, '浏览内容', available ? onDiscover : null),
+      if (onSearch != null) ('search', Icons.search_rounded, '搜索内容', available ? onSearch : null),
+      ('detail', Icons.info_outline_rounded, '查看详情', onDetail),
+      if (onOpenSourceUrl != null) ('open-url', Icons.open_in_new_rounded, '打开网站', onOpenSourceUrl),
+      if (!source.isDevelopment)
+        (
+          'toggle',
+          source.enabled ? Icons.pause_circle_outline : Icons.play_circle_outline,
+          source.enabled ? '停用数据源' : '启用数据源',
+          writesLocked || pending ? null : onToggle,
+        ),
     ];
+    final first = actions.firstWhere((item) => item.$4 != null).$1;
+    final theme = Theme.of(context);
     final action = await showSourceManagementDialog<VoidCallback>(
       context: context,
-      builder: (dialogContext) => SourceManagementDialog(
-        title: Text(source.name),
-        content: SizedBox(
-          width: 420,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(source.description, style: Theme.of(context).textTheme.bodyMedium),
-                const SizedBox(height: 16),
-                for (final (id, label, callback) in actions)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: TvFocusable(
-                      key: ValueKey('data-source-$id-${source.id}'),
-                      onPressed: callback == null ? null : () => Navigator.of(dialogContext).pop(callback),
-                      child: Text(label),
-                    ),
+      // 命令菜单只让具体操作接收方向键。避免正文滚动区先获得焦点，按下键时一直翻页。
+      builder: (dialogContext) => MotionDialog(
+        insetPadding: const EdgeInsets.all(AppSpacing.comfortable),
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.regular),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const SizedBox(width: AppSpacing.compact),
+                  Expanded(
+                    child: Text(source.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleLarge),
                   ),
-              ],
-            ),
+                  TvFocusable(
+                    label: '返回',
+                    onPressed: () => Navigator.of(dialogContext).pop(),
+                    child: const Icon(Icons.close_rounded, size: 20),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.unit),
+              Flexible(
+                child: SingleChildScrollView(
+                  primary: false,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (source.description.trim().isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(AppSpacing.compact, 0, AppSpacing.compact, AppSpacing.compact),
+                          child: Text(
+                            source.description,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                          ),
+                        ),
+                      for (final (id, icon, label, callback) in actions) ...[
+                        if (id == 'toggle') const Divider(height: AppSpacing.regular),
+                        TvFocusable(
+                          key: ValueKey('data-source-$id-${source.id}'),
+                          autofocus: id == first,
+                          onPressed: callback == null ? null : () => Navigator.of(dialogContext).pop(callback),
+                          child: Row(
+                            children: [
+                              Icon(icon, size: 20),
+                              const SizedBox(width: AppSpacing.regular),
+                              Expanded(child: Text(label)),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
-        actions: [TvFocusable(onPressed: () => Navigator.of(dialogContext).pop(), child: const Text('返回'))],
       ),
     );
     if (context.mounted) action?.call();

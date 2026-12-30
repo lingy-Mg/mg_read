@@ -3,6 +3,7 @@
 library;
 
 import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,9 +13,11 @@ import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/shared/presentation/theme/app_tv_theme.dart';
 import 'package:mg_read/features/plugins/application/plugin_runtime_connection.dart';
+import 'package:mg_read/features/plugins/presentation/data_source_management_row.dart';
 import 'package:mg_read/features/plugins/presentation/plugin_runtime_status_page.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
+
 import 'plugin_runtime_status_page_fixture.dart';
 
 const _empty = PluginRuntimeConnection(isHealthy: true, nodeVersion: '26', runtimeVersion: 'test', plugins: []);
@@ -25,6 +28,59 @@ void main() {
       'packages/novel_reader_ui/MiSans',
     )..addFont(rootBundle.load('packages/novel_reader_ui/assets/fonts/MiSansVF.ttf'))).load();
     await (FontLoader('MaterialIcons')..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
+  });
+
+  testWidgets('short TV source menus focus one command per key and restore focus when dismissed', (tester) async {
+    const size = Size(600, 326);
+    _viewport(tester, size);
+    final invoked = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: appTvTheme(AppTheme.dark(), viewport: size),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.9)),
+          child: TvModeScope(enabled: true, onChanged: (_) {}, child: child!),
+        ),
+        home: Scaffold(
+          body: Center(
+            child: DataSourceManagementRow(
+              source: const DataSourceManagementRowData(
+                id: 'sample',
+                name: '山间云海有声书与文学作品精选 · 长篇连载、短篇故事、广播剧及访谈节目合辑',
+                description: '小说、广播剧和访谈节目',
+                kindLabel: '听书',
+                enabled: true,
+                brand: DataSourceBrand.generic,
+                isDevelopment: false,
+              ),
+              isPending: false,
+              onPressed: () => invoked.add('detail'),
+              onSearch: () => invoked.add('search'),
+              onDiscover: () => invoked.add('discover'),
+              onOpenSourceUrl: () => invoked.add('open-url'),
+              onChanged: (_) => invoked.add('toggle'),
+            ),
+          ),
+        ),
+      ),
+    );
+    final source = _focus(tester, 'data-source-open-sample')..requestFocus();
+    await tester.pumpAndSettle();
+    await _key(tester, LogicalKeyboardKey.contextMenu);
+    for (final command in ['discover', 'search', 'detail', 'open-url', 'toggle']) {
+      if (command != 'discover') await _key(tester, LogicalKeyboardKey.arrowDown);
+      final key = 'data-source-$command-sample';
+      expect(_focus(tester, key).hasPrimaryFocus, isTrue, reason: key);
+      expect(find.byKey(Key(key)).hitTestable(), findsOneWidget, reason: key);
+    }
+    await _key(tester, LogicalKeyboardKey.escape);
+    expect(invoked, isEmpty);
+    expect(source.hasFocus, isTrue);
+    await _key(tester, LogicalKeyboardKey.contextMenu);
+    await _key(tester, LogicalKeyboardKey.arrowDown);
+    await _key(tester, LogicalKeyboardKey.select);
+    expect(invoked, ['search']);
+    expect(source.hasFocus, isTrue);
   });
 
   testWidgets('wide TV sources keep their own details and context menus in a multi-column layout', (tester) async {

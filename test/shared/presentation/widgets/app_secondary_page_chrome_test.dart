@@ -16,6 +16,38 @@ import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
 
 void main() {
+  testWidgets('a wide source picker and back action both remain reachable beside the title', (tester) async {
+    await _setViewport(tester, const Size(320, 540));
+    final taps = <String>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+          child: Scaffold(
+            body: AppSecondaryPageTopBar(
+              title: '搜索',
+              onBack: () => taps.add('back'),
+              backButtonKey: const Key('back'),
+              actions: [
+                SizedBox(
+                  width: 124,
+                  child: TextButton(onPressed: () => taps.add('source'), child: const Text('来源')),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    final title = tester.getRect(find.text('搜索'));
+    expect(title.right, lessThanOrEqualTo(tester.getRect(find.byType(TextButton)).left - AppSpacing.compact));
+    expect(title.left, greaterThan(tester.getRect(find.byKey(const Key('back'))).right));
+    await tester.tap(find.text('来源'));
+    await tester.tap(find.byKey(const Key('back')));
+    expect(taps, ['source', 'back']);
+  });
+
   testWidgets('keeps a long scaled title between back and trailing actions', (tester) async {
     await _setViewport(tester, const Size(320, 640));
     await tester.pumpWidget(
