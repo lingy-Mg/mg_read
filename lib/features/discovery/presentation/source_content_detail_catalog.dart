@@ -128,8 +128,16 @@ class _DetailCatalogSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         if (tvVideoTitle == null) const SizedBox(height: AppSpacing.section),
-        if (!tv) ...[Divider(color: tokens.divider, height: 1), const SizedBox(height: AppSpacing.comfortable)],
-        title,
+        if (!tv && !loading)
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: AppSpacing.compact,
+            runSpacing: AppSpacing.unit,
+            children: [title, summary],
+          )
+        else
+          title,
         if (loading) ...<Widget>[
           const SizedBox(height: AppSpacing.compact),
           const _DetailShimmerBlock(height: 12, widthFactor: .22),
@@ -137,7 +145,7 @@ class _DetailCatalogSection extends StatelessWidget {
           const _DetailLoadingChapterRows(),
         ] else ...<Widget>[
           const SizedBox(height: AppSpacing.unit),
-          summary,
+          if (tv) summary,
           if (hasGroups)
             _GroupedDetailCatalog(
               key: ValueKey(contentId),
@@ -423,7 +431,8 @@ class _GroupedDetailCatalogState extends State<_GroupedDetailCatalog> {
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
             itemCount: visibleEpisodes.length,
-            separatorBuilder: (context, index) => Divider(height: 1, color: AppThemeTokens.of(context).divider),
+            separatorBuilder: (context, index) =>
+                Divider(height: 1, indent: AppSpacing.minimumTouchTarget, color: AppThemeTokens.of(context).divider),
             itemBuilder: (context, index) {
               final episode = visibleEpisodes[index];
               final tokens = AppThemeTokens.of(context);

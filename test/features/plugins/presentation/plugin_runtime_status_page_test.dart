@@ -217,6 +217,9 @@ void main() {
   });
 
   testWidgets('initial failure can be retried and an empty library exposes the add action', (tester) async {
+    tester.view.physicalSize = const Size(320, 320);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     var loads = 0;
     await tester.pumpWidget(
       ProviderScope(
@@ -235,7 +238,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('无法读取数据源'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('data-source-management-retry')));
+    final retry = find.byKey(const Key('data-source-management-retry'));
+    await tester.ensureVisible(retry);
+    await tester.pumpAndSettle();
+    await tester.tap(retry);
     await tester.pumpAndSettle();
     expect(find.text('还没有数据源'), findsOneWidget);
     expect(find.byKey(const Key('data-source-search')), findsNothing);

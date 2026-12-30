@@ -42,7 +42,15 @@ class DiscoveryTopAction extends StatelessWidget {
             radius: AppSpacing.topBarActionSize / 2,
             child: SizedBox.square(
               dimension: AppSpacing.topBarActionSize,
-              child: Icon(icon, size: 21, color: theme.colorScheme.onSurface),
+              child: Center(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(color: theme.colorScheme.surfaceContainer, shape: BoxShape.circle),
+                  child: SizedBox.square(
+                    dimension: AppSpacing.page,
+                    child: Icon(icon, size: 20, color: theme.colorScheme.onSurface),
+                  ),
+                ),
+              ),
             ),
           ),
         ),

@@ -17,6 +17,7 @@ import 'package:mg_read_motion/mg_read_motion.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:mg_read/shared/presentation/widgets/app_status_panel.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
@@ -202,7 +203,16 @@ class _PrivateLibraryBodyState extends ConsumerState<_PrivateLibraryBody> {
                     child: _PrivateLibraryFailure(error: state.error!, onRetry: widget.controller.refresh),
                   )
                 else if (books.isEmpty)
-                  const SliverFillRemaining(hasScrollBody: false, child: _PrivateLibraryEmpty())
+                  const SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Center(
+                      child: AppStatusPanel(
+                        icon: Icons.lock_outline_rounded,
+                        title: '暂无隐私内容',
+                        description: '在书架的单本菜单中选择「移入隐私书架」。长按底部「首页」即可回到这里。',
+                      ),
+                    ),
+                  )
                 else
                   LibraryBookSliverList(
                     books: books,
@@ -266,34 +276,6 @@ class _PrivateLibraryBodyState extends ConsumerState<_PrivateLibraryBody> {
   }
 }
 
-class _PrivateLibraryEmpty extends StatelessWidget {
-  const _PrivateLibraryEmpty();
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AppThemeTokens.of(context);
-    return Center(
-      child: Semantics(
-        container: true,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            Icon(Icons.visibility_off_outlined, size: 40, color: tokens.mutedText),
-            const SizedBox(height: AppSpacing.regular),
-            Text('暂无隐私内容', style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: AppSpacing.unit),
-            Text(
-              '在首页通过条目的更多菜单或侧滑操作设为隐私，小说、漫画、音频和视频都会显示在这里。',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _PrivateLibraryFailure extends StatelessWidget {
   const _PrivateLibraryFailure({required this.error, required this.onRetry});
 
@@ -302,18 +284,12 @@ class _PrivateLibraryFailure extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(AppSpacing.section),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          const Text('暂时无法加载隐私书架'),
-          const SizedBox(height: AppSpacing.compact),
-          Text(error.code.wireValue),
-          const SizedBox(height: AppSpacing.comfortable),
-          FilledButton(onPressed: () => unawaited(onRetry()), child: const Text('重试')),
-        ],
-      ),
+    child: AppStatusPanel(
+      icon: Icons.lock_outline_rounded,
+      title: '暂时无法加载隐私书架',
+      description: '错误码 ${error.code.wireValue}',
+      isError: true,
+      action: FilledButton.icon(onPressed: () => unawaited(onRetry()), icon: const Icon(Icons.refresh_rounded), label: const Text('重试')),
     ),
   );
 }

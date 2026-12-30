@@ -13,6 +13,7 @@ import 'package:mg_read/features/discovery/application/discovery_page_controller
 import 'package:mg_read/features/discovery/application/discovery_source_selection_store.dart';
 import 'package:mg_read/features/library/presentation/widgets/tv_library_shell.dart';
 import 'package:mg_read/features/discovery/presentation/discovery_page.dart';
+import 'package:mg_read/features/discovery/presentation/runtime_discovery_page.dart';
 import '../../../support/tv_discovery_test_fixture.dart';
 import '../../../app/mg_read_app_test_support.dart';
 
@@ -70,10 +71,17 @@ void main() {
     expect(gateway.requests.where((key) => key == 'sakura/library:jp'), hasLength(before));
     expect(controller.tvPrimaryTarget, 'library');
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/tv_discovery_category_tabs.png'));
+    final page = tester.widget<RuntimeDiscoveryPage>(find.byType(RuntimeDiscoveryPage));
     await tester.tap(find.byKey(const Key('tv-open-filters')));
     await tester.pumpAndSettle();
-    _focus(tester, find.byKey(const ValueKey(('discovery-filter', 'genre', 'comedy')))).requestFocus();
+    page.onTabSelected('library:cn');
     await tester.pumpAndSettle();
+    expect(container.read(discoveryPageControllerProvider).target, 'library:jp', reason: 'covered page must ignore late tab events');
+    final comedy = find.byKey(const ValueKey(('discovery-filter', 'genre', 'comedy')));
+    _focus(tester, comedy).requestFocus();
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus, _focus(tester, comedy));
+    expect(comedy.hitTestable(), findsOneWidget);
     expect(container.read(discoveryPageControllerProvider).target, 'library:jp', reason: 'filters require OK');
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     await tester.pumpAndSettle();

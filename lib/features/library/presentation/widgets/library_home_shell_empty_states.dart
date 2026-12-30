@@ -70,7 +70,7 @@ class _NoReadingProgressCard extends StatelessWidget {
         padding: const EdgeInsets.all(AppSpacing.section),
         child: Row(
           children: <Widget>[
-            Icon(Icons.menu_book_outlined, color: tokens.accent),
+            const AppPaperMark(icon: Icons.auto_stories_rounded),
             const SizedBox(width: AppSpacing.regular),
             Expanded(
               child: Column(
@@ -78,7 +78,7 @@ class _NoReadingProgressCard extends StatelessWidget {
                 children: <Widget>[
                   Text('从书架开始阅读', style: theme.textTheme.titleMedium),
                   const SizedBox(height: AppSpacing.compact),
-                  Text('阅读进度接入本地资料后会显示在这里。', style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText)),
+                  Text('打开一本书，下次就能从这里继续阅读。', style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText)),
                 ],
               ),
             ),
@@ -242,24 +242,6 @@ class _FirstRunActionLabel extends StatelessWidget {
         const SizedBox(width: AppSpacing.compact),
         const Icon(Icons.chevron_right_rounded, size: 21),
       ],
-    );
-  }
-}
-
-class _NoMatchingBooks extends StatelessWidget {
-  const _NoMatchingBooks({required this.tokens});
-
-  final AppThemeTokens tokens;
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    return Semantics(
-      liveRegion: true,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.section),
-        child: Text('没有符合当前筛选条件的书籍', style: theme.textTheme.bodyLarge?.copyWith(color: tokens.mutedText)),
-      ),
     );
   }
 }

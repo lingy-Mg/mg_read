@@ -89,7 +89,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('discovery-source-selector')));
     await tester.pump();
-    expect(find.text('此操作尚未接入真实数据，可由后续功能替换。'), findsOneWidget);
+    expect(find.text('此功能暂不可用。'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('app-nav-home')));
     await tester.tap(find.byKey(const Key('app-nav-profile')));

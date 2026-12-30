@@ -32,11 +32,11 @@ void _registerLibraryHomeShellLayout() {
 
     await tester.tap(find.byKey(const Key('continue-reading-cta')));
     await settleWidgetImages(tester);
-    expect(find.text('此操作尚未接入真实数据，可由后续功能替换。'), findsOneWidget);
+    expect(find.text('此功能暂不可用。'), findsOneWidget);
 
     await tester.tap(find.byTooltip('关闭提示'));
     await settleWidgetImages(tester);
-    expect(find.text('此操作尚未接入真实数据，可由后续功能替换。'), findsNothing);
+    expect(find.text('此功能暂不可用。'), findsNothing);
   });
 
   testWidgets('status filtering supports touch selection and keeps semantic state', (WidgetTester tester) async {

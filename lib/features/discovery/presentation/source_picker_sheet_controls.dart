@@ -82,9 +82,9 @@ class _SourcePickerHeader extends StatelessWidget {
                   MotionIconButtonSurface(
                     child: IconButton(
                       key: const Key('discovery-source-picker-debug'),
-                      tooltip: 'Debug：依次检查所有数据源',
+                      tooltip: '检测全部数据源',
                       onPressed: onDebug,
-                      icon: const Icon(Icons.bug_report_outlined, size: 22),
+                      icon: const Icon(Icons.monitor_heart_outlined, size: 22),
                     ),
                   ),
                   MotionIconButtonSurface(
@@ -100,7 +100,12 @@ class _SourcePickerHeader extends StatelessWidget {
                       key: const Key('discovery-source-picker-close'),
                       tooltip: '关闭',
                       onPressed: onClose,
-                      icon: const Icon(Icons.close_rounded, size: 22),
+                      icon: CircleAvatar(
+                        radius: 16,
+                        backgroundColor: tokens.mutedSurface,
+                        foregroundColor: theme.colorScheme.onSurface,
+                        child: const Icon(Icons.close_rounded, size: 19),
+                      ),
                     ),
                   ),
                 ],

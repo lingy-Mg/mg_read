@@ -573,6 +573,9 @@ void main() {
     expect(saver.source?.id, 'source.test');
     expect(saver.source?.pluginVersion, '1.2.3');
     expect(saver.detail?.summary.id, 'real-result');
+    // 让入架提示消失，短视口底部的目录项才能接收点击。
+    await tester.pump(tester.widget<SnackBar>(find.byType(SnackBar)).duration);
+    await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('source-detail-start-reading')));
     await tester.pumpAndSettle();

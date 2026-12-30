@@ -170,42 +170,29 @@ class _DetailHeaderMetadata extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        SizedBox(
-          width: double.infinity,
-          child: _AdaptiveSingleLineText(
-            text: content.title,
-            style:
-                theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700, height: 1.15) ??
-                const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, height: 1.15),
-            minFontSize: 18,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.left,
-          ),
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: <Widget>[
-            Text('作者:', style: theme.textTheme.bodyLarge?.copyWith(color: tokens.mutedText)),
-            const SizedBox(width: AppSpacing.unit),
-            Expanded(
-              child: Text(
-                content.author ?? '作者未知',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodyLarge?.copyWith(color: tokens.mutedText),
+        Text(content.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleLarge),
+        if (content.author?.trim() case final author? when author.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.compact),
+          Row(
+            children: [
+              Icon(Icons.person_outline_rounded, color: tokens.mutedText, size: 16),
+              const SizedBox(width: AppSpacing.unit),
+              Expanded(
+                child: Text(
+                  author,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyLarge?.copyWith(color: tokens.mutedText),
+                ),
               ),
-            ),
-          ],
-        ),
+            ],
+          ),
+        ],
         if (labels.isNotEmpty) ...<Widget>[
           const SizedBox(height: 14),
           Wrap(spacing: 6, runSpacing: 4, children: labels.map((value) => _DetailTag(label: value)).toList(growable: false)),
         ],
-        const SizedBox(height: 14),
-        Divider(color: tokens.divider, height: 1),
         _DetailStats(content: content),
-        Divider(color: tokens.divider, height: 1),
       ],
     );
   }
@@ -229,27 +216,50 @@ class _DetailStats extends StatelessWidget {
         : heat != null && favorites != null
         ? '收藏 ${_formatStatValue(favorites)}'
         : '热度';
-    final firstValue = rating != null
-        ? _formatStatValue(rating)
-        : heat == null
-        ? '—'
-        : _formatStatValue(heat);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
+    final tokens = AppThemeTokens.of(context);
+    final hasWords = content.wordCount != null && content.contentKind == PluginContentKind.novel;
+    final unit = switch (content.contentKind) {
+      PluginContentKind.novel => '章节',
+      PluginContentKind.manga => '话数',
+      PluginContentKind.video => '集数',
+      PluginContentKind.audio => '音轨',
+    };
+    final stats = [
+      if (rating ?? heat case final metric?)
+        _Stat(
+          value: _formatStatValue(metric),
+          label: firstLabel,
+          icon: rating != null ? Icons.star_rounded : Icons.local_fire_department_rounded,
+        )
+      else if (favorites != null)
+        _Stat(value: _formatStatValue(favorites), label: '收藏'),
+      if (hasWords) _Stat(value: _wordCount(content.wordCount), label: _wordCountLabel(content.wordCount)),
+      if (content.chapterCount != null)
+        _Stat(
+          value: _chapterCount(content.chapterCount),
+          label: content.status == PluginContentStatus.unknown ? unit : _statusLabel(content.status),
+        )
+      else if (content.status != PluginContentStatus.unknown)
+        _Stat(value: _statusLabel(content.status), label: '状态'),
+    ];
+    if (stats.isEmpty) return const SizedBox.shrink();
+    return Container(
+      margin: const EdgeInsets.only(top: AppSpacing.regular),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.compact),
+      decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.control),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          _Stat(
-            value: firstValue,
-            label: firstLabel,
-            icon: rating != null
-                ? Icons.star_rounded
-                : heat != null && favorites != null
-                ? Icons.local_fire_department_rounded
-                : null,
-          ),
-          _Stat(value: _wordCount(content.wordCount), label: _wordCountLabel(content.wordCount)),
-          _Stat(value: _chapterCount(content.chapterCount), label: _statusLabel(content.status)),
+        children: [
+          for (final (index, stat) in stats.indexed) ...[
+            if (index > 0)
+              Container(
+                width: 1,
+                height: AppSpacing.section,
+                margin: const EdgeInsets.only(top: AppSpacing.unit),
+                color: tokens.divider,
+              ),
+            stat,
+          ],
         ],
       ),
     );

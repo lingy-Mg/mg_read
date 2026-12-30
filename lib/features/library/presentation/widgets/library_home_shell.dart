@@ -18,6 +18,7 @@ import 'package:mg_read_motion/mg_read_motion.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:mg_read/shared/presentation/widgets/app_status_panel.dart';
 
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/library/presentation/library_book_list_view_data.dart';
@@ -292,7 +293,14 @@ class _LibraryHomeShellState extends State<LibraryHomeShell> {
                               onManageSources: _handleManageSources,
                               onImportLocal: widget.callbacks.onImportLocal,
                             )
-                          : _NoMatchingBooks(tokens: AppThemeTokens.of(context)),
+                          : AppStatusPanel(
+                              icon: Icons.filter_alt_off_outlined,
+                              title: '没有符合当前筛选条件的书籍',
+                              action: TextButton(
+                                onPressed: () => _selection.value = (section: selection.section, filter: LibraryStatusFilter.all),
+                                child: const Text('查看全部'),
+                              ),
+                            ),
                     )
                   else
                     _buildBookCollection(books: books, section: selection.section),
@@ -734,7 +742,7 @@ class _LibraryHomeShellState extends State<LibraryHomeShell> {
 
   void _showUnavailableMessage() {
     setState(() {
-      _actionFeedback = '此操作尚未接入真实数据，可由后续功能替换。';
+      _actionFeedback = '此功能暂不可用。';
     });
   }
 }

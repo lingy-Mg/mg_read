@@ -12,6 +12,7 @@ library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
+import 'package:mg_read/shared/presentation/widgets/app_action_row.dart';
 
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/shared/presentation/source_branding.dart';
@@ -281,9 +282,23 @@ class DataSourceManagementRow extends StatelessWidget {
           if (value == 'website') onOpenSourceUrl?.call();
         },
         itemBuilder: (_) => [
-          if (onDiscover != null) PopupMenuItem(value: 'discover', enabled: canOpen, child: const Text('浏览内容')),
-          if (onSearch != null) PopupMenuItem(value: 'search', enabled: canOpen, child: const Text('搜索内容')),
-          PopupMenuItem(value: 'website', enabled: onOpenSourceUrl != null, child: const Text('打开来源网站')),
+          if (onDiscover != null)
+            PopupMenuItem(
+              value: 'discover',
+              enabled: canOpen,
+              child: AppMenuLabel(Icons.explore_outlined, '浏览内容', enabled: canOpen),
+            ),
+          if (onSearch != null)
+            PopupMenuItem(
+              value: 'search',
+              enabled: canOpen,
+              child: AppMenuLabel(Icons.search_rounded, '搜索内容', enabled: canOpen),
+            ),
+          PopupMenuItem(
+            value: 'website',
+            enabled: onOpenSourceUrl != null,
+            child: AppMenuLabel(Icons.open_in_new_rounded, '打开来源网站', enabled: onOpenSourceUrl != null),
+          ),
         ],
       ),
     );

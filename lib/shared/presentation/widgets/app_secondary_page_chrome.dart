@@ -53,7 +53,9 @@ class AppSecondaryPageTopBar extends StatelessWidget {
           children: [
             TvFocusable(key: backButtonKey, label: '返回', onPressed: onBack, child: const Icon(Icons.arrow_back_rounded)),
             const SizedBox(width: 24),
-            Expanded(child: Text(title, style: theme.textTheme.headlineSmall)),
+            Expanded(
+              child: Semantics(header: true, child: Text(title, style: theme.textTheme.headlineSmall)),
+            ),
             ...actions,
           ],
         ),
@@ -121,8 +123,11 @@ class AppSecondaryPageIconButton extends StatelessWidget {
           child: IconButton(
             onPressed: onPressed,
             tooltip: label,
-            icon: Icon(icon),
-            iconSize: 22,
+            style: IconButton.styleFrom(shape: const CircleBorder()),
+            icon: DecoratedBox(
+              decoration: BoxDecoration(color: theme.colorScheme.surfaceContainer, shape: BoxShape.circle),
+              child: SizedBox.square(dimension: 36, child: Icon(icon, size: 20)),
+            ),
             color: theme.colorScheme.onSurface,
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints.tightFor(width: AppDetailMetrics.backButtonExtent, height: AppDetailMetrics.backButtonExtent),

@@ -212,74 +212,62 @@ class _SourceDetailBody extends StatelessWidget {
             ],
           ),
         const SizedBox(height: AppSpacing.section),
-        Divider(color: tokens.divider, height: 1),
-        const SizedBox(height: AppSpacing.comfortable),
-        Text('简介', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+        Text('简介', style: theme.textTheme.titleLarge),
         const SizedBox(height: AppSpacing.compact),
         if (isRefreshing && content.description == null)
           const _DetailShimmerBlock(height: 68)
         else
-          Text(
-            content.description ?? '暂无作品简介',
-            maxLines: 3,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.bodyLarge?.copyWith(color: tokens.mutedText, height: 1.65),
+          _DetailIntroduction(
+            key: ValueKey(content.id),
+            description: content.description?.trim().isNotEmpty == true ? content.description!.trim() : '暂无作品简介',
           ),
         if (attributes.isNotEmpty) ...<Widget>[
           const SizedBox(height: 14),
           Wrap(spacing: 10, runSpacing: 6, children: attributes.map((value) => _DetailTag(label: value.value)).toList(growable: false)),
         ],
         const SizedBox(height: AppSpacing.section),
-        Divider(color: tokens.divider, height: 1),
-        if (content.latestChapter != null)
-          _ExternalRow(
-            key: const Key('source-detail-latest-chapter-url'),
-            title: '最新章节',
-            label: content.latestChapter!.title,
-            subtitle:
-                _attributeValue(content.attributes, 'discoveryUpdatedLabel') ??
-                (content.latestChapter!.updatedAt == null ? null : _formatDateTime(content.latestChapter!.updatedAt!)),
-            url: content.latestChapter!.url,
-            onOpenUrl: _openUrl,
+        MotionMaterial(
+          color: tokens.mutedSurface,
+          borderRadius: AppRadii.card,
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              if (content.latestChapter != null)
+                _ExternalRow(
+                  key: const Key('source-detail-latest-chapter-url'),
+                  icon: Icons.auto_stories_outlined,
+                  title: '最新章节',
+                  label: content.latestChapter!.title,
+                  subtitle:
+                      _attributeValue(content.attributes, 'discoveryUpdatedLabel') ??
+                      (content.latestChapter!.updatedAt == null ? null : _formatDateTime(content.latestChapter!.updatedAt!)),
+                  url: content.latestChapter!.url,
+                  onOpenUrl: _openUrl,
+                ),
+              if (content.latestChapter != null)
+                Divider(
+                  indent: AppSpacing.minimumTouchTarget + AppSpacing.regular,
+                  endIndent: AppSpacing.comfortable,
+                  color: tokens.divider,
+                  height: 1,
+                ),
+              _ExternalRow(
+                key: const Key('source-detail-catalog-url'),
+                icon: Icons.dns_outlined,
+                title: switch (content.contentKind) {
+                  PluginContentKind.audio || PluginContentKind.video => '播放来源',
+                  _ => '阅读来源',
+                },
+                label: '当前来源：${detail.sourceName}',
+                url: detail.catalogUrl ?? content.url,
+                onOpenUrl: _openUrl,
+              ),
+            ],
           ),
-        _ExternalRow(
-          key: const Key('source-detail-catalog-url'),
-          title: '阅读来源',
-          label: '当前来源：${detail.sourceName}',
-          url: detail.catalogUrl ?? content.url,
-          onOpenUrl: _openUrl,
         ),
         if (recommendationCandidates.isNotEmpty) ...<Widget>[
           const SizedBox(height: AppSpacing.section),
-          Divider(color: tokens.divider, height: 1),
-          const SizedBox(height: AppSpacing.comfortable),
           _RecommendationsSection(candidates: recommendationCandidates, onRecommendationRequested: onRecommendationRequested),
-          const SizedBox(height: AppSpacing.regular),
-          MotionMaterial(
-            color: tokens.mutedSurface,
-            borderRadius: BorderRadius.circular(14),
-            child: Semantics(
-              enabled: false,
-              label: '查看书友评论，暂不可用',
-              child: InkWell(
-                borderRadius: BorderRadius.circular(14),
-                onTap: null,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-                  child: Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: Text('查看书友评论', style: theme.textTheme.bodyLarge?.copyWith(color: tokens.mutedText)),
-                      ),
-                      Text('4.2万条评论', style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText.withValues(alpha: .68))),
-                      const SizedBox(width: 6),
-                      Icon(Icons.chevron_right_rounded, color: tokens.mutedText.withValues(alpha: .5)),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
         ],
         _DetailCatalogSection(
           catalog: bundle.chapters,

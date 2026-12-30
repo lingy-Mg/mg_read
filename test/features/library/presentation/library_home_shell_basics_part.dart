@@ -88,6 +88,21 @@ void _registerLibraryHomeShellBasics() {
     expect(selectedBook?.id, 'fixture-lord-of-mysteries');
   });
 
+  testWidgets('empty results can reset the filter without leaving the shelf', (tester) async {
+    await _setViewport(tester, const Size(390, 704));
+    await tester.pumpWidget(_host(data: _largeLibraryHomeData(3)));
+    await settleWidgetImages(tester);
+    await tester.tap(find.text('书架'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('library-filter-completed')));
+    await tester.pumpAndSettle();
+    expect(find.text('没有符合当前筛选条件的书籍'), findsOneWidget);
+    await tester.tap(find.text('查看全部'));
+    await tester.pumpAndSettle();
+    expect(find.text('性能测试书 0'), findsWidgets);
+    expect(find.byTooltip('书籍更多操作'), findsWidgets);
+  });
+
   testWidgets('history and source management work without a local import or TV entry', (WidgetTester tester) async {
     final opened = <String>[];
     await tester.pumpWidget(

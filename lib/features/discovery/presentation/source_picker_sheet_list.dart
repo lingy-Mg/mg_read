@@ -535,23 +535,26 @@ Future<void> _showSourcePickerActions(
 }
 
 List<PopupMenuEntry<_SourcePickerAction>> _sourcePickerActionItems(bool pinned) {
+  PopupMenuItem<_SourcePickerAction> item(_SourcePickerAction action, IconData icon, String label) {
+    return PopupMenuItem<_SourcePickerAction>(
+      value: action,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 20),
+          const SizedBox(width: AppSpacing.compact),
+          Flexible(child: Text(label)),
+        ],
+      ),
+    );
+  }
+
   return <PopupMenuEntry<_SourcePickerAction>>[
-    PopupMenuItem<_SourcePickerAction>(
-      value: _SourcePickerAction.togglePin,
-      child: MotionListTile(leading: Icon(pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined), title: Text(pinned ? '取消置顶' : '置顶')),
-    ),
-    const PopupMenuItem<_SourcePickerAction>(
-      value: _SourcePickerAction.enterDebug,
-      child: MotionListTile(leading: Icon(Icons.open_in_browser_rounded), title: Text('进入 WebView 调试')),
-    ),
-    const PopupMenuItem<_SourcePickerAction>(
-      value: _SourcePickerAction.exitDebug,
-      child: MotionListTile(leading: Icon(Icons.close_rounded), title: Text('退出 WebView 调试')),
-    ),
-    const PopupMenuItem<_SourcePickerAction>(
-      value: _SourcePickerAction.show,
-      child: MotionListTile(leading: Icon(Icons.visibility_rounded), title: Text('显示 WebView')),
-    ),
+    item(_SourcePickerAction.togglePin, pinned ? Icons.push_pin_rounded : Icons.push_pin_outlined, pinned ? '取消置顶' : '置顶'),
+    const PopupMenuDivider(height: 8),
+    item(_SourcePickerAction.enterDebug, Icons.open_in_browser_rounded, '进入 WebView 调试'),
+    item(_SourcePickerAction.exitDebug, Icons.close_rounded, '退出 WebView 调试'),
+    item(_SourcePickerAction.show, Icons.visibility_outlined, '显示 WebView'),
   ];
 }
 

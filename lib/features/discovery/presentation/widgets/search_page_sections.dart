@@ -6,6 +6,8 @@ library;
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
 import 'package:mg_read/shared/presentation/widgets/horizontal_edge_fade.dart';
+import 'package:mg_read/shared/presentation/widgets/app_status_panel.dart';
+import 'package:mg_read/shared/presentation/widgets/app_loading_state.dart';
 import 'package:mg_read/shared/presentation/motion/app_content_transition.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
@@ -63,7 +65,8 @@ class SearchSuggestionSections extends StatelessWidget {
           ),
           LayoutBuilder(
             builder: (context, constraints) {
-              final columnWidth = (constraints.maxWidth - AppSpacing.section) / 2;
+              final compact = constraints.maxWidth < MediaQuery.textScalerOf(context).scale(AppTypography.body) * 23;
+              final columnWidth = compact ? constraints.maxWidth : (constraints.maxWidth - AppSpacing.section) / 2;
               return Wrap(
                 spacing: AppSpacing.section,
                 runSpacing: AppSpacing.compact,
@@ -112,53 +115,46 @@ class _SearchHistoryRowState extends State<_SearchHistoryRow> {
   Widget build(BuildContext context) {
     final tokens = AppThemeTokens.of(context);
     final textTheme = Theme.of(context).textTheme;
-    return SizedBox(
-      height: AppSpacing.searchHistoryChipHeight,
-      child: Row(
-        children: <Widget>[
-          Text('历史', style: textTheme.titleSmall),
-          const SizedBox(width: AppSpacing.compact),
-          Expanded(
-            child: ScrollConfiguration(
-              behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-              child: HorizontalEdgeFade(
-                child: SingleChildScrollView(
-                  key: const Key('search-history-scroll'),
-                  controller: _scrollController,
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsetsDirectional.only(bottom: AppSpacing.unit, end: HorizontalEdgeFade.inset),
-                  child: Row(
-                    children: widget.history.isEmpty
-                        ? <Widget>[Text('暂无历史关键词', style: textTheme.bodySmall?.copyWith(color: tokens.mutedText))]
-                        : widget.history
-                              .map(
-                                (value) => Padding(
-                                  padding: const EdgeInsets.only(right: AppSpacing.compact),
-                                  child: _SearchHistoryChip(label: value, onPressed: () => widget.onHistorySelected(value)),
-                                ),
-                              )
-                              .toList(growable: false),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _SectionHeading(
+          title: '历史',
+          trailing: widget.history.isEmpty
+              ? null
+              : MotionIconButtonSurface(
+                  child: IconButton(
+                    key: const Key('search-history-clear'),
+                    tooltip: '清空搜索历史',
+                    onPressed: widget.onHistoryCleared,
+                    icon: Icon(Icons.delete_outline_rounded, size: 20, color: tokens.mutedText),
                   ),
+                ),
+        ),
+        if (widget.history.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpacing.compact),
+            child: Text('暂无历史关键词', style: textTheme.bodyMedium?.copyWith(color: tokens.mutedText)),
+          )
+        else
+          ScrollConfiguration(
+            behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+            child: HorizontalEdgeFade(
+              child: SingleChildScrollView(
+                key: const Key('search-history-scroll'),
+                controller: _scrollController,
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsetsDirectional.only(end: HorizontalEdgeFade.inset),
+                child: Row(
+                  spacing: AppSpacing.compact,
+                  children: [
+                    for (final value in widget.history) _SearchHistoryChip(label: value, onPressed: () => widget.onHistorySelected(value)),
+                  ],
                 ),
               ),
             ),
           ),
-          const SizedBox(width: AppSpacing.compact),
-          MotionIconButtonSurface(
-            child: IconButton(
-              key: const Key('search-history-clear'),
-              tooltip: '清空搜索历史',
-              onPressed: widget.history.isEmpty ? null : widget.onHistoryCleared,
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints.tightFor(
-                width: AppSpacing.searchHistoryChipHeight,
-                height: AppSpacing.searchHistoryChipHeight,
-              ),
-              icon: const Icon(Icons.delete_outline_rounded, size: 20),
-            ),
-          ),
-        ],
-      ),
+      ],
     );
   }
 }
@@ -255,7 +251,7 @@ class _SearchResultsSectionState extends State<SearchResultsSection> {
                 message: status == SearchPageStatus.loadingSources
                     ? '正在读取可用数据源。'
                     : error == null
-                    ? (hasSources ? (TvModeScope.isEnabled(context) ? '输入关键词，或选择左侧搜索记录。' : '输入书名、作者，或点选上方关键词。') : '添加并启用数据源后，即可搜索喜欢的内容。')
+                    ? (hasSources ? (TvModeScope.isEnabled(context) ? '输入关键词，或选择左侧搜索记录。' : '可以搜索书名、作者或关键词。') : '添加并启用数据源后，即可搜索喜欢的内容。')
                     : '稳定错误码：${error.code.wireValue}',
                 loading: status == SearchPageStatus.loadingSources,
                 onRetry: error == null ? null : onRetry,
@@ -307,7 +303,7 @@ class _SearchResultsSectionState extends State<SearchResultsSection> {
             key: Key('search-empty-result'),
             icon: Icons.search_off_rounded,
             title: '没有搜索结果',
-            message: '当前数据源没有返回匹配内容。',
+            message: '试试更短的关键词，或切换数据源再搜一次。',
           )
         else
           Column(
@@ -464,19 +460,15 @@ class _SearchHistoryChip extends StatelessWidget {
     final tokens = AppThemeTokens.of(context);
     return MotionMaterial(
       color: tokens.mutedSurface,
-      borderRadius: AppRadii.control,
+      borderRadius: AppRadii.pill,
       child: InkWell(
         onTap: onPressed,
-        borderRadius: AppRadii.control,
+        borderRadius: AppRadii.pill,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: AppSpacing.searchHistoryChipHeight),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.unit),
-            child: Align(
-              widthFactor: 1,
-              alignment: Alignment.center,
-              child: Text(label, style: Theme.of(context).textTheme.bodySmall),
-            ),
+            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.regular, vertical: AppSpacing.unit),
+            child: Center(child: Text(label, style: Theme.of(context).textTheme.bodyMedium)),
           ),
         ),
       ),
@@ -512,7 +504,14 @@ class _HotSearchItem extends StatelessWidget {
             Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis)),
             if (metric != null) ...<Widget>[
               const SizedBox(width: AppSpacing.compact),
-              Text(metric!, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
+              Flexible(
+                child: Text(
+                  metric!,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.mutedText),
+                ),
+              ),
             ],
             if (isTopRank) Icon(Icons.local_fire_department_rounded, size: 17, color: tokens.notification, semanticLabel: '热门'),
           ],
@@ -654,35 +653,23 @@ class _SearchResultMessage extends StatelessWidget {
   final VoidCallback? onManageSources;
   @override
   Widget build(BuildContext context) {
-    final tokens = AppThemeTokens.of(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.section),
-      child: Center(
-        child: Column(
-          children: <Widget>[
-            if (loading)
-              const SizedBox(width: AppSpacing.section, height: AppSpacing.section, child: MotionCircularProgressIndicator(strokeWidth: 2))
-            else
-              Icon(icon, size: AppSpacing.section, color: tokens.mutedText),
-            const SizedBox(height: AppSpacing.regular),
-            Text(title, style: Theme.of(context).textTheme.titleMedium),
-            const SizedBox(height: AppSpacing.unit),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
+    if (loading) return AppLoadingState(label: title, message: message);
+    final callback = onRetry ?? onManageSources;
+    final label = onRetry != null ? '重试' : '添加数据源';
+    return AppStatusPanel(
+      icon: onManageSources != null ? Icons.library_add_outlined : icon,
+      title: title,
+      description: message,
+      isError: onRetry != null,
+      action: callback == null
+          ? null
+          : TvModeScope.isEnabled(context)
+          ? TvFocusable(onPressed: callback, child: Text(label))
+          : FilledButton.icon(
+              onPressed: callback,
+              icon: Icon(onRetry != null ? Icons.refresh_rounded : Icons.add_rounded),
+              label: Text(label),
             ),
-            if (onRetry != null)
-              TvModeScope.isEnabled(context)
-                  ? TvFocusable(onPressed: onRetry, child: const Text('重试'))
-                  : TextButton(onPressed: onRetry, child: const Text('重试')),
-            if (onManageSources != null)
-              TvModeScope.isEnabled(context)
-                  ? TvFocusable(onPressed: onManageSources, child: const Text('添加数据源'))
-                  : TextButton(onPressed: onManageSources, child: const Text('添加数据源')),
-          ],
-        ),
-      ),
     );
   }
 }

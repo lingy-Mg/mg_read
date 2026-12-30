@@ -2,6 +2,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:mg_read/shared/presentation/widgets/app_action_row.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
@@ -77,11 +78,15 @@ class SourceAccountHeader extends ConsumerWidget {
           }
         },
         itemBuilder: (_) => [
-          if (profile != null) const PopupMenuItem(value: _AccountAction.details, child: Text('账号详情')),
-          const PopupMenuItem(value: _AccountAction.refresh, child: Text('刷新账号')),
+          if (profile != null)
+            const PopupMenuItem(value: _AccountAction.details, child: AppMenuLabel(Icons.person_outline_rounded, '账号详情')),
+          const PopupMenuItem(value: _AccountAction.refresh, child: AppMenuLabel(Icons.refresh_rounded, '刷新账号')),
           if (!usesForm || submitForm != null) ...[
             const PopupMenuDivider(),
-            PopupMenuItem(value: _AccountAction.logout, child: Text(submitForm == null ? '退出登录' : form!.label)),
+            PopupMenuItem(
+              value: _AccountAction.logout,
+              child: AppMenuLabel(Icons.logout_rounded, submitForm == null ? '退出登录' : form!.label, destructive: true),
+            ),
           ],
         ],
       ),

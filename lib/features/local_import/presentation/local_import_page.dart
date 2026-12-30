@@ -6,8 +6,11 @@ library;
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:mg_read/shared/presentation/widgets/app_action_row.dart';
+import 'package:mg_read/shared/presentation/widgets/app_status_panel.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mg_read/core/content_library/content_library.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/shared/presentation/widgets/local_document_image.dart';
 import '../application/local_import_controller.dart';
 import '../data/local_import_ingress.dart';
@@ -20,63 +23,60 @@ class LocalImportPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final controller = ref.watch(localImportControllerProvider);
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final secondary = theme.textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant);
     return MotionScaffold(
-      appBar: MotionAppBarSurface(child: AppBar(title: const Text('本地书籍'))),
+      appBar: MotionAppBarSurface(child: AppBar(centerTitle: true, title: const Text('本地书籍'))),
       body: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 920),
+          constraints: const BoxConstraints(maxWidth: AppSpacing.readableContentMaxWidth),
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: <Widget>[
-              Text('导入 TXT 或 EPUB', style: Theme.of(context).textTheme.headlineSmall),
-              const SizedBox(height: 6),
-              Text('支持 UTF-8、GB18030 等常见文本编码；单文件最大 256 MiB，每批最多 100 个。', style: Theme.of(context).textTheme.bodyMedium),
-              Text('EPUB 仅支持纯文字或纯图片正文，分别使用小说或漫画阅读器；暂不支持图文混排。', style: Theme.of(context).textTheme.bodyMedium),
-              const SizedBox(height: 16),
-              Wrap(
-                spacing: 12,
-                runSpacing: 8,
-                children: <Widget>[
-                  FilledButton.icon(
-                    onPressed: controller.loading ? null : controller.pickFiles,
-                    icon: const Icon(Icons.add),
-                    label: const Text('选择文件'),
+              _LocalImportHeader(onPick: controller.loading ? null : controller.pickFiles),
+              if (controller.selected.isNotEmpty || controller.readyCount > 0 || Platform.isWindows)
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.compact),
+                  child: Wrap(
+                    spacing: AppSpacing.compact,
+                    runSpacing: AppSpacing.compact,
+                    children: <Widget>[
+                      if (controller.selected.isNotEmpty)
+                        FilledButton.tonalIcon(
+                          onPressed: controller.batchTotal > 0 ? null : controller.importSelected,
+                          icon: const Icon(Icons.file_download_outlined),
+                          label: Text('导入所选（${controller.selected.length}）'),
+                        ),
+                      if (controller.readyCount > 0)
+                        FilledButton.tonalIcon(
+                          onPressed: controller.commitReadyJobs,
+                          icon: const Icon(Icons.done_all),
+                          label: Text('按预览资料批量导入（${controller.readyCount}）'),
+                        ),
+                      if (Platform.isWindows)
+                        TextButton.icon(
+                          onPressed: () async {
+                            try {
+                              final added = await LocalImportIngress.instance.registerOpenWith();
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showMotionSnackBar(
+                                  context,
+                                  SnackBar(content: Text(added ? 'MgRead 已添加到 TXT 和 EPUB 的“打开方式”。' : '无法更新当前 Windows 用户的“打开方式”。')),
+                                );
+                              }
+                            } on Object catch (error) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showMotionSnackBar(context, SnackBar(content: Text('注册失败：$error')));
+                              }
+                            }
+                          },
+                          icon: const Icon(Icons.open_in_new),
+                          label: const Text('添加到“打开方式”'),
+                        ),
+                    ],
                   ),
-                  if (controller.selected.isNotEmpty)
-                    FilledButton.tonalIcon(
-                      onPressed: controller.batchTotal > 0 ? null : controller.importSelected,
-                      icon: const Icon(Icons.file_download_outlined),
-                      label: Text('导入所选（${controller.selected.length}）'),
-                    ),
-                  if (controller.readyCount > 0)
-                    FilledButton.tonalIcon(
-                      onPressed: controller.commitReadyJobs,
-                      icon: const Icon(Icons.done_all),
-                      label: Text('按预览资料批量导入（${controller.readyCount}）'),
-                    ),
-                  if (Platform.isWindows)
-                    OutlinedButton.icon(
-                      onPressed: () async {
-                        try {
-                          final added = await LocalImportIngress.instance.registerOpenWith();
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showMotionSnackBar(
-                              context,
-                              SnackBar(content: Text(added ? 'MgRead 已添加到 TXT 和 EPUB 的“打开方式”。' : '无法更新当前 Windows 用户的“打开方式”。')),
-                            );
-                          }
-                        } on Object catch (error) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showMotionSnackBar(context, SnackBar(content: Text('注册失败：$error')));
-                          }
-                        }
-                      },
-                      icon: const Icon(Icons.open_in_new),
-                      label: const Text('添加到“打开方式”'),
-                    ),
-                ],
-              ),
+                ),
               if (controller.batchTotal > 0) ...<Widget>[
                 const SizedBox(height: 12),
                 MotionLinearProgressIndicator(value: controller.batchCurrent / controller.batchTotal),
@@ -118,15 +118,22 @@ class LocalImportPage extends ConsumerWidget {
                   ),
                 ],
               ),
-              if (controller.jobs.isEmpty && !controller.loading)
-                const Padding(padding: EdgeInsets.symmetric(vertical: 20), child: Text('还没有导入任务。')),
+              if (controller.loading)
+                const MotionLinearProgressIndicator()
+              else if (controller.jobs.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.compact),
+                  child: Text('选择文件后，可以在这里检查书名、作者和正文预览。', style: secondary),
+                ),
               for (final job in controller.jobs.take(100))
                 _ImportJobCard(key: ValueKey(job.id), controller: controller, job: job, onReaderRequested: onReaderRequested),
               const Divider(height: 36),
               Row(
                 children: <Widget>[
-                  Expanded(child: Text('书库', style: Theme.of(context).textTheme.titleLarge)),
-                  Text('占用 ${_formatBytes(controller.usageBytes)}'),
+                  Expanded(child: Text('书库', style: theme.textTheme.titleLarge)),
+                  Expanded(
+                    child: Text('占用 ${_formatBytes(controller.usageBytes)}', textAlign: TextAlign.end, style: secondary),
+                  ),
                   MotionIconButtonSurface(
                     child: IconButton(
                       tooltip: '清理未引用的本地文件',
@@ -152,16 +159,18 @@ class LocalImportPage extends ConsumerWidget {
                   ),
                 ],
               ),
-              if (controller.documents.isEmpty) const Padding(padding: EdgeInsets.symmetric(vertical: 20), child: Text('尚无本地书籍。')),
+              if (controller.documents.isEmpty && !controller.loading)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.compact),
+                  child: Text('导入的书籍会保存在这里，也会加入首页书架。', style: secondary),
+                ),
               for (final item in controller.documents)
-                MotionListTile(
+                AppActionRow(
                   key: ValueKey<String>('local-${item.id.value}'),
-                  leading: const Icon(Icons.menu_book_outlined),
-                  title: Text(item.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                  subtitle: Text(
-                    '${item.author ?? '作者未知'} · ${item.source.isLocal ? '本地书籍' : '其他来源'}${item.state == 'retained' ? ' · 已从书架移除，内容保留' : ''}',
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
+                  icon: Icons.menu_book_rounded,
+                  title: item.title,
+                  description:
+                      '${item.author ?? '作者未知'} · ${item.source.isLocal ? '本地书籍' : '其他来源'}${item.state == 'retained' ? ' · 已从书架移除，内容保留' : ''}',
                   onTap: () async {
                     await Navigator.of(context).push(
                       MaterialPageRoute<void>(
@@ -179,6 +188,68 @@ class LocalImportPage extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _LocalImportHeader extends StatelessWidget {
+  const _LocalImportHeader({required this.onPick});
+  final VoidCallback? onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final showMark =
+        MediaQuery.sizeOf(context).width >= AppSpacing.compactLayoutBreakpoint ||
+        MediaQuery.textScalerOf(context).scale(AppTypography.sectionTitle) <= AppTypography.pageTitle;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: AppRadii.card,
+            gradient: LinearGradient(
+              colors: [colors.primaryContainer, Color.alphaBlend(colors.primary.withValues(alpha: .04), colors.surface)],
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.comfortable),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('导入 TXT 或 EPUB', style: theme.textTheme.titleLarge),
+                          const SizedBox(height: AppSpacing.compact),
+                          Text(
+                            '每批最多 100 个文件，单个文件不超过 256 MiB。',
+                            style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (showMark) ...[const SizedBox(width: AppSpacing.compact), const AppPaperMark(icon: Icons.upload_file_rounded)],
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.comfortable),
+                FilledButton.icon(onPressed: onPick, icon: const Icon(Icons.folder_open_rounded, size: 20), label: const Text('选择文件')),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: AppSpacing.regular),
+        Text(
+          'TXT 支持 UTF-8、GB18030 等常见编码。EPUB 纯文字用小说阅读器打开，纯图片用漫画阅读器打开，暂不支持图文混排。',
+          style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
+        ),
+      ],
     );
   }
 }

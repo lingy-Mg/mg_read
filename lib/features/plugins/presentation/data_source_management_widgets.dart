@@ -275,38 +275,12 @@ class _DataSourceEmptyState extends StatelessWidget {
   final Widget action;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final tokens = AppThemeTokens.of(context);
-    return SafeArea(
-      top: false,
-      minimum: const EdgeInsets.all(AppSpacing.section),
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            DecoratedBox(
-              decoration: BoxDecoration(color: tokens.accentSoft, borderRadius: AppRadii.detailCard),
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpacing.comfortable),
-                child: Icon(icon, size: 30, color: tokens.dataSourceAccent),
-              ),
-            ),
-            const SizedBox(height: AppSpacing.comfortable),
-            Text(title, textAlign: TextAlign.center, style: theme.textTheme.titleLarge),
-            const SizedBox(height: AppSpacing.unit),
-            Text(
-              description,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
-            ),
-            const SizedBox(height: AppSpacing.regular),
-            action,
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => SafeArea(
+    top: false,
+    child: Center(
+      child: AppStatusPanel(icon: icon, title: title, description: description, action: action),
+    ),
+  );
 }
 
 class _DataSourceNotice extends StatelessWidget {

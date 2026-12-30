@@ -50,6 +50,8 @@ import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
 import 'package:mg_read/shared/presentation/source_branding.dart';
 import 'package:mg_read/shared/presentation/widgets/app_bottom_navigation.dart';
 import 'package:mg_read/shared/presentation/widgets/app_page_title.dart';
+import 'package:mg_read/shared/presentation/widgets/app_loading_state.dart';
+import 'package:mg_read/shared/presentation/widgets/app_status_panel.dart';
 
 /// Runtime-backed discovery destination that keeps transport out of widgets.
 class DiscoveryDestinationPage extends ConsumerWidget {
@@ -129,19 +131,19 @@ class DiscoveryDestinationPage extends ConsumerWidget {
         key: Key('discovery-loading-sources'),
         icon: Icons.extension_rounded,
         title: '正在读取可用数据源',
-        message: 'Runtime 正在返回已启用的插件列表。',
+        message: '正在整理已启用的数据源。',
         loading: true,
       ),
       DiscoveryPageStatus.loadingContent => const _DiscoveryStateContent(
         key: Key('discovery-loading-content'),
         icon: Icons.explore_rounded,
         title: '正在加载发现内容',
-        message: '插件正在生成分区、榜单和分类。',
+        message: '正在获取分类与推荐。',
         loading: true,
       ),
       DiscoveryPageStatus.noSources => _DiscoveryStateContent(
         key: const Key('discovery-no-sources'),
-        icon: Icons.extension_off_rounded,
+        icon: Icons.library_add_outlined,
         title: '没有可用数据源',
         message: '请安装或启用支持小说、漫画、音频或视频的数据源。',
         actionLabel: '管理数据源',
@@ -151,7 +153,7 @@ class DiscoveryDestinationPage extends ConsumerWidget {
         key: const Key('discovery-empty'),
         icon: Icons.inbox_outlined,
         title: '当前数据源没有发现内容',
-        message: '插件返回了空分区；这不是缺失字段，也不会用演示数据替代。',
+        message: '可以稍后刷新，或切换到其他数据源。',
         actionLabel: '刷新',
         onAction: () => unawaited(controller.refresh()),
       ),
@@ -370,6 +372,17 @@ class _DiscoveryRuntimeLayer extends ConsumerWidget {
       }
     }
 
+    void selectTab(String target, {bool fromDialog = false}) {
+      if (!context.mounted) return;
+      final current = ref.read(discoveryPageControllerProvider);
+      if (current.navigationDepth != visualDepth || current.selectedSourceId != selectedSource.id) return;
+      // 仅前台筛选弹窗可向其仍然活跃的所属页发送操作，忽略被覆盖页面的焦点事件。
+      final route = ModalRoute.of(context);
+      if (fromDialog ? route?.isActive != true : route?.isCurrent == false) return;
+      // TV filters are promoted only on the root tab. A child replaces its own document.
+      unawaited(visualDepth == 0 && controller.tvNavigation != null ? controller.selectTvFilter(target) : controller.selectTab(target));
+    }
+
     return RuntimeDiscoveryPage(
       result: displayedResult,
       siteSessionAction:
@@ -400,11 +413,8 @@ class _DiscoveryRuntimeLayer extends ConsumerWidget {
       // The landing page searches all sources. A category starts in its own source.
       onSearchRequested: onSearchRequested == null ? null : () => onSearchRequested!(canNavigateBack ? state.selectedSourceId : null),
       onSourcePressed: () => unawaited(_selectDiscoverySource(context, ref, state, controller, onSourceManagementRequested)),
-      onTabSelected: (target) {
-        if (!_isCurrent(context, ref)) return;
-        // TV filters are promoted only on the root tab. A child replaces its own document.
-        unawaited(visualDepth == 0 && controller.tvNavigation != null ? controller.selectTvFilter(target) : controller.selectTab(target));
-      },
+      onTabSelected: selectTab,
+      onFilterDialogSelected: (target) => selectTab(target, fromDialog: true),
       onCategorySelected: (target) => unawaited(_pushCategoryRoute(context, ref, controller, target)),
       isInBookshelf: (content) =>
           bookshelfMembership.contains(pluginId: state.selectedSourceId!, title: content.title, remoteContentId: content.id),
@@ -589,28 +599,13 @@ class _DiscoveryStateContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final tokens = AppThemeTokens.of(context);
-    return Semantics(
-      liveRegion: true,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          if (loading) MotionCircularProgressIndicator(color: tokens.accent) else Icon(icon, size: 48, color: tokens.mutedText),
-          const SizedBox(height: AppSpacing.comfortable),
-          Text(title, style: theme.textTheme.titleMedium),
-          const SizedBox(height: AppSpacing.compact),
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
-          ),
-          if (actionLabel != null && onAction != null) ...<Widget>[
-            const SizedBox(height: AppSpacing.comfortable),
-            FilledButton(onPressed: onAction, child: Text(actionLabel!)),
-          ],
-        ],
-      ),
+    if (loading) return AppLoadingState(label: title, message: message);
+    return AppStatusPanel(
+      title: title,
+      description: message,
+      icon: icon,
+      isError: icon == Icons.error_outline_rounded,
+      action: actionLabel != null && onAction != null ? FilledButton(onPressed: onAction, child: Text(actionLabel!)) : null,
     );
   }
 }

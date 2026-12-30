@@ -165,6 +165,8 @@ void main() {
     expect(find.byKey(const Key('source-detail-episode-laoz-laoz-1')), findsOneWidget);
     expect(find.byKey(const Key('source-detail-episode-diff-diff-1')), findsNothing);
     expect(find.text('开始播放'), findsOneWidget);
+    expect(find.textContaining('作者未知'), findsNothing);
+    expect(find.textContaining('字数'), findsNothing);
     expect(find.text('开始阅读'), findsNothing);
     final verticalScroll = find.descendant(of: find.byKey(const Key('source-content-detail-sheet')), matching: find.byType(Scrollable));
     await tester.scrollUntilVisible(find.byKey(const Key('source-detail-group-tabs')), 240, scrollable: verticalScroll.first);

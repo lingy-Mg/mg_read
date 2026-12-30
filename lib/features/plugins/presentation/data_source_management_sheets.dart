@@ -8,6 +8,7 @@ import 'package:mg_read_motion/mg_read_motion.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:mg_read/shared/presentation/widgets/app_action_row.dart';
 
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
@@ -194,7 +195,14 @@ class _ActionSheet extends StatelessWidget {
               Row(
                 children: [
                   Expanded(child: Text(title, style: Theme.of(context).textTheme.titleLarge)),
-                  IconButton(tooltip: '关闭', onPressed: () => Navigator.of(context).pop(), icon: const Icon(Icons.close_rounded)),
+                  MotionIconButtonSurface(
+                    child: IconButton(
+                      tooltip: '关闭',
+                      onPressed: () => Navigator.of(context).pop(),
+                      style: IconButton.styleFrom(shape: const CircleBorder()),
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                    ),
+                  ),
                 ],
               ),
               Flexible(
@@ -269,19 +277,7 @@ class _ActionTile extends StatelessWidget {
         ),
       );
     }
-    return MotionListTile(
-      key: actionKey,
-      contentPadding: EdgeInsets.zero,
-      minTileHeight: 56,
-      minVerticalPadding: AppSpacing.unit,
-      horizontalTitleGap: AppSpacing.regular,
-      enabled: onTap != null,
-      leading: Icon(icon, color: onTap != null && destructive ? AppThemeTokens.of(context).notification : null),
-      title: Text(title, style: TextStyle(color: onTap != null && destructive ? AppThemeTokens.of(context).notification : null)),
-      subtitle: Text(subtitle),
-      trailing: const Icon(Icons.chevron_right_rounded, size: 20),
-      onTap: onTap,
-    );
+    return AppActionRow(key: actionKey, icon: icon, title: title, description: subtitle, destructive: destructive, onTap: onTap);
   }
 }
 
@@ -291,6 +287,9 @@ class _ActionGroupLabel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: AppSpacing.regular, bottom: AppSpacing.unit),
-    child: Text(label, style: Theme.of(context).textTheme.labelLarge?.copyWith(color: AppThemeTokens.of(context).mutedText)),
+    child: Semantics(
+      header: true,
+      child: Text(label, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppThemeTokens.of(context).mutedText)),
+    ),
   );
 }

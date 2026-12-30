@@ -228,7 +228,7 @@ class LanSyncTipsCard extends StatelessWidget {
                       const _TipLine(number: 1, text: '确保所有设备连接到同一 Wi-Fi 或私有局域网'),
                       const _TipLine(number: 2, text: '已配对设备使用认证连接，不会上传云端'),
                       const _TipLine(number: 3, text: '传输期间请保持应用在前台，并等待完成提示'),
-                      const _TipLine(number: 4, text: '临时传输仍为首版协议：首版传输不加密，请仅在可信网络内使用'),
+                      const _TipLine(number: 4, text: '临时传输不加密，请仅在可信网络内使用'),
                     ],
                   ),
                 ),

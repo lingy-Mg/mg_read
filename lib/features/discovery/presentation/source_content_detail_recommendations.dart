@@ -85,9 +85,9 @@ class _RecommendationsSectionState extends State<_RecommendationsSection> {
           ],
         ),
         const SizedBox(height: 14),
-        SizedBox(
+        ConstrainedBox(
           key: const Key('source-detail-recommendations-scroll'),
-          height: 194,
+          constraints: const BoxConstraints(minHeight: 194),
           child: ScrollConfiguration(
             behavior: ScrollConfiguration.of(context).copyWith(
               dragDevices: const <PointerDeviceKind>{
@@ -163,14 +163,16 @@ class _RecommendationCard extends StatelessWidget {
                   softWrap: false,
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  content.author ?? '作者未知',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  softWrap: false,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppThemeTokens.of(context).mutedText),
-                ),
+                if (content.author?.trim() case final author? when author.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    author,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    softWrap: false,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppThemeTokens.of(context).mutedText),
+                  ),
+                ],
               ],
             ),
           ),

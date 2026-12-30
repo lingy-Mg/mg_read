@@ -51,9 +51,13 @@ final class _SourceAudioNavigationPlayerState extends State<_SourceAudioNavigati
         PopupMenuItem(
           key: const Key('source-audio-mini-toggle'),
           value: playing ? _NavigationAudioAction.pause : _NavigationAudioAction.play,
-          child: Text(playing ? '暂停' : '继续播放'),
+          child: AppMenuLabel(playing ? Icons.pause_rounded : Icons.play_arrow_rounded, playing ? '暂停' : '继续播放'),
         ),
-        const PopupMenuItem(key: Key('source-audio-mini-stop'), value: _NavigationAudioAction.stop, child: Text('停止并关闭')),
+        const PopupMenuItem(
+          key: Key('source-audio-mini-stop'),
+          value: _NavigationAudioAction.stop,
+          child: AppMenuLabel(Icons.stop_circle_outlined, '停止并关闭', destructive: true),
+        ),
       ],
     );
     if (!mounted || controller != widget.controller) return;

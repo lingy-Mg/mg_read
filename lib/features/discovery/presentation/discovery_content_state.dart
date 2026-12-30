@@ -19,6 +19,7 @@ import 'package:flutter/services.dart';
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/shared/presentation/motion/app_content_transition.dart';
 import 'package:mg_read/shared/presentation/widgets/app_loading_state.dart';
+import 'package:mg_read/shared/presentation/widgets/app_status_panel.dart';
 
 typedef DiscoveryFailureCopy = Future<void> Function(String payload);
 
@@ -51,7 +52,16 @@ class DiscoveryContentState extends StatelessWidget {
 
   Widget _buildState(BuildContext context) {
     if (isLoading) {
-      return const AppLoadingState(key: Key('discovery-loading-content'), label: '正在加载发现内容', message: '插件正在生成分区、榜单和分类。');
+      return const AppLoadingState(key: Key('discovery-loading-content'), label: '正在加载发现内容', message: '正在获取分类与推荐。');
+    }
+    if (isEmpty) {
+      return AppStatusPanel(
+        key: const Key('discovery-empty'),
+        icon: Icons.explore_outlined,
+        title: failureMessage ?? '当前来源没有发现内容。',
+        description: '可以稍后刷新，或切换到其他数据源。',
+        action: FilledButton.icon(onPressed: onRetry, icon: const Icon(Icons.refresh_rounded), label: const Text('刷新')),
+      );
     }
     final failureMessageText = failureMessage ?? '当前来源没有发现内容。';
     final copyPayloadParts = <String>[failureMessageText];
@@ -60,20 +70,13 @@ class DiscoveryContentState extends StatelessWidget {
     final copyPayload = failureCopyPayload ?? copyPayloadParts.join('\n');
 
     return SelectionArea(
-      key: ValueKey(isEmpty ? 'discovery-content-empty' : 'discovery-content-failure'),
+      key: const ValueKey('discovery-content-failure'),
       child: Column(
-        key: Key(isEmpty ? 'discovery-empty' : 'discovery-failure'),
+        key: const Key('discovery-failure'),
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Icon(
-              isEmpty ? Icons.inbox_outlined : Icons.error_outline_rounded,
-              size: 40,
-              color: AppThemeTokens.of(context).mutedText,
-            ),
-          ),
+          AppPaperMark(icon: Icons.error_outline_rounded, color: Theme.of(context).colorScheme.error),
           const SizedBox(height: AppSpacing.regular),
           Text(failureMessageText, textAlign: TextAlign.left, style: Theme.of(context).textTheme.titleMedium),
           if (failureDetail case final detail?) ...<Widget>[
@@ -95,16 +98,16 @@ class DiscoveryContentState extends StatelessWidget {
             ),
           ],
           const SizedBox(height: AppSpacing.regular),
-          Row(
-            mainAxisSize: MainAxisSize.min,
+          Wrap(
+            spacing: AppSpacing.compact,
             children: <Widget>[
-              if (!isEmpty)
-                TextButton(
-                  key: const Key('discovery-failure-copy'),
-                  onPressed: () => unawaited(_copySafely(copyPayload)),
-                  child: const Text('复制诊断信息'),
-                ),
-              TextButton(onPressed: onRetry, child: const Text('刷新')),
+              FilledButton.icon(onPressed: onRetry, icon: const Icon(Icons.refresh_rounded), label: const Text('刷新')),
+              TextButton.icon(
+                key: const Key('discovery-failure-copy'),
+                onPressed: () => unawaited(_copySafely(copyPayload)),
+                icon: const Icon(Icons.copy_rounded, size: 18),
+                label: const Text('复制诊断信息'),
+              ),
             ],
           ),
         ],

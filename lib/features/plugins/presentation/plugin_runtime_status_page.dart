@@ -13,6 +13,7 @@ library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
+import 'package:mg_read/shared/presentation/widgets/app_status_panel.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -228,13 +229,21 @@ class _DataSourceFailure extends StatelessWidget {
   Widget build(BuildContext context) {
     const retryKey = Key('data-source-management-retry');
     final isTv = TvModeScope.isEnabled(context);
-    return _DataSourceEmptyState(
-      icon: Icons.cloud_off_rounded,
-      title: '无法读取数据源',
-      description: '请重试，或在更多管理中查看运行诊断。',
-      action: isTv
-          ? TvFocusable(key: retryKey, autofocus: true, onPressed: onRetry, child: const Text('重试'))
-          : FilledButton(key: retryKey, onPressed: onRetry, child: const Text('重试')),
+    return SafeArea(
+      top: false,
+      child: Center(
+        child: SingleChildScrollView(
+          child: AppStatusPanel(
+            isError: true,
+            icon: Icons.cloud_off_rounded,
+            title: '无法读取数据源',
+            description: '请重试，或在更多管理中查看运行诊断。',
+            action: isTv
+                ? TvFocusable(key: retryKey, autofocus: true, onPressed: onRetry, child: const Text('重试'))
+                : FilledButton.icon(key: retryKey, onPressed: onRetry, icon: const Icon(Icons.refresh_rounded), label: const Text('重试')),
+          ),
+        ),
+      ),
     );
   }
 }

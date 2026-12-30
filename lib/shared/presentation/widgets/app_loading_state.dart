@@ -27,9 +27,25 @@ class AppLoadingState extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                AppMotion.disablesAnimations(context)
-                    ? Icon(Icons.hourglass_empty_rounded, key: progressKey, color: tokens.accent, size: 36)
-                    : MotionCircularProgressIndicator(key: progressKey, color: tokens.accent),
+                SizedBox.square(
+                  dimension: 56,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(color: tokens.accentSoft, shape: BoxShape.circle),
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        if (AppMotion.disablesAnimations(context))
+                          Icon(Icons.hourglass_empty_rounded, key: progressKey, color: tokens.accent)
+                        else ...[
+                          Icon(Icons.auto_stories_rounded, color: tokens.accent),
+                          Positioned.fill(
+                            child: MotionCircularProgressIndicator(key: progressKey, strokeWidth: 2, color: tokens.accent),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
                 const SizedBox(height: AppSpacing.regular),
                 Text(
                   message,

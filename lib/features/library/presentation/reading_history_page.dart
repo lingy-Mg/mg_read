@@ -15,6 +15,7 @@ import 'package:mg_read_motion/mg_read_motion.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:mg_read/shared/presentation/widgets/app_status_panel.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
@@ -146,7 +147,17 @@ class _ReadingHistoryBody extends StatelessWidget {
       return const AppLoadingState(label: '正在加载观看与阅读记录', message: '正在加载观看与阅读记录');
     }
     if (state.overview == null) {
-      return Center(child: Text('观看与阅读记录暂不可用，请返回首页后重试。', style: Theme.of(context).textTheme.bodyMedium));
+      return Center(
+        child: SingleChildScrollView(
+          child: AppStatusPanel(
+            icon: Icons.history_rounded,
+            title: '暂时无法读取记录',
+            description: '请稍后重试。',
+            isError: true,
+            action: FilledButton.icon(onPressed: onRefresh, icon: const Icon(Icons.refresh_rounded), label: const Text('重试')),
+          ),
+        ),
+      );
     }
 
     final books = LibraryHomeViewData.fromReadingHistory(state.overview!).books;
@@ -163,39 +174,13 @@ class _ReadingHistoryBody extends StatelessWidget {
         ),
         children: <Widget>[
           if (books.isEmpty)
-            const _ReadingHistoryEmptyState()
+            const Padding(
+              padding: EdgeInsets.only(top: AppSpacing.page),
+              child: AppStatusPanel(icon: Icons.history_rounded, title: '暂无观看与阅读记录', description: '读过、看过和听过的内容会按时间排列，方便下次接着看。'),
+            )
           else
             LibraryBookList(books: books, onOpenBook: onOpen, presentation: LibraryBookListPresentation.readingHistory),
         ],
-      ),
-    );
-  }
-}
-
-class _ReadingHistoryEmptyState extends StatelessWidget {
-  const _ReadingHistoryEmptyState();
-
-  @override
-  Widget build(BuildContext context) {
-    final AppThemeTokens tokens = AppThemeTokens.of(context);
-    final ThemeData theme = Theme.of(context);
-    return SizedBox(
-      height: 280,
-      child: Center(
-        child: Semantics(
-          container: true,
-          label: '暂无观看与阅读记录',
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Icon(Icons.history_rounded, size: 44, color: tokens.mutedText),
-              const SizedBox(height: AppSpacing.regular),
-              Text('暂无观看与阅读记录', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
-              const SizedBox(height: AppSpacing.unit),
-              Text('开始阅读、观看或收听后，最近使用的内容会显示在这里。', style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText)),
-            ],
-          ),
-        ),
       ),
     );
   }

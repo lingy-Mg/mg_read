@@ -75,7 +75,7 @@ class DiscoveryEditorsChoiceCard extends StatelessWidget {
                               ),
                             ),
                           ],
-                          const Spacer(),
+                          const SizedBox(height: AppSpacing.unit),
                           if (data.metadata != null)
                             Text(
                               data.metadata!,

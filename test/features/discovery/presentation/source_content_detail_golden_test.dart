@@ -55,6 +55,25 @@ void main() {
       }
     });
   }
+  testWidgets('a long introduction expands and collapses on a narrow display with large text', (tester) async {
+    await _setViewport(tester, const Size(320, 720));
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpWidget(const _DetailGoldenHost(useReference: true));
+    await tester.pumpAndSettle();
+
+    final intro = find.textContaining('蒸汽与机械的浪潮中');
+    final collapsedHeight = tester.getSize(intro).height;
+    for (final label in ['展开简介', '收起简介']) {
+      await Scrollable.ensureVisible(tester.element(find.text(label)), alignment: .8);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(intro).height, label == '展开简介' ? greaterThan(collapsedHeight) : equals(collapsedHeight));
+    }
+    expect(find.text('展开简介'), findsOneWidget);
+  });
+
   testWidgets('formats numeric source stats without duplicating the word label', (WidgetTester tester) async {
     await _setViewport(tester, const Size(390, 900));
     await tester.pumpWidget(const _DetailGoldenHost());

@@ -16,10 +16,11 @@ import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 
 class DiscoveryFilters extends StatelessWidget {
-  const DiscoveryFilters({required this.component, required this.pluginId, required this.onSelected, super.key});
+  const DiscoveryFilters({required this.component, required this.pluginId, required this.onSelected, this.onDialogSelected, super.key});
   final PluginDiscoveryFiltersComponent component;
   final String pluginId;
   final ValueChanged<String> onSelected;
+  final ValueChanged<String>? onDialogSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -67,7 +68,7 @@ class DiscoveryFilters extends StatelessWidget {
                       animationStyle: AppMotion.overlayStyle(context),
                       builder: motionOverlayBuilder(
                         context,
-                        (_) => _FilterDialog(initial: component, pluginId: pluginId, onSelected: onSelected),
+                        (_) => _FilterDialog(initial: component, pluginId: pluginId, onSelected: onDialogSelected ?? onSelected),
                       ),
                     ),
                     child: const Text('筛选'),
@@ -185,7 +186,7 @@ class _FilterDialog extends ConsumerWidget {
     final busy = state.status == DiscoveryPageStatus.loadingContent;
     final compact = _compactFilters(context);
     void select(String target) {
-      if (!busy) onSelected(target);
+      if (!busy && context.mounted && ModalRoute.isCurrentOf(context) == true) onSelected(target);
     }
 
     return MotionAlertDialog(

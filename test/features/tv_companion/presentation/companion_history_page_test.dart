@@ -56,14 +56,15 @@ void main() {
       // The local history store runs outside the widget clock.
       for (var i = 0; i < 50; i++) {
         await tester.pump();
-        if (find.byType(LinearProgressIndicator).evaluate().isEmpty) break;
+        if (find.byKey(const Key('companion-history-loading')).evaluate().isEmpty) break;
         await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
       }
-      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.byKey(const Key('companion-history-loading')), findsNothing);
       await tester.pumpAndSettle();
     }
 
     await settleLibrary();
+    expect(tester.widgetList<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).map((bar) => bar.value), [.15, .15]);
     final selectedCard = find.ancestor(of: find.text('其他设备 · 000002 · 1:30 / 10:00'), matching: find.byType(Card));
     final action = find.descendant(of: selectedCard, matching: find.text('在本机继续'));
     final focus = Focus.of(tester.element(action));

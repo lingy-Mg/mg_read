@@ -6,6 +6,7 @@ import 'package:mg_read_motion/mg_read_motion.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:mg_read/shared/presentation/widgets/app_status_panel.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
@@ -92,12 +93,18 @@ class _CompanionHistoryPageState extends ConsumerState<CompanionHistoryPage> {
         final body = ListView(
           padding: const EdgeInsets.all(20),
           children: [
-            const Text('已同步的记录可在 TV 离线时使用。存在不同设备的记录时，请明确选择；在手机播放不会自动停止 TV。'),
-            if (_busy) const MotionLinearProgressIndicator(),
-            if (_error != null) Text(_error!),
-            if (_entries.isEmpty && !_busy) const Padding(padding: EdgeInsets.all(24), child: Text('暂无观看记录。视频起播后的进度会保存在这里，无需先收藏。')),
+            Text(
+              'TV 离线时也能查看已同步的记录。在手机上继续播放不会停止电视上的播放。',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 12),
+            if (_busy) const MotionLinearProgressIndicator(key: Key('companion-history-loading')),
+            if (_error != null) AppStatusPanel(icon: Icons.cloud_off_rounded, title: _error!, isError: true),
+            if (_entries.isEmpty && !_busy && _error == null)
+              const AppStatusPanel(icon: Icons.history_rounded, title: '暂无观看记录', description: '开始播放后，视频进度会自动保存在这里。'),
             for (final entry in _entries)
               MotionCard(
+                margin: const EdgeInsets.only(bottom: 12),
                 key: ValueKey((entry.sourceKey, entry.originDeviceId, entry.playbackSessionId, entry.sequence)),
                 child: Padding(
                   padding: const EdgeInsets.all(16),
@@ -108,7 +115,20 @@ class _CompanionHistoryPageState extends ConsumerState<CompanionHistoryPage> {
                       Text(
                         '${entry.originDeviceId == service.identity?.deviceId ? '本机' : service.deviceLabel(entry.originDeviceId)} · ${_time(entry.position)} / ${_time(entry.duration)}',
                       ),
-                      Text(entry.updatedAtUtc.toLocal().toString().substring(0, 19)),
+                      if (entry.duration > Duration.zero) ...[
+                        const SizedBox(height: 8),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: MotionLinearProgressIndicator(
+                            value: (entry.position.inMicroseconds / entry.duration.inMicroseconds).clamp(0.0, 1.0),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 8),
+                      Text(
+                        entry.updatedAtUtc.toLocal().toString().substring(0, 19),
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                      ),
                       Wrap(spacing: 12, runSpacing: tv ? 8 : 0, children: [action(entry, remote: false), action(entry, remote: true)]),
                     ],
                   ),

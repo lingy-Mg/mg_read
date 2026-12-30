@@ -63,6 +63,18 @@ ThemeData _appComponentTheme(ThemeData theme, AppThemeTokens tokens) {
     iconButtonTheme: IconButtonThemeData(
       style: IconButton.styleFrom(minimumSize: const Size.square(AppSpacing.minimumTouchTarget), shape: control, iconSize: 22),
     ),
+    switchTheme: SwitchThemeData(
+      // 关闭状态不使用强调色；禁用、悬停和焦点反馈仍由 Material 处理。
+      trackColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled) || states.contains(WidgetState.selected)) return null;
+        return Color.alphaBlend(tokens.mutedText.withValues(alpha: .12), tokens.surface);
+      }),
+      trackOutlineColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.disabled) || states.contains(WidgetState.selected)) return null;
+        return tokens.mutedText.withValues(alpha: .45);
+      }),
+      trackOutlineWidth: const WidgetStatePropertyAll(1),
+    ),
     inputDecorationTheme: InputDecorationThemeData(
       filled: true,
       fillColor: tokens.mutedSurface,
@@ -82,8 +94,12 @@ ThemeData _appComponentTheme(ThemeData theme, AppThemeTokens tokens) {
       backgroundColor: tokens.surface,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
-      shape: card,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.all(Radius.circular(22)),
+        side: BorderSide(color: tokens.divider),
+      ),
       constraints: const BoxConstraints(maxWidth: 560),
+      iconColor: tokens.accent,
       titleTextStyle: text.titleLarge?.copyWith(color: colors.onSurface),
       contentTextStyle: text.bodyLarge?.copyWith(color: colors.onSurface),
     ),
@@ -105,6 +121,7 @@ ThemeData _appComponentTheme(ThemeData theme, AppThemeTokens tokens) {
       surfaceTintColor: Colors.transparent,
       shape: card,
       elevation: 1,
+      iconColor: tokens.accent,
       textStyle: text.bodyLarge?.copyWith(color: colors.onSurface),
     ),
     menuTheme: MenuThemeData(

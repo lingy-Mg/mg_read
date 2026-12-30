@@ -399,13 +399,15 @@ class _SearchTopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppThemeTokens tokens = AppThemeTokens.of(context);
+    final tv = TvModeScope.isEnabled(context);
+    final largeText = MediaQuery.textScalerOf(context).scale(AppTypography.body) > AppTypography.itemTitle;
     return SizedBox(
-      height: TvModeScope.isEnabled(context) ? null : AppSpacing.searchTopBarHeight,
+      height: tv || largeText ? null : AppSpacing.minimumTouchTarget,
       child: Row(
         children: <Widget>[
           Expanded(
             child: SizedBox(
-              height: TvModeScope.isEnabled(context) ? null : AppSpacing.searchQueryHeight,
+              height: tv || largeText ? null : AppSpacing.searchQueryHeight,
               child: TvTextInputNavigation(
                 child: MotionTextField(
                   key: const Key('source-search-query'),
@@ -418,6 +420,7 @@ class _SearchTopBar extends StatelessWidget {
                   },
                   decoration: InputDecoration(
                     hintText: TvModeScope.isEnabled(context) ? '影片、演员或关键词' : '书名、作者或关键词',
+                    prefixIconColor: tokens.accent,
                     prefixIcon: TvModeScope.isEnabled(context)
                         ? IconButton(
                             key: const Key('tv-search-keyboard'),
@@ -463,8 +466,8 @@ class _SearchTopBar extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: AppSpacing.unit),
-          if (TvModeScope.isEnabled(context))
+          const SizedBox(width: AppSpacing.compact),
+          if (tv)
             TvFocusable(
               key: const Key('source-search-submit'),
               focusNode: submitFocusNode,
@@ -477,10 +480,17 @@ class _SearchTopBar extends StatelessWidget {
               child: Text(isSearching ? '取消搜索' : '搜索'),
             )
           else
-            TextButton(
+            FilledButton(
               key: const Key('source-search-submit'),
               focusNode: submitFocusNode,
               onPressed: isSearching ? onCancel : onSearch,
+              style: FilledButton.styleFrom(
+                shape: const StadiumBorder(),
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.comfortable),
+                minimumSize: const Size(68, AppSpacing.searchQueryHeight),
+                backgroundColor: isSearching ? tokens.accentSoft : tokens.accent,
+                foregroundColor: isSearching ? tokens.accent : Theme.of(context).colorScheme.onPrimary,
+              ),
               child: Text(isSearching ? '取消搜索' : '搜索'),
             ),
         ],

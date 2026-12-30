@@ -63,6 +63,7 @@ class RuntimeDiscoveryPage extends StatelessWidget {
     this.onSearchRequested,
     required this.onSourcePressed,
     required this.onTabSelected,
+    this.onFilterDialogSelected,
     required this.onCategorySelected,
     required this.onContentPressed,
     required this.onRefreshRequested,
@@ -95,6 +96,9 @@ class RuntimeDiscoveryPage extends StatelessWidget {
   final VoidCallback? onSearchRequested;
   final VoidCallback onSourcePressed;
   final ValueChanged<String> onTabSelected;
+  // The dialog owns a separate route. Its page can reject stale tab events
+  // while still accepting choices from the foreground dialog.
+  final ValueChanged<String>? onFilterDialogSelected;
   final ValueChanged<String> onCategorySelected;
   final ValueChanged<PluginContentSummary> onContentPressed;
   final VoidCallback onRefreshRequested;
@@ -298,6 +302,7 @@ class RuntimeDiscoveryPage extends StatelessWidget {
                                                         _repeatsSectionTitle(components[index], accountTitle)) ||
                                                     (tvContent && _repeatsSectionTitle(components[index], activeTvTitle)),
                                                 onTabSelected: onTabSelected,
+                                                onFilterDialogSelected: onFilterDialogSelected ?? onTabSelected,
                                                 onCategorySelected: onCategorySelected,
                                                 onContentPressed: onContentPressed,
                                                 onLoadMore: onLoadMore,
@@ -427,6 +432,7 @@ class _DiscoveryComponentRenderer extends StatelessWidget {
     required this.pluginId,
     required this.component,
     required this.onTabSelected,
+    required this.onFilterDialogSelected,
     required this.onCategorySelected,
     required this.onContentPressed,
     required this.onLoadMore,
@@ -439,6 +445,7 @@ class _DiscoveryComponentRenderer extends StatelessWidget {
   final String pluginId;
   final PluginDiscoveryComponent component;
   final ValueChanged<String> onTabSelected;
+  final ValueChanged<String> onFilterDialogSelected;
   final ValueChanged<String> onCategorySelected;
   final ValueChanged<PluginContentSummary> onContentPressed;
   final ValueChanged<PluginDiscoveryContentCollectionComponent> onLoadMore;
@@ -450,7 +457,12 @@ class _DiscoveryComponentRenderer extends StatelessWidget {
   Widget build(BuildContext context) => KeyedSubtree(
     key: ValueKey<String>('runtime-discovery-component-${component.id}'),
     child: switch (component) {
-      PluginDiscoveryFiltersComponent filters => DiscoveryFilters(component: filters, pluginId: pluginId, onSelected: onTabSelected),
+      PluginDiscoveryFiltersComponent filters => DiscoveryFilters(
+        component: filters,
+        pluginId: pluginId,
+        onSelected: onTabSelected,
+        onDialogSelected: onFilterDialogSelected,
+      ),
       PluginDiscoveryTabsComponent(:final tabs, :final selectedTabId) => _TabsComponent(
         component: PluginDiscoveryTabsComponent(id: component.id, tabs: tabs, selectedTabId: selectedTabId),
         onSelected: onTabSelected,
@@ -520,6 +532,7 @@ class _ChildrenComponent extends StatelessWidget {
         pluginId: renderer.pluginId,
         component: children[index],
         onTabSelected: renderer.onTabSelected,
+        onFilterDialogSelected: renderer.onFilterDialogSelected,
         onCategorySelected: renderer.onCategorySelected,
         onContentPressed: renderer.onContentPressed,
         onLoadMore: renderer.onLoadMore,
@@ -669,6 +682,7 @@ class _GroupComponent extends StatelessWidget {
             pluginId: renderer.pluginId,
             component: child,
             onTabSelected: renderer.onTabSelected,
+            onFilterDialogSelected: renderer.onFilterDialogSelected,
             onCategorySelected: renderer.onCategorySelected,
             onContentPressed: renderer.onContentPressed,
             onLoadMore: renderer.onLoadMore,

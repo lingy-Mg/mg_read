@@ -221,7 +221,7 @@ class _DiscoveryPageState extends State<DiscoveryPage> {
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     messenger
       ..hideCurrentSnackBar()
-      ..showMotionSnackBar(context, const SnackBar(content: Text('此操作尚未接入真实数据，可由后续功能替换。')));
+      ..showMotionSnackBar(context, const SnackBar(content: Text('此功能暂不可用。')));
   }
 }
 
@@ -423,11 +423,7 @@ class DiscoverySourceSelector extends StatelessWidget {
               constraints: const BoxConstraints(maxWidth: 140),
               height: 28,
               padding: sourceIcon == null ? const EdgeInsets.only(left: 9, right: 7) : const EdgeInsets.symmetric(horizontal: 5),
-              decoration: BoxDecoration(
-                color: tokens.mutedSurface,
-                borderRadius: AppRadii.pill,
-                border: Border.all(color: tokens.divider, width: 0.8),
-              ),
+              decoration: BoxDecoration(color: tokens.accentSoft, borderRadius: AppRadii.pill),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -439,15 +435,15 @@ class DiscoverySourceSelector extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodyMedium?.copyWith(
-                        color: theme.colorScheme.onSurface,
-                        fontWeight: FontWeight.w400,
+                        color: tokens.accent,
+                        fontWeight: AppTypography.medium,
                         height: 1.1,
                         letterSpacing: 0,
                       ),
                     ),
                   ),
                   const SizedBox(width: 5),
-                  Icon(Icons.arrow_drop_down_rounded, size: 16, color: theme.colorScheme.onSurface),
+                  Icon(Icons.expand_more_rounded, size: 16, color: tokens.accent),
                 ],
               ),
             ),

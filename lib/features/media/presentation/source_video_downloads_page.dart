@@ -7,6 +7,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:mg_read/shared/presentation/widgets/app_action_row.dart';
+import 'package:mg_read/shared/presentation/widgets/app_status_panel.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mg_read_motion/mg_read_motion.dart';
@@ -159,7 +161,13 @@ final class _SourceVideoDownloadsPageState extends ConsumerState<SourceVideoDown
                 child: FutureBuilder<void>(
                   future: cache.ready,
                   builder: (context, snapshot) {
-                    if (snapshot.hasError) return const Center(child: Text('暂时无法读取视频缓存。'));
+                    if (snapshot.hasError) {
+                      return const Center(
+                        child: SingleChildScrollView(
+                          child: AppStatusPanel(icon: Icons.cloud_off_rounded, title: '暂时无法读取视频缓存。', isError: true),
+                        ),
+                      );
+                    }
                     if (snapshot.connectionState != ConnectionState.done) {
                       return const Center(child: MotionCircularProgressIndicator(semanticsLabel: '正在读取视频下载'));
                     }
@@ -316,35 +324,15 @@ final class _EmptyDownloads extends StatelessWidget {
   final bool canStreamTorrent;
 
   @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final tokens = AppThemeTokens.of(context);
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(AppSpacing.section),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            DecoratedBox(
-              decoration: BoxDecoration(color: tokens.accentSoft, shape: BoxShape.circle),
-              child: Padding(
-                padding: const EdgeInsets.all(AppSpacing.regular),
-                child: Icon(Icons.download_rounded, size: 32, color: tokens.accent),
-              ),
-            ),
-            const SizedBox(height: AppSpacing.regular),
-            Text('暂无下载的视频', style: theme.textTheme.titleMedium, textAlign: TextAlign.center),
-            const SizedBox(height: AppSpacing.compact),
-            Text(
-              canStreamTorrent ? '点右上角「＋」打开磁力链接或 BT 种子，选择「提前缓存」。\n也可以在播放器内选择「下载缓存」。' : '在播放器内选择「下载缓存」即可下载当前选集。',
-              style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
-              textAlign: TextAlign.center,
-            ),
-          ],
-        ),
+  Widget build(BuildContext context) => Center(
+    child: SingleChildScrollView(
+      child: AppStatusPanel(
+        icon: Icons.download_rounded,
+        title: '暂无下载的视频',
+        description: canStreamTorrent ? '点右上角「＋」打开磁力链接或 BT 种子，选择「提前缓存」。\n也可以在播放器内选择「下载缓存」。' : '在播放器内选择「下载缓存」即可下载当前选集。',
       ),
-    );
-  }
+    ),
+  );
 }
 
 final class _DownloadSummary extends StatelessWidget {
@@ -465,10 +453,14 @@ final class _DownloadCard extends StatelessWidget {
                             },
                             itemBuilder: (context) => [
                               if (completed && canExportSourceVideo)
-                                PopupMenuItem(value: _DownloadCardAction.export, enabled: onExport != null, child: const Text('导出视频')),
+                                PopupMenuItem(
+                                  value: _DownloadCardAction.export,
+                                  enabled: onExport != null,
+                                  child: AppMenuLabel(Icons.ios_share_rounded, '导出视频', enabled: onExport != null),
+                                ),
                               PopupMenuItem(
                                 value: _DownloadCardAction.remove,
-                                child: Text(completed ? '删除缓存' : '移除任务', style: TextStyle(color: theme.colorScheme.error)),
+                                child: AppMenuLabel(Icons.delete_outline_rounded, completed ? '删除缓存' : '移除任务', destructive: true),
                               ),
                             ],
                           ),
