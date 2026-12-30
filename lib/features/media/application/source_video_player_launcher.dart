@@ -488,7 +488,10 @@ final class SourceVideoPlayerDestinationState extends State<SourceVideoPlayerDes
             ? const SizedBox.shrink()
             : Padding(
                 padding: const EdgeInsets.only(top: 6),
-                child: Text('下载 ${formatStorageBytes(speed)}/s', style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                child: Text(
+                  '下载 ${formatStorageBytes(speed)}/s',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Colors.white),
+                ),
               ),
       ),
       onExit: _exit,

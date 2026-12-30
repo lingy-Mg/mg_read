@@ -16,6 +16,7 @@ import '../api/models.dart';
 import 'reader_accessible_tooltip.dart';
 import 'reader_strings.dart';
 import 'reader_theme.dart';
+import 'settings/reader_settings_tokens.dart';
 
 @immutable
 class ReaderSourceStripStyle {
@@ -85,7 +86,12 @@ class ReaderSourceStrip extends StatelessWidget {
                   key: sourceNameKey,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: style.sourceText, fontSize: 13),
+                  style: TextStyle(
+                    color: style.sourceText,
+                    fontSize: 13,
+                    fontFamily: readerPackageFontFamily,
+                    fontWeight: ReaderSettingsTokens.regular,
+                  ),
                 ),
               ),
             if (hasLink) ...[
@@ -102,7 +108,12 @@ class ReaderSourceStrip extends StatelessWidget {
                     '打开原网页',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: style.sourceText, fontSize: 12),
+                    style: TextStyle(
+                      color: style.sourceText,
+                      fontSize: 12,
+                      fontFamily: readerPackageFontFamily,
+                      fontWeight: ReaderSettingsTokens.regular,
+                    ),
                   ),
                 ),
               ],
@@ -204,10 +215,7 @@ class ReaderBookshelfAction {
     required ValueChanged<ReaderFailure> onFailure,
   }) {
     if (onAdd == null) return null;
-    final dark = palette.systemBrightness == Brightness.dark;
-    final accent = dark
-        ? palette.accent
-        : Color.lerp(palette.accent, Colors.black, .18)!;
+    final accent = ReaderSettingsTokens.accentText(palette);
     return ValueListenableBuilder(
       valueListenable: _action,
       builder: (context, state, child) {
@@ -224,10 +232,12 @@ class ReaderBookshelfAction {
             style: FilledButton.styleFrom(
               minimumSize: const Size(96, 34),
               padding: const EdgeInsets.symmetric(horizontal: 12),
-              backgroundColor: accent,
-              foregroundColor: dark ? Colors.black : Colors.white,
-              disabledBackgroundColor: accent.withValues(alpha: .12),
-              disabledForegroundColor: accent,
+              backgroundColor: palette.accent.withValues(alpha: .1),
+              foregroundColor: accent,
+              disabledBackgroundColor: ReaderSettingsTokens.mutedControl(
+                palette,
+              ),
+              disabledForegroundColor: palette.secondaryText,
             ),
             onPressed: _enabled
                 ? () => _add(() => onAdd(bookId), onFailure)
@@ -243,7 +253,8 @@ class ReaderBookshelfAction {
                     label,
                     style: const TextStyle(
                       fontSize: 13,
-                      fontWeight: FontWeight.w600,
+                      fontFamily: readerPackageFontFamily,
+                      fontWeight: ReaderSettingsTokens.medium,
                     ),
                   ),
                 ],

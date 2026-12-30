@@ -850,7 +850,7 @@ final class _SourceAudioMiniPlayerState extends State<_SourceAudioMiniPlayer> {
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: AppRadii.detailControl,
-        boxShadow: <BoxShadow>[BoxShadow(color: tokens.shadow.withValues(alpha: 0.12), blurRadius: 20, offset: const Offset(0, 8))],
+        boxShadow: [BoxShadow(color: tokens.shadow.withValues(alpha: .10), blurRadius: 12, offset: const Offset(0, 3))],
       ),
       child: ClipRRect(
         borderRadius: AppRadii.detailControl,
@@ -864,12 +864,8 @@ final class _SourceAudioMiniPlayerState extends State<_SourceAudioMiniPlayer> {
                 key: const Key('source-audio-mini-glass'),
                 decoration: BoxDecoration(
                   borderRadius: AppRadii.detailControl,
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: <Color>[tokens.surface.withValues(alpha: 0.58), tokens.mutedSurface.withValues(alpha: 0.38)],
-                  ),
-                  border: Border.all(color: foreground.withValues(alpha: 0.12)),
+                  // Keep arbitrary cover art from washing out the bar's two lines of text.
+                  color: tokens.surface.withValues(alpha: square ? .84 : .96),
                 ),
                 child: MotionMaterial(
                   key: const Key('source-audio-mini-player'),

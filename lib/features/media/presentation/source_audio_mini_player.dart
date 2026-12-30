@@ -23,7 +23,7 @@ double _sourceAudioMiniBarHeight(BuildContext context) {
     return height;
   }
 
-  final textHeight = lineHeight(theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)) + lineHeight(theme.textTheme.bodySmall);
+  final textHeight = lineHeight(theme.textTheme.titleSmall) + lineHeight(theme.textTheme.bodyMedium);
   return math.max(kMinInteractiveDimension, textHeight) + AppSpacing.compact * 2;
 }
 
@@ -53,13 +53,13 @@ Widget _buildSourceAudioMiniBar(
                 track?.title ?? '正在准备音频',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodyLarge?.copyWith(color: foreground, fontWeight: FontWeight.w600),
+                style: theme.textTheme.titleSmall?.copyWith(color: foreground),
               ),
               Text(
                 failure == null ? track?.collectionTitle ?? '点按返回播放器' : '${failure.message} · ${failure.location} · ${failure.code}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(color: failure == null ? tokens.mutedText : tokens.warning),
+                style: theme.textTheme.bodyMedium?.copyWith(color: failure == null ? tokens.mutedText : tokens.warning),
               ),
             ],
           ),
@@ -115,11 +115,7 @@ Widget _buildSourceAudioPlaybackIndicator(
             '${failure.debugDetail == null ? '' : '\n技术原因：${failure.debugDetail}'}';
   return DecoratedBox(
     key: const Key('source-audio-mini-status'),
-    decoration: BoxDecoration(
-      color: tokens.accentSoft.withValues(alpha: 0.60),
-      borderRadius: square ? BorderRadius.circular(22) : AppRadii.discoveryTile,
-      border: Border.all(color: tokens.accent.withValues(alpha: 0.18)),
-    ),
+    decoration: BoxDecoration(color: tokens.accentSoft, borderRadius: square ? BorderRadius.circular(22) : AppRadii.discoveryTile),
     child: SizedBox.square(
       dimension: 44,
       child: MotionTooltip(

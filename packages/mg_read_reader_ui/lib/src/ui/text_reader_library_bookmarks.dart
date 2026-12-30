@@ -158,7 +158,7 @@ extension _TextReaderLibraryBookmarks on _TextReaderViewState {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontWeight: FontWeight.w600,
+                              fontWeight: ReaderSettingsTokens.medium,
                               fontSize: 15,
                               color: _palette.text,
                             ),
@@ -169,6 +169,7 @@ extension _TextReaderLibraryBookmarks on _TextReaderViewState {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 13,
+                              fontWeight: ReaderSettingsTokens.regular,
                               height: 1.6,
                               color: _palette.secondaryText,
                             ),

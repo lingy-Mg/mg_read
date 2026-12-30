@@ -225,7 +225,7 @@ extension _TextReaderLibraryCatalog on _TextReaderViewState {
               final bool stateLoading =
                   _chapterAccessCoordinator?.snapshot.loading == true;
               final Color? chapterBackground = isCurrentChapter
-                  ? _palette.accent.withValues(alpha: .14)
+                  ? _palette.accent.withValues(alpha: .07)
                   : null;
               final Color chapterTextColor = isCurrentChapter
                   ? _palette.accent
@@ -257,7 +257,7 @@ extension _TextReaderLibraryCatalog on _TextReaderViewState {
                       : _palette.accent.withValues(alpha: .08),
                   selected: isCurrentChapter,
                   selectedColor: _palette.accent,
-                  selectedTileColor: _palette.accent.withValues(alpha: .15),
+                  selectedTileColor: chapterBackground,
                   shape: const RoundedRectangleBorder(
                     borderRadius: BorderRadius.all(Radius.circular(14)),
                   ),
@@ -288,10 +288,8 @@ extension _TextReaderLibraryCatalog on _TextReaderViewState {
                           style: TextStyle(
                             fontSize: isCurrentChapter ? 14.5 : 14,
                             fontWeight: isCurrentChapter
-                                ? FontWeight.w700
-                                : hasBeenRead
-                                ? FontWeight.w400
-                                : FontWeight.w600,
+                                ? ReaderSettingsTokens.titleStyle.fontWeight
+                                : ReaderSettingsTokens.regular,
                             color: chapterTextColor,
                           ),
                         ),
@@ -334,8 +332,8 @@ extension _TextReaderLibraryCatalog on _TextReaderViewState {
                                     : _palette.secondaryText,
                                 fontSize: 11.5,
                                 fontWeight: isCurrentChapter
-                                    ? FontWeight.w600
-                                    : FontWeight.w500,
+                                    ? ReaderSettingsTokens.medium
+                                    : ReaderSettingsTokens.regular,
                               ),
                             ),
                           ),

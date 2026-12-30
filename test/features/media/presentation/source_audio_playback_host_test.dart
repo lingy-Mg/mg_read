@@ -532,11 +532,6 @@ void main() {
     await tester.tap(find.byKey(const Key('audio-background-continue')));
     await _pumpUntil(tester, () => find.byKey(const Key('source-audio-mini-player')).evaluate().isNotEmpty);
     expect(find.ancestor(of: find.byKey(const Key('source-audio-mini-player')), matching: find.byType(BackdropFilter)), findsOneWidget);
-    final miniGlass = tester.widget<DecoratedBox>(find.byKey(const Key('source-audio-mini-glass')));
-    final miniDecoration = miniGlass.decoration as BoxDecoration;
-    final miniGradient = miniDecoration.gradient! as LinearGradient;
-    final miniTokens = AppThemeTokens.of(tester.element(find.byKey(const Key('source-audio-mini-glass'))));
-    expect(miniGradient.colors, <Color>[miniTokens.surface.withValues(alpha: 0.58), miniTokens.mutedSurface.withValues(alpha: 0.38)]);
     expect(tester.widget<MotionMaterial>(find.byKey(const Key('source-audio-mini-player'))).color, Colors.transparent);
     expect(find.byKey(const Key('source-audio-player')), findsNothing);
     expect(backend.disposeCalls, 0);
@@ -668,6 +663,7 @@ void main() {
         await tester.pump();
         expect(tester.takeException(), isNull, reason: '$style mini player must fit large text');
         _expectMiniControlsSeparate(tester);
+        if (style == 'bar') _expectMiniTextContrast(tester);
         final toggle = find.byKey(const Key('source-audio-mini-toggle'));
         await tester.tap(toggle);
         await tester.pump();
@@ -692,6 +688,22 @@ void main() {
     });
   }
   _registerSourceAudioVisualEvidence();
+}
+
+void _expectMiniTextContrast(WidgetTester tester) {
+  final glass = find.byKey(const Key('source-audio-mini-glass'));
+  final background = (tester.widget<DecoratedBox>(glass).decoration as BoxDecoration).color!;
+  expect(background.a, lessThan(1), reason: 'Artwork should remain visible beneath the bar');
+  final labels = tester.widgetList<Text>(find.descendant(of: glass, matching: find.byType(Text)));
+  expect(labels, hasLength(2));
+  for (final cover in [Colors.black, Colors.white]) {
+    final surface = Color.alphaBlend(background, cover);
+    final base = surface.computeLuminance() + .05;
+    for (final label in labels) {
+      final ink = Color.alphaBlend(label.style!.color!, surface).computeLuminance() + .05;
+      expect(ink > base ? ink / base : base / ink, greaterThanOrEqualTo(4.5), reason: '${label.data} over $cover');
+    }
+  }
 }
 
 void _expectMiniControlsSeparate(WidgetTester tester) {

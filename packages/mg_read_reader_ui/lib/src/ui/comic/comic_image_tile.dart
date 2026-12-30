@@ -20,6 +20,7 @@ import '../../api/comic_models.dart';
 import '../../api/models.dart';
 import '../comments/reader_comment_strings.dart';
 import '../reader_theme.dart';
+import '../settings/reader_settings_tokens.dart';
 import 'comic_image_cache.dart';
 import 'comic_image_dimensions.dart';
 import 'comic_predecoded_image_cache.dart';
@@ -657,8 +658,9 @@ class _ComicImageCommentButtonState extends State<_ComicImageCommentButton> {
                           color: _failed
                               ? widget.palette.accent
                               : widget.palette.text,
-                          fontSize: 9,
-                          fontWeight: FontWeight.w700,
+                          fontFamily: readerPackageFontFamily,
+                          fontSize: 10,
+                          fontWeight: ReaderSettingsTokens.medium,
                           height: 1,
                         ),
                       ),

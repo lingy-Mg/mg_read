@@ -90,6 +90,7 @@ extension _ComicReaderSheets on _ComicReaderViewState {
     bool isCurrent() => _isSession(session, bookId, source, store);
     final int sheetGeneration = _beginSheet();
     _setControlsVisible(false);
+    const palette = _comicPalette;
     final Future<void> sheet = showModalBottomSheet<void>(
       enableDrag: !motionDisabled(context),
       context: context,
@@ -97,7 +98,15 @@ extension _ComicReaderSheets on _ComicReaderViewState {
           ? AnimationStyle.noAnimation
           : null,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF202326),
+      backgroundColor: palette.panel,
+      barrierColor: ReaderSettingsTokens.sheetBarrier(palette),
+      elevation: 0,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(ReaderSettingsTokens.sheetRadius),
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
       builder: motionOverlayBuilder(context, (BuildContext context) {
         _captureSheetContext(context, sheetGeneration);
         return _darkSheet(
@@ -119,16 +128,28 @@ extension _ComicReaderSheets on _ComicReaderViewState {
                                   _bookmarks[index];
                               return MotionListTile(
                                 minTileHeight: 56,
-                                title: Text(bookmark.chapterTitle),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                title: Text(
+                                  bookmark.chapterTitle,
+                                  style: ReaderSettingsTokens.labelStyle,
+                                ),
                                 subtitle: Text(
                                   ComicReaderStrings.imageProgress(
                                     bookmark.imageId,
                                     (bookmark.imageFraction * 100).round(),
                                   ),
+                                  style: TextStyle(
+                                    color: palette.secondaryText,
+                                    fontSize: 12,
+                                    fontWeight: ReaderSettingsTokens.regular,
+                                  ),
                                 ),
                                 trailing: MotionIconButtonSurface(
                                   child: IconButton(
                                     tooltip: ComicReaderStrings.removeBookmark,
+                                    color: palette.secondaryText,
                                     icon: const Icon(
                                       Icons.delete_outline_rounded,
                                     ),
@@ -202,9 +223,12 @@ extension _ComicReaderSheets on _ComicReaderViewState {
       // The real page above the small sheet is the brightness and width preview.
       barrierColor: const Color(0x14000000),
       backgroundColor: _comicReaderChromeColor,
+      elevation: 0,
       constraints: const BoxConstraints(maxWidth: 560),
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(ReaderSettingsTokens.sheetRadius),
+        ),
       ),
       clipBehavior: Clip.antiAlias,
       builder: motionOverlayBuilder(context, (BuildContext context) {
@@ -296,33 +320,10 @@ extension _ComicReaderSheets on _ComicReaderViewState {
   }
 
   Widget _darkSheet(Widget child) {
-    final ReaderPalette palette = ReaderPalette.fromPreset(
-      ReaderThemePreset.deepNight,
-    );
     return MotionTheme(
-      data: ThemeData(
-        brightness: Brightness.dark,
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: palette.accent,
-          brightness: Brightness.dark,
-          surface: const Color(0xFF202326),
-        ),
-        scaffoldBackgroundColor: const Color(0xFF202326),
-        fontFamily: readerDefaultFontFamily,
-        fontFamilyFallback: const <String>[
-          'PingFang SC',
-          'Microsoft YaHei',
-          'Noto Sans CJK SC',
-          'sans-serif',
-        ],
-        textTheme: ThemeData.dark().textTheme.apply(
-          bodyColor: palette.text,
-          displayColor: palette.text,
-        ),
-        iconTheme: IconThemeData(color: palette.text),
-      ),
+      data: _comicTheme,
       child: DefaultTextStyle.merge(
-        style: TextStyle(color: palette.text),
+        style: _comicTheme.textTheme.bodyMedium,
         child: child,
       ),
     );
@@ -335,9 +336,9 @@ extension _ComicReaderSheets on _ComicReaderViewState {
         children: <Widget>[
           const SizedBox(width: 20),
           Expanded(
-            child: Text(
-              title,
-              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+            child: Semantics(
+              header: true,
+              child: Text(title, style: ReaderSettingsTokens.titleStyle),
             ),
           ),
           const SizedBox(width: 20),

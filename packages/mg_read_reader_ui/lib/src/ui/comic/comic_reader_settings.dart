@@ -33,16 +33,14 @@ class _ComicSettingsPanel extends StatelessWidget {
   final ValueChanged<bool> onPageChanged;
   final VoidCallback onDone;
 
-  static const _label = TextStyle(
-    color: Color(0xFFE8ECF0),
+  static final _label = ReaderSettingsTokens.labelStyle.copyWith(
+    color: _comicPalette.text,
     fontFamily: readerPackageFontFamily,
-    fontSize: 14,
-    fontWeight: FontWeight.w500,
   );
-  static const _accent = Color(0xFF9BCBFA);
-  static const _selected = Color(0xFF243C51);
-  static const _muted = Color(0xFFA4AEB8);
-  static const _control = Color(0xFF282D32);
+  static final _accent = _comicPalette.accent;
+  static final _selected = Color.lerp(_comicPalette.panel, _accent, .16)!;
+  static final _muted = _comicPalette.secondaryText;
+  static final _control = ReaderSettingsTokens.mutedControl(_comicPalette);
   static String _percent(double value) => '${(value * 100).round()}%';
 
   @override
@@ -97,7 +95,7 @@ class _ComicSettingsPanel extends StatelessWidget {
           persist: false,
         ),
       ),
-      const Divider(height: 12, color: Colors.white12),
+      Divider(height: 12, color: _comicPalette.divider),
       Row(
         children: [
           _action(
@@ -144,11 +142,15 @@ class _ComicSettingsPanel extends StatelessWidget {
       label: label,
       child: SliderTheme(
         data: SliderThemeData(
-          trackHeight: 4,
+          trackHeight: 3,
           activeTrackColor: _accent,
           inactiveTrackColor: const Color(0xFF42484E),
           thumbColor: _accent,
-          thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
+          thumbShape: const RoundSliderThumbShape(
+            enabledThumbRadius: 7,
+            elevation: 0,
+            pressedElevation: 1,
+          ),
           tickMarkShape: SliderTickMarkShape.noTickMark,
         ),
         child: SizedBox(
@@ -172,7 +174,10 @@ class _ComicSettingsPanel extends StatelessWidget {
       child: Text(
         _percent(value),
         textAlign: TextAlign.end,
-        style: _label.copyWith(color: _accent),
+        style: _label.copyWith(
+          color: _accent,
+          fontWeight: ReaderSettingsTokens.medium,
+        ),
       ),
     );
     return LayoutBuilder(
@@ -219,7 +224,11 @@ class _ComicSettingsPanel extends StatelessWidget {
             padding: const EdgeInsets.symmetric(vertical: 6),
             child: Column(
               children: [
-                Icon(icon, size: 21, color: color),
+                Icon(
+                  icon,
+                  size: 21,
+                  color: selected == true ? _accent : _muted,
+                ),
                 const SizedBox(height: 3),
                 Text(label, style: _label.copyWith(color: color, fontSize: 12)),
               ],
@@ -239,14 +248,19 @@ class _ComicSettingsPanel extends StatelessWidget {
       child: Container(
         constraints: const BoxConstraints(minWidth: 64, minHeight: 34),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        alignment: Alignment.center,
         decoration: BoxDecoration(
-          color: _selected,
-          borderRadius: BorderRadius.circular(12),
+          color: _control,
+          borderRadius: BorderRadius.circular(
+            ReaderSettingsTokens.controlRadius,
+          ),
         ),
         child: Text(
           '完成',
-          textAlign: TextAlign.center,
-          style: _label.copyWith(color: _accent, fontWeight: FontWeight.w600),
+          style: _label.copyWith(
+            color: _accent,
+            fontWeight: ReaderSettingsTokens.medium,
+          ),
         ),
       ),
     ),
@@ -266,10 +280,7 @@ class _ComicSettingsPanel extends StatelessWidget {
         Expanded(
           child: Semantics(
             header: true,
-            child: Text(
-              '翻页设置',
-              style: _label.copyWith(fontSize: 16, fontWeight: FontWeight.w600),
-            ),
+            child: const Text('翻页设置', style: ReaderSettingsTokens.titleStyle),
           ),
         ),
         _done(),
@@ -290,7 +301,7 @@ class _ComicSettingsPanel extends StatelessWidget {
       MotionSwitchListTile.adaptive(
         contentPadding: EdgeInsets.zero,
         minTileHeight: 48,
-        title: const Text('点击与按键翻页', style: _label),
+        title: Text('点击与按键翻页', style: _label),
         value: preferences.pageTurnShortcuts,
         onChanged: (value) =>
             update(preferences.copyWith(pageTurnShortcuts: value)),
@@ -309,8 +320,8 @@ class _ComicSettingsPanel extends StatelessWidget {
           textAlign: TextAlign.center,
           style: _label.copyWith(fontSize: 12, color: _muted),
         ),
-        const Divider(height: 24, color: Colors.white12),
-        const Text('每次翻页距离', style: _label),
+        Divider(height: 24, color: _comicPalette.divider),
+        Text('每次翻页距离', style: _label),
         const SizedBox(height: 6),
         _distances(context),
       ] else
@@ -339,7 +350,7 @@ class _ComicSettingsPanel extends StatelessWidget {
             ? _control
             : selected
             ? _selected
-            : const Color(0xFF373D43),
+            : ReaderSettingsTokens.selectedControl(_comicPalette),
         child: Icon(icon, size: center ? 16 : 14, color: color),
       ),
     );
@@ -366,12 +377,14 @@ class _ComicSettingsPanel extends StatelessWidget {
               height: 82,
               clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(
-                border: Border.all(
-                  color: selected ? _accent : Colors.white24,
-                  width: 1.5,
-                ),
                 borderRadius: BorderRadius.circular(10),
               ),
+              foregroundDecoration: selected
+                  ? BoxDecoration(
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: _accent),
+                    )
+                  : null,
               child: ExcludeSemantics(
                 child: Flex(
                   direction: vertical ? Axis.vertical : Axis.horizontal,
@@ -400,7 +413,13 @@ class _ComicSettingsPanel extends StatelessWidget {
             Text(
               mode.label,
               textAlign: TextAlign.center,
-              style: _label.copyWith(fontSize: 13, color: color),
+              style: _label.copyWith(
+                fontSize: 13,
+                color: color,
+                fontWeight: selected
+                    ? ReaderSettingsTokens.medium
+                    : ReaderSettingsTokens.regular,
+              ),
             ),
           ],
         ),
@@ -420,11 +439,20 @@ class _ComicSettingsPanel extends StatelessWidget {
           1,
           fractions.length,
         );
-        return Wrap(
-          children: [
-            for (final fraction in fractions)
-              SizedBox(width: box.maxWidth / count, child: _distance(fraction)),
-          ],
+        return MotionMaterial(
+          color: _control,
+          borderRadius: BorderRadius.circular(
+            ReaderSettingsTokens.controlRadius,
+          ),
+          child: Wrap(
+            children: [
+              for (final fraction in fractions)
+                SizedBox(
+                  width: box.maxWidth / count,
+                  child: _distance(fraction),
+                ),
+            ],
+          ),
         );
       },
     );
@@ -440,18 +468,21 @@ class _ComicSettingsPanel extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         onTap: () => update(preferences.copyWith(pageTurnFraction: fraction)),
         child: Container(
-          margin: const EdgeInsets.symmetric(horizontal: 3, vertical: 6),
+          margin: const EdgeInsets.all(4),
           padding: const EdgeInsets.symmetric(vertical: 8),
-          constraints: const BoxConstraints(minHeight: 36),
+          constraints: const BoxConstraints(minHeight: 40),
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: selected ? _selected : _control,
+            color: selected ? _selected : null,
             borderRadius: BorderRadius.circular(10),
           ),
           child: Text(
             _percent(fraction),
             style: _label.copyWith(
-              color: selected ? _accent : _label.color,
+              color: selected ? _accent : _muted,
+              fontWeight: selected
+                  ? ReaderSettingsTokens.medium
+                  : ReaderSettingsTokens.regular,
               fontSize: 13,
             ),
           ),

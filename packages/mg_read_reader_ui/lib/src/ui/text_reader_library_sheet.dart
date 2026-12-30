@@ -23,7 +23,22 @@ extension _TextReaderLibrarySheet on _TextReaderViewState {
     // to the next book or to the persisted last full-catalog scroll offset.
     final catalog = _CatalogView(search);
     final bookmarks = _BookmarkActions();
-    final theme = readerThemeData(_palette, font: _preferences.font);
+    // Keep controls in the bundled UI font without changing the book's font.
+    final base = readerThemeData(_palette);
+    final text = base.textTheme;
+    final theme = base.copyWith(
+      textTheme: text.copyWith(
+        bodyMedium: text.bodyMedium?.copyWith(
+          fontWeight: ReaderSettingsTokens.regular,
+        ),
+        bodyLarge: text.bodyLarge?.copyWith(
+          fontWeight: ReaderSettingsTokens.regular,
+        ),
+        labelLarge: text.labelLarge?.copyWith(
+          fontWeight: ReaderSettingsTokens.medium,
+        ),
+      ),
+    );
     bool refreshStarted = false;
     setState(() => _readerLibraryVisible = true);
     try {
@@ -74,7 +89,9 @@ extension _TextReaderLibrarySheet on _TextReaderViewState {
                         color: _palette.panel,
                         clipBehavior: Clip.antiAlias,
                         borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(20),
+                          top: Radius.circular(
+                            ReaderSettingsTokens.sheetRadius,
+                          ),
                         ),
                         child: SafeArea(
                           top: false,
@@ -111,7 +128,11 @@ extension _TextReaderLibrarySheet on _TextReaderViewState {
                                       }
                                     },
                                   ),
-                                  Divider(color: _palette.divider, height: 1),
+                                  Divider(
+                                    color: _palette.divider,
+                                    height: 1,
+                                    thickness: .5,
+                                  ),
                                   Expanded(
                                     child: PageStorage(
                                       bucket: _catalogPageStorageBucket,
@@ -174,17 +195,19 @@ extension _TextReaderLibrarySheet on _TextReaderViewState {
             child: TabBar(
               onTap: onTab,
               dividerHeight: 0,
-              indicatorSize: TabBarIndicatorSize.tab,
-              indicator: BoxDecoration(
-                color: _palette.accent.withValues(alpha: .12),
-                borderRadius: BorderRadius.circular(12),
-              ),
+              indicatorSize: TabBarIndicatorSize.label,
+              indicatorColor: _detailAccent,
+              indicatorWeight: 2,
               labelPadding: const EdgeInsets.symmetric(horizontal: 2),
               labelColor: _detailAccent,
               unselectedLabelColor: _palette.secondaryText,
-              labelStyle: Theme.of(
-                context,
-              ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+              labelStyle: Theme.of(context).textTheme.titleSmall?.copyWith(
+                fontWeight: ReaderSettingsTokens.medium,
+                fontSize: 15,
+              ),
+              unselectedLabelStyle: ReaderSettingsTokens.labelStyle.copyWith(
+                fontSize: 15,
+              ),
               tabs: [
                 for (final label in [
                   ReaderStrings.bookDetails,

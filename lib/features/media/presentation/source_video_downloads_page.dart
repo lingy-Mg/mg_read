@@ -411,11 +411,7 @@ final class _DownloadCard extends StatelessWidget {
     final managed = completed || failed || entry.paused;
     final subtitle = entry.episodeTitle.trim().replaceFirst(RegExp('^(?:播放\\s*)?${RegExp.escape(entry.title)}(?=\\s*第)'), '').trim();
     return DecoratedBox(
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        border: Border.all(color: tokens.divider),
-        borderRadius: AppRadii.card,
-      ),
+      decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.card),
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.regular),
         child: Row(
@@ -429,12 +425,7 @@ final class _DownloadCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    entry.title,
-                    style: theme.textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                  Text(entry.title, style: theme.textTheme.titleSmall, maxLines: 2, overflow: TextOverflow.ellipsis),
                   if (subtitle.isNotEmpty && subtitle != entry.title) ...[
                     const SizedBox(height: AppSpacing.unit),
                     Text(

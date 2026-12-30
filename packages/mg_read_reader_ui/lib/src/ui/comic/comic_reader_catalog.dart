@@ -36,7 +36,8 @@ extension _ComicReaderCatalog on _ComicReaderViewState {
       isDismissible: true,
       enableDrag: !motionDisabled(context),
       backgroundColor: Colors.transparent,
-      barrierColor: Colors.black.withValues(alpha: .68),
+      barrierColor: ReaderSettingsTokens.sheetBarrier(_comicPalette),
+      elevation: 0,
       builder: motionOverlayBuilder(context, (BuildContext sheetContext) {
         _captureSheetContext(sheetContext, sheetGeneration);
         return StatefulBuilder(
@@ -55,9 +56,7 @@ extension _ComicReaderCatalog on _ComicReaderViewState {
                 );
               });
             }
-            final ReaderPalette palette = ReaderPalette.fromPreset(
-              ReaderThemePreset.deepNight,
-            );
+            const palette = _comicPalette;
             final MediaQueryData mediaQuery = MediaQuery.of(context);
             final double sheetHeight = (mediaQuery.size.height * .76)
                 .clamp(0, 640)
@@ -80,7 +79,9 @@ extension _ComicReaderCatalog on _ComicReaderViewState {
                           'comic-reader-catalog-sheet',
                         ),
                         borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(22),
+                          top: Radius.circular(
+                            ReaderSettingsTokens.sheetRadius,
+                          ),
                         ),
                         child: MotionMaterial(
                           color: palette.panel,
@@ -161,28 +162,17 @@ extension _ComicReaderCatalog on _ComicReaderViewState {
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
         child: Row(
           children: <Widget>[
-            Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: palette.accent.withValues(alpha: .14),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(
-                Icons.view_list_rounded,
-                size: 21,
-                color: palette.accent,
-              ),
-            ),
-            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  const Text(
-                    ComicReaderStrings.catalog,
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                  Semantics(
+                    header: true,
+                    child: const Text(
+                      ComicReaderStrings.catalog,
+                      style: ReaderSettingsTokens.titleStyle,
+                    ),
                   ),
                   if (bookTitle != null && bookTitle.isNotEmpty)
                     Text(
@@ -191,26 +181,17 @@ extension _ComicReaderCatalog on _ComicReaderViewState {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: palette.secondaryText,
-                        fontSize: 11.5,
+                        fontSize: 12,
+                        height: 1.35,
                       ),
                     ),
                 ],
               ),
             ),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: palette.background.withValues(alpha: .72),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                ComicReaderStrings.chapterCount(total),
-                style: TextStyle(
-                  color: palette.secondaryText,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
+            const SizedBox(width: 12),
+            Text(
+              ComicReaderStrings.chapterCount(total),
+              style: TextStyle(color: palette.secondaryText, fontSize: 12),
             ),
             if (widget.bookRefreshCapability != null)
               MotionIconButtonSurface(
@@ -359,17 +340,14 @@ extension _ComicReaderCatalog on _ComicReaderViewState {
                     horizontal: 10,
                     vertical: 2,
                   ),
-                  tileColor: isCurrentChapter
-                      ? palette.accent.withValues(alpha: .14)
-                      : null,
                   hoverColor: motionDisabled(context)
                       ? Colors.transparent
                       : palette.accent.withValues(alpha: .08),
                   selected: isCurrentChapter,
                   selectedColor: palette.accent,
-                  selectedTileColor: palette.accent.withValues(alpha: .14),
+                  selectedTileColor: palette.accent.withValues(alpha: .09),
                   shape: const RoundedRectangleBorder(
-                    borderRadius: BorderRadius.all(Radius.circular(14)),
+                    borderRadius: BorderRadius.all(Radius.circular(12)),
                   ),
                   leading: SizedBox(
                     width: 38,
@@ -391,12 +369,10 @@ extension _ComicReaderCatalog on _ComicReaderViewState {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: textColor,
-                      fontSize: isCurrentChapter ? 14.5 : 14,
+                      fontSize: 14,
                       fontWeight: isCurrentChapter
-                          ? FontWeight.w700
-                          : chapter.hasBeenRead
-                          ? FontWeight.w400
-                          : FontWeight.w600,
+                          ? ReaderSettingsTokens.medium
+                          : ReaderSettingsTokens.regular,
                     ),
                   ),
                   subtitle: Text(
@@ -404,30 +380,18 @@ extension _ComicReaderCatalog on _ComicReaderViewState {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: chapter.hasBeenRead
-                          ? palette.secondaryText.withValues(alpha: .82)
-                          : palette.secondaryText,
-                      fontSize: 11.5,
+                      color: palette.secondaryText,
+                      fontSize: 12,
+                      fontWeight: ReaderSettingsTokens.regular,
                     ),
                   ),
-                  trailing: SizedBox(
-                    width: 36,
-                    child: isCurrentChapter
-                        ? DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: palette.accent.withValues(alpha: .16),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Center(
-                              child: Icon(
-                                Icons.play_arrow_rounded,
-                                size: 17,
-                                color: palette.accent,
-                              ),
-                            ),
-                          )
-                        : const SizedBox.shrink(),
-                  ),
+                  trailing: isCurrentChapter
+                      ? Icon(
+                          Icons.play_arrow_rounded,
+                          size: 18,
+                          color: palette.accent,
+                        )
+                      : null,
                   onTap: () {
                     if (!_closeSheet(context) || !isCurrent()) return;
                     unawaited(_openChapter((_) => chapter));

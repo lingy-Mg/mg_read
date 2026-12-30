@@ -76,11 +76,7 @@ final class _SourceAudioNavigationPlayerState extends State<_SourceAudioNavigati
     AudioTrack? displayedTrack;
     Widget? artwork;
     return DecoratedBox(
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: tokens.surface,
-        boxShadow: [BoxShadow(color: tokens.shadow.withValues(alpha: 0.18), blurRadius: AppSpacing.regular, offset: const Offset(0, 3))],
-      ),
+      decoration: BoxDecoration(shape: BoxShape.circle, color: tokens.surface),
       child: ListenableBuilder(
         listenable: widget.controller,
         builder: (context, _) {

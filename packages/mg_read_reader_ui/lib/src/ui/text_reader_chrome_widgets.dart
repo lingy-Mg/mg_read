@@ -19,11 +19,7 @@ extension _TextReaderChromeWidgets on _TextReaderViewState {
             Positioned.fill(
               child: IgnorePointer(
                 child: ColoredBox(
-                  color: Colors.black.withValues(
-                    alpha: _palette.systemBrightness == Brightness.dark
-                        ? .36
-                        : .18,
-                  ),
+                  color: ReaderSettingsTokens.sheetBarrier(_palette),
                 ),
               ),
             ),
@@ -137,8 +133,8 @@ extension _TextReaderChromeWidgets on _TextReaderViewState {
                     key: const ValueKey('reader-top-title'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w600,
+                    style: ReaderSettingsTokens.titleStyle.copyWith(
+                      fontFamily: readerPackageFontFamily,
                       fontSize: 16,
                       color: _palette.text,
                     ),
@@ -180,7 +176,9 @@ extension _TextReaderChromeWidgets on _TextReaderViewState {
           onPressed: onTap,
           icon: Icon(
             icon,
-            color: active ? _palette.accent : _palette.text,
+            color: active
+                ? ReaderSettingsTokens.accentText(_palette)
+                : _palette.secondaryText,
             size: 22,
           ),
         ),
@@ -298,7 +296,8 @@ extension _TextReaderChromeWidgets on _TextReaderViewState {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 14,
-                fontWeight: FontWeight.w600,
+                fontFamily: readerPackageFontFamily,
+                fontWeight: ReaderSettingsTokens.medium,
                 color: palette.text,
               ),
             );
@@ -347,12 +346,12 @@ extension _TextReaderChromeWidgets on _TextReaderViewState {
               Expanded(
                 child: SliderTheme(
                   data: SliderThemeData(
-                    trackHeight: 4,
+                    trackHeight: 3,
                     activeTrackColor: palette.accent,
                     inactiveTrackColor: palette.divider,
                     thumbColor: palette.accent,
                     thumbShape: const RoundSliderThumbShape(
-                      enabledThumbRadius: 8,
+                      enabledThumbRadius: 7,
                       elevation: 0,
                     ),
                     overlayShape: const RoundSliderOverlayShape(
@@ -385,6 +384,8 @@ extension _TextReaderChromeWidgets on _TextReaderViewState {
                     style: TextStyle(
                       color: palette.secondaryText,
                       fontSize: 13,
+                      fontFamily: readerPackageFontFamily,
+                      fontWeight: ReaderSettingsTokens.regular,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
@@ -447,6 +448,7 @@ extension _TextReaderChromeWidgets on _TextReaderViewState {
                   navigation,
                   Divider(
                     height: 4,
+                    thickness: .5,
                     indent: 10,
                     endIndent: 10,
                     color: palette.divider,
@@ -491,7 +493,11 @@ extension _TextReaderChromeWidgets on _TextReaderViewState {
       iconAlignment: previous ? IconAlignment.start : IconAlignment.end,
       label: Text(
         label,
-        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+        style: const TextStyle(
+          fontSize: 13,
+          fontFamily: readerPackageFontFamily,
+          fontWeight: ReaderSettingsTokens.regular,
+        ),
       ),
     );
   }
@@ -518,11 +524,16 @@ extension _TextReaderChromeWidgets on _TextReaderViewState {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, size: 23, color: _palette.text),
+                Icon(icon, size: 22, color: _palette.secondaryText),
                 const SizedBox(height: 4),
                 Text(
                   label,
-                  style: TextStyle(fontSize: 12, color: _palette.text),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontFamily: readerPackageFontFamily,
+                    fontWeight: ReaderSettingsTokens.regular,
+                    color: _palette.text,
+                  ),
                 ),
               ],
             ),

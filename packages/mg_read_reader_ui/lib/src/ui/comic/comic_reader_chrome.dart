@@ -95,7 +95,7 @@ extension _ComicReaderChrome on _ComicReaderViewState {
                     palette,
                     _topPadding + _entryStarts[index],
                   ),
-                  _ComicBoundaryEntry() => _buildBoundary(entry, palette),
+                  _ComicBoundaryEntry() => _buildBoundary(entry),
                 };
               },
               childCount: entries.length,
@@ -158,10 +158,9 @@ extension _ComicReaderChrome on _ComicReaderViewState {
             entry.chapter.info.title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(
+            style: ReaderSettingsTokens.titleStyle.copyWith(
               color: const Color(0xFF242424),
               fontSize: 15,
-              fontWeight: FontWeight.w600,
             ),
           ),
         ),
@@ -185,17 +184,21 @@ extension _ComicReaderChrome on _ComicReaderViewState {
     );
   }
 
-  Widget _buildBoundary(_ComicBoundaryEntry entry, ReaderPalette palette) {
+  Widget _buildBoundary(_ComicBoundaryEntry entry) {
+    // The page stays white even when the toolbar and sheets are dark.
+    const pageAccent = Color(0xFF32618A);
+    final actionStyle = TextButton.styleFrom(foregroundColor: pageAccent);
     return SizedBox(
       height: _ComicReaderViewState._boundaryExtent,
       child: Center(
         child: entry.atEnd
-            ? Text(
+            ? const Text(
                 ComicReaderStrings.endOfBook,
-                style: TextStyle(color: palette.secondaryText),
+                style: TextStyle(color: Color(0xFF60666D)),
               )
             : entry.failure != null
             ? TextButton.icon(
+                style: actionStyle,
                 onPressed: () => unawaited(_loadNextAdjacent(entry.index)),
                 icon: const Icon(Icons.refresh_rounded),
                 label: const Text(ComicReaderStrings.retry),
@@ -204,9 +207,13 @@ extension _ComicReaderChrome on _ComicReaderViewState {
             ? const SizedBox(
                 width: 24,
                 height: 24,
-                child: MotionCircularProgressIndicator(strokeWidth: 2),
+                child: MotionCircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: pageAccent,
+                ),
               )
             : TextButton(
+                style: actionStyle,
                 onPressed: () => unawaited(_loadNextAdjacent(entry.index)),
                 child: const Text(ComicReaderStrings.loadMore),
               ),
@@ -229,7 +236,7 @@ extension _ComicReaderChrome on _ComicReaderViewState {
               alignment: Alignment.topCenter,
               child: SizedBox(
                 width: double.infinity,
-                child: ColoredBox(
+                child: MotionMaterial(
                   color: _comicReaderChromeColor,
                   child: SafeArea(
                     bottom: false,
@@ -242,12 +249,6 @@ extension _ComicReaderChrome on _ComicReaderViewState {
                           ),
                           height: 54,
                           padding: const EdgeInsets.symmetric(horizontal: 8),
-                          decoration: const BoxDecoration(
-                            color: _comicReaderChromeColor,
-                            border: Border(
-                              bottom: BorderSide(color: Color(0x243A3D40)),
-                            ),
-                          ),
                           child: Row(
                             children: <Widget>[
                               _chromeButton(
@@ -264,10 +265,11 @@ extension _ComicReaderChrome on _ComicReaderViewState {
                                   _currentChapter?.title ?? _book?.title ?? '',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: palette.text,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                                  style: ReaderSettingsTokens.titleStyle
+                                      .copyWith(
+                                        color: palette.text,
+                                        fontSize: 16,
+                                      ),
                                 ),
                               ),
                               _chromeButton(
@@ -288,6 +290,7 @@ extension _ComicReaderChrome on _ComicReaderViewState {
                                         : null,
                                     key: _comicOverflowMenuKey,
                                     tooltip: ComicReaderStrings.more,
+                                    elevation: 2,
                                     icon: const Icon(Icons.more_vert_rounded),
                                     onSelected: (_ComicOverflowAction action) {
                                       switch (action) {
@@ -391,18 +394,12 @@ extension _ComicReaderChrome on _ComicReaderViewState {
               alignment: Alignment.bottomCenter,
               child: SizedBox(
                 width: double.infinity,
-                child: ColoredBox(
+                child: MotionMaterial(
                   color: _comicReaderChromeColor,
                   child: SafeArea(
                     top: false,
-                    child: Container(
+                    child: SizedBox(
                       height: 70,
-                      decoration: const BoxDecoration(
-                        color: _comicReaderChromeColor,
-                        border: Border(
-                          top: BorderSide(color: Color(0x243A3D40)),
-                        ),
-                      ),
                       child: Row(
                         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                         children: <Widget>[
@@ -502,7 +499,13 @@ extension _ComicReaderChrome on _ComicReaderViewState {
             children: <Widget>[
               Icon(icon, size: 22),
               const SizedBox(height: 3),
-              Text(label, style: const TextStyle(fontSize: 11)),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: ReaderSettingsTokens.regular,
+                ),
+              ),
             ],
           ),
         ),
@@ -512,7 +515,7 @@ extension _ComicReaderChrome on _ComicReaderViewState {
 
   Widget _buildLoadingOverlay(ReaderPalette palette) {
     return ColoredBox(
-      color: const Color(0xFF101112),
+      color: palette.background,
       child: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -535,7 +538,7 @@ extension _ComicReaderChrome on _ComicReaderViewState {
   Widget _buildFailureOverlay(ReaderPalette palette) {
     final ReaderFailure? failure = _failure;
     return ColoredBox(
-      color: const Color(0xFF101112),
+      color: palette.background,
       child: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -589,7 +592,6 @@ extension _ComicReaderChrome on _ComicReaderViewState {
           decoration: BoxDecoration(
             color: palette.panel.withValues(alpha: .96),
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: palette.divider),
           ),
           child: Row(
             children: <Widget>[

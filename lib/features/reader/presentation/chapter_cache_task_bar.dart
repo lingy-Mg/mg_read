@@ -25,7 +25,8 @@ class ChapterCacheTaskBar extends ConsumerWidget {
     final bool completed = task.status == ChapterCacheTaskStatus.completed;
     final waiting = task.status == ChapterCacheTaskStatus.waitingForInteraction;
     final opening = task.window == ChapterVerificationWindow.opening;
-    final ColorScheme colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
     final String progressLabel = task.total == 0 ? '没有待缓存章节' : '缓存进度 ${task.processed}/${task.total}';
     final String detailLabel = waiting
         ? task.window == ChapterVerificationWindow.failed
@@ -43,8 +44,9 @@ class ChapterCacheTaskBar extends ConsumerWidget {
           constraints: const BoxConstraints(maxWidth: 520),
           child: MotionMaterial(
             key: const ValueKey<String>('global-chapter-cache-task-bar'),
-            elevation: 10,
-            color: colors.surfaceContainerHigh,
+            elevation: 3,
+            color: colors.surface,
+            surfaceTintColor: Colors.transparent,
             borderRadius: BorderRadius.circular(16),
             clipBehavior: Clip.antiAlias,
             child: Padding(
@@ -65,18 +67,18 @@ class ChapterCacheTaskBar extends ConsumerWidget {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        Text(task.bookTitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleSmall),
+                        Text(task.bookTitle, maxLines: 1, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
                         const SizedBox(height: 2),
                         Text(
                           '$progressLabel · $detailLabel',
                           key: const ValueKey<String>('global-chapter-cache-progress-label'),
-                          style: Theme.of(context).textTheme.bodySmall,
+                          style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
                         ),
                         const SizedBox(height: 8),
                         MotionLinearProgressIndicator(
                           key: const ValueKey<String>('global-chapter-cache-progress'),
                           value: task.progress,
-                          minHeight: 5,
+                          minHeight: 4,
                           borderRadius: BorderRadius.circular(99),
                         ),
                       ],

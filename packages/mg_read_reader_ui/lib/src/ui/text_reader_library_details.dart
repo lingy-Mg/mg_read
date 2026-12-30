@@ -120,7 +120,7 @@ extension _TextReaderLibraryDetails on _TextReaderViewState {
     final TextStyle statStyle = TextStyle(
       color: _palette.secondaryText,
       fontSize: 13,
-      fontWeight: FontWeight.w500,
+      fontWeight: ReaderSettingsTokens.regular,
     );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -129,10 +129,8 @@ extension _TextReaderLibraryDetails on _TextReaderViewState {
           book?.title ?? ReaderStrings.bookPreview,
           maxLines: 3,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: compact ? 19 : 22,
-            height: 1.35,
-            fontWeight: FontWeight.w700,
+          style: ReaderSettingsTokens.titleStyle.copyWith(
+            fontSize: compact ? 18 : 20,
           ),
         ),
         if (author.isNotEmpty) ...<Widget>[
@@ -153,24 +151,11 @@ extension _TextReaderLibraryDetails on _TextReaderViewState {
             runSpacing: 6,
             children: <Widget>[
               if (status.isNotEmpty)
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: _palette.accent.withValues(alpha: .12),
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    child: Text(
-                      status,
-                      style: TextStyle(
-                        color: _detailAccent,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+                Text(
+                  status,
+                  style: statStyle.copyWith(
+                    color: _detailAccent,
+                    fontWeight: ReaderSettingsTokens.medium,
                   ),
                 ),
               if (chapterCount > 0) Text('$chapterCount 章', style: statStyle),
@@ -197,7 +182,7 @@ extension _TextReaderLibraryDetails on _TextReaderViewState {
     );
   }
 
-  Color get _detailAccent => Color.lerp(_palette.accent, _palette.text, .24)!;
+  Color get _detailAccent => ReaderSettingsTokens.accentText(_palette);
 
   String _formatDetailWordCount(int count) {
     if (count < 10000) return '$count';
@@ -209,20 +194,10 @@ extension _TextReaderLibraryDetails on _TextReaderViewState {
     image: true,
     excludeSemantics: true,
     label: '${book?.title ?? ReaderStrings.bookPreview}的封面',
-    child: Container(
+    child: SizedBox(
       key: const ValueKey<String>('reader-book-detail-cover'),
       width: width,
       height: width * 1.5,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(8),
-        boxShadow: <BoxShadow>[
-          BoxShadow(
-            color: Colors.black.withValues(alpha: .20),
-            blurRadius: 12,
-            offset: const Offset(0, 5),
-          ),
-        ],
-      ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(8),
         child: _bookCoverImage == null
@@ -249,26 +224,30 @@ extension _TextReaderLibraryDetails on _TextReaderViewState {
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
         colors: <Color>[
-          Color.lerp(_palette.accent, Colors.black, .22)!,
-          Color.lerp(_palette.accent, Colors.black, .60)!,
+          Color.lerp(_palette.panel, _palette.accent, .10)!,
+          Color.lerp(_palette.panel, _palette.accent, .24)!,
         ],
       ),
     ),
-    child: const Stack(
+    child: Stack(
       alignment: Alignment.center,
       children: <Widget>[
         Positioned(
           left: 6,
           top: 0,
           bottom: 0,
-          child: VerticalDivider(width: 1, color: Colors.white24),
+          child: VerticalDivider(width: 1, color: _palette.divider),
         ),
         Positioned(
           right: 8,
           top: -4,
-          child: Icon(Icons.bookmark, color: Colors.white54, size: 20),
+          child: Icon(
+            Icons.bookmark,
+            color: _palette.accent.withValues(alpha: .65),
+            size: 20,
+          ),
         ),
-        Icon(Icons.auto_stories_outlined, size: 32, color: Colors.white),
+        Icon(Icons.auto_stories_outlined, size: 32, color: _detailAccent),
       ],
     ),
   );
@@ -290,7 +269,7 @@ extension _TextReaderLibraryDetails on _TextReaderViewState {
                 style: TextStyle(
                   color: _detailAccent,
                   fontSize: 13,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: ReaderSettingsTokens.medium,
                 ),
               ),
               const SizedBox(width: 10),
@@ -308,7 +287,7 @@ extension _TextReaderLibraryDetails on _TextReaderViewState {
                 style: TextStyle(
                   color: _detailAccent,
                   fontSize: 13,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: ReaderSettingsTokens.medium,
                 ),
               ),
             ],
@@ -316,7 +295,7 @@ extension _TextReaderLibraryDetails on _TextReaderViewState {
           const SizedBox(height: 10),
           MotionLinearProgressIndicator(
             value: fraction,
-            minHeight: 4,
+            minHeight: 3,
             borderRadius: BorderRadius.circular(2),
             color: _palette.accent,
             backgroundColor: _palette.divider,
@@ -349,7 +328,7 @@ extension _TextReaderLibraryDetails on _TextReaderViewState {
     return Column(
       children: <Widget>[
         const SizedBox(height: 20),
-        Divider(height: 1, color: _palette.divider),
+        Divider(height: 1, thickness: .5, color: _palette.divider),
         const SizedBox(height: 6),
         if (latest.isNotEmpty)
           _buildDetailLink(
@@ -416,7 +395,7 @@ extension _TextReaderLibraryDetails on _TextReaderViewState {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 14,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: ReaderSettingsTokens.medium,
                   color: open == null ? _palette.text : _detailAccent,
                 ),
               ),
@@ -480,7 +459,10 @@ extension _TextReaderLibraryDetails on _TextReaderViewState {
       icon: icon,
       label: Text(
         label,
-        style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        style: const TextStyle(
+          fontSize: 13,
+          fontWeight: ReaderSettingsTokens.medium,
+        ),
       ),
     );
   }
@@ -509,6 +491,7 @@ class _BookSynopsisState extends State<_BookSynopsis> {
     final palette = widget.palette;
     final style = DefaultTextStyle.of(context).style.copyWith(
       fontSize: 15,
+      fontWeight: ReaderSettingsTokens.regular,
       height: 1.75,
       color: Color.lerp(palette.text, palette.secondaryText, .45),
     );
@@ -529,10 +512,7 @@ class _BookSynopsisState extends State<_BookSynopsis> {
             Row(
               children: <Widget>[
                 const Expanded(
-                  child: Text(
-                    '作品简介',
-                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-                  ),
+                  child: Text('作品简介', style: ReaderSettingsTokens.titleStyle),
                 ),
                 if (collapsible)
                   TextButton.icon(

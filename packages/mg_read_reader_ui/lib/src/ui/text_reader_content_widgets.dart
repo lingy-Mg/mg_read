@@ -170,43 +170,15 @@ extension _TextReaderContentWidgets on _TextReaderViewState {
                   ],
                 ),
                 const SizedBox(height: 8),
-                Center(
-                  child: Container(
-                    width: 108,
-                    height: 144,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(14),
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: <Color>[
-                          _palette.accent.withValues(alpha: 0.92),
-                          _palette.text.withValues(alpha: 0.78),
-                        ],
-                      ),
-                      boxShadow: <BoxShadow>[
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.18),
-                          blurRadius: 18,
-                          offset: const Offset(0, 8),
-                        ),
-                      ],
-                    ),
-                    child: const Icon(
-                      Icons.menu_book_rounded,
-                      size: 42,
-                      color: Colors.white,
-                    ),
-                  ),
-                ),
+                Center(child: _buildDetailCover(book, 96)),
                 const SizedBox(height: 20),
                 Text(
                   book?.title ?? ReaderStrings.bookPreview,
                   textAlign: TextAlign.center,
-                  style: TextStyle(
+                  style: ReaderSettingsTokens.titleStyle.copyWith(
                     color: _palette.text,
-                    fontSize: 25,
-                    fontWeight: FontWeight.w700,
+                    fontFamily: readerPackageFontFamily,
+                    fontSize: 22,
                   ),
                 ),
                 if (book?.author?.isNotEmpty == true) ...<Widget>[
@@ -214,7 +186,11 @@ extension _TextReaderContentWidgets on _TextReaderViewState {
                   Text(
                     book!.author!,
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: _palette.secondaryText),
+                    style: TextStyle(
+                      color: _palette.secondaryText,
+                      fontFamily: readerPackageFontFamily,
+                      fontWeight: ReaderSettingsTokens.regular,
+                    ),
                   ),
                 ],
                 const SizedBox(height: 14),
@@ -229,23 +205,24 @@ extension _TextReaderContentWidgets on _TextReaderViewState {
                     const SizedBox(width: 7),
                     Text(
                       ReaderStrings.chapterCount(_catalogTotal),
-                      style: TextStyle(color: _palette.secondaryText),
+                      style: TextStyle(
+                        color: _palette.secondaryText,
+                        fontFamily: readerPackageFontFamily,
+                        fontWeight: ReaderSettingsTokens.regular,
+                      ),
                     ),
                   ],
                 ),
                 if (book?.description?.isNotEmpty == true) ...<Widget>[
                   const SizedBox(height: 20),
-                  Container(
+                  Padding(
                     padding: const EdgeInsets.all(15),
-                    decoration: BoxDecoration(
-                      color: _palette.panel.withValues(alpha: 0.7),
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: _palette.divider),
-                    ),
                     child: Text(
                       book!.description!,
                       style: TextStyle(
                         color: _palette.text,
+                        fontFamily: readerPackageFontFamily,
+                        fontWeight: ReaderSettingsTokens.regular,
                         fontSize: 15,
                         height: 1.65,
                       ),
@@ -643,11 +620,8 @@ extension _TextReaderContentWidgets on _TextReaderViewState {
     return SizedBox(
       height: resolvedHeight,
       child: MotionMaterial(
-        color: _palette.panel.withValues(alpha: .82),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(14),
-          side: BorderSide(color: _palette.divider),
-        ),
+        color: ReaderSettingsTokens.mutedControl(_palette),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
           onTap: loading
@@ -682,7 +656,10 @@ extension _TextReaderContentWidgets on _TextReaderViewState {
                               ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
+                        style: const TextStyle(
+                          fontFamily: readerPackageFontFamily,
+                          fontWeight: ReaderSettingsTokens.medium,
+                        ),
                       ),
                     ),
                     const Icon(Icons.chevron_right_rounded, size: 19),
@@ -692,7 +669,11 @@ extension _TextReaderContentWidgets on _TextReaderViewState {
                 if (!loading && !failed && summary.topComments.isEmpty)
                   Text(
                     ReaderCommentStrings.empty,
-                    style: TextStyle(color: _palette.secondaryText),
+                    style: TextStyle(
+                      color: _palette.secondaryText,
+                      fontFamily: readerPackageFontFamily,
+                      fontWeight: ReaderSettingsTokens.regular,
+                    ),
                   )
                 else if (!loading && !failed)
                   for (final ReaderComment comment in summary.topComments.take(
@@ -706,6 +687,8 @@ extension _TextReaderContentWidgets on _TextReaderViewState {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: _palette.secondaryText,
+                          fontFamily: readerPackageFontFamily,
+                          fontWeight: ReaderSettingsTokens.regular,
                           fontSize: 12,
                         ),
                       ),

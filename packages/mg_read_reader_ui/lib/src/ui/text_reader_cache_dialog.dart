@@ -21,6 +21,7 @@ extension _TextReaderCacheDialog on _TextReaderViewState {
       onTap: _showReaderOverflowMenu,
       child: MotionPopupMenuSurface(
         child: PopupMenuButton<_ReaderOverflowAction>(
+          elevation: 0,
           popUpAnimationStyle: motionDisabled(context)
               ? AnimationStyle.noAnimation
               : null,
@@ -114,14 +115,12 @@ extension _TextReaderCacheDialog on _TextReaderViewState {
     int chapterCount = 0;
     int concurrency = 1;
     int delaySeconds = 3;
-    final ThemeData readerTheme = readerThemeData(
-      _palette,
-      font: _preferences.font,
-    );
+    final ThemeData readerTheme = readerThemeData(_palette);
 
     final ReaderChapterCacheRequest?
     request = await showDialog<ReaderChapterCacheRequest>(
       context: context,
+      barrierColor: ReaderSettingsTokens.sheetBarrier(_palette),
       animationStyle: MediaQuery.disableAnimationsOf(context)
           ? AnimationStyle.noAnimation
           : null,
@@ -137,7 +136,12 @@ extension _TextReaderCacheDialog on _TextReaderViewState {
                     vertical: 24,
                   ),
                   constraints: const BoxConstraints(maxWidth: 560),
-                  title: const Text(ReaderStrings.cacheChapters),
+                  title: Text(
+                    ReaderStrings.cacheChapters,
+                    style: ReaderSettingsTokens.titleStyle.copyWith(
+                      fontFamily: readerPackageFontFamily,
+                    ),
+                  ),
                   contentPadding: const EdgeInsets.fromLTRB(24, 8, 24, 12),
                   content: SizedBox(
                     width: double.maxFinite,

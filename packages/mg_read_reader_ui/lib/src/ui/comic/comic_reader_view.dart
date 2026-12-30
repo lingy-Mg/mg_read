@@ -38,6 +38,7 @@ import '../reader_keyboard_input.dart';
 import '../reader_strings.dart';
 import '../reader_theme.dart';
 import '../reader_source_strip.dart';
+import '../settings/reader_settings_tokens.dart';
 import 'comic_image_cache.dart';
 import 'comic_chapter_preloader.dart';
 import 'comic_image_dimensions.dart';
@@ -59,6 +60,40 @@ part 'comic_reader_settings.dart';
 part 'comic_reader_precise_progress.dart';
 
 const Color _comicReaderChromeColor = Color(0xFF17191B);
+const _comicPalette = ReaderPalette(
+  background: Color(0xFF101112),
+  panel: _comicReaderChromeColor,
+  text: Color(0xFFE8ECF0),
+  secondaryText: Color(0xFFAAB3BC),
+  divider: Color(0x1AFFFFFF),
+  accent: Color(0xFF9BCBFA),
+  systemBrightness: Brightness.dark,
+);
+
+// Modal routes live outside the reader's Theme. Share the same packaged
+// MiSans family and variable weights across the toolbar and its sheets.
+final _comicTheme = ThemeData(
+  brightness: Brightness.dark,
+  colorScheme: ColorScheme.fromSeed(
+    seedColor: _comicPalette.accent,
+    brightness: Brightness.dark,
+    surface: _comicPalette.panel,
+  ),
+  fontFamily: readerPackageFontFamily,
+  fontFamilyFallback: const [
+    'PingFang SC',
+    'Microsoft YaHei',
+    'Noto Sans CJK SC',
+    'sans-serif',
+  ],
+  textTheme: const TextTheme(
+    bodyMedium: ReaderSettingsTokens.labelStyle,
+    bodyLarge: TextStyle(fontWeight: ReaderSettingsTokens.regular),
+    titleMedium: TextStyle(fontWeight: ReaderSettingsTokens.medium),
+    labelLarge: TextStyle(fontWeight: ReaderSettingsTokens.medium),
+  ).apply(bodyColor: _comicPalette.text, displayColor: _comicPalette.text),
+  iconTheme: IconThemeData(color: _comicPalette.text),
+);
 
 const _comicReaderImmersiveSystemUiStyle = SystemUiOverlayStyle(
   statusBarColor: Colors.transparent,
@@ -416,9 +451,7 @@ class _ComicReaderViewState extends State<ComicReaderView>
 
   @override
   Widget build(BuildContext context) {
-    final ReaderPalette palette = ReaderPalette.fromPreset(
-      ReaderThemePreset.deepNight,
-    );
+    const palette = _comicPalette;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: _controlsVisible
           ? _comicReaderControlsSystemUiStyle
@@ -439,21 +472,7 @@ class _ComicReaderViewState extends State<ComicReaderView>
           minScaleFactor: .85,
           maxScaleFactor: 1.3,
           child: MotionTheme(
-            data: ThemeData(
-              brightness: Brightness.dark,
-              colorScheme: ColorScheme.fromSeed(
-                seedColor: palette.accent,
-                brightness: Brightness.dark,
-                surface: palette.panel,
-              ),
-              fontFamily: readerDefaultFontFamily,
-              fontFamilyFallback: const <String>[
-                'PingFang SC',
-                'Microsoft YaHei',
-                'Noto Sans CJK SC',
-                'sans-serif',
-              ],
-            ),
+            data: _comicTheme,
             child: MotionScaffold(
               backgroundColor: Colors.white,
               body: LayoutBuilder(
