@@ -24,6 +24,12 @@ void main() {
     await tester.pumpAndSettle();
 
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/source_picker_compact_light.png'));
+
+    await tester.tap(find.byTooltip('搜索数据源'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('discovery-source-picker-search')), '小说');
+    await tester.pumpAndSettle();
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/source_picker_search_light.png'));
   });
 
   testWidgets('matches the compact dark source picker visual baseline', (tester) async {

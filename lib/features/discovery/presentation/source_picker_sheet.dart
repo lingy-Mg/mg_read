@@ -226,19 +226,6 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
     final visibleSources = _visibleSources.toList(growable: false);
     final tv = TvModeScope.isEnabled(context);
     final filtered = _kind != null ? visibleSources.where((source) => source.contentKinds.contains(_kind)).toList() : visibleSources;
-    Widget header(double availableHeight) => _SourcePickerHeader(
-      searchOnly: _searchExpanded && availableHeight < 240,
-      sourceCount: widget.sources.length,
-      selectedSourceLabel: _selectedSourceLabel,
-      searchExpanded: _searchExpanded,
-      query: _query,
-      searchController: _searchController,
-      onToggleSearch: _toggleSearch,
-      onMenuSelected: (result) => Navigator.of(context).pop(result),
-      onQueryChanged: (value) => setState(() => _query = value),
-      onClearQuery: _clearQuery,
-      onClose: () => Navigator.of(context).pop(),
-    );
     final allSources = _AllSourcesPickerRow(
       selected: widget.selectedSourceId == null,
       onPressed: () => Navigator.of(context).pop(const DiscoveryAllSourcesSelected()),
@@ -267,6 +254,20 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
       );
     }
     final kinds = widget.sources.expand((source) => source.contentKinds).toSet();
+    Widget header(double availableHeight) => _SourcePickerHeader(
+      compact: availableHeight < 160,
+      sourceCount: widget.sources.length,
+      selectedSourceLabel: _selectedSourceLabel,
+      filters: kinds.length > 1 ? _PickerKinds(kinds: kinds, matches: visibleSources, selected: _kind, onChanged: _setKind) : null,
+      searchExpanded: _searchExpanded,
+      query: _query,
+      searchController: _searchController,
+      onToggleSearch: _toggleSearch,
+      onMenuSelected: (result) => Navigator.of(context).pop(result),
+      onQueryChanged: (value) => setState(() => _query = value),
+      onClearQuery: _clearQuery,
+      onClose: () => Navigator.of(context).pop(),
+    );
     final keyboard = MediaQuery.viewInsetsOf(context).bottom;
     return Padding(
       padding: EdgeInsets.only(bottom: keyboard),
@@ -281,26 +282,20 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
                 key: const Key('discovery-source-picker-panel'),
                 width: width,
                 height: keyboard > 0 ? constraints.maxHeight : constraints.maxHeight * .9,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surface,
-                    borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-                    child: Column(
-                      children: [
-                        header(constraints.maxHeight),
-                        if (kinds.length > 1 && constraints.maxHeight >= 160)
-                          _PickerKinds(kinds: kinds, matches: visibleSources, selected: _kind, onChanged: _setKind),
-                        if (widget.allowAllSources && keyboard == 0) allSources,
-                        Expanded(
-                          child: filtered.isEmpty && visibleSources.isNotEmpty
-                              ? Center(child: Text('暂无${_kind?.label}数据源'))
-                              : KeyedSubtree(key: ValueKey(_kind), child: sourceList),
-                        ),
-                      ],
-                    ),
+                child: MotionMaterial(
+                  color: Theme.of(context).colorScheme.surface,
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    children: [
+                      header(constraints.maxHeight),
+                      if (widget.allowAllSources && keyboard == 0) allSources,
+                      Expanded(
+                        child: filtered.isEmpty && visibleSources.isNotEmpty
+                            ? Center(child: Text('暂无${_kind?.label}数据源'))
+                            : KeyedSubtree(key: ValueKey(_kind), child: sourceList),
+                      ),
+                    ],
                   ),
                 ),
               ),

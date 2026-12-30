@@ -46,14 +46,21 @@ void main() {
     await tester.tap(find.text('打开'));
     await tester.pumpAndSettle();
 
-    expect(find.text('选择数据源'), findsOneWidget);
+    final header = find.byKey(const Key('discovery-source-picker-header'));
+    expect(tester.getSize(header).height, lessThanOrEqualTo(72));
+    final all = find.byKey(const ValueKey('source-kind-all'));
+    final toggle = find.byKey(const Key('discovery-source-picker-search-toggle'));
+    expect(tester.getCenter(all).dy, tester.getCenter(toggle).dy);
+    expect(tester.getSize(all).height, greaterThanOrEqualTo(AppSpacing.minimumTouchTarget));
+    expect(find.bySemanticsLabel('切换数据源，当前为爱丽丝书屋'), findsOneWidget);
     expect(find.text('可用'), findsNothing);
     expect(find.text('最近使用'), findsNothing);
     expect(find.text('全部'), findsOneWidget);
     expect(find.text('R18'), findsOneWidget);
     expect(find.text('已启用'), findsNothing);
     expect(find.text('成人向原创网络小说数据源。'), findsOneWidget);
-    expect(find.text('2 个数据源 · 当前：爱丽丝书屋'), findsOneWidget);
+    expect(find.descendant(of: all, matching: find.text('2')), findsOneWidget);
+    expect(find.textContaining('当前：'), findsNothing);
     expect(find.byIcon(Icons.check_rounded), findsOneWidget);
     expect(find.byKey(const Key('discovery-source-picker-search')), findsNothing);
     expect(find.byKey(const Key('discovery-source-picker-filters')), findsNothing);
@@ -77,7 +84,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('discovery-source-picker-search-toggle')));
     await tester.pumpAndSettle();
-    expect(tester.getSize(find.byKey(const Key('discovery-source-picker-search'))).height, 46);
+    expect(
+      tester.getSize(find.byKey(const Key('discovery-source-picker-search'))).height,
+      greaterThanOrEqualTo(AppSpacing.minimumTouchTarget),
+    );
+    expect(tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus, isTrue);
+    expect(tester.getSize(header).height, lessThanOrEqualTo(120));
     await tester.enterText(find.byKey(const Key('discovery-source-picker-search')), '漫画');
     await tester.pump();
 
@@ -202,6 +214,12 @@ void main() {
     addTearDown(tester.view.reset);
     DiscoverySourcePickerResult? result;
     await _openPicker(tester, sources, onResult: (value) => result = value, scale: 1.6);
+    final manga = find.byKey(const ValueKey('source-kind-manga'));
+    final toggle = find.byKey(const Key('discovery-source-picker-search-toggle'));
+    expect(tester.getTopLeft(manga).dy, greaterThanOrEqualTo(tester.getBottomLeft(toggle).dy));
+    await tester.ensureVisible(manga);
+    await tester.tap(manga);
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('discovery-source-picker-search-toggle')));
     await tester.pumpAndSettle();
     final search = find.byKey(const Key('discovery-source-picker-search'));
@@ -214,10 +232,23 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(tester.widget<TextField>(search).controller!.text, '漫画');
+    await tester.tap(find.byTooltip('退出搜索'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('discovery-source-picker-search')), findsNothing);
     expect(find.text('爱丽丝书屋'), findsNothing);
     await tester.tap(find.text('示例漫画源'));
     await tester.pumpAndSettle();
     expect(result, isA<DiscoverySourceSelected>().having((s) => s.sourceId, 'id', 'org.example.manga'));
+  });
+
+  testWidgets('single-kind picker uses a short title and has no category strip', (tester) async {
+    await _openPicker(tester, [sources.first], onResult: (_) {});
+    expect(find.text('切换数据源'), findsOneWidget);
+    expect(find.byKey(const ValueKey('source-kind-all')), findsNothing);
+    expect(find.byTooltip('搜索数据源').hitTestable(), findsOneWidget);
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('discovery-source-picker-panel')), findsNothing);
   });
 
   testWidgets('no sources keeps a direct add action without an empty menu', (tester) async {
