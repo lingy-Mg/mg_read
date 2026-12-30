@@ -142,6 +142,7 @@ final class _VideoPlayerSettingsSheetState
   }
 
   Future<void> _switchEpisode(Future<void> Function() action) async {
+    if (ModalRoute.of(context)?.isCurrent != true) return;
     Navigator.of(context).pop();
     await action();
   }
@@ -167,7 +168,7 @@ final class _VideoPlayerSettingsSheetState
     final advance = _SettingsRow(
       icon: Icons.repeat_rounded,
       label: '自动连播',
-      detail: _settings.autoAdvance ? '播完后播放本组下一集' : '播完后停留在当前集',
+      hint: '播放结束后自动播放本组下一集',
       onTap: () => widget.onAutoAdvance(!_settings.autoAdvance),
       trailing: _smallSwitch(
         context,
@@ -179,10 +180,9 @@ final class _VideoPlayerSettingsSheetState
     final fit = _SettingsRow(
       icon: Icons.aspect_ratio_rounded,
       label: '画面比例',
-      detail: _fitLabel(_settings.fit),
-      detailHint: _settings.fit == VideoFitMode.contain ? '默认' : null,
+      hint: '切换画面比例',
       onTap: widget.onFit,
-      trailing: TextButton(
+      trailing: TextButton.icon(
         key: const Key('video-player-fit'),
         onPressed: widget.onFit,
         style: TextButton.styleFrom(
@@ -190,7 +190,18 @@ final class _VideoPlayerSettingsSheetState
           minimumSize: Size(44, pointer ? 32 : 44),
           padding: const EdgeInsets.symmetric(horizontal: 8),
         ),
-        child: const Text('切换', style: TextStyle(fontSize: 13)),
+        iconAlignment: IconAlignment.end,
+        icon: const Icon(Icons.swap_horiz_rounded, size: 18),
+        label: Text(
+          _fitLabel(_settings.fit),
+          key: _settings.fit == VideoFitMode.contain
+              ? const Key('video-player-fit-default-hint')
+              : null,
+          semanticsLabel: _settings.fit == VideoFitMode.contain
+              ? '适应，默认'
+              : null,
+          style: const TextStyle(fontSize: 13, fontWeight: videoPlayerRegular),
+        ),
       ),
     );
     final enhancement = _SettingsRow(
@@ -202,7 +213,7 @@ final class _VideoPlayerSettingsSheetState
               ? '正在切换…'
               : enhancementEnabled
               ? 'Anime4K 快速模式'
-              : '当前关闭'),
+              : null),
       onTap: _applyingEnhancement
           ? null
           : () => _setEnhancementMode(!enhancementEnabled),
@@ -216,7 +227,7 @@ final class _VideoPlayerSettingsSheetState
     final guide = _SettingsRow(
       icon: pointer ? Icons.keyboard_outlined : Icons.touch_app_outlined,
       label: pointer ? '鼠标与快捷键' : '手势指南',
-      detail: pointer ? '点击、滚轮和键盘操作' : '双击快进、长按调速等操作',
+      hint: pointer ? '点击、滚轮和键盘操作' : '双击快进、长按调速等操作',
       onTap: () => showVideoPlayerInputGuide(context),
       trailing: const Icon(
         Icons.chevron_right_rounded,
@@ -359,72 +370,67 @@ final class _SettingsRow extends StatelessWidget {
   const _SettingsRow({
     required this.icon,
     required this.label,
-    required this.detail,
+    this.detail,
     required this.trailing,
     required this.onTap,
-    this.detailHint,
+    this.hint,
   });
   final IconData icon;
-  final String label, detail;
+  final String label;
+  final String? detail;
   final Widget trailing;
-  final String? detailHint;
+  final String? hint;
   final VoidCallback? onTap;
 
   @override
-  Widget build(BuildContext context) => MotionMaterial(
-    color: Colors.transparent,
-    child: InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
-        child: Row(
-          children: [
-            Icon(icon, color: videoPlayerSecondary, size: 19),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    label,
-                    style: const TextStyle(
-                      color: videoPlayerForeground,
-                      fontSize: 14,
-                      fontWeight: videoPlayerRegular,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text.rich(
-                    key: detailHint == null
-                        ? null
-                        : const Key('video-player-fit-default-hint'),
-                    TextSpan(
-                      children: [
-                        TextSpan(text: detail),
-                        if (detailHint case final hint?)
-                          TextSpan(
-                            text: '  $hint',
-                            style: const TextStyle(
-                              color: videoPlayerSecondary,
-                              fontSize: 11,
-                            ),
-                          ),
-                      ],
-                    ),
-                    style: const TextStyle(
-                      color: videoPlayerSecondary,
-                      fontSize: 12,
-                      height: 1.3,
-                    ),
-                  ),
-                ],
-              ),
+  Widget build(BuildContext context) => MergeSemantics(
+    child: Semantics(
+      hint: hint,
+      child: MotionMaterial(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: videoPlayerUsesPointerControls(context) ? 42 : 50,
             ),
-            const SizedBox(width: 6),
-            trailing,
-          ],
+            child: Row(
+              children: [
+                Icon(icon, color: videoPlayerSecondary, size: 19),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: const TextStyle(
+                          color: videoPlayerForeground,
+                          fontSize: 14,
+                          fontWeight: videoPlayerRegular,
+                        ),
+                      ),
+                      if (detail case final message?) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          message,
+                          style: const TextStyle(
+                            color: videoPlayerSecondary,
+                            fontSize: 12,
+                            height: 1.3,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                ExcludeFocus(child: trailing),
+              ],
+            ),
+          ),
         ),
       ),
     ),

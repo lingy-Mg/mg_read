@@ -12,6 +12,7 @@
 library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -21,6 +22,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read/core/errors/app_error.dart';
+import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/library/application/library_book_detail_launcher.dart';
 import 'package:mg_read/features/library/presentation/library_page.dart';
 import 'package:mg_read/features/library/presentation/library_book_list_view_data.dart';
@@ -30,7 +32,8 @@ import 'package:mg_read/shared/presentation/widgets/tv_focus_region.dart';
 import 'package:mg_read/features/library/application/library_page_controller.dart';
 import 'package:mg_read/features/library/application/library_page_state.dart';
 import 'package:mg_read/features/library/presentation/library_home_view_data.dart';
-import 'package:mg_read/features/library/presentation/widgets/library_book_list.dart';
+import 'package:mg_read/features/library/presentation/widgets/library_book_cover.dart';
+import 'package:mg_read/features/library/presentation/widgets/library_collection_filter.dart';
 import 'package:mg_read/shared/presentation/widgets/app_loading_state.dart';
 import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
 
@@ -54,15 +57,15 @@ class ReadingHistoryPage extends ConsumerStatefulWidget {
 }
 
 class _ReadingHistoryPageState extends ConsumerState<ReadingHistoryPage> {
-  bool _opening = false;
+  String? _openingBookId;
 
   Future<void> _open(LibraryBookListItemViewData book) async {
-    if (_opening) return;
+    if (_openingBookId != null) return;
     if (book.contentKind == ContentKind.novel || book.contentKind == ContentKind.manga) {
       widget.onReaderRequested(book.id);
       return;
     }
-    _opening = true;
+    setState(() => _openingBookId = book.id);
     try {
       final item = ref.read(libraryPageControllerProvider).overview?.items.where((item) => item.id == book.id).firstOrNull;
       if (book.contentKind == ContentKind.audio &&
@@ -101,7 +104,7 @@ class _ReadingHistoryPageState extends ConsumerState<ReadingHistoryPage> {
         ScaffoldMessenger.of(context).showMotionSnackBar(context, SnackBar(content: Text(failure.detail ?? '无法打开历史内容，请检查数据源后重试。')));
       }
     } finally {
-      _opening = false;
+      if (mounted) setState(() => _openingBookId = null);
     }
   }
 
@@ -112,7 +115,6 @@ class _ReadingHistoryPageState extends ConsumerState<ReadingHistoryPage> {
     return TvFocusRegion(
       child: MotionScaffold(
         body: SafeArea(
-          bottom: false,
           child: AppSecondaryPageContent(
             child: Column(
               children: <Widget>[
@@ -123,7 +125,12 @@ class _ReadingHistoryPageState extends ConsumerState<ReadingHistoryPage> {
                   backButtonKey: const Key('reading-history-back'),
                 ),
                 Expanded(
-                  child: _ReadingHistoryBody(state: state, onRefresh: controller.refresh, onOpen: (book) => unawaited(_open(book))),
+                  child: _ReadingHistoryBody(
+                    state: state,
+                    onRefresh: controller.refresh,
+                    onOpen: (book) => unawaited(_open(book)),
+                    preparingBookId: _openingBookId,
+                  ),
                 ),
               ],
             ),
@@ -134,15 +141,16 @@ class _ReadingHistoryPageState extends ConsumerState<ReadingHistoryPage> {
   }
 }
 
-class _ReadingHistoryBody extends StatelessWidget {
-  const _ReadingHistoryBody({required this.state, required this.onRefresh, required this.onOpen});
+class _ReadingHistoryBody extends ConsumerWidget {
+  const _ReadingHistoryBody({required this.state, required this.onRefresh, required this.onOpen, required this.preparingBookId});
 
   final LibraryPageState state;
   final Future<void> Function() onRefresh;
   final ValueChanged<LibraryBookListItemViewData> onOpen;
+  final String? preparingBookId;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     if (state.status == LibraryPageStatus.initialLoading) {
       return const AppLoadingState(label: '正在加载观看与阅读记录', message: '正在加载观看与阅读记录');
     }
@@ -160,27 +168,150 @@ class _ReadingHistoryBody extends StatelessWidget {
       );
     }
 
-    final books = LibraryHomeViewData.fromReadingHistory(state.overview!).books;
-    return MotionRefreshIndicator(
-      onRefresh: onRefresh,
-      child: ListView(
-        key: const Key('reading-history-content'),
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.compactPagePadding,
-          AppSpacing.compact,
-          AppSpacing.compactPagePadding,
-          AppSpacing.page,
+    ref.watch(appSettingsStatusProvider);
+    final books = LibraryHomeViewData.fromReadingHistory(
+      state.overview!,
+      blurredBookIds: ref.read(appSettingsProvider).get(AppSettingKeys.blurredCoverBookIds),
+    ).books;
+    return LibraryCollectionFilter(
+      books: books,
+      builder: (visible) => MotionRefreshIndicator(
+        onRefresh: onRefresh,
+        child: CustomScrollView(
+          key: const Key('reading-history-content'),
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            if (state.hasFailure)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.compactPagePadding),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Row(
+                      children: [
+                        Icon(Icons.sync_problem_rounded, size: 20, color: Theme.of(context).colorScheme.error),
+                        const SizedBox(width: AppSpacing.compact),
+                        Expanded(child: Text('刷新失败，仍显示上次的记录。', style: Theme.of(context).textTheme.bodyMedium)),
+                        TextButton(onPressed: onRefresh, child: const Text('重试')),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.compactPagePadding,
+                AppSpacing.compact,
+                AppSpacing.compactPagePadding,
+                AppSpacing.page,
+              ),
+              sliver: books.isEmpty
+                  ? const SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Center(
+                        child: AppStatusPanel(icon: Icons.history_rounded, title: '暂无观看与阅读记录', description: '读过、看过和听过的内容会按时间排列，方便下次接着看。'),
+                      ),
+                    )
+                  : SliverList.builder(
+                      itemCount: visible.length,
+                      itemBuilder: (context, index) {
+                        final book = visible[index];
+                        final startsDay = index == 0 || visible[index - 1].activityLabel != book.activityLabel;
+                        return Column(
+                          key: ValueKey(book.id),
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (startsDay && book.activityLabel != null)
+                              Padding(
+                                padding: EdgeInsets.only(
+                                  top: index == 0 ? AppSpacing.unit : AppSpacing.comfortable,
+                                  bottom: AppSpacing.unit,
+                                ),
+                                child: Semantics(
+                                  header: true,
+                                  child: Text(
+                                    book.activityLabel!,
+                                    style: Theme.of(context).textTheme.labelLarge?.copyWith(color: AppThemeTokens.of(context).mutedText),
+                                  ),
+                                ),
+                              ),
+                            _HistoryEntry(book: book, preparing: preparingBookId == book.id, onOpen: () => onOpen(book)),
+                          ],
+                        );
+                      },
+                    ),
+            ),
+          ],
         ),
-        children: <Widget>[
-          if (books.isEmpty)
-            const Padding(
-              padding: EdgeInsets.only(top: AppSpacing.page),
-              child: AppStatusPanel(icon: Icons.history_rounded, title: '暂无观看与阅读记录', description: '读过、看过和听过的内容会按时间排列，方便下次接着看。'),
-            )
-          else
-            LibraryBookList(books: books, onOpenBook: onOpen, presentation: LibraryBookListPresentation.readingHistory),
-        ],
+      ),
+    );
+  }
+}
+
+class _HistoryEntry extends StatelessWidget {
+  const _HistoryEntry({required this.book, required this.preparing, required this.onOpen});
+  final LibraryBookListItemViewData book;
+  final bool preparing;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = AppThemeTokens.of(context);
+    final media = book.contentKind == ContentKind.video || book.contentKind == ContentKind.audio;
+    final progress = book.readingProgress;
+    final metadata = [book.contentKindLabel, ?book.subtitle].join(' · ');
+    return Semantics(
+      button: true,
+      liveRegion: preparing,
+      label: preparing ? '正在准备播放' : (media ? '继续播放' : '继续阅读'),
+      child: InkWell(
+        onTap: onOpen,
+        borderRadius: AppRadii.control,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.regular),
+          child: Row(
+            children: [
+              LibraryBookCover(
+                title: book.title,
+                contentKind: book.contentKind,
+                variant: book.coverVariant,
+                coverBytes: book.coverBytes,
+                coverRequest: book.coverRequest,
+                isBlurred: book.isCoverBlurred,
+                width: AppSpacing.listCoverWidth,
+                height: AppSpacing.listCoverHeight,
+                showPlaceholderLabels: false,
+              ),
+              const SizedBox(width: AppSpacing.regular),
+              Expanded(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(book.title, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleMedium),
+                    const SizedBox(height: AppSpacing.unit),
+                    Text(
+                      metadata,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText),
+                    ),
+                    if (!media && progress != null) ...[
+                      const SizedBox(height: AppSpacing.unit),
+                      Text('已读 ${(progress * 100).round()}%', style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: AppSpacing.compact),
+              if (preparing)
+                const SizedBox.square(dimension: 20, child: MotionCircularProgressIndicator(strokeWidth: 2))
+              else
+                Icon(media ? Icons.play_circle_outline_rounded : Icons.chevron_right_rounded, size: 22, color: tokens.mutedText),
+            ],
+          ),
+        ),
       ),
     );
   }

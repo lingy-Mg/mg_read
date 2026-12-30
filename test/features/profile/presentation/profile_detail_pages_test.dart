@@ -52,7 +52,7 @@ void main() {
     await tester.tap(feedbackAction);
     await tester.pumpAndSettle();
     expect(find.byType(FeedbackPage), findsOneWidget);
-    expect(find.text('感谢您的反馈！'), findsOneWidget);
+    expect(find.byKey(const Key('feedback-open-github')), findsOneWidget);
     expect(find.byKey(const Key('app-bottom-navigation')), findsNothing);
 
     await tester.tap(find.byKey(const Key('profile-detail-back')));
@@ -83,43 +83,62 @@ void main() {
     expect(find.byType(ProfilePage), findsOneWidget);
   });
 
-  testWidgets('about page uses the measured 390 by 900 geometry', (WidgetTester tester) async {
-    await _setViewport(tester, const Size(390, 900));
+  testWidgets('about keeps the version and update action together above support and documents', (tester) async {
+    await _setViewport(tester, const Size(390, 844));
     await tester.pumpWidget(_aboutHost());
     await tester.pumpAndSettle();
-    final Rect topBar = tester.getRect(find.byKey(const Key('profile-detail-top-bar')));
-    final Rect icon = tester.getRect(find.byKey(const Key('about-app-icon')));
-    final Rect card = tester.getRect(find.byKey(const Key('about-settings-card')));
+    final topBar = tester.getRect(find.byKey(const Key('profile-detail-top-bar')));
+    final icon = tester.getRect(find.byKey(const Key('about-app-icon')));
+    final update = tester.getRect(find.byKey(const Key('about-action-update')));
+    final version = tester.getRect(find.text('版本 1.2.0'));
 
     expect(topBar.top, closeTo(24, 0.1));
     expect(topBar.height, AppSpacing.minimumTouchTarget);
-    expect(icon.top, closeTo(101, 0.1));
-    expect(icon.size, const Size(106, 106));
-    expect(card.left, closeTo(20, 0.1));
-    expect(card.width, closeTo(350, 0.1));
-    expect(card.height, AppDetailMetrics.aboutCardHeight);
-    expect(card.top, closeTo(348, 0.1));
+    expect(icon.top, greaterThan(topBar.bottom));
+    expect(update.center.dy, closeTo(icon.center.dy, 0.1));
+    expect(update.left, greaterThan(version.right));
+    expect(update.height, greaterThanOrEqualTo(AppSpacing.minimumTouchTarget));
+    expect(find.byKey(const Key('about-action-licenses')).hitTestable(), findsOneWidget);
     expect(find.byKey(const Key('app-bottom-navigation')), findsNothing);
   });
 
-  testWidgets('feedback page preserves measured banner and shows the GitHub card', (WidgetTester tester) async {
-    await _setViewport(tester, const Size(390, 900));
+  testWidgets('feedback keeps the privacy notice visible and preparation optional', (tester) async {
+    await _setViewport(tester, const Size(390, 844));
     await tester.pumpWidget(_feedbackHost());
     await tester.pumpAndSettle();
-
-    final Rect banner = tester.getRect(find.byKey(const Key('feedback-thanks-banner')));
-    final Rect card = tester.getRect(find.byKey(const Key('feedback-github-card')));
-
-    expect(banner, const Rect.fromLTWH(20, 72, 350, 108));
-    expect(card.left, 20);
-    expect(card.top, 195);
-    expect(card.width, 350);
-    expect(card.height, greaterThan(0));
+    final privacy = find.textContaining('反馈内容会公开');
+    final open = find.byKey(const Key('feedback-open-github'));
+    final copy = find.byKey(const Key('feedback-copy-address'));
+    expect(tester.getBottomLeft(privacy).dy, lessThan(tester.getTopLeft(open).dy));
+    expect(tester.getSize(open).height, greaterThanOrEqualTo(AppSpacing.minimumTouchTarget));
+    expect(tester.getSize(copy).width, greaterThanOrEqualTo(AppSpacing.minimumTouchTarget));
+    expect(find.textContaining('附上截图'), findsNothing);
+    await tester.tap(find.byKey(const Key('feedback-preparation')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('附上截图'), findsOneWidget);
+    expect(privacy, findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('feedback can copy the address without opening the browser', (tester) async {
+    final calls = <MethodCall>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') calls.add(call);
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await _setViewport(tester, const Size(390, 844));
+    await tester.pumpWidget(_feedbackHost());
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('复制反馈地址'));
+    await tester.pumpAndSettle();
+    expect(calls.single.arguments, containsPair('text', githubFeedbackUrl));
+    expect(find.text('已复制反馈地址。'), findsOneWidget);
+  });
+
   testWidgets('about and feedback keep their title bars fixed while content scrolls', (WidgetTester tester) async {
-    await _setViewport(tester, const Size(390, 600));
+    await _setViewport(tester, const Size(390, 844));
     await tester.pumpWidget(_aboutHost());
     await tester.pumpAndSettle();
 
@@ -135,7 +154,7 @@ void main() {
   });
 
   testWidgets('feedback page exposes the GitHub Issues address and external-browser action', (WidgetTester tester) async {
-    await _setViewport(tester, const Size(390, 900));
+    await _setViewport(tester, const Size(390, 844));
     await tester.pumpWidget(_feedbackHost());
     await tester.pumpAndSettle();
 
@@ -154,7 +173,7 @@ void main() {
     });
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(launcherChannel, null));
 
-    await _setViewport(tester, const Size(390, 900));
+    await _setViewport(tester, const Size(390, 844));
     await tester.pumpWidget(_feedbackHost());
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('feedback-open-github')));

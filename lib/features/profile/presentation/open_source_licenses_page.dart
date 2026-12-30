@@ -2,7 +2,7 @@
 ///
 /// 职责：
 /// - 从 Flutter [LicenseRegistry] 读取随当前构建注册的依赖许可。
-/// - 按许可条目渐进展开正文，避免首帧一次性构建全部长文本。
+/// - 点按条目时在独立阅读视图展示全文，返回后保留列表位置。
 ///
 /// 注意：
 /// - 不维护手写依赖清单；构建中实际注册的许可是唯一数据来源。
@@ -81,12 +81,19 @@ class _LicenseList extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final AppThemeTokens tokens = AppThemeTokens.of(context);
+    final tv = TvModeScope.isEnabled(context);
     return ListView.builder(
       key: const Key('open-source-license-list'),
       padding: const EdgeInsets.fromLTRB(AppDetailMetrics.horizontalPadding, 14, AppDetailMetrics.horizontalPadding, 32),
       itemCount: licenses.length + 1,
       itemBuilder: (BuildContext context, int index) {
         if (index == 0) {
+          if (!tv) {
+            return Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.compact),
+              child: Text('共 ${licenses.length} 条许可', style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText)),
+            );
+          }
           return Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: Text(
@@ -101,10 +108,10 @@ class _LicenseList extends StatelessWidget {
           license.packages.isEmpty ? '未命名组件' : license.packages,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.titleMedium,
+          style: tv ? theme.textTheme.titleMedium : theme.textTheme.bodyLarge,
         );
         final subtitle = Text('${license.paragraphs.length} 段许可文本', style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText));
-        if (TvModeScope.isEnabled(context)) {
+        if (tv) {
           return Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: TvFocusable(
@@ -114,38 +121,18 @@ class _LicenseList extends StatelessWidget {
             ),
           );
         }
-        return Padding(
-          padding: const EdgeInsets.only(bottom: 10),
-          child: MotionMaterial(
-            color: tokens.surface,
-            borderRadius: AppRadii.detailCard,
-            clipBehavior: Clip.antiAlias,
-            child: ExpansionTile(
-              key: key,
-              shape: const Border(),
-              collapsedShape: const Border(),
-              expandedCrossAxisAlignment: CrossAxisAlignment.start,
-              iconColor: tokens.accent,
-              collapsedIconColor: tokens.mutedText,
-              title: title,
-              subtitle: subtitle,
-              childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
-              children: <Widget>[
-                const Divider(height: 1),
-                const SizedBox(height: 14),
-                for (int paragraphIndex = 0; paragraphIndex < license.paragraphs.length; paragraphIndex++) ...<Widget>[
-                  SelectableText(license.paragraphs[paragraphIndex], style: theme.textTheme.bodyMedium?.copyWith(height: 1.55)),
-                  if (paragraphIndex < license.paragraphs.length - 1) const SizedBox(height: 12),
-                ],
-              ],
-            ),
-          ),
+        return ListTile(
+          key: key,
+          contentPadding: EdgeInsets.zero,
+          title: title,
+          trailing: Icon(Icons.chevron_right_rounded, size: 21, color: tokens.mutedText),
+          onTap: () => _showLicense(context, license),
         );
       },
     );
   }
 
-  // A single TV reading viewport keeps long paragraphs reachable by direction keys.
+  // 正文单独滚动，返回时列表与焦点仍在原组件。
   Future<void> _showLicense(BuildContext context, _RegisteredLicense license) => showDialog<void>(
     context: context,
     animationStyle: AppMotion.overlayStyle(context),
@@ -159,13 +146,15 @@ class _LicenseList extends StatelessWidget {
                 ProfileDetailTopBar(title: '开源许可', onBack: () => Navigator.of(context).pop()),
                 Expanded(
                   child: ProfileDetailList(
-                    key: const Key('tv-license-document'),
+                    key: TvModeScope.isEnabled(context) ? const Key('tv-license-document') : const Key('license-document'),
                     document: true,
                     padding: const EdgeInsets.all(AppSpacing.comfortable),
                     children: [
-                      Text(license.packages, style: Theme.of(context).textTheme.titleLarge),
+                      Text(license.packages.isEmpty ? '未命名组件' : license.packages, style: Theme.of(context).textTheme.titleLarge),
                       const SizedBox(height: AppSpacing.regular),
-                      SelectionArea(child: Text(license.paragraphs.join('\n\n'))),
+                      SelectionArea(
+                        child: Text(license.paragraphs.join('\n\n'), style: Theme.of(context).textTheme.bodyMedium?.copyWith(height: 1.55)),
+                      ),
                     ],
                   ),
                 ),

@@ -27,6 +27,7 @@ void main() {
     ('theme-appearance', 'appearance_settings_compact_light.png'),
     ('novel-settings', 'novel_settings_compact_light.png'),
     ('audio-settings', 'audio_settings_compact_light.png'),
+    ('video-settings', 'video_settings_compact_light.png'),
     ('display-settings', 'display_settings_compact_light.png'),
     ('data-storage', 'data_storage_compact_light.png'),
   ]) {
@@ -35,6 +36,15 @@ void main() {
       await settings.initialize();
       addTearDown(settings.close);
       await _setViewport(tester);
+      if (settingId == 'video-settings') {
+        const channel = MethodChannel('mgread/rendering_settings');
+        final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        messenger.setMockMethodCallHandler(
+          channel,
+          (_) async => {'selected': 'auto', 'activeRenderer': 'opengl', 'restartRequired': false},
+        );
+        addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      }
       await tester.pumpWidget(
         ProviderScope(
           overrides: [appSettingsProvider.overrideWithValue(settings)],
@@ -49,13 +59,19 @@ void main() {
       await tester.pumpAndSettle();
 
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/$goldenName'));
+      if (settingId == 'video-settings') {
+        await tester.tap(find.byKey(const Key('video-advanced')));
+        await tester.pumpAndSettle();
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/video_settings_advanced_light.png'));
+      }
     });
   }
 
   for (final (name, size, dark, shelf) in <(String, Size, bool, bool)>[
-    ('appearance_settings_compact_dark.png', const Size(390, 900), true, false),
+    ('appearance_settings_palette_light.png', const Size(390, 844), false, false),
+    ('appearance_settings_compact_dark.png', const Size(390, 844), true, false),
     ('appearance_settings_wide_light.png', const Size(1280, 900), false, false),
-    ('appearance_settings_shelf_light.png', const Size(390, 900), false, true),
+    ('appearance_settings_shelf_light.png', const Size(390, 844), false, true),
   ]) {
     testWidgets('matches theme-appearance $name', (tester) async {
       final settings = AppSettingsManager(store: FakeSettingsStore(), registry: AppSettingKeys.registry);
@@ -79,12 +95,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/$name'));
+      if (shelf) {
+        await tester.tap(find.byKey(const Key('appearance-layout-mode-card')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('appearance-cover-metadata-mode')), findsOneWidget);
+        await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/appearance_settings_shelf_card_light.png'));
+      }
     });
   }
 }
 
 Future<void> _setViewport(WidgetTester tester) async {
-  tester.view.physicalSize = const Size(AppDetailMetrics.viewportWidth, 900);
+  tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1;
   addTearDown(() {
     tester.view.resetPhysicalSize();

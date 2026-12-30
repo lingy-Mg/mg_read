@@ -59,7 +59,7 @@ class _RecommendationsSectionState extends State<_RecommendationsSection> {
       children: <Widget>[
         Row(
           children: <Widget>[
-            Expanded(child: Text('猜你喜欢', style: theme.textTheme.titleLarge)),
+            Expanded(child: Text('猜你喜欢', style: theme.textTheme.titleMedium)),
             Semantics(
               button: true,
               label: '换一换推荐内容',
@@ -185,11 +185,6 @@ class _DetailTag extends StatelessWidget {
   const _DetailTag({required this.label});
   final String label;
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(color: AppThemeTokens.of(context).mutedSurface, borderRadius: AppRadii.pill),
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.compact, vertical: AppSpacing.unit),
-      child: Text(label, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppThemeTokens.of(context).mutedText)),
-    ),
-  );
+  Widget build(BuildContext context) =>
+      Text(label, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppThemeTokens.of(context).mutedText));
 }

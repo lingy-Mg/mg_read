@@ -14,6 +14,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 
@@ -33,28 +34,62 @@ Future<void> showPrivateLibraryReveal({
   final Size overlaySize = overlayBox?.size ?? MediaQuery.sizeOf(context);
   final Offset origin = overlayBox?.globalToLocal(globalOrigin) ?? globalOrigin;
   final Completer<void> finished = Completer<void>();
-  late final OverlayEntry entry;
-  entry = OverlayEntry(
+  void finish() {
+    if (!finished.isCompleted) finished.complete();
+  }
+
+  // 返回只取消仍在扩散的遮罩。打开新路由前先撤下这一层返回处理。
+  final route = ModalRoute.of(context);
+  var covered = false;
+  final pending = LocalHistoryEntry(
+    impliesAppBarDismissal: false,
+    onRemove: () {
+      if (!covered) finish();
+    },
+  );
+  route?.addLocalHistoryEntry(pending);
+  final entry = OverlayEntry(
     builder: (BuildContext context) => _PrivateLibraryReveal(
       origin: origin,
       overlaySize: overlaySize,
-      onCovered: onCovered,
-      onFinished: () {
-        if (!finished.isCompleted) finished.complete();
+      onCovered: () {
+        if (finished.isCompleted || route?.isCurrent == false) {
+          finish();
+          return;
+        }
+        covered = true;
+        pending.remove();
+        onCovered();
       },
+      onCancel: () {
+        if (!covered) finish();
+      },
+      onFinished: finish,
     ),
   );
   overlay.insert(entry);
-  await finished.future;
-  if (entry.mounted) entry.remove();
+  try {
+    await finished.future;
+  } finally {
+    pending.remove();
+    entry.remove();
+    entry.dispose();
+  }
 }
 
 class _PrivateLibraryReveal extends StatefulWidget {
-  const _PrivateLibraryReveal({required this.origin, required this.overlaySize, required this.onCovered, required this.onFinished});
+  const _PrivateLibraryReveal({
+    required this.origin,
+    required this.overlaySize,
+    required this.onCovered,
+    required this.onCancel,
+    required this.onFinished,
+  });
 
   final Offset origin;
   final Size overlaySize;
   final VoidCallback onCovered;
+  final VoidCallback onCancel;
   final VoidCallback onFinished;
 
   @override
@@ -62,6 +97,7 @@ class _PrivateLibraryReveal extends StatefulWidget {
 }
 
 class _PrivateLibraryRevealState extends State<_PrivateLibraryReveal> with SingleTickerProviderStateMixin {
+  final _focus = FocusNode();
   late final AnimationController _controller;
   late final CurvedAnimation _progress;
   bool _completed = false;
@@ -69,17 +105,23 @@ class _PrivateLibraryRevealState extends State<_PrivateLibraryReveal> with Singl
   @override
   void initState() {
     super.initState();
+    _focus.requestFocus();
     _controller = AnimationController(vsync: this, duration: AppMotion.privacyModeReveal);
     _progress = CurvedAnimation(parent: _controller, curve: AppMotion.navigationCurve);
     unawaited(_controller.forward().then((_) => _complete()));
   }
 
   Future<void> _complete() async {
-    if (_completed) return;
+    if (_completed || !mounted) return;
     _completed = true;
-    widget.onCovered();
-    await Future<void>.delayed(AppMotion.effectiveDuration(context, AppMotion.destinationTransition));
-    widget.onFinished();
+    final finish = widget.onFinished;
+    final duration = AppMotion.effectiveDuration(context, AppMotion.destinationTransition);
+    try {
+      widget.onCovered();
+      await Future<void>.delayed(duration);
+    } finally {
+      finish();
+    }
   }
 
   @override
@@ -95,6 +137,8 @@ class _PrivateLibraryRevealState extends State<_PrivateLibraryReveal> with Singl
 
   @override
   void dispose() {
+    widget.onFinished();
+    _focus.dispose();
     _progress.dispose();
     _controller.dispose();
     super.dispose();
@@ -111,24 +155,33 @@ class _PrivateLibraryRevealState extends State<_PrivateLibraryReveal> with Singl
     ].reduce(math.max);
 
     return Positioned.fill(
-      child: IgnorePointer(
-        child: Semantics(
-          label: '正在进入隐私模式',
-          liveRegion: true,
-          child: RepaintBoundary(
-            child: AnimatedBuilder(
-              animation: _progress,
-              builder: (BuildContext context, Widget? child) => CustomPaint(
-                key: const Key('private-library-reveal'),
-                painter: _PrivateLibraryRevealPainter(
-                  origin: widget.origin,
-                  radius: maxRadius * _progress.value,
-                  fillColor: Color.alphaBlend(tokens.accent.withValues(alpha: 0.08), tokens.featureSurface),
-                  ringColor: tokens.accent.withValues(alpha: 0.2 * (1 - _progress.value)),
+      child: BlockSemantics(
+        child: Focus(
+          focusNode: _focus,
+          onKeyEvent: (_, event) {
+            if (event is KeyDownEvent && event.logicalKey == LogicalKeyboardKey.escape) widget.onCancel();
+            return KeyEventResult.handled;
+          },
+          child: AbsorbPointer(
+            child: Semantics(
+              label: '正在进入隐私模式',
+              liveRegion: true,
+              child: RepaintBoundary(
+                child: AnimatedBuilder(
+                  animation: _progress,
+                  builder: (BuildContext context, Widget? child) => CustomPaint(
+                    key: const Key('private-library-reveal'),
+                    painter: _PrivateLibraryRevealPainter(
+                      origin: widget.origin,
+                      radius: maxRadius * _progress.value,
+                      fillColor: Color.alphaBlend(tokens.accent.withValues(alpha: 0.08), tokens.featureSurface),
+                      ringColor: tokens.accent.withValues(alpha: 0.2 * (1 - _progress.value)),
+                    ),
+                    child: child,
+                  ),
+                  child: const SizedBox.expand(),
                 ),
-                child: child,
               ),
-              child: const SizedBox.expand(),
             ),
           ),
         ),

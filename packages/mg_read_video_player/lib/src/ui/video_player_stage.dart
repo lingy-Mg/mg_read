@@ -357,52 +357,40 @@ final class VideoPlayerStage extends StatelessWidget {
                               snapshot.controlsLocked) &&
                           snapshot.controlsVisible)
                         Align(
-                          alignment:
-                              MediaQuery.sizeOf(context).width < 380 &&
-                                  !snapshot.controlsLocked
+                          alignment: MediaQuery.sizeOf(context).width < 380
                               ? const Alignment(-1, -.4)
                               : Alignment.centerLeft,
                           child: SafeArea(
                             minimum: const EdgeInsets.only(left: 8),
-                            child: snapshot.controlsLocked
-                                ? FilledButton.icon(
-                                    key: const Key(
-                                      'video-player-controls-lock',
-                                    ),
-                                    style: FilledButton.styleFrom(
-                                      backgroundColor: const Color(0xB3000000),
-                                      foregroundColor: Colors.white,
-                                      minimumSize: const Size(48, 48),
-                                    ),
-                                    onPressed: () =>
-                                        unawaited(onControlsLocked(false)),
-                                    icon: const Icon(
-                                      Icons.lock_rounded,
-                                      size: 20,
-                                    ),
-                                    label: const Text('已锁定 · 点击解锁'),
-                                  )
-                                : MotionIconButtonSurface(
-                                    child: IconButton.filledTonal(
-                                      key: const Key(
-                                        'video-player-controls-lock',
-                                      ),
-                                      tooltip: '锁定手势',
-                                      onPressed: () =>
-                                          unawaited(onControlsLocked(true)),
-                                      style: IconButton.styleFrom(
-                                        minimumSize: const Size.square(48),
-                                        backgroundColor: const Color(
-                                          0xA305070A,
-                                        ),
-                                        foregroundColor: videoPlayerForeground,
-                                      ),
-                                      icon: const Icon(
-                                        Icons.lock_open_rounded,
-                                        size: 20,
-                                      ),
-                                    ),
+                            // Keep the same target in both states. A wider
+                            // unlock action would intercept taps over rewind.
+                            child: Semantics(
+                              toggled: snapshot.controlsLocked,
+                              child: MotionIconButtonSurface(
+                                child: IconButton.filledTonal(
+                                  key: const Key('video-player-controls-lock'),
+                                  tooltip: snapshot.controlsLocked
+                                      ? '解锁手势'
+                                      : '锁定手势',
+                                  onPressed: () => unawaited(
+                                    onControlsLocked(!snapshot.controlsLocked),
                                   ),
+                                  style: IconButton.styleFrom(
+                                    minimumSize: const Size.square(48),
+                                    backgroundColor: const Color(0xA305070A),
+                                    foregroundColor: snapshot.controlsLocked
+                                        ? videoPlayerSelectionMark
+                                        : videoPlayerForeground,
+                                  ),
+                                  icon: Icon(
+                                    snapshot.controlsLocked
+                                        ? Icons.lock_rounded
+                                        : Icons.lock_open_rounded,
+                                    size: 21,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                     ],

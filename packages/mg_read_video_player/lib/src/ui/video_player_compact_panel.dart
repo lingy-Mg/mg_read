@@ -73,7 +73,11 @@ class VideoPlayerCompactPanel extends StatelessWidget {
                       child: IconButton(
                         key: closeKey,
                         tooltip: '关闭$title',
-                        onPressed: () => Navigator.pop(context),
+                        onPressed: () {
+                          if (ModalRoute.of(context)?.isCurrent == true) {
+                            Navigator.pop(context);
+                          }
+                        },
                         style: IconButton.styleFrom(
                           foregroundColor: videoPlayerSecondary,
                           minimumSize: Size.square(pointer ? 32 : 44),

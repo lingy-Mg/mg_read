@@ -322,7 +322,7 @@ void _registerLibraryHomeShellBasics() {
     await tester.tap(find.byKey(Key('library-grid-book-action-${completedCard.data.id}-delete')));
     await settleWidgetImages(tester);
     expect(find.byWidgetPredicate((widget) => widget is AlertDialog), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, '删除'));
+    await tester.tap(find.widgetWithText(FilledButton, '移出'));
     await tester.pump(AppMotion.destinationTransition);
     await settleWidgetImages(tester);
     expect(deletedBook?.id, completedCard.data.id);
@@ -344,15 +344,15 @@ void _registerLibraryHomeShellBasics() {
     await tester.drag(find.byType(LibraryBookListItem).first, const Offset(-220, 0));
     await settleWidgetImages(tester);
 
-    expect(find.text('删除'), findsOneWidget);
-    await tester.tap(find.text('删除'));
+    expect(find.text('移出'), findsOneWidget);
+    await tester.tap(find.text('移出'));
     await settleWidgetImages(tester);
 
-    expect(find.text('删除书籍'), findsOneWidget);
-    expect(find.textContaining('确定要从书架移除'), findsOneWidget);
+    expect(find.text('移出书架？'), findsOneWidget);
+    expect(find.textContaining('已保存的内容和进度会保留'), findsOneWidget);
     expect(deletedBook, isNull);
 
-    await tester.tap(find.widgetWithText(FilledButton, '删除'));
+    await tester.tap(find.widgetWithText(FilledButton, '移出'));
     await tester.pump();
 
     expect(deletedBook, isNull);
@@ -361,7 +361,7 @@ void _registerLibraryHomeShellBasics() {
     await tester.pump();
 
     expect(deletedBook?.id, 'fixture-lord-of-mysteries');
-    expect(find.text('已从书架删除《诡秘之主》'), findsOneWidget);
+    expect(find.text('已从书架移出《诡秘之主》'), findsOneWidget);
     expect(tester.widget<SnackBar>(find.byType(SnackBar)).behavior, SnackBarBehavior.floating);
   });
 
@@ -379,14 +379,14 @@ void _registerLibraryHomeShellBasics() {
 
     await tester.drag(find.byType(LibraryBookListItem).first, const Offset(-220, 0));
     await settleWidgetImages(tester);
-    await tester.tap(find.text('删除'));
+    await tester.tap(find.text('移出'));
     await settleWidgetImages(tester);
-    await tester.tap(find.widgetWithText(FilledButton, '删除'));
+    await tester.tap(find.widgetWithText(FilledButton, '移出'));
     await tester.pump(AppMotion.destinationTransition);
     await settleWidgetImages(tester);
 
     expect(find.text('诡秘之主'), findsAtLeastNWidgets(1));
-    expect(find.text('删除操作未能完成，请稍后刷新。'), findsOneWidget);
+    expect(find.text('移出书架失败，请稍后重试。'), findsOneWidget);
     expect(tester.widget<LibraryBookRemovalTransition>(find.byType(LibraryBookRemovalTransition).first).isRemoving, isFalse);
   });
 

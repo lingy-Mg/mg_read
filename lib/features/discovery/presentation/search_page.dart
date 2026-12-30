@@ -46,6 +46,7 @@ import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_text_input_navigation.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_search_shortcuts.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
+
 import 'widgets/tv_discovery_workspace.dart';
 
 part 'search_page_tv.dart';
@@ -92,7 +93,6 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   void initState() {
     super.initState();
     _companionText = ref.read(companionTextInputProvider);
-    _queryController.addListener(_onQueryChanged);
     ref.listenManual<SearchPageState>(searchPageControllerProvider, (_, next) => _applyInitialSource(next), fireImmediately: true);
     unawaited(_loadHistory());
   }
@@ -116,9 +116,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
   @override
   void dispose() {
     _companionText.detach(this);
-    _queryController
-      ..removeListener(_onQueryChanged)
-      ..dispose();
+    _queryController.dispose();
     _queryFocusNode.dispose();
     _submitFocusNode.dispose();
     _scrollController.dispose();
@@ -206,14 +204,22 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       onLoadMore: () => unawaited(controller.loadMore()),
     );
     final tv = TvModeScope.isEnabled(context);
-    final searchBar = _SearchTopBar(
-      queryController: _queryController,
-      queryFocusNode: _queryFocusNode,
-      submitFocusNode: _submitFocusNode,
-      isSearching: state.status == SearchPageStatus.searching,
-      onSearch: () => _search(controller),
-      onCancel: controller.cancelSearch,
-      onClear: _clearQuery,
+    final showSuggestions =
+        state.status == SearchPageStatus.ready &&
+        state.query.isEmpty &&
+        state.hasSources &&
+        (_history.isNotEmpty || state.hotSearches.isNotEmpty);
+    final searchBar = ValueListenableBuilder<TextEditingValue>(
+      valueListenable: _queryController,
+      builder: (context, value, child) => _SearchTopBar(
+        queryController: _queryController,
+        queryFocusNode: _queryFocusNode,
+        submitFocusNode: _submitFocusNode,
+        isSearching: state.status == SearchPageStatus.searching,
+        onSearch: () => _search(controller),
+        onCancel: controller.cancelSearch,
+        onClear: _clearQuery,
+      ),
     );
 
     final page = MotionScaffold(
@@ -225,32 +231,36 @@ class _SearchPageState extends ConsumerState<SearchPage> {
                 padding: EdgeInsets.symmetric(horizontal: tv ? 28 : 0),
                 child: _SearchPageHeader(onSourceManagementRequested: widget.onSourceManagementRequested),
               ),
+              if (!tv)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.searchPageHorizontalPadding, vertical: AppSpacing.compact),
+                  child: searchBar,
+                ),
               Expanded(
                 child: tv
                     ? _buildTvSearch(state, controller, searchBar, results)
                     : ListView(
                         key: const Key('search-page-scroll'),
                         controller: _scrollController,
+                        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                         padding: const EdgeInsets.fromLTRB(
                           AppSpacing.searchPageHorizontalPadding,
-                          AppSpacing.compact,
+                          0,
                           AppSpacing.searchPageHorizontalPadding,
                           AppSpacing.section,
                         ),
                         children: [
-                          searchBar,
-                          const SizedBox(height: AppSpacing.compact),
-                          SearchSuggestionSections(
-                            history: List<String>.unmodifiable(_history),
-                            onHistorySelected: (value) => _selectSuggestion(value, controller),
-                            onHistoryCleared: _clearHistory,
-                            onHotSearchSelected: (value) => _selectSuggestion(value, controller),
-                            hotSearches: state.hotSearches,
-                            isSearchStarted: state.query.isNotEmpty,
-                            onHotSearchRefreshed: () => unawaited(controller.refreshSuggestions()),
-                          ),
-                          const SizedBox(height: AppSpacing.regular),
-                          results,
+                          if (showSuggestions)
+                            SearchSuggestionSections(
+                              history: List<String>.unmodifiable(_history),
+                              onHistorySelected: (value) => _selectSuggestion(value, controller),
+                              onHistoryCleared: _clearHistory,
+                              onHotSearchSelected: (value) => _selectSuggestion(value, controller),
+                              hotSearches: state.hotSearches,
+                              onHotSearchRefreshed: () => unawaited(controller.refreshSuggestions()),
+                            )
+                          else
+                            results,
                         ],
                       ),
               ),
@@ -261,8 +271,6 @@ class _SearchPageState extends ConsumerState<SearchPage> {
     );
     return TvSearchShortcuts(onSearch: state.status == SearchPageStatus.searching ? null : _queryFocusNode.requestFocus, child: page);
   }
-
-  void _onQueryChanged() => setState(() {});
 
   void _applyInitialSource(SearchPageState state) {
     if (!state.hasSources) return;
@@ -294,6 +302,7 @@ class _SearchPageState extends ConsumerState<SearchPage> {
       _submitFocusNode.requestFocus();
     } else {
       _queryFocusNode.unfocus();
+      if (_scrollController.hasClients) _scrollController.jumpTo(0);
     }
     _replaceHistory(<String>[query, ..._history.where((item) => item != query)].take(5));
     unawaited(controller.search(query));
@@ -301,6 +310,10 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
   void _clearQuery() {
     _queryController.clear();
+    if (!TvModeScope.isEnabled(context)) {
+      if (_scrollController.hasClients) _scrollController.jumpTo(0);
+      _queryFocusNode.requestFocus();
+    }
     unawaited(ref.read(searchPageControllerProvider.notifier).clear());
   }
 
@@ -415,12 +428,15 @@ class _SearchTopBar extends StatelessWidget {
                   focusNode: queryFocusNode,
                   readOnly: isSearching,
                   textInputAction: TextInputAction.search,
+                  onChanged: (value) {
+                    if (!tv && value.isEmpty) onClear();
+                  },
                   onSubmitted: (_) {
                     if (!isSearching) onSearch();
                   },
                   decoration: InputDecoration(
                     hintText: TvModeScope.isEnabled(context) ? '影片、演员或关键词' : '书名、作者或关键词',
-                    prefixIconColor: tokens.accent,
+                    prefixIconColor: tv ? tokens.accent : tokens.mutedText,
                     prefixIcon: TvModeScope.isEnabled(context)
                         ? IconButton(
                             key: const Key('tv-search-keyboard'),
@@ -455,7 +471,7 @@ class _SearchTopBar extends StatelessWidget {
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: AppRadii.pill,
-                      borderSide: BorderSide(color: tokens.divider),
+                      borderSide: tv ? BorderSide(color: tokens.divider) : BorderSide.none,
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: AppRadii.pill,
@@ -480,16 +496,13 @@ class _SearchTopBar extends StatelessWidget {
               child: Text(isSearching ? '取消搜索' : '搜索'),
             )
           else
-            FilledButton(
+            TextButton(
               key: const Key('source-search-submit'),
               focusNode: submitFocusNode,
               onPressed: isSearching ? onCancel : onSearch,
-              style: FilledButton.styleFrom(
-                shape: const StadiumBorder(),
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.comfortable),
-                minimumSize: const Size(68, AppSpacing.searchQueryHeight),
-                backgroundColor: isSearching ? tokens.accentSoft : tokens.accent,
-                foregroundColor: isSearching ? tokens.accent : Theme.of(context).colorScheme.onPrimary,
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.compact),
+                minimumSize: const Size.square(AppSpacing.minimumTouchTarget),
               ),
               child: Text(isSearching ? '取消搜索' : '搜索'),
             ),

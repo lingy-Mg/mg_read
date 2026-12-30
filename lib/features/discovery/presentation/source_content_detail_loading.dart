@@ -47,7 +47,7 @@ class _SourceDetailLoadingView extends StatelessWidget {
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                const _DetailShimmerBlock(width: 112, height: 174, borderRadius: AppRadii.discoveryCover),
+                const _DetailShimmerBlock(width: 109, height: 150, borderRadius: AppRadii.discoveryCover),
                 const SizedBox(width: AppSpacing.comfortable),
                 Expanded(
                   child: Column(
@@ -97,7 +97,7 @@ class _SourceDetailLoadingView extends StatelessWidget {
                   icon: const Icon(Icons.library_add_outlined),
                   label: const Text('加入书架'),
                   style: OutlinedButton.styleFrom(
-                    minimumSize: const Size.fromHeight(54),
+                    minimumSize: const Size.fromHeight(AppSpacing.minimumTouchTarget),
                     disabledForegroundColor: tokens.mutedText,
                     side: BorderSide(color: tokens.divider),
                     shape: RoundedRectangleBorder(borderRadius: AppRadii.control),
@@ -110,7 +110,7 @@ class _SourceDetailLoadingView extends StatelessWidget {
                   key: const Key('source-detail-start-reading'),
                   onPressed: null,
                   style: FilledButton.styleFrom(
-                    minimumSize: const Size.fromHeight(54),
+                    minimumSize: const Size.fromHeight(AppSpacing.minimumTouchTarget),
                     disabledBackgroundColor: tokens.mutedSurface,
                     disabledForegroundColor: tokens.mutedText,
                     shape: RoundedRectangleBorder(borderRadius: AppRadii.control),
@@ -121,7 +121,7 @@ class _SourceDetailLoadingView extends StatelessWidget {
             ],
           ),
         const SizedBox(height: AppSpacing.section),
-        Text('简介', style: theme.textTheme.titleLarge),
+        const _DetailShimmerBlock(height: 16, widthFactor: .42),
         const SizedBox(height: AppSpacing.compact),
         const _DetailShimmerBlock(height: 68),
         const SizedBox(height: AppSpacing.section),

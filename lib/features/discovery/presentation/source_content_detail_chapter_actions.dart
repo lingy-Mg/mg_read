@@ -2,9 +2,8 @@ part of 'source_content_detail_sheet.dart';
 
 /// External links, chapter rows, and media-specific chapter dispatch.
 class _ExternalRow extends StatelessWidget {
-  const _ExternalRow({required this.label, required this.url, required this.onOpenUrl, this.title, this.subtitle, this.icon, super.key});
+  const _ExternalRow({required this.label, required this.url, required this.onOpenUrl, this.subtitle, this.icon, super.key});
   final IconData? icon;
-  final String? title;
   final String label;
   final String? subtitle;
   final Uri? url;
@@ -18,28 +17,22 @@ class _ExternalRow extends StatelessWidget {
     return Semantics(
       button: enabled,
       enabled: enabled,
-      label: title == null ? label : '$title，$label',
+      label: enabled ? '在浏览器打开' : null,
       child: InkWell(
         onTap: enabled ? () => unawaited(onOpenUrl(context, url)) : null,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: AppSpacing.regular, horizontal: AppSpacing.regular),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: AppSpacing.minimumTouchTarget),
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.unit),
           child: Row(
             children: <Widget>[
-              if (icon != null) ...[
-                SizedBox.square(
-                  dimension: AppSpacing.page,
-                  child: Icon(icon, size: 21, color: tokens.accent),
-                ),
-                const SizedBox(width: AppSpacing.regular),
-              ],
+              if (icon != null) ...[Icon(icon, size: 17, color: tokens.mutedText), const SizedBox(width: AppSpacing.compact)],
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    if (title != null) Text(title!, style: theme.textTheme.labelLarge),
                     Text(
                       label,
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
                     ),
@@ -53,7 +46,10 @@ class _ExternalRow extends StatelessWidget {
                   ],
                 ),
               ),
-              if (enabled) Icon(Icons.open_in_new_rounded, size: 18, color: disabledTextColor),
+              if (enabled) ...[
+                const SizedBox(width: AppSpacing.compact),
+                Icon(Icons.open_in_new_rounded, size: 16, color: tokens.mutedText),
+              ],
             ],
           ),
         ),
@@ -63,20 +59,21 @@ class _ExternalRow extends StatelessWidget {
 }
 
 class _ChapterRow extends StatelessWidget {
-  const _ChapterRow({required this.chapter, required this.onRead, required this.onOpenUrl});
+  const _ChapterRow({required this.chapter, required this.onRead, required this.onOpenUrl, this.update});
+  final String? update;
   final PluginChapterSummary chapter;
   final VoidCallback onRead;
   final Future<void> Function(BuildContext context, Uri? url) onOpenUrl;
   @override
   Widget build(BuildContext context) {
-    final subtitle = _chapterSubtitle(chapter);
+    final subtitle = [?update, _chapterSubtitle(chapter, showDate: update == null)].where((part) => part.isNotEmpty).join(' · ');
     final tokens = AppThemeTokens.of(context);
     return MotionListTile(
       key: ValueKey<String>('source-chapter-${chapter.id}'),
       contentPadding: EdgeInsets.zero,
       minTileHeight: AppSpacing.minimumTouchTarget,
       title: Text(chapter.title, style: Theme.of(context).textTheme.bodyLarge),
-      subtitle: subtitle.isEmpty ? null : Text(subtitle),
+      subtitle: subtitle.isEmpty ? null : Text(subtitle, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
       trailing: !_isOpenableExternalUrl(chapter.url)
           ? Icon(chapter.isLocked == true ? Icons.lock_outline_rounded : Icons.chevron_right_rounded, size: 19, color: tokens.mutedText)
           : MotionIconButtonSurface(
@@ -84,7 +81,7 @@ class _ChapterRow extends StatelessWidget {
                 key: ValueKey<String>('source-chapter-url-${chapter.id}'),
                 tooltip: '在浏览器打开章节',
                 onPressed: () => unawaited(onOpenUrl(context, chapter.url)),
-                icon: const Icon(Icons.open_in_browser_rounded),
+                icon: Icon(Icons.open_in_new_rounded, size: 17, color: tokens.mutedText),
               ),
             ),
       onTap: onRead,

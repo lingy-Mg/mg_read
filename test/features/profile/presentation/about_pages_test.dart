@@ -127,7 +127,9 @@ void main() {
     expect(find.text('版本 9.8.7'), findsOneWidget);
     expect(find.text('GitHub 仓库'), findsOneWidget);
     expect(find.text(githubRepositoryUrl), findsOneWidget);
-    expect(tester.getSize(find.byKey(const Key('about-settings-card'))).height, 320);
+    expect(find.byKey(const Key('about-data-directories')), findsNothing);
+    expect(tester.getTopLeft(find.text('交流与支持')).dy, lessThan(tester.getTopLeft(find.text('联系我们')).dy));
+    expect(tester.getTopLeft(find.text('协议与许可')).dy, lessThan(tester.getTopLeft(find.text('隐私政策')).dy));
 
     await tester.tap(find.byKey(const Key('about-action-update')));
     await tester.pumpAndSettle();
@@ -163,6 +165,11 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    expect(find.text('打开应用数据目录'), findsNothing);
+    expect(find.text('打开 Runtime 数据目录'), findsNothing);
+    await tester.tap(find.byKey(const Key('about-data-directories')));
+    await tester.pumpAndSettle();
+    expect(calls, isEmpty);
     await tester.tap(find.text('打开应用数据目录'));
     await tester.pumpAndSettle();
     expect(calls.single.method, 'launch');
@@ -234,7 +241,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('GitHub Issues 反馈'), findsOneWidget);
-    expect(find.text('打开 GitHub 反馈'), findsOneWidget);
+    expect(find.text('查看反馈地址和提交方式'), findsOneWidget);
     expect(find.text('统一阅读 · 版本 9.8.7'), findsOneWidget);
     await tester.tap(find.byKey(const Key('contact-open-feedback')));
     expect(feedbackRequested, isTrue);
@@ -249,6 +256,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('open-source-license-list')), findsOneWidget);
+    expect(find.text('mg_read_test_component'), findsOneWidget);
+    expect(find.text('MG Read test license text.'), findsNothing);
+    await tester.tap(find.text('mg_read_test_component'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('license-document')), findsOneWidget);
+    expect(find.text('MG Read test license text.'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('profile-detail-back')).hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('license-document')), findsNothing);
     expect(find.text('mg_read_test_component'), findsOneWidget);
     expect(find.text('功能建设中'), findsNothing);
   });
@@ -272,7 +288,7 @@ Widget _host(Widget child, {bool tv = false}) {
 }
 
 Future<void> _setViewport(WidgetTester tester) async {
-  tester.view.physicalSize = const Size(390, 900);
+  tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1;
   addTearDown(() {
     tester.view.resetPhysicalSize();

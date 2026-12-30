@@ -118,7 +118,13 @@ void main() {
     expect(find.byTooltip('已上传 4.0 KB'), findsOneWidget);
     expect(find.text('等待下载'), findsOneWidget);
     expect(find.text('离线播放'), findsNothing);
-    expect(find.text('取消下载'), findsNWidgets(2));
+    expect(find.text('取消下载'), findsNothing);
+    await tester.tap(find.descendant(of: find.byKey(ValueKey(queued)), matching: find.byTooltip('更多操作')));
+    await tester.pumpAndSettle();
+    expect(find.text('取消下载'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(cache.entryOf(queued), isNotNull);
     expect(find.text('暂停下载'), findsNWidgets(2));
     expect(find.byTooltip('BT 网络设置'), findsOneWidget);
     expect(find.byTooltip('磁力链接与 BT 种子'), findsOneWidget);

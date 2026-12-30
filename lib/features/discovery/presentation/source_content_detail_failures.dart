@@ -144,8 +144,6 @@ String _wordCount(int? value) {
   return _formatReadableCount(value);
 }
 
-String _wordCountLabel(int? value) => value != null && value >= 10000 ? '万字' : '字数';
-
 String _chapterCount(int? value) => value == null ? '—' : _formatReadableCount(value);
 
 int? _chapterTotal({required int? detailTotal, required int loadedCount}) {
@@ -192,10 +190,10 @@ String _statusLabel(PluginContentStatus value) => switch (value) {
   PluginContentStatus.hiatus => '暂停',
   PluginContentStatus.unknown => '未知',
 };
-String _chapterSubtitle(PluginChapterSummary chapter) => <String>[
+String _chapterSubtitle(PluginChapterSummary chapter, {bool showDate = true}) => <String>[
   if (chapter.wordCount != null) '${chapter.wordCount} 字',
-  if (chapter.updatedAt != null) _formatDateTime(chapter.updatedAt!),
-  if (chapter.isLocked != null) chapter.isLocked! ? '已锁定' : '可阅读',
+  if (showDate && chapter.updatedAt != null) _formatDateTime(chapter.updatedAt!),
+  if (chapter.isLocked == true) '已锁定',
 ].join(' · ');
 String _mangaPageSubtitle(PluginMangaPage page) => <String>[
   if (page.mimeType != null) page.mimeType!,

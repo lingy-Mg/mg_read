@@ -57,7 +57,7 @@ class _PortraitDetailSummaryHeader extends StatelessWidget {
     key: const Key('source-detail-portrait-header'),
     crossAxisAlignment: CrossAxisAlignment.start,
     children: <Widget>[
-      _DetailCoverLink(content: content, height: 174, presentation: DiscoveryCoverPresentation.portrait, onTap: onCoverTap),
+      _DetailCoverLink(content: content, height: 150, presentation: DiscoveryCoverPresentation.portrait, onTap: onCoverTap),
       const SizedBox(width: AppSpacing.regular),
       Expanded(
         child: _DetailHeaderMetadata(content: content, labels: labels),
@@ -189,7 +189,7 @@ class _DetailHeaderMetadata extends StatelessWidget {
           ),
         ],
         if (labels.isNotEmpty) ...<Widget>[
-          const SizedBox(height: 14),
+          const SizedBox(height: AppSpacing.compact),
           Wrap(spacing: 6, runSpacing: 4, children: labels.map((value) => _DetailTag(label: value)).toList(growable: false)),
         ],
         _DetailStats(content: content),
@@ -204,6 +204,7 @@ class _DetailStats extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final rating = _attributeValue(content.attributes, 'rating');
     final ratingCount = _attributeValue(content.attributes, 'ratingCount');
     final heat = _attributeValue(content.attributes, 'heat');
@@ -233,20 +234,40 @@ class _DetailStats extends StatelessWidget {
         )
       else if (favorites != null)
         _Stat(value: _formatStatValue(favorites), label: '收藏'),
-      if (hasWords) _Stat(value: _wordCount(content.wordCount), label: _wordCountLabel(content.wordCount)),
+      if (hasWords) _Stat(value: _wordCount(content.wordCount), label: '字数'),
       if (content.chapterCount != null)
         _Stat(
-          value: _chapterCount(content.chapterCount),
+          value: !hasWords && content.status != PluginContentStatus.unknown
+              ? '${_chapterCount(content.chapterCount)}${switch (content.contentKind) {
+                  PluginContentKind.audio => '轨',
+                  PluginContentKind.video => '集',
+                  PluginContentKind.manga => '话',
+                  _ => '章',
+                }}'
+              : _chapterCount(content.chapterCount),
           label: content.status == PluginContentStatus.unknown ? unit : _statusLabel(content.status),
         )
       else if (content.status != PluginContentStatus.unknown)
         _Stat(value: _statusLabel(content.status), label: '状态'),
     ];
     if (stats.isEmpty) return const SizedBox.shrink();
-    return Container(
-      margin: const EdgeInsets.only(top: AppSpacing.regular),
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.compact),
-      decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.control),
+    if (stats.length == 1) {
+      final stat = stats.single;
+      return Padding(
+        padding: const EdgeInsets.only(top: AppSpacing.regular),
+        child: Wrap(
+          spacing: AppSpacing.compact,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (stat.icon != null) Icon(stat.icon, color: tokens.accent, size: 15),
+            Text(stat.value, style: theme.textTheme.bodyMedium),
+            Text(stat.label, style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText)),
+          ],
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.comfortable),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

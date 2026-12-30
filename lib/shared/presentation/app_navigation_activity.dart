@@ -19,6 +19,18 @@ final class AppNavigationActivity extends NavigatorObserver {
   final ValueNotifier<int> changes = ValueNotifier(0);
   final Set<Route<dynamic>> _contentRoutes = {};
   bool get hasContentSession => _contentRoutes.isNotEmpty;
+
+  /// Root overlays must yield to modal menus, dialogs and sheets. A popup
+  /// is not a content session and must not change the update policy.
+  bool get hasPopup => _hasPopup;
+  bool _hasPopup = false;
+
+  @override
+  void didChangeTop(Route<dynamic> topRoute, Route<dynamic>? previousTopRoute) {
+    // didPush/didPop/etc. already notify after this navigation frame.
+    _hasPopup = topRoute is PopupRoute<dynamic>;
+  }
+
   bool _closed = false;
   bool _scheduled = false;
   int revision = 0;

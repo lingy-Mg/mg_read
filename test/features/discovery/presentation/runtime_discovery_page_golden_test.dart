@@ -1,7 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mg_read/features/discovery/application/discovery_source_selection_store.dart';
+import 'package:mg_read/features/discovery/presentation/discovery_destination_page.dart';
+import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
+
+import '../../../support/tv_discovery_test_fixture.dart';
 import '../../../support/visual_evidence.dart';
+
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
@@ -15,8 +22,73 @@ void main() {
     await Future.wait(<Future<void>>[miSans.load(), materialIcons.load()]);
   });
 
+  testWidgets('手机分类保留首组快捷入口，面板按来源最新条件组合筛选并重置', (tester) async {
+    await _setViewport(tester, const Size(390, 844));
+    final gateway = TvDiscoveryTestGateway()
+      ..includeLibrary = true
+      ..autoComplete = true;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sourceContentGatewayProvider.overrideWithValue(gateway),
+          discoverySourceSelectionStoreProvider.overrideWithValue(TvDiscoveryTestSelection()..selected = 'sakura'),
+        ],
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light(),
+          home: DiscoveryDestinationPage(onDestinationRequested: (_) {}, onSearchRequested: (_) {}),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('动漫库'), 360, scrollable: find.byType(Scrollable).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('动漫库'));
+    await tester.pumpAndSettle();
+    expect(find.text('剧情'), findsNothing);
+    expect(find.text('动漫 library-0').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('国产动漫'));
+    await tester.pumpAndSettle();
+    expect(gateway.requests.last, 'sakura/library:cn');
+    await tester.tap(find.byKey(const Key('discovery-open-filters')));
+    await tester.pumpAndSettle();
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/runtime_discovery_filters_phone.png'));
+    expect(find.text('剧情 44'), findsNothing);
+    await tester.tap(find.text('展开 39 项'));
+    await tester.pumpAndSettle();
+    expect(find.text('剧情 44'), findsOneWidget);
+    expect(find.text('完成').hitTestable(), findsOneWidget);
+    gateway.autoComplete = false;
+    await tester.tap(find.text('搞笑'));
+    await tester.pump();
+    expect(gateway.requests.last, 'sakura/library:cn:comedy');
+    await tester.tap(find.text('重置全部'));
+    expect(gateway.requests.last, 'sakura/library:cn:comedy');
+    gateway.complete('library:cn:comedy');
+    gateway.autoComplete = true;
+    await tester.pumpAndSettle();
+    final filters = find.descendant(of: find.byKey(const Key('discovery-filter-sheet')), matching: find.byType(Scrollable));
+    await tester.scrollUntilVisible(find.text('日本'), 200, scrollable: filters.first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('日本'));
+    await tester.pumpAndSettle();
+    expect(gateway.requests.last, 'sakura/library:cn:comedy:area-jp');
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/runtime_discovery_filtered_phone.png'));
+    expect(find.text('剧情：搞笑 · 地区：日本'), findsOneWidget);
+    await tester.tap(find.byTooltip('重置筛选'));
+    await tester.pumpAndSettle();
+    expect(gateway.requests.last, 'sakura/library');
+    expect(find.byTooltip('重置筛选'), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('动漫库'), findsOneWidget);
+    expect(find.byKey(const Key('discovery-open-filters')), findsNothing);
+  });
+
   testWidgets('matches the compact light discovery list reference', (tester) async {
-    await _setViewport(tester, const Size(390, 900));
+    await _setViewport(tester, const Size(390, 844));
     await tester.pumpWidget(const _GoldenHost());
     await settleWidgetImages(tester);
 

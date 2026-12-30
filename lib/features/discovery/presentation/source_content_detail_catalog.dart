@@ -34,6 +34,7 @@ class _DetailCatalogSection extends StatelessWidget {
     required this.onLoadMore,
     required this.onChapterSelected,
     required this.onOpenUrl,
+    this.firstChapterUpdate,
     this.tvVideoTitle,
   });
 
@@ -43,6 +44,7 @@ class _DetailCatalogSection extends StatelessWidget {
   final PluginContentKind contentKind;
   final bool isRefreshing;
   final int? chapterTotal;
+  final String? firstChapterUpdate;
   final int visibleChapterCount;
   final VoidCallback? onLoadMore;
   final void Function(PluginChapterSummary, PluginChaptersResult) onChapterSelected;
@@ -89,7 +91,7 @@ class _DetailCatalogSection extends StatelessWidget {
       );
     }
     final loading = isRefreshing && catalog.items.isEmpty;
-    final title = Text(isVideo ? '选集播放' : '目录', style: theme.textTheme.titleLarge);
+    final title = Text(isVideo ? '选集播放' : '目录', style: tv ? theme.textTheme.titleLarge : theme.textTheme.titleMedium);
     final summary = Text(
       hasGroups
           ? catalog.groups.any((group) => group.deferred)
@@ -164,7 +166,12 @@ class _DetailCatalogSection extends StatelessWidget {
               )
             else
               for (final chapter in catalog.items.take(visibleChapterCount))
-                _ChapterRow(chapter: chapter, onRead: () => onChapterSelected(chapter, catalog), onOpenUrl: onOpenUrl),
+                _ChapterRow(
+                  chapter: chapter,
+                  update: chapter == catalog.items.first ? firstChapterUpdate : null,
+                  onRead: () => onChapterSelected(chapter, catalog),
+                  onOpenUrl: onOpenUrl,
+                ),
             if (onLoadMore != null && !tv)
               Padding(
                 padding: const EdgeInsets.only(top: AppSpacing.regular),
@@ -396,9 +403,8 @@ class _GroupedDetailCatalogState extends State<_GroupedDetailCatalog> {
             },
           )
         else ...[
-          const SizedBox(height: AppSpacing.regular),
           tabs,
-          const SizedBox(height: AppSpacing.regular),
+          const SizedBox(height: AppSpacing.unit),
         ],
         if (group?.deferred == true)
           Padding(
@@ -508,35 +514,29 @@ class _DetailGroupTab extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selected,
-      label: '${group.title}，${group.episodes.length} 集',
+      label: group.deferred ? '${group.title}，待加载' : '${group.title}，${group.episodes.length} 集',
+      excludeSemantics: true,
+      onTap: onTap,
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: AppSpacing.minimumTouchTarget),
         child: MotionMaterial(
           key: ValueKey<String>('source-detail-group-${group.id}'),
-          color: selected ? tokens.accentSoft : tokens.mutedSurface,
-          shape: RoundedRectangleBorder(
-            borderRadius: AppRadii.control,
-            side: selected ? BorderSide(color: tokens.focusRing) : BorderSide.none,
-          ),
-          clipBehavior: Clip.antiAlias,
+          color: Colors.transparent,
           child: InkWell(
             onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.regular, vertical: 10),
+            child: Container(
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: selected ? tokens.accent : Colors.transparent, width: 2)),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.compact, vertical: AppSpacing.compact),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  Text(
-                    group.title,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: selected ? theme.colorScheme.onPrimaryContainer : tokens.mutedText,
-                      fontWeight: selected ? AppTypography.medium : AppTypography.regular,
-                    ),
-                  ),
+                  Text(group.title, style: theme.textTheme.labelLarge?.copyWith(color: selected ? tokens.accent : tokens.mutedText)),
                   const SizedBox(width: AppSpacing.compact),
                   Text(
                     group.deferred ? '待加载' : '${group.episodes.length}',
-                    style: theme.textTheme.bodySmall?.copyWith(color: selected ? theme.colorScheme.onPrimaryContainer : tokens.mutedText),
+                    style: theme.textTheme.bodySmall?.copyWith(color: selected ? tokens.accent : tokens.mutedText),
                   ),
                 ],
               ),

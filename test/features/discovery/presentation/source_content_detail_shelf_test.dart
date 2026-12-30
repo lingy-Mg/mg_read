@@ -97,7 +97,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('source-detail-add-shelf')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('删除'));
+    await tester.tap(find.text('移出'));
     await tester.pumpAndSettle();
 
     expect(removeCount, 1);
@@ -116,7 +116,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('source-detail-add-shelf')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('删除'));
+    await tester.tap(find.text('移出'));
     await tester.pumpAndSettle();
 
     expect(find.text('已在书架 · 移出'), findsOneWidget);
@@ -133,10 +133,10 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('source-detail-privacy-action')), findsOneWidget);
+    expect(find.byKey(const Key('source-detail-shelf-menu')), findsOneWidget);
     expect(find.byKey(const Key('source-detail-refresh-action')), findsOneWidget);
-    expect(find.byKey(const Key('source-detail-cover-blur-action')), findsOneWidget);
-    expect(find.byKey(const Key('source-detail-delete-action')), findsOneWidget);
+    expect(find.byKey(const Key('source-detail-cover-blur-action')), findsNothing);
+    expect(find.byKey(const Key('source-detail-delete-action')), findsNothing);
     expect(find.byKey(const Key('source-detail-start-reading')), findsOneWidget);
     expect(find.byKey(const Key('source-detail-add-shelf')), findsNothing);
 
@@ -155,12 +155,48 @@ void main() {
     );
     await tester.pumpAndSettle();
 
+    await tester.tap(find.byKey(const Key('source-detail-shelf-menu')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('source-detail-privacy-action')), findsOneWidget);
+    expect(find.byKey(const Key('source-detail-delete-action')), findsOneWidget);
     await tester.tap(find.byKey(const Key('source-detail-cover-blur-action')));
     await tester.pumpAndSettle();
 
     expect(actions, <SourceShelfAction>[SourceShelfAction.toggleCoverBlur]);
+    await tester.tap(find.byKey(const Key('source-detail-shelf-menu')));
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('source-detail-cover-blur-action')), findsOneWidget);
     expect(find.text('取消模糊'), findsOneWidget);
+  });
+
+  testWidgets('shelf menu asks before removal and keeps the detail usable after cancellation', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final actions = <SourceShelfAction>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: _ActionShelfDetailHost(onStartReading: () async {}, onShelfAction: (action) async => actions.add(action)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final menu = find.byKey(const Key('source-detail-shelf-menu'));
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('source-detail-delete-action')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('bookshelf-removal-confirmation')), findsOneWidget);
+    expect(actions, isEmpty);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('source-detail-privacy-action')));
+    await tester.pumpAndSettle();
+    expect(actions, [SourceShelfAction.setPrivate]);
+    expect(menu, findsNothing);
   });
 
   testWidgets('shelf detail shows and clears the refresh animation', (tester) async {
@@ -263,15 +299,14 @@ void main() {
         child: MaterialApp(
           theme: AppTheme.light(),
           home: _MangaDetailHost(
-            onComicChapterRequested:
-                ({
-                  required source,
-                  required resume,
-                  required detail,
-                  required firstCatalogPage,
-                  required chapter,
-                  required entryCoverBytes,
-                }) async {},
+            onComicChapterRequested: ({
+              required source,
+              required resume,
+              required detail,
+              required firstCatalogPage,
+              required chapter,
+              required entryCoverBytes,
+            }) async {},
           ),
         ),
       ),
@@ -299,8 +334,8 @@ void main() {
     expect(find.byKey(const Key('source-detail-portrait-header')), findsOneWidget);
     expect(find.byKey(const Key('source-detail-landscape-header')), findsNothing);
     final portraitSize = tester.getSize(find.byKey(const Key('source-detail-cover')));
-    expect(portraitSize.height, 174);
-    expect(portraitSize.width, closeTo(174 / AppSpacing.discoveryCoverAspectRatio, 0.01));
+    expect(portraitSize.height, 150);
+    expect(portraitSize.width, closeTo(150 / AppSpacing.discoveryCoverAspectRatio, 0.01));
 
     await tester.pumpWidget(
       MaterialApp(
@@ -369,8 +404,8 @@ void main() {
     expect(find.text('565.2万'), findsWidgets);
     expect(find.text('当前来源：完整缓存源'), findsOneWidget);
     expect(find.descendant(of: find.byKey(const Key('source-detail-cover')), matching: find.byType(Image)), findsOneWidget);
-    expect(find.byKey(const Key('source-detail-privacy-action')), findsOneWidget);
-    expect(find.byKey(const Key('source-detail-delete-action')), findsOneWidget);
+    expect(find.byKey(const Key('source-detail-shelf-menu')), findsOneWidget);
+    expect(find.byKey(const Key('source-detail-delete-action')), findsNothing);
     expect(find.byKey(const Key('source-detail-start-reading')), findsOneWidget);
     expect(tester.widget<OutlinedButton>(find.byKey(const Key('source-detail-start-reading'))).onPressed, isNull);
 

@@ -3,9 +3,9 @@
 library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
-import 'package:mg_read/shared/presentation/motion/app_motion.dart';
 import 'package:flutter/material.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focus_region.dart';
 
@@ -68,21 +68,37 @@ Future<void> showSourceContentVariantPicker(
           builder: motionOverlayBuilder(
             context,
             (context) => SafeArea(
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: variants.length,
-                itemBuilder: (context, index) {
-                  final variant = variants[index];
-                  return MotionListTile(
-                    leading: Icon(index == 0 ? Icons.star_rounded : Icons.source_outlined),
-                    title: Text(variant.source.displayName),
-                    subtitle: Text(variant.content.title),
-                    trailing: variant.content.id == selectedContentId && variant.pluginId == selectedPluginId
-                        ? const Icon(Icons.check_rounded)
-                        : null,
-                    onTap: () => Navigator.of(context).pop(variant),
-                  );
-                },
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(AppSpacing.page, 0, AppSpacing.page, AppSpacing.compact),
+                    child: Semantics(header: true, child: Text('切换来源', style: Theme.of(context).textTheme.titleMedium)),
+                  ),
+                  Flexible(
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: variants.length,
+                      itemBuilder: (context, index) {
+                        final variant = variants[index];
+                        final active = variant.content.id == selectedContentId && variant.pluginId == selectedPluginId;
+                        final theme = Theme.of(context);
+                        return MotionListTile(
+                          key: ValueKey('source-variant-${variant.pluginId}-${variant.content.id}'),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.page),
+                          title: Text(variant.source.displayName),
+                          titleTextStyle: theme.textTheme.bodyLarge,
+                          subtitle: Text(variant.content.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+                          subtitleTextStyle: theme.textTheme.bodySmall?.copyWith(color: AppThemeTokens.of(context).mutedText),
+                          selected: active,
+                          trailing: active ? const Icon(Icons.check_rounded, semanticLabel: '当前来源') : null,
+                          onTap: () => Navigator.of(context).pop(variant),
+                        );
+                      },
+                    ),
+                  ),
+                ],
               ),
             ),
           ),

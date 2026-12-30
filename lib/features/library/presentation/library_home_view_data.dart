@@ -92,7 +92,8 @@ final class LibraryHomeViewData {
   }
 
   /// Projects durable reader and media activity without requiring a book fraction.
-  factory LibraryHomeViewData.fromReadingHistory(LibraryOverview overview) {
+  factory LibraryHomeViewData.fromReadingHistory(LibraryOverview overview, {Iterable<String> blurredBookIds = const []}) {
+    final blurred = blurredBookIds.toSet();
     final items =
         overview.items
             .where(
@@ -112,6 +113,7 @@ final class LibraryHomeViewData {
           title: item.title,
           contentKind: item.contentKind,
           readingProgress: item.readingProgress,
+          isCoverBlurred: blurred.contains(item.id),
           subtitle: _librarySubtitle(item),
           activityLabel: _readingHistoryLabel(item.lastReadAtUtc!),
           coverUrl: item.coverUrl,
@@ -180,12 +182,14 @@ String? _librarySubtitle(LibraryItemSummary item) {
 String _readingHistoryLabel(DateTime timestamp) {
   final DateTime local = timestamp.toLocal();
   final DateTime now = DateTime.now();
-  final DateTime today = DateTime(now.year, now.month, now.day);
-  final DateTime date = DateTime(local.year, local.month, local.day);
+  // 按本地日历分组，避免夏令时切换把相邻两天合成一天。
+  final DateTime today = DateTime.utc(now.year, now.month, now.day);
+  final DateTime date = DateTime.utc(local.year, local.month, local.day);
   final int dayDelta = today.difference(date).inDays;
   if (dayDelta == 0) return '今天';
   if (dayDelta == 1) return '昨天';
   if (dayDelta > 1 && dayDelta < 7) return '$dayDelta天前';
+  if (local.year != now.year) return '${local.year}年${local.month}月${local.day}日';
   return '${local.month}月${local.day}日';
 }
 

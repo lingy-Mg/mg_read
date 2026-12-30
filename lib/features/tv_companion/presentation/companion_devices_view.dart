@@ -5,6 +5,7 @@ library;
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
+import 'package:mg_read/shared/presentation/widgets/app_status_panel.dart';
 
 import '../domain/companion_models.dart';
 import 'companion_widgets.dart';
@@ -64,28 +65,28 @@ class CompanionDevicesView extends StatelessWidget {
             ),
           ],
         ),
-        if (error != null)
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: Icon(Icons.info_outline_rounded, color: theme.colorScheme.error),
-            title: Text(error!, style: theme.textTheme.bodyMedium),
+        if (error != null && (connected || available.isNotEmpty))
+          Semantics(
+            liveRegion: true,
+            child: Text(error!, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+          )
+        else if (error != null)
+          AppStatusPanel(
+            icon: Icons.wifi_off_rounded,
+            title: '连接未完成',
+            description: error,
+            action: TextButton.icon(onPressed: busy ? null : onRefresh, icon: const Icon(Icons.refresh_rounded), label: const Text('重新搜索')),
           )
         else if (available.isEmpty && !connected && !pending)
+          AppStatusPanel(
+            icon: Icons.tv_rounded,
+            title: busy ? '正在寻找局域网中的 TV' : '还没有发现电视',
+            description: discovering ? '让电视和手机连到同一网络，在电视上打开 MgRead TV 模式。' : '可刷新搜索，或输入电视地址。',
+          )
+        else if (available.isEmpty && connected)
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 28),
-            child: Column(
-              children: [
-                Icon(Icons.tv_rounded, size: 36, color: theme.colorScheme.onSurfaceVariant),
-                const SizedBox(height: AppSpacing.regular),
-                Text(busy ? '正在寻找局域网中的 TV' : '还没有发现电视', style: theme.textTheme.titleMedium),
-                const SizedBox(height: AppSpacing.compact),
-                Text(
-                  discovering ? '在同一网络的电视上打开 MgRead TV 模式' : '可刷新搜索，或输入电视地址',
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                ),
-              ],
-            ),
+            padding: const EdgeInsets.only(bottom: AppSpacing.compact),
+            child: Text('暂未发现其他电视', style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
           ),
         for (final endpoint in available) _device(context, endpoint),
         const SizedBox(height: AppSpacing.regular),
@@ -100,10 +101,18 @@ class CompanionDevicesView extends StatelessWidget {
         ),
         const SizedBox(height: AppSpacing.section),
         ExpansionTile(
-          title: const Text('连接帮助与工具'),
+          title: Text('连接帮助与工具', style: theme.textTheme.bodyMedium),
+          leading: const Icon(Icons.help_outline_rounded, size: 20),
+          shape: const Border(),
           tilePadding: EdgeInsets.zero,
           children: [
-            const ListTile(title: Text('如果找不到电视，请确认两台设备在同一局域网，并关闭访客 Wi-Fi 的设备隔离。')),
+            Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.regular),
+              child: Text(
+                '如果找不到电视，请确认两台设备在同一局域网，并关闭访客 Wi-Fi 的设备隔离。',
+                style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              ),
+            ),
             tools,
           ],
         ),
@@ -114,61 +123,72 @@ class CompanionDevicesView extends StatelessWidget {
 
   Widget _connection(BuildContext context, {required bool connected}) {
     final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     return CompanionPanel(
-      tonal: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: CompanionStatusBadge(
-              label: !connected
-                  ? status == CompanionConnectionStatus.reconnecting
-                        ? '正在重新连接'
-                        : '正在连接'
-                  : stale
-                  ? '状态更新延迟'
-                  : '已连接',
-              active: connected && !stale,
-            ),
-          ),
-          const SizedBox(height: AppSpacing.comfortable),
           Row(
             children: [
-              Icon(Icons.connected_tv_rounded, size: 32, color: theme.colorScheme.onSurfaceVariant),
-              const SizedBox(width: AppSpacing.regular),
-              Expanded(child: Text(selectedLabel, style: theme.textTheme.titleLarge)),
+              Icon(Icons.connected_tv_rounded, size: 22, color: theme.colorScheme.onSurfaceVariant),
+              const SizedBox(width: AppSpacing.compact),
+              Expanded(child: Text(selectedLabel, style: theme.textTheme.titleMedium)),
+              const SizedBox(width: AppSpacing.compact),
+              Flexible(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: CompanionStatusBadge(
+                    label: !connected
+                        ? (status == CompanionConnectionStatus.reconnecting ? '正在重新连接' : '正在连接')
+                        : stale
+                        ? '状态更新延迟'
+                        : '已连接',
+                    active: connected && !stale,
+                  ),
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: AppSpacing.regular),
-          Text(
-            !connected
-                ? '连接建立后即可遥控和选片。'
-                : stale
-                ? '正在等待 TV 的最新状态，遥控操作暂时停用。'
-                : playingTitle != null
-                ? '当前视频 · $playingTitle'
-                : 'TV 已就绪，可以遥控或挑选影片。',
-            style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-          ),
+          if (stale || !connected || playingTitle != null) ...[
+            const SizedBox(height: AppSpacing.regular),
+            Text(
+              !connected
+                  ? '连接后即可遥控和选片。'
+                  : stale
+                  ? '正在等待 TV 的最新状态，遥控操作暂时停用。'
+                  : '正在播放 · $playingTitle',
+              style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ],
           if (connected) ...[
             const SizedBox(height: AppSpacing.comfortable),
-            Wrap(
-              spacing: AppSpacing.compact,
-              runSpacing: AppSpacing.compact,
+            Row(
               children: [
-                FilledButton.icon(onPressed: onRemote, icon: const Icon(Icons.settings_remote_outlined), label: const Text('打开遥控')),
-                OutlinedButton.icon(onPressed: onCatalog, icon: const Icon(Icons.search_rounded), label: const Text('去 TV 找片')),
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: onRemote,
+                    icon: const Icon(Icons.settings_remote_outlined, size: 18),
+                    label: const Text('打开遥控'),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.compact),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: onCatalog,
+                    icon: const Icon(Icons.search_rounded, size: 18),
+                    label: const Text('去 TV 找片'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.compact),
+            Row(
+              children: [
+                Expanded(child: Text('断开后电视仍会继续播放', style: muted)),
+                TextButton(onPressed: busy ? null : onDisconnect, child: const Text('断开连接')),
               ],
             ),
           ],
-          const SizedBox(height: AppSpacing.compact),
-          if (connected)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton(onPressed: busy ? null : onDisconnect, child: const Text('断开连接')),
-            ),
-          if (connected) Text('断开手机连接后，TV 仍会继续播放。', style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
         ],
       ),
     );

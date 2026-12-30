@@ -101,6 +101,22 @@ void main() {
     expect(find.text('测试内容'), findsNothing);
   });
 
+  testWidgets('restoring the only filtered item returns to the remaining private collection', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    final loader = _Loader([_book, const LibraryItemSummary(id: 'film', title: '我的电影', contentKind: ContentKind.video)]);
+    await tester.pumpWidget(_host(_settings(), loader, changer: _Changer(() async => loader.items.removeAt(0))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('collection-novel')));
+    await tester.pumpAndSettle();
+    expect(find.text('我的电影'), findsNothing);
+    await _restore(tester);
+    expect(find.text('已移回普通书架'), findsOneWidget);
+    expect(find.text('我的电影'), findsOneWidget);
+    expect(find.byKey(const ValueKey('collection-novel')), findsNothing);
+  });
+
   testWidgets('long restored title keeps the status and dismiss action in reach with large text', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(320, 568);

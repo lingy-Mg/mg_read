@@ -22,7 +22,6 @@ class _AppearancePreviewCard extends StatelessWidget {
       title: '日间配色',
       icon: Icons.light_mode_outlined,
       selectedId: lightColor.id,
-      selectedLabel: lightColor.label,
       preview: AppTheme.light(color: lightColor),
       keyPrefix: 'appearance-theme-color',
       colors: [for (final color in AppThemeColor.values) (color.id, color.label, color.accent)],
@@ -33,7 +32,6 @@ class _AppearancePreviewCard extends StatelessWidget {
       title: '夜间配色',
       icon: Icons.dark_mode_outlined,
       selectedId: darkColor.id,
-      selectedLabel: darkColor.label,
       preview: AppTheme.dark(color: darkColor),
       keyPrefix: 'appearance-dark-theme-color',
       colors: [for (final color in AppDarkThemeColor.values) (color.id, color.label, color.accent)],
@@ -44,7 +42,7 @@ class _AppearancePreviewCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           night,
-          const SizedBox(height: AppSpacing.regular),
+          const SizedBox(height: AppSpacing.section),
           day,
         ],
       );
@@ -66,7 +64,7 @@ class _AppearancePreviewCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             day,
-            const SizedBox(height: AppSpacing.regular),
+            const SizedBox(height: AppSpacing.section),
             night,
           ],
         );
@@ -80,7 +78,6 @@ class _ThemePaletteCard extends StatelessWidget {
     required this.title,
     required this.icon,
     required this.selectedId,
-    required this.selectedLabel,
     required this.preview,
     required this.keyPrefix,
     required this.colors,
@@ -91,7 +88,6 @@ class _ThemePaletteCard extends StatelessWidget {
   final String title;
   final IconData icon;
   final String selectedId;
-  final String selectedLabel;
   final ThemeData preview;
   final String keyPrefix;
   final List<(String, String, Color)> colors;
@@ -100,170 +96,159 @@ class _ThemePaletteCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = AppThemeTokens.of(context);
-    return ProfilePanel(
-      padding: const EdgeInsets.all(AppSpacing.comfortable),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Icon(icon, color: tokens.mutedText, size: AppSpacing.profileSettingsIconSize),
-              const SizedBox(width: AppSpacing.compact),
-              Expanded(
-                child: Wrap(
-                  alignment: WrapAlignment.spaceBetween,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: AppSpacing.compact,
-                  runSpacing: AppSpacing.unit,
-                  children: [
-                    Text(title, style: Theme.of(context).textTheme.titleMedium),
-                    Text(selectedLabel, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.mutedText)),
-                  ],
+    final theme = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: AppSpacing.compact,
+          runSpacing: AppSpacing.compact,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, color: tokens.mutedText, size: AppSpacing.profileSettingsIconSize),
+                const SizedBox(width: AppSpacing.compact),
+                Flexible(
+                  child: Semantics(header: true, child: Text(title, style: theme.titleMedium)),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.regular),
-          AnimatedTheme(
-            duration: AppMotion.effectiveDuration(context, AppMotion.themeTransition),
-            curve: AppMotion.standardCurve,
-            data: preview,
-            child: _ThemeMiniature(key: Key('$keyPrefix-preview')),
-          ),
-          const SizedBox(height: AppSpacing.regular),
-          LayoutBuilder(
-            builder: (context, constraints) {
-              if (TvModeScope.isEnabled(context)) {
-                return Wrap(
-                  spacing: AppSpacing.compact,
-                  runSpacing: AppSpacing.compact,
-                  children: [
-                    for (final (id, label, color) in colors)
-                      TvFocusable(
-                        key: Key('$keyPrefix-$id'),
-                        selected: selectedId == id,
-                        onPressed: () => onChanged(id),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            CircleAvatar(
-                              radius: 14,
-                              backgroundColor: color,
-                              child: selectedId == id
-                                  ? Icon(
-                                      Icons.check_rounded,
-                                      size: 20,
-                                      color: ThemeData.estimateBrightnessForColor(color) == Brightness.dark ? Colors.white : Colors.black,
-                                    )
-                                  : null,
-                            ),
-                            const SizedBox(width: AppSpacing.compact),
-                            Text(label, style: Theme.of(context).textTheme.titleMedium),
-                          ],
-                        ),
-                      ),
-                  ],
-                );
-              }
-
-              final minWidth = (MediaQuery.textScalerOf(context).scale(12) * 3 + AppSpacing.unit * 2).clamp(
-                AppSpacing.minimumTouchTarget,
-                double.infinity,
-              );
-              final capacity = ((constraints.maxWidth + AppSpacing.unit) / (minWidth + AppSpacing.unit)).floor().clamp(1, colors.length);
-              final count = (colors.length / (colors.length / capacity).ceil()).ceil();
-              final width = (constraints.maxWidth - (count - 1) * AppSpacing.unit) / count;
+              ],
+            ),
+            AnimatedTheme(
+              duration: AppMotion.effectiveDuration(context, AppMotion.themeTransition),
+              curve: AppMotion.standardCurve,
+              data: preview,
+              child: _ThemeMiniature(key: Key('$keyPrefix-preview')),
+            ),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.regular),
+        LayoutBuilder(
+          builder: (context, constraints) {
+            if (TvModeScope.isEnabled(context)) {
               return Wrap(
-                spacing: AppSpacing.unit,
+                spacing: AppSpacing.compact,
                 runSpacing: AppSpacing.compact,
                 children: [
                   for (final (id, label, color) in colors)
-                    SizedBox(
-                      width: width,
-                      child: Semantics(
-                        selected: selectedId == id,
-                        child: InkWell(
-                          key: Key('$keyPrefix-$id'),
-                          borderRadius: AppRadii.detailControl,
-                          onTap: () => onChanged(id),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: AppSpacing.compact),
-                            child: Column(
-                              children: [
-                                Container(
-                                  padding: const EdgeInsets.all(AppSpacing.unit),
-                                  decoration: BoxDecoration(
-                                    shape: BoxShape.circle,
-                                    border: Border.all(color: selectedId == id ? tokens.accent : Colors.transparent, width: 1.5),
-                                  ),
-                                  child: CircleAvatar(
-                                    radius: 12,
-                                    backgroundColor: color,
-                                    child: selectedId == id
-                                        ? Icon(
-                                            Icons.check_rounded,
-                                            size: 16,
-                                            color: ThemeData.estimateBrightnessForColor(color) == Brightness.dark
-                                                ? Colors.white
-                                                : Colors.black,
-                                          )
-                                        : null,
-                                  ),
-                                ),
-                                const SizedBox(height: AppSpacing.unit),
-                                Text(label, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall),
-                              ],
-                            ),
+                    TvFocusable(
+                      key: Key('$keyPrefix-$id'),
+                      selected: selectedId == id,
+                      onPressed: () => onChanged(id),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          CircleAvatar(
+                            radius: 14,
+                            backgroundColor: color,
+                            child: selectedId == id
+                                ? Icon(
+                                    Icons.check_rounded,
+                                    size: 20,
+                                    color: ThemeData.estimateBrightnessForColor(color) == Brightness.dark ? Colors.white : Colors.black,
+                                  )
+                                : null,
                           ),
-                        ),
+                          const SizedBox(width: AppSpacing.compact),
+                          Text(label, style: Theme.of(context).textTheme.titleMedium),
+                        ],
                       ),
                     ),
                 ],
               );
-            },
-          ),
-        ],
-      ),
+            }
+
+            final minWidth = (MediaQuery.textScalerOf(context).scale(AppTypography.secondary) * 3 + AppSpacing.compact).clamp(
+              AppSpacing.minimumTouchTarget,
+              double.infinity,
+            );
+            final capacity = (constraints.maxWidth / minWidth).floor().clamp(1, colors.length);
+            final count = (colors.length / (colors.length / capacity).ceil()).ceil();
+            return Wrap(
+              runSpacing: AppSpacing.compact,
+              children: [
+                for (final (id, label, color) in colors)
+                  SizedBox(
+                    width: constraints.maxWidth / count,
+                    child: Semantics(
+                      label: title,
+                      selected: selectedId == id,
+                      button: true,
+                      inMutuallyExclusiveGroup: true,
+                      child: InkWell(
+                        key: Key('$keyPrefix-$id'),
+                        borderRadius: AppRadii.detailControl,
+                        onTap: () => onChanged(id),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: AppSpacing.compact),
+                          child: Column(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(AppSpacing.unit),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: selectedId == id ? tokens.mutedText : Colors.transparent, width: 1.5),
+                                ),
+                                child: CircleAvatar(
+                                  radius: 13,
+                                  backgroundColor: color,
+                                  child: selectedId == id
+                                      ? Icon(
+                                          Icons.check_rounded,
+                                          size: 18,
+                                          color: ThemeData.estimateBrightnessForColor(color) == Brightness.dark
+                                              ? Colors.white
+                                              : Colors.black,
+                                        )
+                                      : null,
+                                ),
+                              ),
+                              const SizedBox(height: AppSpacing.unit),
+                              Text(label, textAlign: TextAlign.center, style: theme.bodyMedium),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
     );
   }
 }
 
+/// 缩略图仅展示当前色板的真实背景、前景和强调色，不提供额外的跳转。
 class _ThemeMiniature extends StatelessWidget {
   const _ThemeMiniature({super.key});
 
   @override
   Widget build(BuildContext context) {
     final tokens = AppThemeTokens.of(context);
+    final theme = Theme.of(context);
     return ExcludeSemantics(
-      child: DecoratedBox(
+      child: Container(
         decoration: BoxDecoration(
-          gradient: LinearGradient(colors: [tokens.pageBackground, tokens.accentSoft]),
+          color: tokens.surface,
+          border: Border.all(color: tokens.divider),
           borderRadius: AppRadii.detailControl,
         ),
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.regular),
-          child: Row(
-            children: [
-              Container(
-                width: AppSpacing.minimumTouchTarget,
-                height: AppSpacing.minimumTouchTarget,
-                decoration: BoxDecoration(color: tokens.accentSoft, borderRadius: AppRadii.detailControl),
-                child: Icon(Icons.auto_stories_rounded, color: tokens.accent),
-              ),
-              const SizedBox(width: AppSpacing.regular),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('我的书架', style: Theme.of(context).textTheme.titleSmall?.copyWith(color: Theme.of(context).colorScheme.onSurface)),
-                    const SizedBox(height: AppSpacing.unit),
-                    Text('继续阅读', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.accent)),
-                  ],
-                ),
-              ),
-              Icon(Icons.chevron_right_rounded, color: tokens.mutedText),
-            ],
-          ),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.regular, vertical: AppSpacing.compact),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.auto_stories_rounded, color: tokens.accent, size: AppSpacing.profileSettingsIconSize),
+            const SizedBox(width: AppSpacing.compact),
+            Flexible(
+              child: Text('我的书架', style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurface)),
+            ),
+            const SizedBox(width: AppSpacing.regular),
+            Icon(Icons.bookmark_rounded, color: tokens.accent, size: AppSpacing.comfortable),
+          ],
         ),
       ),
     );

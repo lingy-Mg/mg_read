@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/tv_companion/application/companion_controller.dart';
+import 'package:mg_read/features/tv_companion/domain/companion_models.dart';
 import 'package:mg_read/features/tv_companion/presentation/companion_history_page.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 
@@ -28,6 +29,46 @@ void main() {
     });
     return library!;
   }
+
+  testWidgets('history keeps a failed resume beside the selected record and retries the same branch', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final library = await openHistory(tester);
+    final attempts = <String>[];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          companionLibraryProvider.overrideWithValue(() async => library),
+          companionLocalResumeLauncherProvider.overrideWithValue((checkpoint) async {
+            attempts.add(checkpoint.originDeviceId);
+            if (attempts.length == 1) throw const CompanionFailure('phone_source_unavailable');
+          }),
+        ],
+        child: MaterialApp(theme: AppTheme.light(), home: const CompanionHistoryPage()),
+      ),
+    );
+    Future<void> loaded() async {
+      await tester.pump();
+      for (var i = 0; i < 50 && find.byKey(const Key('companion-history-loading')).evaluate().isNotEmpty; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await tester.pump();
+      }
+      await tester.pumpAndSettle();
+    }
+
+    await loaded();
+    final card = find.ancestor(of: find.text('其他设备 · 000001 · 1:30 / 10:00'), matching: find.byType(Card));
+    final resume = find.descendant(of: card, matching: find.text('在本机继续'));
+    await tester.tap(resume);
+    await loaded();
+    final error = find.textContaining('本机未安装或启用');
+    expect(find.descendant(of: card, matching: error), findsOneWidget);
+    await tester.tap(resume);
+    await loaded();
+    expect(error, findsNothing);
+    expect(attempts, ['tv-device-000001', 'tv-device-000001']);
+  });
 
   testWidgets('TV history keeps the same device focused across refresh and blocks duplicate resume', (tester) async {
     final library = await openHistory(tester);

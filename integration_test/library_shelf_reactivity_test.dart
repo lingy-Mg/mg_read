@@ -126,9 +126,9 @@ void main() {
 
     await tester.drag(find.byType(LibraryBookListItem).first, const Offset(-220, 0));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('删除'));
+    await tester.tap(find.text('移出'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, '删除'));
+    await tester.tap(find.widgetWithText(FilledButton, '移出'));
     await tester.pump();
     expect(find.text('Android 即时书架'), findsNothing);
     await tester.pumpAndSettle();

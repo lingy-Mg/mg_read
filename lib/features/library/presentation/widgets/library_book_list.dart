@@ -322,6 +322,7 @@ class LibraryBookListItem extends StatelessWidget {
                   coverRequest: data.coverRequest,
                   assetPath: data.coverAssetPath,
                   isBlurred: data.isCoverBlurred,
+                  showPlaceholderLabels: false,
                   width: AppSpacing.listCoverWidth,
                   height: AppSpacing.listCoverHeight,
                   isRefreshing: isRefreshing,

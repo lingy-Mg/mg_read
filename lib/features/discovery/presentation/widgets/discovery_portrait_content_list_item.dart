@@ -11,6 +11,7 @@
 library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -19,7 +20,6 @@ import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/discovery/presentation/discovery_view_data.dart';
 import 'package:mg_read/features/discovery/presentation/widgets/discovery_book_cover.dart';
-import 'package:mg_read/features/discovery/presentation/widgets/discovery_list_tag.dart';
 import 'package:mg_read/features/discovery/presentation/widgets/discovery_video_facts.dart';
 
 class DiscoveryNovelListItem extends StatelessWidget {
@@ -28,6 +28,7 @@ class DiscoveryNovelListItem extends StatelessWidget {
     required this.variant,
     required this.onPressed,
     required this.keyPrefix,
+    this.sourceLabel,
     this.isInBookshelf = false,
     this.showRank = false,
     super.key,
@@ -37,6 +38,7 @@ class DiscoveryNovelListItem extends StatelessWidget {
   final DiscoveryCoverVariant variant;
   final VoidCallback onPressed;
   final String keyPrefix;
+  final String? sourceLabel;
   final bool showRank;
   final bool isInBookshelf;
 
@@ -46,6 +48,7 @@ class DiscoveryNovelListItem extends StatelessWidget {
     variant: variant,
     onPressed: onPressed,
     keyPrefix: keyPrefix,
+    sourceLabel: sourceLabel,
     isInBookshelf: isInBookshelf,
     showRank: showRank,
     kind: _PortraitContentKind.novel,
@@ -58,6 +61,7 @@ class DiscoveryMangaListItem extends StatelessWidget {
     required this.variant,
     required this.onPressed,
     required this.keyPrefix,
+    this.sourceLabel,
     this.isInBookshelf = false,
     this.showRank = false,
     super.key,
@@ -67,6 +71,7 @@ class DiscoveryMangaListItem extends StatelessWidget {
   final DiscoveryCoverVariant variant;
   final VoidCallback onPressed;
   final String keyPrefix;
+  final String? sourceLabel;
   final bool showRank;
   final bool isInBookshelf;
 
@@ -76,6 +81,7 @@ class DiscoveryMangaListItem extends StatelessWidget {
     variant: variant,
     onPressed: onPressed,
     keyPrefix: keyPrefix,
+    sourceLabel: sourceLabel,
     isInBookshelf: isInBookshelf,
     showRank: showRank,
     kind: _PortraitContentKind.manga,
@@ -88,6 +94,7 @@ class DiscoveryAudioListItem extends StatelessWidget {
     required this.variant,
     required this.onPressed,
     required this.keyPrefix,
+    this.sourceLabel,
     this.isInBookshelf = false,
     this.showRank = false,
     super.key,
@@ -97,6 +104,7 @@ class DiscoveryAudioListItem extends StatelessWidget {
   final DiscoveryCoverVariant variant;
   final VoidCallback onPressed;
   final String keyPrefix;
+  final String? sourceLabel;
   final bool showRank;
   final bool isInBookshelf;
 
@@ -106,6 +114,7 @@ class DiscoveryAudioListItem extends StatelessWidget {
     variant: variant,
     onPressed: onPressed,
     keyPrefix: keyPrefix,
+    sourceLabel: sourceLabel,
     isInBookshelf: isInBookshelf,
     showRank: showRank,
     kind: _PortraitContentKind.audio,
@@ -118,6 +127,7 @@ class DiscoveryPortraitVideoListItem extends StatelessWidget {
     required this.variant,
     required this.onPressed,
     required this.keyPrefix,
+    this.sourceLabel,
     this.isInBookshelf = false,
     this.showRank = false,
     super.key,
@@ -127,6 +137,7 @@ class DiscoveryPortraitVideoListItem extends StatelessWidget {
   final DiscoveryCoverVariant variant;
   final VoidCallback onPressed;
   final String keyPrefix;
+  final String? sourceLabel;
   final bool showRank;
   final bool isInBookshelf;
 
@@ -136,6 +147,7 @@ class DiscoveryPortraitVideoListItem extends StatelessWidget {
     variant: variant,
     onPressed: onPressed,
     keyPrefix: keyPrefix,
+    sourceLabel: sourceLabel,
     isInBookshelf: isInBookshelf,
     showRank: showRank,
     kind: _PortraitContentKind.video,
@@ -150,6 +162,7 @@ class _PortraitContentListItem extends StatelessWidget {
     required this.variant,
     required this.onPressed,
     required this.keyPrefix,
+    required this.sourceLabel,
     required this.isInBookshelf,
     required this.showRank,
     required this.kind,
@@ -159,6 +172,7 @@ class _PortraitContentListItem extends StatelessWidget {
   final DiscoveryCoverVariant variant;
   final VoidCallback onPressed;
   final String keyPrefix;
+  final String? sourceLabel;
   final bool showRank;
   final bool isInBookshelf;
   final _PortraitContentKind kind;
@@ -168,10 +182,10 @@ class _PortraitContentListItem extends StatelessWidget {
     final content = item.content;
     final theme = Theme.of(context);
     final tokens = AppThemeTokens.of(context);
-    final tags = <String>[...content.categories, ...content.tags].take(3).toList(growable: false);
     final description = item.recommendation ?? content.description;
     final video = DiscoveryVideoFacts.of(content);
     final metadataLine = video?.subtitle ?? _metadataLine(content, kind);
+    final details = video != null && video.scores.isNotEmpty ? video.scores : _contentMetadata(content, kind);
     return LayoutBuilder(
       builder: (context, constraints) {
         final coverWidth = math.min(
@@ -182,12 +196,11 @@ class _PortraitContentListItem extends StatelessWidget {
             ? coverWidth
             : coverWidth * AppSpacing.discoveryListCoverAspectRatio;
         final metadataStyle = theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText);
-        final rowBackground = isInBookshelf ? tokens.featureSurface.withValues(alpha: 0.48) : tokens.surface;
         return Semantics(
           button: true,
           label: '查看 ${content.title}${isInBookshelf ? '，已在书架' : ''}',
           child: MotionMaterial(
-            color: rowBackground,
+            color: Colors.transparent,
             child: InkWell(
               key: ValueKey<String>('$keyPrefix-${content.id}'),
               onTap: onPressed,
@@ -223,67 +236,78 @@ class _PortraitContentListItem extends StatelessWidget {
                           children: <Widget>[
                             Row(
                               children: <Widget>[
-                                Icon(_kindIcon(kind), size: 16, color: tokens.mutedText),
-                                const SizedBox(width: AppSpacing.unit),
+                                if (isInBookshelf) ...[
+                                  Icon(Icons.bookmark_rounded, size: 16, color: tokens.accent),
+                                  const SizedBox(width: AppSpacing.unit),
+                                ],
                                 Expanded(
                                   child: Text(
                                     content.title,
-                                    maxLines: video == null ? 1 : 2,
+                                    maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: theme.textTheme.titleSmall,
                                   ),
                                 ),
                               ],
                             ),
-                            if (metadataLine.isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(top: AppSpacing.unit),
-                                child: Text(
-                                  metadataLine,
-                                  maxLines: video == null ? 1 : 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: metadataStyle,
-                                ),
-                              ),
-                            if (tags.isNotEmpty) ...<Widget>[
-                              const SizedBox(height: AppSpacing.unit),
-                              Wrap(
-                                spacing: AppSpacing.compact,
-                                runSpacing: AppSpacing.unit,
-                                children: tags.map((tag) => DiscoveryListTag(label: tag)).toList(growable: false),
-                              ),
-                            ],
-                            if (description != null && description.trim().isNotEmpty) ...<Widget>[
-                              const SizedBox(height: AppSpacing.unit),
-                              Text(description, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
-                            ],
-                            const Spacer(),
+                            const SizedBox(height: AppSpacing.unit),
                             Row(
-                              children: <Widget>[
+                              children: [
+                                Icon(_kindIcon(kind), size: 14, color: tokens.mutedText),
+                                const SizedBox(width: AppSpacing.unit),
                                 Expanded(
                                   child: Text(
-                                    video != null && video.scores.isNotEmpty ? video.scores : _contentMetadata(content, kind),
-                                    maxLines: 1,
+                                    metadataLine,
+                                    maxLines: video == null ? 1 : 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: metadataStyle,
                                   ),
                                 ),
-                                if (item.metric != null) ...<Widget>[
+                                if (sourceLabel != null) ...[
                                   const SizedBox(width: AppSpacing.compact),
-                                  Padding(
-                                    padding: const EdgeInsets.only(right: AppSpacing.unit),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: <Widget>[
-                                        Icon(Icons.local_fire_department_outlined, size: 14, color: tokens.mutedText),
-                                        const SizedBox(width: AppSpacing.unit),
-                                        Text('${item.metric!.value}${item.metric!.label}', style: metadataStyle),
-                                      ],
-                                    ),
-                                  ),
+                                  Text(sourceLabel!, style: theme.textTheme.bodySmall?.copyWith(color: tokens.accent)),
                                 ],
                               ],
                             ),
+                            if (description != null && description.trim().isNotEmpty) ...<Widget>[
+                              const SizedBox(height: AppSpacing.compact),
+                              Text(description, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.bodySmall),
+                            ],
+                            if (details.isNotEmpty || item.metric != null) ...[
+                              const SizedBox(height: AppSpacing.compact),
+                              const Spacer(),
+                              Row(
+                                children: <Widget>[
+                                  Expanded(
+                                    child: Text(details, maxLines: 1, overflow: TextOverflow.ellipsis, style: metadataStyle),
+                                  ),
+                                  if (item.metric != null) ...<Widget>[
+                                    const SizedBox(width: AppSpacing.compact),
+                                    Flexible(
+                                      flex: 0,
+                                      child: ConstrainedBox(
+                                        constraints: BoxConstraints(maxWidth: constraints.maxWidth * .29),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(Icons.local_fire_department_outlined, size: 14, color: tokens.mutedText),
+                                            const SizedBox(width: AppSpacing.unit),
+                                            Flexible(
+                                              child: Text(
+                                                '${item.metric!.value}${item.metric!.label}',
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: metadataStyle,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -301,14 +325,14 @@ class _PortraitContentListItem extends StatelessWidget {
 
 String _metadataLine(PluginContentSummary content, _PortraitContentKind kind) {
   final author = content.author?.trim();
-  final category = content.categories.isEmpty ? null : content.categories.first;
+  final tags = {...content.categories, ...content.tags}.where((tag) => tag.isNotEmpty && tag != author);
   return <String>[
     if (author != null && author.isNotEmpty)
       switch (kind) {
         _PortraitContentKind.audio => '主播 $author',
         _ => author,
       },
-    ?category,
+    ...tags.take(3),
   ].join(' · ');
 }
 
@@ -325,7 +349,7 @@ String _contentMetadata(PluginContentSummary content, _PortraitContentKind kind)
           _PortraitContentKind.audio => '集',
           _PortraitContentKind.video => '集',
         }}';
-  return <String>[?countLabel, _statusLabel(content.status), ?updateLabel].join(' · ');
+  return <String>[?countLabel, if (content.status != PluginContentStatus.unknown) _statusLabel(content.status), ?updateLabel].join(' · ');
 }
 
 IconData _kindIcon(_PortraitContentKind kind) => switch (kind) {

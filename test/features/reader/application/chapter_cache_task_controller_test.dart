@@ -8,6 +8,10 @@ import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:mg_read/features/plugins/application/plugin_runtime_connection.dart';
 import 'package:mg_read/features/reader/application/chapter_cache_task_controller.dart';
 import 'package:mg_read/features/reader/presentation/chapter_cache_task_bar.dart';
+import 'package:mg_read/shared/presentation/app_navigation_activity.dart';
+import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
+import 'package:mg_read/shared/presentation/widgets/app_bottom_navigation.dart';
 
 class _WindowGateway implements PluginRuntimeGateway {
   final opened = <(String, String, PluginWebViewDebugAction)>[];
@@ -24,6 +28,90 @@ class _WindowGateway implements PluginRuntimeGateway {
 }
 
 void main() {
+  testWidgets('cache controls yield to tabs, sheets and the keyboard without losing a running job', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final task = container.read(chapterCacheTaskControllerProvider.notifier);
+    final gate = Completer<ChapterCacheItemResult>();
+    final tabs = <AppNavigationDestination>[];
+    var cancelled = 0;
+    late BuildContext home;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          navigatorObservers: [container.read(appNavigationActivityProvider)],
+          builder: (_, child) => Stack(fit: StackFit.expand, children: [child!, const ChapterCacheTaskBar()]),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                home = context;
+                return const SizedBox.shrink();
+              },
+            ),
+            bottomNavigationBar: AppBottomNavigation(selected: AppNavigationDestination.home, onSelected: tabs.add),
+          ),
+        ),
+      ),
+    );
+    void start() => task.start(
+      bookTitle: '同一本书',
+      total: 24,
+      concurrency: 1,
+      delay: Duration.zero,
+      verificationSource: (pluginId: 'test', pluginName: '来源'),
+      cacheChapter: (_) => gate.future,
+      onCancel: () => cancelled++,
+    );
+    start();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('发现').hitTestable());
+    expect(tabs, [AppNavigationDestination.discover]);
+    await tester.tap(find.byTooltip('收起缓存进度'));
+    await tester.pumpAndSettle();
+    final expand = find.byKey(const Key('global-chapter-cache-expand'));
+    expect(expand.hitTestable(), findsOneWidget);
+    final result = showModalBottomSheet<bool>(
+      context: home,
+      builder: (ctx) => TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('完成选择')),
+    );
+    await tester.pumpAndSettle();
+    expect(expand, findsNothing);
+    await tester.tap(find.text('完成选择').hitTestable());
+    await tester.pumpAndSettle();
+    expect(await result, isTrue);
+    expect(expand.hitTestable(), findsOneWidget);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 310);
+    await tester.pumpAndSettle();
+    expect(expand, findsNothing);
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    await tester.tap(expand);
+    await tester.pumpAndSettle();
+    expect(find.text('同一本书'), findsOneWidget);
+    await tester.tap(find.byTooltip('收起缓存进度'));
+    await tester.pumpAndSettle();
+    expect(cancelled, 0);
+    start();
+    await tester.pumpAndSettle();
+    expect(cancelled, 1);
+    expect(find.text('同一本书'), findsOneWidget);
+    await tester.tap(find.byTooltip('收起缓存进度'));
+    await tester.pumpAndSettle();
+    gate.complete(ChapterCacheItemResult.interactionRequired);
+    await tester.pumpAndSettle();
+    expect(find.text('去验证').hitTestable(), findsOneWidget);
+    expect(find.text('继续').hitTestable(), findsOneWidget);
+    await tester.tap(find.byTooltip('停止并关闭缓存任务'));
+    await tester.pumpAndSettle();
+    expect(cancelled, 2);
+    expect(container.read(chapterCacheTaskControllerProvider), isNull);
+  });
+
   testWidgets('one manual retry resumes the blocked chapters and a paused job can be cancelled', (tester) async {
     final gateway = _WindowGateway();
     final container = ProviderContainer(overrides: [pluginRuntimeGatewayProvider.overrideWithValue(gateway)]);

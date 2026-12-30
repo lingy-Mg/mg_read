@@ -12,6 +12,144 @@ void _registerTouchTests() {
     await tester.pump();
   }
 
+  testWidgets('full screen lock does not turn the rewind target into unlock', (
+    tester,
+  ) async {
+    tester.view
+      ..devicePixelRatio = 1
+      ..physicalSize = const Size(390, 844);
+    addTearDown(tester.view.reset);
+    final backend = _Backend();
+    final controller = VideoPlayerController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _playerApp(backend: backend, controller: controller),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('video-player-fullscreen')));
+    await tester.pumpAndSettle();
+    final rewind = tester.getCenter(find.byIcon(Icons.replay_10_rounded));
+    final lock = find.byKey(const Key('video-player-controls-lock'));
+    await tester.tap(lock);
+    await tester.pumpAndSettle();
+    await twice(tester, rewind);
+    await tester.pumpAndSettle();
+    expect(controller.snapshot.controlsLocked, isTrue);
+    expect(backend.seeks, isEmpty);
+    await tester.tap(lock);
+    await tester.pumpAndSettle();
+    expect(controller.snapshot.controlsLocked, isFalse);
+    await tester.tap(lock);
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(controller.snapshot.controlsLocked, isFalse);
+    expect(controller.snapshot.fullscreenRequested, isTrue);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(controller.snapshot.fullscreenRequested, isFalse);
+  });
+
+  testWidgets('repeated episode activation closes settings only once', (
+    tester,
+  ) async {
+    final backend = _Backend();
+    final controller = VideoPlayerController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      _playerApp(backend: backend, controller: controller),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('video-player-fullscreen')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('video-player-settings')));
+    await tester.pumpAndSettle();
+    final next = find.byKey(const Key('video-player-next-episode'));
+    final activate = tester
+        .widget<TextButton>(
+          find.descendant(of: next, matching: find.byType(TextButton)),
+        )
+        .onPressed!;
+    activate();
+    activate();
+    await tester.pumpAndSettle();
+    expect(controller.snapshot.activeEpisodeId, 'episode-2');
+    expect(controller.snapshot.fullscreenRequested, isTrue);
+    expect(find.byKey(const Key('video-player-settings-sheet')), findsNothing);
+    expect(controller.snapshot.playing, isTrue);
+  });
+
+  for (final reduceMotion in [false, true]) {
+    testWidgets(
+      'settings cancels a resting finger before it can seek or accelerate (reduced motion $reduceMotion)',
+      (tester) async {
+        tester.view
+          ..devicePixelRatio = 1
+          ..physicalSize = const Size(390, 844);
+        addTearDown(tester.view.reset);
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            FakeAccessibilityFeatures(disableAnimations: reduceMotion);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        final backend = _Backend();
+        final controller = VideoPlayerController();
+        addTearDown(controller.dispose);
+        await tester.pumpWidget(
+          _playerApp(backend: backend, controller: controller),
+        );
+        await tester.pumpAndSettle();
+        final settings = find.byKey(const Key('video-player-settings'));
+        const point = Offset(80, 255);
+        for (final hold in [true, false]) {
+          final finger = await tester.startGesture(point);
+          await tester.pump(const Duration(milliseconds: 90));
+          await tester.tap(settings);
+          await tester.pump();
+          if (hold) {
+            await tester.pump(kLongPressTimeout);
+          } else {
+            await finger.moveBy(const Offset(160, 0));
+            await tester.pump();
+          }
+          await finger.up();
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(const Key('video-player-settings-sheet')),
+            findsOneWidget,
+          );
+          expect(backend.rates, isEmpty);
+          expect(backend.seeks, isEmpty);
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(settings.hitTestable(), findsOneWidget);
+        }
+        final fresh = await tester.startGesture(point);
+        await tester.pump(kLongPressTimeout);
+        await fresh.up();
+        await tester.pumpAndSettle();
+        expect(backend.rates, [2, 1]);
+        expect(controller.snapshot.playing, isTrue);
+        await tester.tap(find.byKey(const Key('video-player-rate-quick')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('video-player-rate-1-25')));
+        await tester.pumpAndSettle();
+        expect(backend.rates.last, 1.25);
+        await tester.tap(settings);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('video-player-rate-1-5')));
+        await tester.pumpAndSettle();
+        expect(backend.rates.last, 1.5);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('video-player-settings-sheet')),
+          findsNothing,
+        );
+      },
+    );
+  }
+
   testWidgets('side taps accumulate, preserve pause and respect both ends', (
     tester,
   ) async {

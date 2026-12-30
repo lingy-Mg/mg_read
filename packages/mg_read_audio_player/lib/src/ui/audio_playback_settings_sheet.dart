@@ -97,15 +97,10 @@ final class _AudioPlaybackSettingsSheetState
     Duration(minutes: 90),
   ];
 
-  final _rateAnchor = GlobalKey();
-  final _timerAnchor = GlobalKey();
   late double _rate;
   late double _volume;
   late double _lastAudibleVolume;
   Duration? _timer;
-  late bool _keepScreenOn;
-  late bool _rememberPosition;
-  bool _savingRememberPosition = false;
 
   @override
   void initState() {
@@ -114,147 +109,122 @@ final class _AudioPlaybackSettingsSheetState
     _volume = widget.snapshot.volume.clamp(0, 1);
     _lastAudibleVolume = _volume > 0 ? _volume : 1;
     _timer = widget.snapshot.sleepTimerDuration;
-    _keepScreenOn = widget.keepScreenOn;
-    _rememberPosition = widget.rememberPosition;
-    if (widget.initialSection != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
-        final anchor = widget.initialSection == AudioSettingsSection.rate
-            ? _rateAnchor
-            : _timerAnchor;
-        final target = anchor.currentContext;
-        if (target != null) {
-          unawaited(Scrollable.ensureVisible(target, alignment: 0.15));
-        }
-      });
-    }
+    widget.controller.addListener(_syncTimer);
+  }
+
+  // The session can end the timer while the sheet remains open.
+  void _syncTimer() {
+    final current = widget.controller.snapshot.sleepTimerDuration;
+    if (_timer != current) setState(() => _timer = current);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_syncTimer);
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    final viewportHeight = MediaQuery.sizeOf(context).height;
-    final heightFactor = viewportHeight < 660
-        ? 0.96
-        : viewportHeight < 780
-        ? 0.90
-        : 0.86;
-    return SafeArea(
-      top: false,
-      child: FractionallySizedBox(
-        heightFactor: heightFactor,
-        alignment: Alignment.bottomCenter,
-        child: AudioSurfacePanel(
-          key: const Key('audio-settings-sheet'),
-          borderRadius: const BorderRadius.vertical(
-            top: Radius.circular(AudioPlayerMetrics.sheetRadius),
-          ),
-          tone: AudioSurfaceTone.strong,
-          child: MotionMaterial(
-            color: Colors.transparent,
+    final section = widget.initialSection;
+    final disableAnimations = motionDisabled(context);
+    final title = switch (section) {
+      AudioSettingsSection.rate => '播放速度',
+      AudioSettingsSection.timer => '定时停止',
+      null => '播放设置',
+    };
+    final rate = _RateTrack(
+      key: const Key('audio-rate'),
+      rates: _rates,
+      selectedRate: _rate,
+      disableAnimations: disableAnimations,
+      onSelected: _setRate,
+    );
+    final timer = _TimerSelector(
+      key: const Key('audio-timer'),
+      timers: _timers,
+      selectedTimer: _timer,
+      disableAnimations: disableAnimations,
+      onSelected: _setTimer,
+    );
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxWidth: AudioPlayerMetrics.pageMaxWidth,
+        maxHeight: MediaQuery.sizeOf(context).height * .9,
+      ),
+      child: AudioSurfacePanel(
+        key: const Key('audio-settings-sheet'),
+        borderRadius: const BorderRadius.vertical(
+          top: Radius.circular(AudioPlayerMetrics.sheetRadius),
+        ),
+        tone: AudioSurfaceTone.strong,
+        child: MotionMaterial(
+          color: Colors.transparent,
+          child: SafeArea(
+            top: false,
             child: Column(
-              children: <Widget>[
+              mainAxisSize: MainAxisSize.min,
+              children: [
                 const _SettingsHandle(),
-                _SettingsHeader(
-                  onClose: _close,
-                  hasRememberPosition: widget.onRememberPositionChanged != null,
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
-                  child: _SessionSummary(
-                    rate: _rate,
-                    volume: _volume,
-                    timer: _timer,
-                    disableAnimations: disableAnimations,
-                  ),
-                ),
-                Expanded(
+                _SettingsHeader(title: title, onClose: _close),
+                Flexible(
                   child: SingleChildScrollView(
                     key: const Key('audio-settings-scroll'),
                     padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-                    child: Column(
-                      children: <Widget>[
-                        _SettingsGroup(
-                          key: const Key('audio-rate'),
-                          icon: Icons.speed_rounded,
-                          title: '播放速度',
-                          child: _RateTrack(
-                            key: _rateAnchor,
-                            rates: _rates,
-                            selectedRate: _rate,
-                            disableAnimations: disableAnimations,
-                            onSelected: _setRate,
+                    child: switch (section) {
+                      AudioSettingsSection.rate => rate,
+                      AudioSettingsSection.timer => timer,
+                      null => Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const _SectionLabel(
+                            icon: Icons.speed_rounded,
+                            title: '播放速度',
                           ),
-                        ),
-                        const Divider(height: 32),
-                        _SettingsGroup(
-                          key: const Key('audio-volume'),
-                          icon: _volumeIcon,
-                          title: '播放音量',
-                          child: _VolumeControl(
+                          rate,
+                          const SizedBox(height: 8),
+                          _VolumeControl(
+                            key: const Key('audio-volume'),
                             volume: _volume,
                             onToggleMute: _toggleMute,
                             onChanged: _setVolume,
                           ),
-                        ),
-                        const Divider(height: 32),
-                        _SettingsGroup(
-                          key: const Key('audio-timer'),
-                          icon: _timer == null
-                              ? Icons.timer_outlined
-                              : Icons.timer_rounded,
-                          title: '定时停止',
-                          child: _TimerSelector(
-                            key: _timerAnchor,
-                            timers: _timers,
-                            selectedTimer: _timer,
-                            disableAnimations: disableAnimations,
-                            onSelected: _setTimer,
+                          const Divider(height: 26),
+                          const _SectionLabel(
+                            icon: Icons.bedtime_outlined,
+                            title: '定时停止',
                           ),
-                        ),
-                        const Divider(height: 32),
-                        if (widget.onRememberPositionChanged != null) ...[
-                          _SettingsGroup(
-                            key: const Key('audio-remember-position'),
-                            icon: Icons.history_rounded,
-                            title: '记住上次播放位置',
-                            value: _rememberPosition ? '已开启' : '已关闭',
-                            child: _RememberPositionControl(
-                              enabled: _rememberPosition,
-                              onChanged: _savingRememberPosition
-                                  ? null
-                                  : _setRememberPosition,
+                          timer,
+                          if (widget.onRememberPositionChanged != null ||
+                              widget.onKeepScreenOnChanged != null)
+                            const Divider(height: 26),
+                          if (widget.onRememberPositionChanged case final save?)
+                            _PlaybackPreference(
+                              name: 'audio-remember-position',
+                              title: '记住上次播放位置',
+                              hint: '关闭后从所选章节开头播放，保留已有记录',
+                              initialValue: widget.rememberPosition,
+                              save: save,
                             ),
-                          ),
-                          const Divider(height: 32),
+                          if (widget.onKeepScreenOnChanged case final save?)
+                            _PlaybackPreference(
+                              name: 'audio-keep-screen-on',
+                              title: '播放时防止自动锁屏',
+                              hint: '无操作时允许系统自动调暗，手动锁屏后仍会继续后台播放',
+                              initialValue: widget.keepScreenOn,
+                              save: save,
+                            ),
                         ],
-                        _SettingsGroup(
-                          key: const Key('audio-keep-screen-on'),
-                          icon: Icons.light_mode_rounded,
-                          title: '播放时防止自动锁屏',
-                          value: _keepScreenOn ? '已开启' : '已关闭',
-                          child: _KeepScreenOnControl(
-                            enabled: _keepScreenOn,
-                            onChanged: _setKeepScreenOn,
-                          ),
-                        ),
-                      ],
-                    ),
+                      ),
+                    },
                   ),
                 ),
-                _SettingsFooter(onDone: _close),
               ],
             ),
           ),
         ),
       ),
     );
-  }
-
-  IconData get _volumeIcon {
-    if (_volume <= 0) return Icons.volume_off_rounded;
-    if (_volume < 0.5) return Icons.volume_down_rounded;
-    return Icons.volume_up_rounded;
   }
 
   void _setRate(double value) {
@@ -281,34 +251,7 @@ final class _AudioPlaybackSettingsSheetState
     unawaited(widget.controller.setSleepTimer(value));
   }
 
-  void _setKeepScreenOn(bool value) {
-    final previous = _keepScreenOn;
-    setState(() => _keepScreenOn = value);
-    final callback = widget.onKeepScreenOnChanged;
-    if (callback == null) return;
-    unawaited(() async {
-      try {
-        await callback(value);
-      } on Object {
-        if (mounted) setState(() => _keepScreenOn = previous);
-      }
-    }());
-  }
-
-  void _close() => Navigator.of(context).pop();
-
-  Future<void> _setRememberPosition(bool value) async {
-    final previous = _rememberPosition;
-    setState(() {
-      _rememberPosition = value;
-      _savingRememberPosition = true;
-    });
-    try {
-      await widget.onRememberPositionChanged!(value);
-    } on Object {
-      if (mounted) setState(() => _rememberPosition = previous);
-    } finally {
-      if (mounted) setState(() => _savingRememberPosition = false);
-    }
+  void _close() {
+    if (ModalRoute.of(context)?.isCurrent == true) Navigator.of(context).pop();
   }
 }

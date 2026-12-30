@@ -26,6 +26,7 @@ class DiscoveryContentListItem extends StatelessWidget {
     required this.variant,
     required this.onPressed,
     required this.keyPrefix,
+    this.sourceLabel,
     this.isInBookshelf = false,
     this.showRank = false,
     super.key,
@@ -35,6 +36,7 @@ class DiscoveryContentListItem extends StatelessWidget {
   final DiscoveryCoverVariant variant;
   final VoidCallback onPressed;
   final String keyPrefix;
+  final String? sourceLabel;
   final bool showRank;
   final bool isInBookshelf;
 
@@ -57,6 +59,7 @@ class DiscoveryContentListItem extends StatelessWidget {
         variant: variant,
         onPressed: onPressed,
         keyPrefix: keyPrefix,
+        sourceLabel: sourceLabel,
         isInBookshelf: isInBookshelf,
         showRank: showRank,
       );
@@ -67,6 +70,7 @@ class DiscoveryContentListItem extends StatelessWidget {
         variant: variant,
         onPressed: onPressed,
         keyPrefix: keyPrefix,
+        sourceLabel: sourceLabel,
         isInBookshelf: isInBookshelf,
         showRank: showRank,
       ),
@@ -75,6 +79,7 @@ class DiscoveryContentListItem extends StatelessWidget {
         variant: variant,
         onPressed: onPressed,
         keyPrefix: keyPrefix,
+        sourceLabel: sourceLabel,
         isInBookshelf: isInBookshelf,
         showRank: showRank,
       ),
@@ -83,6 +88,7 @@ class DiscoveryContentListItem extends StatelessWidget {
         variant: variant,
         onPressed: onPressed,
         keyPrefix: keyPrefix,
+        sourceLabel: sourceLabel,
         isInBookshelf: isInBookshelf,
         showRank: showRank,
       ),
@@ -91,6 +97,7 @@ class DiscoveryContentListItem extends StatelessWidget {
         variant: variant,
         onPressed: onPressed,
         keyPrefix: keyPrefix,
+        sourceLabel: sourceLabel,
         isInBookshelf: isInBookshelf,
         showRank: showRank,
       ),

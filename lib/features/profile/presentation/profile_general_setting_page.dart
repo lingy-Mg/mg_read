@@ -99,8 +99,7 @@ class ProfileGeneralSettingPage extends ConsumerWidget {
           'light' => '日间',
           _ => '跟随系统',
         },
-        settings.get(AppSettingKeys.noAnimations) ? '无动画模式' : '动画与过渡',
-        'TV 模式',
+        settings.get(AppSettingKeys.noAnimations) ? '无动画' : '默认动效',
       ].join(' · '),
       'theme-colors' =>
         '日间 ${AppThemeColor.fromId(settings.get(AppSettingKeys.themeColor)).label} · 夜间 ${AppDarkThemeColor.fromId(settings.get(AppSettingKeys.darkThemeColor)).label}',
@@ -118,6 +117,14 @@ class ProfileGeneralSettingPage extends ConsumerWidget {
       'audio-settings' => [
         settings.get(AppSettingKeys.audioMiniPlayerStyle) == 'bar' ? '完整播放条' : '方块迷你版',
         settings.get(AppSettingKeys.audioRememberPosition) ? '记住播放位置' : '从章节开头播放',
+      ].join(' · '),
+      'video-settings' => [
+        settings.get(AppSettingKeys.videoAdFilterEnabled) ? '过滤广告' : '不过滤广告',
+        switch (settings.get(AppSettingKeys.videoDecoderMode)) {
+          'software' => '软件解码',
+          'hardware' => '硬件优先',
+          _ => '自动解码',
+        },
       ].join(' · '),
       'source-updates' => settings.get(AppSettingKeys.sourceAutoUpdateCheckEnabled) ? '空闲时自动安装更新' : '已关闭自动更新',
       _ => null,
@@ -138,50 +145,51 @@ class ProfileGeneralSettingPage extends ConsumerWidget {
       _settingSwitch(
         context,
         key: const Key('bookshelf-auto-catalog-refresh'),
-        icon: Icons.update_rounded,
         title: '自动检查新章节',
-        description: '打开书架或回到前台时只检查章节目录，不更新封面和书籍信息',
+        description: '打开书架或回到前台时只检查目录，封面和书籍信息保持不变。',
         value: settings.get(AppSettingKeys.bookshelfCatalogAutoRefreshEnabled),
         onChanged: (value) => settings.set(AppSettingKeys.bookshelfCatalogAutoRefreshEnabled, value),
       ),
-      const SizedBox(height: AppSpacing.regular),
-      _NovelPreloadChapterCountCard(
+      const SizedBox(height: AppSpacing.comfortable),
+      _NovelPreloadChapterCount(
         value: settings.get(AppSettingKeys.novelPreloadChapterCount),
         onChanged: (value) => settings.set(AppSettingKeys.novelPreloadChapterCount, value),
       ),
-      const SizedBox(height: AppSpacing.comfortable),
-      const ProfileNotice(icon: Icons.tune_rounded, message: '字体、背景、排版与翻页方式，请在阅读时打开工具栏中的“设置”调整。'),
+      const SizedBox(height: AppSpacing.section),
+      const _ReadingTip(icon: Icons.tune_rounded, message: '字体、背景、排版和翻页方式可在阅读工具栏的「设置」中调整。'),
     ],
     'audio-settings' => [
-      Text('退出播放器时', style: Theme.of(context).textTheme.titleMedium),
-      const SizedBox(height: AppSpacing.regular),
-      _AudioChoiceCard(
+      _AudioChoice(
+        title: '退出播放器时',
         prefix: 'audio-exit-behavior',
-        options: const [('ask', '每次询问', '返回时选择继续后台播放或停止'), ('continue', '继续播放', '返回后收起播放器，音频继续播放'), ('stop', '停止播放', '返回后立即停止并释放播放器')],
+        options: const [
+          ('ask', '每次询问', Icons.help_outline_rounded, '返回时选择继续后台播放或停止。'),
+          ('continue', '继续播放', Icons.play_circle_outline_rounded, '返回后收起播放器，在后台继续播放。'),
+          ('stop', '停止播放', Icons.stop_circle_outlined, '返回后立即停止并释放播放器。'),
+        ],
         value: settings.get(AppSettingKeys.audioExitBehavior),
         onChanged: (value) => settings.set(AppSettingKeys.audioExitBehavior, value),
       ),
       const SizedBox(height: AppSpacing.section),
-      Text('迷你播放条', style: Theme.of(context).textTheme.titleMedium),
-      if (!TvModeScope.isEnabled(context)) ...[
-        const SizedBox(height: AppSpacing.compact),
-        Text(
-          '点按底栏封面返回播放器，长按控制播放。没有底栏时使用下方样式。',
-          style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppThemeTokens.of(context).mutedText),
-        ),
-      ],
-      const SizedBox(height: AppSpacing.regular),
-      _AudioChoiceCard(
+      _AudioChoice(
+        title: TvModeScope.isEnabled(context) ? '迷你播放条' : '无底栏时的迷你播放条',
         prefix: 'audio-mini-player-style',
-        options: const [('bar', '完整播放条', '显示标题、来源和播放控制，适合快速查看当前音频'), ('square', '方块迷你版', '收起为可拖动的小方块，点按方块可回到播放器')],
+        options: const [
+          ('bar', '完整播放条', Icons.view_stream_outlined, '显示标题、来源和播放控制。'),
+          ('square', '方块迷你版', Icons.crop_square_rounded, '拖动方块可调整位置，轻点可返回播放器。'),
+        ],
         value: settings.get(AppSettingKeys.audioMiniPlayerStyle),
         onChanged: (value) => settings.set(AppSettingKeys.audioMiniPlayerStyle, value),
       ),
-      const SizedBox(height: AppSpacing.regular),
-      _AudioRememberPositionCard(
+      const SizedBox(height: AppSpacing.section),
+      _AudioRememberPosition(
         value: settings.get(AppSettingKeys.audioRememberPosition),
         onChanged: (value) => settings.set(AppSettingKeys.audioRememberPosition, value),
       ),
+      if (!TvModeScope.isEnabled(context)) ...[
+        const SizedBox(height: AppSpacing.section),
+        const _ReadingTip(icon: Icons.touch_app_outlined, message: '轻点底栏封面返回播放器，长按可控制播放。'),
+      ],
     ],
     'video-settings' => [const ProfileVideoSettings()],
     'display-settings' || 'theme-colors' || 'bookshelf-settings' => [_AppearanceSettings(settings: settings, settingId: settingId)],
@@ -244,16 +252,13 @@ Widget _settingSwitch(
       onPressed: () => onChanged(!value),
     );
   }
-  final control = MotionSwitchListTile.adaptive(
+  return MotionSwitchListTile.adaptive(
     key: key,
-    contentPadding: icon == null
-        ? EdgeInsets.zero
-        : const EdgeInsets.symmetric(horizontal: AppSpacing.comfortable, vertical: AppSpacing.compact),
-    secondary: icon == null ? null : ProfileIcon(icon),
+    contentPadding: icon == null ? EdgeInsets.zero : const EdgeInsets.symmetric(vertical: AppSpacing.compact),
+    secondary: icon == null ? null : ProfileIcon(icon, extent: AppSpacing.profileSettingsIconSlot),
     title: Text(title, style: Theme.of(context).textTheme.titleMedium),
     subtitle: Text(description, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppThemeTokens.of(context).mutedText)),
     value: value,
     onChanged: onChanged,
   );
-  return icon == null ? control : ProfilePanel(child: control);
 }

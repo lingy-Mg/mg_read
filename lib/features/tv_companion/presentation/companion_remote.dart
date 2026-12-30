@@ -3,9 +3,12 @@
 library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
+
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
+
 import '../application/companion_controller.dart';
 import '../domain/companion_command.dart';
 import '../domain/companion_models.dart';
@@ -32,6 +35,7 @@ class _CompanionRemoteState extends State<CompanionRemote> {
   String? _message;
   bool _sendingHold = false;
   bool _inputOpen = false;
+  bool _optionsOpen = false;
   CompanionController get service => widget.service;
   Future<CompanionInteraction> _beginInteraction() {
     final future = service.beginInteraction();
@@ -196,76 +200,69 @@ class _CompanionRemoteState extends State<CompanionRemote> {
         _volumePreviews.clear();
       }
       final title = service.selectedDeviceId == null ? '未选择 TV' : service.selectedLabel;
+      final theme = Theme.of(context);
+      final muted = theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant);
+      final content = state?.content;
+      final receipt = service.lastReceipt;
+      final status = !connected
+          ? '尚未连接'
+          : service.stale
+          ? '等待状态更新'
+          : service.hasControl
+          ? '正在控制'
+          : '已连接';
       return ListView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.compactPagePadding, vertical: AppSpacing.compact),
         children: [
-          CompanionPanel(
-            tonal: true,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          ExpansionTile(
+            tilePadding: const EdgeInsets.symmetric(horizontal: AppSpacing.unit),
+            shape: const Border(),
+            leading: const Icon(Icons.connected_tv_rounded, size: 20),
+            title: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              runSpacing: AppSpacing.unit,
               children: [
-                CompanionStatusBadge(
-                  label: !connected
-                      ? '尚未连接'
-                      : service.stale
-                      ? '等待状态更新'
-                      : '实时连接',
-                  active: enabled,
-                ),
-                const SizedBox(height: AppSpacing.regular),
-                Row(
-                  children: [
-                    Icon(Icons.connected_tv_rounded, color: Theme.of(context).colorScheme.onSurfaceVariant, size: 32),
-                    const SizedBox(width: AppSpacing.regular),
-                    Expanded(child: Text(title, style: Theme.of(context).textTheme.titleLarge)),
-                  ],
-                ),
-                const SizedBox(height: AppSpacing.compact),
-                Text(
-                  !connected
-                      ? '连接未建立'
-                      : service.stale
-                      ? '状态更新延迟，控制已暂停'
-                      : service.hasControl
-                      ? '实时连接 · 本机正在控制'
-                      : state?.controllerId == null
-                      ? '已连接 · 可直接遥控'
-                      : '实时连接 · TV 或另一台手机正在操作',
-                ),
-                if (service.remoteStateAt != null) ...[
-                  const SizedBox(height: AppSpacing.unit),
-                  Text(
-                    '最近更新 ${service.remoteStateAt!.toLocal().toString().substring(11, 19)}',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-                  ),
-                ],
+                Text(title, style: theme.textTheme.titleSmall),
+                CompanionStatusBadge(label: status, active: enabled),
               ],
             ),
+            expandedAlignment: Alignment.centerLeft,
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
+            childrenPadding: const EdgeInsets.only(bottom: AppSpacing.regular, left: AppSpacing.unit),
+            children: [
+              if (service.remoteStateAt case final updated?) Text('上次更新 ${updated.toLocal().toString().substring(11, 19)}', style: muted),
+              if (receipt != null && receipt.phase == CompanionCommandPhase.applied) Text(_phaseLabel(receipt), style: muted),
+              if (content != null) Text('分组 ${content.groupId} · 集数 ${content.episodeId}', style: muted),
+              TextButton.icon(
+                onPressed: connected ? () => service.disconnect() : null,
+                icon: const Icon(Icons.link_off_rounded, size: 18),
+                label: const Text('断开遥控，TV 继续播放'),
+              ),
+            ],
           ),
-          if (_message != null) Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text(_message!)),
+          if (connected && service.stale) const Text('状态更新延迟，控制已暂停'),
+          if (enabled && !service.hasControl && state?.controllerId != null) const Text('TV 或另一台手机正在操作'),
+          if (_message != null) Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(_message!)),
           if (service.errorCode != null) Text(companionErrorText(service.errorCode)),
-          const SizedBox(height: 20),
+          const SizedBox(height: AppSpacing.compact),
           CompanionPanel(
+            padding: AppSpacing.regular,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text(
-                  '正在播放',
-                  style: Theme.of(context).textTheme.labelMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-                ),
-                const SizedBox(height: AppSpacing.compact),
-                Text(state?.content?.title ?? 'TV 当前未播放视频', style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: AppSpacing.unit),
-                if (state?.content case final content?)
-                  Text('分组：${content.groupId} · 集数：${content.episodeId}', style: Theme.of(context).textTheme.bodyMedium),
+                if (content != null) ...[
+                  Text(content.title, style: theme.textTheme.titleMedium, textAlign: TextAlign.center),
+                  const SizedBox(height: AppSpacing.unit),
+                ],
                 Text(
                   _statusLabel(state?.status),
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
                 ),
-                const SizedBox(height: AppSpacing.compact),
                 if (state?.saveFailure == true) const Text('TV 播放中，进度尚未保存。请检查 TV 存储。'),
                 if (state?.failureCode != null) Text(companionErrorText(state?.failureCode)),
-                if (service.lastReceipt case final receipt?)
+                if (receipt != null && receipt.phase != CompanionCommandPhase.applied && _message == null)
                   Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(_phaseLabel(receipt))),
                 if (state != null && state.durationMs > 0) ...[
                   MotionSlider(
@@ -275,11 +272,16 @@ class _CompanionRemoteState extends State<CompanionRemote> {
                     onChanged: enabled ? (value) => _seek(value) : null,
                     onChangeEnd: enabled ? (value) => _seek(value, finalValue: true) : null,
                   ),
-                  Text('${_time((_dragPosition ?? state.positionMs).toInt())} / ${_time(state.durationMs)}'),
+                  Text(
+                    '${_time((_dragPosition ?? state.positionMs).toInt())} / ${_time(state.durationMs)}',
+                    style: muted,
+                    textAlign: TextAlign.center,
+                  ),
                 ],
+                const SizedBox(height: AppSpacing.compact),
                 Wrap(
                   alignment: WrapAlignment.center,
-                  spacing: 12,
+                  spacing: AppSpacing.compact,
                   runSpacing: 8,
                   children: [
                     MotionIconButtonSurface(
@@ -305,7 +307,7 @@ class _CompanionRemoteState extends State<CompanionRemote> {
                             ? () => _send(state!.playing ? CompanionCommandType.pause : CompanionCommandType.play)
                             : null,
                         icon: Icon(state?.playing == true ? Icons.pause : Icons.play_arrow),
-                        iconSize: 40,
+                        iconSize: 30,
                       ),
                     ),
                     MotionIconButtonSurface(
@@ -327,61 +329,84 @@ class _CompanionRemoteState extends State<CompanionRemote> {
                   ],
                 ),
                 if (state?.content != null) ...[
-                  const SizedBox(height: 16),
-                  MotionDropdownButtonFormField<double>(
-                    initialValue: state!.rate,
-                    decoration: const InputDecoration(labelText: '播放倍速'),
-                    items: [
-                      for (final rate in {.25, .5, .75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, state.rate}.toList()..sort())
-                        DropdownMenuItem(value: rate, child: Text('${rate}x')),
+                  const SizedBox(height: AppSpacing.unit),
+
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextButton.icon(
+                          onPressed: enabled ? () => _episodes(state!) : null,
+                          icon: const Icon(Icons.playlist_play_rounded, size: 19),
+                          label: const Text('选集'),
+                        ),
+                      ),
+                      Expanded(
+                        child: TextButton.icon(
+                          key: const Key('companion-media-options'),
+                          onPressed: () => setState(() => _optionsOpen = !_optionsOpen),
+                          icon: Icon(_optionsOpen ? Icons.expand_less_rounded : Icons.tune_rounded, size: 19),
+                          label: const Text('倍速与音量'),
+                        ),
+                      ),
                     ],
-                    onChanged: enabled
-                        ? (value) {
-                            if (value != null) unawaited(_send(CompanionCommandType.setRate, {'rate': value}));
-                          }
-                        : null,
                   ),
-                  const SizedBox(height: 12),
-                  const Text('应用播放音量'),
-                  TextButton.icon(
-                    onPressed: enabled ? () => _send(CompanionCommandType.setMuted, {'muted': state.volume > 0}) : null,
-                    icon: Icon(state.volume == 0 ? Icons.volume_off : Icons.volume_up),
-                    label: Text(state.volume == 0 ? '取消应用静音' : '应用静音'),
-                  ),
-                  MotionSlider(
-                    value: (_volumePreviews[CompanionCommandType.setVolume] ?? state.volume).clamp(0, 100),
-                    min: 0,
-                    max: 100,
-                    onChanged: enabled ? (value) => _volume(CompanionCommandType.setVolume, value) : null,
-                    onChangeEnd: enabled ? (value) => _volume(CompanionCommandType.setVolume, value, finalValue: true) : null,
-                  ),
-                  if (state.canSystemVolume) ...[
-                    const Text('TV 系统媒体音量'),
+                  if (_optionsOpen) ...[
+                    const SizedBox(height: AppSpacing.compact),
+                    MotionDropdownButtonFormField<double>(
+                      key: ValueKey(state!.rate),
+                      initialValue: state.rate,
+                      decoration: const InputDecoration(labelText: '播放倍速'),
+                      items: [
+                        for (final rate in {.25, .5, .75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, state.rate}.toList()..sort())
+                          DropdownMenuItem(value: rate, child: Text('${rate}x')),
+                      ],
+                      onChanged: enabled
+                          ? (value) {
+                              if (value != null) unawaited(_send(CompanionCommandType.setRate, {'rate': value}));
+                            }
+                          : null,
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        const Expanded(child: Text('应用播放音量')),
+                        MotionIconButtonSurface(
+                          child: IconButton(
+                            tooltip: state.volume == 0 ? '取消应用静音' : '应用静音',
+                            onPressed: enabled ? () => _send(CompanionCommandType.setMuted, {'muted': state.volume > 0}) : null,
+                            icon: Icon(state.volume == 0 ? Icons.volume_off : Icons.volume_up, size: 20),
+                          ),
+                        ),
+                      ],
+                    ),
                     MotionSlider(
-                      value: (_volumePreviews[CompanionCommandType.setSystemVolume] ?? state.systemVolume ?? 0).clamp(0, 100),
+                      value: (_volumePreviews[CompanionCommandType.setVolume] ?? state.volume).clamp(0, 100),
                       min: 0,
                       max: 100,
-                      onChanged: enabled ? (value) => _volume(CompanionCommandType.setSystemVolume, value) : null,
-                      onChangeEnd: enabled ? (value) => _volume(CompanionCommandType.setSystemVolume, value, finalValue: true) : null,
+                      onChanged: enabled ? (value) => _volume(CompanionCommandType.setVolume, value) : null,
+                      onChangeEnd: enabled ? (value) => _volume(CompanionCommandType.setVolume, value, finalValue: true) : null,
                     ),
+                    if (state.canSystemVolume) ...[
+                      const Text('TV 系统媒体音量'),
+                      MotionSlider(
+                        value: (_volumePreviews[CompanionCommandType.setSystemVolume] ?? state.systemVolume ?? 0).clamp(0, 100),
+                        min: 0,
+                        max: 100,
+                        onChanged: enabled ? (value) => _volume(CompanionCommandType.setSystemVolume, value) : null,
+                        onChangeEnd: enabled ? (value) => _volume(CompanionCommandType.setSystemVolume, value, finalValue: true) : null,
+                      ),
+                    ],
                   ],
-                  TextButton(onPressed: enabled ? () => _episodes(state) : null, child: const Text('选集 / 分组')),
                 ],
               ],
             ),
           ),
-          const SizedBox(height: AppSpacing.comfortable),
+          const SizedBox(height: AppSpacing.regular),
           CompanionPanel(
+            padding: AppSpacing.regular,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Text('方向遥控', style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: AppSpacing.unit),
-                Text(
-                  '画面上按左右键跳转 10 秒，长按连续快退或快进。进入菜单后，方向键移动焦点。',
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-                ),
-                const SizedBox(height: AppSpacing.regular),
                 Center(
                   child: Column(
                     spacing: AppSpacing.compact,
@@ -406,29 +431,32 @@ class _CompanionRemoteState extends State<CompanionRemote> {
                   spacing: AppSpacing.regular,
                   runSpacing: AppSpacing.compact,
                   children: [
-                    OutlinedButton.icon(
+                    TextButton.icon(
                       onPressed: enabled ? () => _send(CompanionCommandType.navigate, {'key': 'back'}) : null,
                       icon: const Icon(Icons.arrow_back),
                       label: const Text('TV 返回'),
                     ),
-                    OutlinedButton.icon(
-                      onPressed: enabled ? _input : null,
+                    TextButton.icon(
+                      onPressed: enabled && !_inputOpen ? _input : null,
                       icon: const Icon(Icons.keyboard),
-                      label: const Text('给 TV 搜索框输入'),
+                      label: const Text('电视输入'),
                     ),
                   ],
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 24),
-          Wrap(
-            spacing: 12,
-            children: [
-              TextButton(onPressed: connected ? () => service.disconnect() : null, child: const Text('断开遥控，TV 继续播放')),
-              TextButton(onPressed: enabled && state?.content != null ? () => _exit() : null, child: const Text('退出 TV 播放')),
-            ],
+
+          const SizedBox(height: AppSpacing.regular),
+          Center(
+            child: Text('菜单内移动焦点，播放时左右键跳转 10 秒，可长按。', style: muted, textAlign: TextAlign.center),
           ),
+          if (content != null)
+            TextButton.icon(
+              onPressed: enabled ? _exit : null,
+              icon: const Icon(Icons.stop_circle_outlined, size: 18),
+              label: const Text('退出 TV 播放'),
+            ),
         ],
       );
     },
@@ -455,11 +483,17 @@ class _CompanionRemoteState extends State<CompanionRemote> {
 
   Future<void> _input() async {
     if (_inputOpen) return;
-    setState(() => _inputOpen = true);
+    setState(() {
+      _inputOpen = true;
+      _message = null;
+    });
     try {
       await showCompanionTextDialog(context, service);
     } on Object catch (error) {
-      if (mounted) setState(() => _message = companionErrorText(error is CompanionFailure ? error.code : 'operation_failed'));
+      if (mounted) {
+        final message = companionErrorText(error is CompanionFailure ? error.code : 'operation_failed');
+        ScaffoldMessenger.of(context).showMotionSnackBar(context, SnackBar(content: Text(message)));
+      }
     } finally {
       if (mounted) setState(() => _inputOpen = false);
     }

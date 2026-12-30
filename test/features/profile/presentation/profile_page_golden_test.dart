@@ -17,7 +17,7 @@ void main() {
   });
 
   testWidgets('matches the compact light profile visual baseline', (WidgetTester tester) async {
-    await _setViewport(tester, const Size(390, 900));
+    await _setViewport(tester, const Size(390, 844));
     await tester.pumpWidget(_host(themeMode: ThemeMode.light));
     await settleProfileGoldenAssets(tester);
 
@@ -25,7 +25,7 @@ void main() {
   });
 
   testWidgets('matches the compact OLED dark profile visual baseline', (WidgetTester tester) async {
-    await _setViewport(tester, const Size(390, 900));
+    await _setViewport(tester, const Size(390, 844));
     await tester.pumpWidget(_host(themeMode: ThemeMode.dark));
     await settleProfileGoldenAssets(tester);
 

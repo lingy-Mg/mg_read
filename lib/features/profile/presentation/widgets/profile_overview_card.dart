@@ -3,7 +3,6 @@ library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
-import 'package:mg_read/features/profile/presentation/widgets/profile_panel.dart';
 
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/profile/presentation/profile_view_data.dart';
@@ -20,27 +19,34 @@ class ProfileOverviewCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = AppThemeTokens.of(context);
-    return ProfilePanel(
+    return MotionMaterial(
       key: const Key('profile-overview-card'),
+      color: Colors.transparent,
       child: Column(
         children: [
           if (showLocalProfile) ...[
-            ProfileIdentityHeader(displayName: data.displayName, motto: data.motto, onEdit: onEdit),
+            ClipRRect(
+              borderRadius: AppRadii.detailCard,
+              child: ProfileIdentityHeader(displayName: data.displayName, motto: data.motto, onEdit: onEdit),
+            ),
             Padding(
               padding: const EdgeInsets.symmetric(vertical: AppSpacing.regular),
               child: _ProfileStats(data: data, theme: theme, tokens: tokens),
             ),
-            if (actions.isNotEmpty)
-              Divider(height: 1, indent: AppSpacing.comfortable, endIndent: AppSpacing.comfortable, color: tokens.divider),
           ],
           if (actions.isNotEmpty)
             LayoutBuilder(
               builder: (context, constraints) {
-                final fits = constraints.maxWidth / actions.length >= MediaQuery.textScalerOf(context).scale(13) * 5 + AppSpacing.regular;
+                final fits = constraints.maxWidth / actions.length >= MediaQuery.textScalerOf(context).scale(13) * 5 + AppSpacing.page;
                 final columns = fits ? actions.length : 1;
-                return Wrap(
-                  alignment: WrapAlignment.center,
-                  children: [for (final action in actions) SizedBox(width: constraints.maxWidth / columns, child: action)],
+                return MotionMaterial(
+                  color: tokens.mutedSurface,
+                  borderRadius: AppRadii.control,
+                  clipBehavior: Clip.antiAlias,
+                  child: Wrap(
+                    alignment: WrapAlignment.center,
+                    children: [for (final action in actions) SizedBox(width: constraints.maxWidth / columns, child: action)],
+                  ),
                 );
               },
             ),
@@ -58,17 +64,22 @@ class ProfileQuickAction extends StatelessWidget {
   final VoidCallback onPressed;
 
   @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onPressed,
-    child: Padding(
-      padding: const EdgeInsets.symmetric(vertical: AppSpacing.compact),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: AppThemeTokens.of(context).accent, size: AppSpacing.topBarActionIconSize),
-          const SizedBox(height: AppSpacing.unit),
-          Text(label, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium),
-        ],
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    child: InkWell(
+      onTap: onPressed,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: AppSpacing.minimumTouchTarget),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: AppThemeTokens.of(context).accent, size: AppSpacing.profileSettingsIconSize),
+            const SizedBox(width: AppSpacing.compact),
+            Flexible(
+              child: Text(label, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium),
+            ),
+          ],
+        ),
       ),
     ),
   );

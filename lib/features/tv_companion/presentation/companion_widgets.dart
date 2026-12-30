@@ -173,13 +173,15 @@ class CompanionPageTabs extends StatelessWidget {
                     key: Key('companion-tab-${item.$1}'),
                     borderRadius: AppRadii.control,
                     onTap: () => onChanged(item.$1),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: AppSpacing.regular, horizontal: AppSpacing.unit),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(minHeight: AppSpacing.minimumTouchTarget),
+                      child: Wrap(
+                        alignment: WrapAlignment.center,
+                        runAlignment: WrapAlignment.center,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: AppSpacing.unit,
                         children: [
-                          Icon(item.$2.$1, size: 22, color: selected == item.$1 ? colors.primary : colors.onSurfaceVariant),
-                          const SizedBox(height: AppSpacing.unit),
+                          Icon(item.$2.$1, size: 18, color: selected == item.$1 ? colors.primary : colors.onSurfaceVariant),
                           Text(
                             item.$2.$2,
                             textAlign: TextAlign.center,

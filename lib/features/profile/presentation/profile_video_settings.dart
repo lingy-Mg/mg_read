@@ -6,6 +6,7 @@
 library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
+
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -33,6 +34,7 @@ class _ProfileVideoSettingsState extends ConsumerState<ProfileVideoSettings> {
   AndroidRenderingSnapshot? _rendering;
   bool _rendererLoading = false;
   bool _busy = false;
+  bool _advancedOpen = false;
   String? _rendererError;
   String? _saveError;
   String? _notice;
@@ -166,6 +168,61 @@ class _ProfileVideoSettingsState extends ConsumerState<ProfileVideoSettings> {
     final settings = ref.watch(appSettingsProvider);
     final rendering = _rendering;
     final muted = AppThemeTokens.of(context).mutedText;
+    final rendererStatus = <Widget>[
+      if (_rendererError != null) ...[
+        Text(_rendererError!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+        TextButton(onPressed: _rendererLoading ? null : _loadRenderer, child: const Text('重新读取渲染设置')),
+      ],
+      if (rendering?.restartRequired ?? false) ...[
+        const SizedBox(height: AppSpacing.compact),
+        Text('界面渲染设置已保存，重启应用后生效。重启会中断当前播放。', style: TextStyle(color: muted)),
+        OutlinedButton.icon(
+          key: const Key('android-renderer-restart'),
+          onPressed: _busy ? null : _restart,
+          icon: const Icon(Icons.restart_alt_rounded),
+          label: const Text('重启应用以生效'),
+        ),
+      ],
+    ];
+    final tv = TvModeScope.isEnabled(context);
+    List<Widget> advanced() => [
+      _choices(
+        id: 'video-decoder',
+        title: '视频解码',
+        description: '自动适配设备，软件解码更耗处理器资源。重新打开视频后生效。',
+        selected: settings.get(AppSettingKeys.videoDecoderMode),
+        options: const [('auto', '自动（推荐）'), ('hardware', '硬件优先'), ('software', '软件解码')],
+        onSelect: (value) => _selectVideo(value, decoder: true),
+      ),
+      if (_android) ...[
+        const SizedBox(height: AppSpacing.regular),
+        _choices(
+          id: 'video-output',
+          title: '视频输出',
+          description: '自动适配设备，Surface 直连需要硬件解码。重新打开视频后生效。',
+          selected: settings.get(AppSettingKeys.videoAndroidOutputMode),
+          options: const [('auto', '自动（推荐）'), ('gpu', 'GPU 输出'), ('surface', 'Surface 直连')],
+          onSelect: (value) => _selectVideo(value, decoder: false),
+        ),
+        const SizedBox(height: AppSpacing.regular),
+        _choices(
+          id: 'android-renderer',
+          title: '应用界面渲染',
+          description: rendering == null
+              ? '修改后需重启应用生效。${_rendererLoading ? '正在读取…' : ''}'
+              : '当前：${switch (rendering.activeRenderer) {
+                  'opengl' => 'OpenGL（兼容）',
+                  'vulkan' => 'Vulkan',
+                  _ => '系统默认',
+                }}。自动模式在电视上使用 OpenGL，其他设备使用系统默认。',
+          selected: rendering?.selected.id,
+          options: const [('auto', '自动（推荐）'), ('opengl', 'OpenGL'), ('vulkan', 'Vulkan')],
+          onSelect: rendering == null || _rendererLoading
+              ? null
+              : (value) => _selectRenderer(AndroidRendererMode.values.firstWhere((mode) => mode.id == value)),
+        ),
+      ],
+    ];
     return Column(
       key: const Key('profile-video-settings'),
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -173,68 +230,17 @@ class _ProfileVideoSettingsState extends ConsumerState<ProfileVideoSettings> {
         _choices(
           id: 'video-ad-filter',
           title: '视频广告过滤',
-          description: '全局尝试过滤支持的 HLS 点播插片，无需数据源提供规则。无法确认的片段保留，画面内广告不受影响。重新打开视频后生效。',
+          description: '尝试跳过 HLS 点播插片，保留无法识别的片段和画面内广告。重新打开视频后生效。',
           selected: settings.get(AppSettingKeys.videoAdFilterEnabled) ? 'on' : 'off',
           options: const [('on', '开启（推荐）'), ('off', '关闭')],
           onSelect: (value) => _selectFlag(AppSettingKeys.videoAdFilterEnabled, 'video-ad-filter', value == 'on'),
         ),
         const SizedBox(height: AppSpacing.regular),
-        _choices(
-          id: 'video-decoder',
-          title: '视频解码',
-          description: '自动保留设备兼容策略；软件解码更依赖处理器性能。修改后重新打开视频生效。',
-          selected: settings.get(AppSettingKeys.videoDecoderMode),
-          options: const [('auto', '自动（推荐）'), ('hardware', '硬件优先'), ('software', '软件解码')],
-          onSelect: (value) => _selectVideo(value, decoder: true),
-        ),
-        if (_android) ...[
-          const SizedBox(height: AppSpacing.regular),
-          _choices(
-            id: 'video-output',
-            title: '视频输出',
-            description: '自动按设备选择兼容方式；Surface 直连需要硬件解码。修改后重新打开视频生效。',
-            selected: settings.get(AppSettingKeys.videoAndroidOutputMode),
-            options: const [('auto', '自动（推荐）'), ('gpu', 'GPU 输出'), ('surface', 'Surface 直连')],
-            onSelect: (value) => _selectVideo(value, decoder: false),
-          ),
-          const SizedBox(height: AppSpacing.regular),
-          _choices(
-            id: 'android-renderer',
-            title: '应用界面渲染',
-            description: rendering == null
-                ? '修改后需重启应用生效。${_rendererLoading ? '正在读取…' : ''}'
-                : '当前：${switch (rendering.activeRenderer) {
-                    'opengl' => 'OpenGL（兼容）',
-                    'vulkan' => 'Vulkan',
-                    _ => '系统默认',
-                  }}。自动模式在电视上使用 OpenGL，其他设备使用系统默认。',
-            selected: rendering?.selected.id,
-            options: const [('auto', '自动（推荐）'), ('opengl', 'OpenGL（兼容）'), ('vulkan', 'Vulkan')],
-            onSelect: rendering == null || _rendererLoading
-                ? null
-                : (value) => _selectRenderer(AndroidRendererMode.values.firstWhere((mode) => mode.id == value)),
-          ),
-          if (_rendererError != null) ...[
-            Text(_rendererError!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-            TextButton(onPressed: _rendererLoading ? null : _loadRenderer, child: const Text('重新读取渲染设置')),
-          ],
-          if (rendering?.restartRequired ?? false) ...[
-            const SizedBox(height: AppSpacing.compact),
-            Text('界面渲染设置已保存，重启应用后生效。重启会中断当前播放。', style: TextStyle(color: muted)),
-            OutlinedButton.icon(
-              key: const Key('android-renderer-restart'),
-              onPressed: _busy ? null : _restart,
-              icon: const Icon(Icons.restart_alt_rounded),
-              label: const Text('重启应用以生效'),
-            ),
-          ],
-        ],
-
-        const SizedBox(height: AppSpacing.regular),
+        if (tv) ...[...advanced(), ...rendererStatus, const SizedBox(height: AppSpacing.regular)],
         _choices(
           id: 'video-network-stats',
           title: '播放时显示网络统计',
-          description: '准备视频时自动显示可用的下载速度。开启后，播放时也会在画面左上角显示下载速度等网络信息。',
+          description: '加载时自动显示网速。开启后，播放时也会在左上角显示。',
           selected: settings.get(AppSettingKeys.videoNetworkStats) ? 'on' : 'off',
           options: const [('off', '关闭'), ('on', '开启')],
           onSelect: (value) => _selectFlag(AppSettingKeys.videoNetworkStats, 'video-network-stats', value == 'on'),
@@ -243,11 +249,32 @@ class _ProfileVideoSettingsState extends ConsumerState<ProfileVideoSettings> {
         _choices(
           id: 'video-torrent-download',
           title: 'BT 自动保存完整视频',
-          description: '播放磁力链接或 .torrent 种子中的视频时，优先缓冲播放位置，继续下载所选视频的其余部分。退出播放器后，应用运行期间仍会下载。完成后可在「视频下载」离线观看。',
+          description: '磁力链接和种子优先缓冲播放位置。退出播放器后，应用运行期间仍会下载所选视频，完成后可在「视频下载」离线观看。',
           selected: settings.get(AppSettingKeys.videoTorrentAutoDownload) ? 'on' : 'off',
           options: const [('off', '关闭'), ('on', '开启')],
           onSelect: (value) => _selectFlag(AppSettingKeys.videoTorrentAutoDownload, 'video-torrent-download', value == 'on'),
         ),
+        if (!tv) ...[
+          Divider(color: AppThemeTokens.of(context).divider, height: AppSpacing.section),
+          Semantics(
+            expanded: _advancedOpen,
+            button: true,
+            child: ListTile(
+              key: const Key('video-advanced'),
+              contentPadding: EdgeInsets.zero,
+              title: Text(_android ? '解码、输出与渲染' : '视频解码', style: Theme.of(context).textTheme.titleMedium),
+              subtitle: Text(switch (settings.get(AppSettingKeys.videoDecoderMode)) {
+                'software' => '软件解码',
+                'hardware' => '硬件优先',
+                _ => '自动解码',
+              }, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: muted)),
+              trailing: Icon(_advancedOpen ? Icons.expand_less_rounded : Icons.expand_more_rounded),
+              onTap: () => setState(() => _advancedOpen = !_advancedOpen),
+            ),
+          ),
+          if (_advancedOpen) ...advanced(),
+          ...rendererStatus,
+        ],
         if (_saveError != null)
           Padding(
             padding: const EdgeInsets.only(top: AppSpacing.compact),
@@ -268,22 +295,33 @@ class _ProfileVideoSettingsState extends ConsumerState<ProfileVideoSettings> {
     required String? selected,
     required List<(String, String)> options,
     required Future<void> Function(String)? onSelect,
-  }) => ProfilePanel(
-    child: Padding(
-      padding: EdgeInsets.all(TvModeScope.isEnabled(context) ? AppSpacing.regular : AppSpacing.comfortable),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+  }) {
+    final tv = TvModeScope.isEnabled(context);
+    final flag = !tv && (selected == 'on' || selected == 'off');
+    final detail = Text(description, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppThemeTokens.of(context).mutedText));
+    final body = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (flag)
+          MotionSwitchListTile.adaptive(
+            key: Key(id),
+            contentPadding: EdgeInsets.zero,
+            title: Text(title, style: Theme.of(context).textTheme.titleMedium),
+            subtitle: detail,
+            value: selected == 'on',
+            onChanged: _busy || onSelect == null ? null : (value) => unawaited(onSelect(value ? 'on' : 'off')),
+          )
+        else ...[
           Text(title, style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: AppSpacing.compact),
-          Text(description, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppThemeTokens.of(context).mutedText)),
+          const SizedBox(height: AppSpacing.unit),
+          detail,
           const SizedBox(height: AppSpacing.compact),
           Wrap(
             spacing: AppSpacing.compact,
             runSpacing: AppSpacing.compact,
             children: [
               for (final option in options)
-                if (TvModeScope.isEnabled(context))
+                if (tv)
                   TvFocusable(
                     key: Key('$id-${option.$1}'),
                     selected: selected == option.$1,
@@ -315,20 +353,18 @@ class _ProfileVideoSettingsState extends ConsumerState<ProfileVideoSettings> {
                   ),
             ],
           ),
-          if (_notice != null && _noticeFor == id)
-            Semantics(
-              key: _noticeKey,
-              liveRegion: true,
-              child: Padding(
-                padding: const EdgeInsets.only(top: AppSpacing.compact),
-                child: Text(
-                  _notice!,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.primary),
-                ),
-              ),
-            ),
         ],
-      ),
-    ),
-  );
+        if (_notice != null && _noticeFor == id)
+          Semantics(
+            key: _noticeKey,
+            liveRegion: true,
+            child: Padding(
+              padding: const EdgeInsets.only(top: AppSpacing.compact),
+              child: Text(_notice!, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.primary)),
+            ),
+          ),
+      ],
+    );
+    return tv ? ProfilePanel(padding: const EdgeInsets.all(AppSpacing.regular), child: body) : body;
+  }
 }

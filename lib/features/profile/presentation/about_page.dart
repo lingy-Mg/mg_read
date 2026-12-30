@@ -16,7 +16,6 @@ import 'dart:io';
 
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
-import 'package:mg_read/features/profile/presentation/widgets/profile_panel.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
@@ -55,7 +54,6 @@ class AboutPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
     final AppThemeTokens tokens = AppThemeTokens.of(context);
     final resolveDirectory = resolveAppDataDirectory;
     return MotionScaffold(
@@ -68,75 +66,30 @@ class AboutPage extends StatelessWidget {
               Expanded(
                 child: ProfileDetailList(
                   key: const Key('about-page-content'),
-                  padding: EdgeInsets.zero,
+                  padding: const EdgeInsets.symmetric(horizontal: AppDetailMetrics.horizontalPadding, vertical: AppSpacing.comfortable),
                   children: <Widget>[
-                    const SizedBox(height: AppDetailMetrics.aboutIconTopGap),
-                    const Align(child: _AboutAppIcon()),
-                    const SizedBox(height: 15),
-                    Text('统一阅读', textAlign: TextAlign.center, style: theme.textTheme.titleLarge?.copyWith(height: 1.15)),
-                    const SizedBox(height: 7),
+                    _AboutSettings(
+                      appVersion: appVersion,
+                      onCheckForUpdate: onCheckForUpdate,
+                      onInstallUpdate: onInstallUpdate,
+                      onOpenRepository: () => _openRepository(context),
+                      onOpenAppDataDirectory: resolveDirectory == null ? null : () => _openAppDataDirectory(resolveDirectory),
+                      onOpenRuntimeDataDirectory: onOpenRuntimeDataDirectory,
+                      onItemPressed: (String itemId) {
+                        final callback = onItemRequested;
+                        if (callback != null) {
+                          callback(itemId);
+                          return;
+                        }
+                        _showUnavailable(context);
+                      },
+                    ),
+                    const SizedBox(height: AppSpacing.section),
                     Text(
-                      '版本 $appVersion',
+                      '© 2018–2024 统一阅读 · 保留所有权利',
                       textAlign: TextAlign.center,
-                      style: theme.textTheme.bodyLarge?.copyWith(color: tokens.mutedText, height: 1.35),
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.mutedText),
                     ),
-                    const SizedBox(height: 10),
-                    Text(
-                      '书山有路勤为径，阅读点亮生活。',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText, height: 1.5),
-                    ),
-                    const SizedBox(height: AppDetailMetrics.aboutCardTopGap),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: AppDetailMetrics.horizontalPadding),
-                      child: _AboutSettingsCard(
-                        onCheckForUpdate: onCheckForUpdate,
-                        onInstallUpdate: onInstallUpdate,
-                        onOpenAppDataDirectory: resolveDirectory == null ? null : () => _openAppDataDirectory(resolveDirectory),
-                        onOpenRuntimeDataDirectory: onOpenRuntimeDataDirectory,
-                        onItemPressed: (String itemId) {
-                          final callback = onItemRequested;
-                          if (callback != null) {
-                            callback(itemId);
-                            return;
-                          }
-                          _showUnavailable(context);
-                        },
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: AppDetailMetrics.horizontalPadding),
-                      child: TextButton.icon(
-                        key: const Key('about-github-repository'),
-                        onPressed: () => _openRepository(context),
-                        icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                        label: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            const Text('GitHub 仓库'),
-                            Text(
-                              githubRepositoryUrl,
-                              textAlign: TextAlign.center,
-                              style: theme.textTheme.bodySmall?.copyWith(color: tokens.accent),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      '© 2018–2024 统一阅读',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText, height: 1.5),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      '保留所有权利',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText, height: 1.5),
-                    ),
-                    const SizedBox(height: 18),
                   ],
                 ),
               ),
@@ -186,9 +139,9 @@ class _AboutAppIcon extends StatelessWidget {
       child: ExcludeSemantics(
         child: Container(
           key: const Key('about-app-icon'),
-          width: AppDetailMetrics.aboutIconExtent,
-          height: AppDetailMetrics.aboutIconExtent,
-          decoration: BoxDecoration(color: tokens.surface, borderRadius: AppRadii.detailAppIcon),
+          width: 60,
+          height: 60,
+          decoration: BoxDecoration(color: tokens.surface, borderRadius: AppRadii.detailCard),
           clipBehavior: Clip.antiAlias,
           child: Image.asset('assets/branding/mg_read_logo.png', fit: BoxFit.cover),
         ),
@@ -197,8 +150,10 @@ class _AboutAppIcon extends StatelessWidget {
   }
 }
 
-class _AboutSettingsCard extends StatefulWidget {
-  const _AboutSettingsCard({
+class _AboutSettings extends StatefulWidget {
+  const _AboutSettings({
+    required this.appVersion,
+    required this.onOpenRepository,
     required this.onItemPressed,
     this.onCheckForUpdate,
     this.onInstallUpdate,
@@ -206,6 +161,8 @@ class _AboutSettingsCard extends StatefulWidget {
     this.onOpenRuntimeDataDirectory,
   });
 
+  final String appVersion;
+  final VoidCallback onOpenRepository;
   final ValueChanged<String> onItemPressed;
   final Future<UpdateCheckResult<GitHubApkRelease>> Function()? onCheckForUpdate;
   final Future<void> Function(GitHubApkRelease release)? onInstallUpdate;
@@ -213,10 +170,10 @@ class _AboutSettingsCard extends StatefulWidget {
   final Future<void> Function()? onOpenRuntimeDataDirectory;
 
   @override
-  State<_AboutSettingsCard> createState() => _AboutSettingsCardState();
+  State<_AboutSettings> createState() => _AboutSettingsState();
 }
 
-class _AboutSettingsCardState extends State<_AboutSettingsCard> {
+class _AboutSettingsState extends State<_AboutSettings> {
   bool _checkingForUpdate = false;
 
   Future<void> _checkForUpdate() async {
@@ -269,95 +226,144 @@ class _AboutSettingsCardState extends State<_AboutSettingsCard> {
   @override
   Widget build(BuildContext context) {
     final tv = TvModeScope.isEnabled(context);
-    final List<_AboutItem> items = <_AboutItem>[
-      const _AboutItem(id: 'update', title: '检查更新', icon: Icons.system_update_alt_rounded),
+    final text = Theme.of(context).textTheme;
+    final tokens = AppThemeTokens.of(context);
+    final directories = <_AboutItem>[
       if (widget.onOpenAppDataDirectory != null) const _AboutItem(id: 'app-data', title: '打开应用数据目录', icon: Icons.folder_open_outlined),
       if (widget.onOpenRuntimeDataDirectory != null)
         const _AboutItem(id: 'runtime-data', title: '打开 Runtime 数据目录', icon: Icons.folder_open_outlined),
-      const _AboutItem(id: 'agreement', title: '用户协议', icon: Icons.description_outlined),
-      const _AboutItem(id: 'privacy', title: '隐私政策', icon: Icons.shield_outlined),
-      const _AboutItem(id: 'licenses', title: '开源许可', icon: Icons.code_rounded),
-      const _AboutItem(id: 'contact', title: '联系我们', icon: Icons.headset_mic_outlined),
     ];
+    const documents = [
+      _AboutItem(id: 'agreement', title: '用户协议', icon: Icons.description_outlined),
+      _AboutItem(id: 'privacy', title: '隐私政策', icon: Icons.shield_outlined),
+      _AboutItem(id: 'licenses', title: '开源许可', icon: Icons.code_rounded),
+    ];
+    const contact = _AboutItem(id: 'contact', title: '联系我们', icon: Icons.headset_mic_outlined);
 
-    return ProfilePanel(
-      key: const Key('about-settings-card'),
-      child: Column(
-        children: List<Widget>.generate(items.length, (int index) {
-          final item = items[index];
-          return _AboutSettingsRow(
-            item: item,
-            showDivider: index < items.length - 1,
-            onPressed: switch (item.id) {
-              // The guarded handler keeps the remote target mounted during a slow check.
-              'update' => _checkingForUpdate && !tv ? null : _checkForUpdate,
-              'app-data' => () => _openDirectory(widget.onOpenAppDataDirectory, '无法打开应用数据目录。'),
-              'runtime-data' => () => _openDirectory(widget.onOpenRuntimeDataDirectory, '无法打开 Runtime 数据目录。'),
-              _ => () => widget.onItemPressed(item.id),
-            },
-            trailing: item.id == 'update' && _checkingForUpdate
-                ? const SizedBox(width: 18, height: 18, child: MotionCircularProgressIndicator(strokeWidth: 2))
-                : null,
-          );
-        }),
+    Widget row(_AboutItem item) {
+      final open = switch (item.id) {
+        'app-data' => () => _openDirectory(widget.onOpenAppDataDirectory, '无法打开应用数据目录。'),
+        'runtime-data' => () => _openDirectory(widget.onOpenRuntimeDataDirectory, '无法打开 Runtime 数据目录。'),
+        _ => () => widget.onItemPressed(item.id),
+      };
+      return _AboutSettingsRow(item: item, onPressed: open, external: directories.contains(item));
+    }
+
+    Widget heading(String label) => Padding(
+      padding: const EdgeInsets.only(top: AppSpacing.section, bottom: AppSpacing.unit),
+      child: Semantics(
+        header: true,
+        child: Text(label, style: text.labelLarge?.copyWith(color: tokens.mutedText)),
       ),
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            const _AboutAppIcon(),
+            const SizedBox(width: AppSpacing.regular),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('统一阅读', style: text.titleLarge),
+                  const SizedBox(height: AppSpacing.unit),
+                  Text('版本 ${widget.appVersion}', style: text.bodyMedium?.copyWith(color: tokens.mutedText)),
+                ],
+              ),
+            ),
+            if (!tv)
+              TextButton.icon(
+                key: const Key('about-action-update'),
+                onPressed: _checkingForUpdate ? null : _checkForUpdate,
+                style: TextButton.styleFrom(minimumSize: const Size(0, AppSpacing.minimumTouchTarget)),
+                icon: _checkingForUpdate
+                    ? const SizedBox.square(dimension: 18, child: MotionCircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.refresh_rounded, size: 19),
+                label: Text(_checkingForUpdate ? '正在检查…' : '检查更新'),
+              ),
+          ],
+        ),
+        if (tv) ...[
+          Padding(
+            padding: const EdgeInsets.all(AppSpacing.unit),
+            child: TvSettingTile(
+              key: const Key('about-action-update'),
+              icon: Icons.system_update_alt_rounded,
+              title: _checkingForUpdate ? '正在检查更新…' : '检查更新',
+              onPressed: _checkForUpdate,
+            ),
+          ),
+          for (final item in directories) row(item),
+        ],
+        if (!tv) heading('交流与支持'),
+        if (!tv) row(contact),
+        if (!tv)
+          _AboutSettingsRow(
+            item: const _AboutItem(id: 'github', title: 'GitHub 仓库', icon: Icons.code_rounded),
+            onPressed: widget.onOpenRepository,
+            external: true,
+            subtitle: githubRepositoryUrl,
+          ),
+        if (!tv) heading('协议与许可'),
+        for (final item in documents) row(item),
+        if (tv) ...[
+          row(contact),
+          TextButton.icon(
+            key: const Key('about-github-repository'),
+            onPressed: widget.onOpenRepository,
+            icon: const Icon(Icons.open_in_new_rounded, size: 18),
+            label: const Text('GitHub 仓库\n$githubRepositoryUrl', textAlign: TextAlign.center),
+          ),
+        ],
+        if (!tv && directories.isNotEmpty) ...[
+          Divider(height: AppSpacing.section, color: tokens.divider),
+          ExpansionTile(
+            key: const Key('about-data-directories'),
+            tilePadding: EdgeInsets.zero,
+            shape: const Border(),
+            collapsedShape: const Border(),
+            leading: Icon(Icons.folder_outlined, size: 21, color: tokens.mutedText),
+            title: Text('数据目录', style: text.bodyLarge),
+            children: [for (final item in directories) row(item)],
+          ),
+        ],
+      ],
     );
   }
 }
 
 class _AboutSettingsRow extends StatelessWidget {
-  const _AboutSettingsRow({required this.item, required this.showDivider, required this.onPressed, this.trailing});
+  const _AboutSettingsRow({required this.item, required this.onPressed, this.external = false, this.subtitle});
 
   final _AboutItem item;
-  final bool showDivider;
-  final VoidCallback? onPressed;
-  final Widget? trailing;
+  final VoidCallback onPressed;
+  final bool external;
+  final String? subtitle;
 
   @override
   Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final AppThemeTokens tokens = AppThemeTokens.of(context);
+    final text = Theme.of(context).textTheme;
+    final tokens = AppThemeTokens.of(context);
+    final key = Key(item.id == 'github' ? 'about-github-repository' : 'about-action-${item.id}');
     if (TvModeScope.isEnabled(context)) {
       return Padding(
         padding: const EdgeInsets.all(AppSpacing.unit),
-        child: TvSettingTile(
-          key: Key('about-action-${item.id}'),
-          icon: item.icon,
-          title: trailing == null ? item.title : '正在检查更新…',
-          onPressed: onPressed,
-        ),
+        child: TvSettingTile(key: key, icon: item.icon, title: item.title, onPressed: onPressed),
       );
     }
-    return InkWell(
-      key: ValueKey<String>('about-action-${item.id}'),
+    return ListTile(
+      key: key,
+      contentPadding: EdgeInsets.zero,
+      minLeadingWidth: 21,
+      horizontalTitleGap: AppSpacing.regular,
+      leading: Icon(item.icon, color: tokens.mutedText, size: 21),
+      title: Text(item.title, style: text.bodyLarge),
+      subtitle: subtitle == null ? null : Text(subtitle!, style: text.bodySmall?.copyWith(color: tokens.mutedText)),
+      trailing: Icon(external ? Icons.open_in_new_rounded : Icons.chevron_right_rounded, color: tokens.mutedText, size: external ? 17 : 21),
       onTap: onPressed,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: AppDetailMetrics.aboutRowHeight),
-        child: Stack(
-          alignment: AlignmentDirectional.centerStart,
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.comfortable, vertical: AppSpacing.compact),
-              child: Row(
-                children: [
-                  ProfileIcon(item.icon, extent: 32),
-                  const SizedBox(width: AppSpacing.regular),
-                  Expanded(child: Text(item.title, style: theme.textTheme.titleMedium)),
-                  const SizedBox(width: AppSpacing.compact),
-                  trailing ?? Icon(Icons.chevron_right_rounded, color: tokens.mutedText, size: AppSpacing.profileChevronSize),
-                ],
-              ),
-            ),
-            if (showDivider)
-              Positioned(
-                left: 60,
-                right: AppSpacing.comfortable,
-                bottom: 0,
-                child: Divider(height: 1, thickness: AppSpacing.profileStatsDividerThickness, color: tokens.divider),
-              ),
-          ],
-        ),
-      ),
     );
   }
 }

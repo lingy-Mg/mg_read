@@ -15,6 +15,7 @@
 library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -39,7 +40,7 @@ import 'package:mg_read/shared/presentation/widgets/app_page_backdrop.dart';
 
 part 'library_home_shell_empty_states.dart';
 
-const _deleteBookAction = LibraryBookListAction(id: 'delete', label: '删除', menuLabel: '从书架删除');
+const _deleteBookAction = LibraryBookListAction(id: 'delete', label: '移出', menuLabel: '移出书架');
 const _setBookPrivateAction = LibraryBookListAction(id: 'set-private', label: '隐私', menuLabel: '移入隐私书架');
 const _refreshBookAction = LibraryBookListAction(id: 'refresh', label: '刷新', menuLabel: '刷新书籍');
 const _openBookDetailAction = LibraryBookListAction(id: 'detail', label: '详情', menuLabel: '查看详情');
@@ -652,12 +653,12 @@ class _LibraryHomeShellState extends State<LibraryHomeShell> {
       });
       final messenger = ScaffoldMessenger.of(context);
       messenger.hideCurrentSnackBar();
-      messenger.showMotionSnackBar(context, SnackBar(behavior: SnackBarBehavior.floating, content: Text('已从书架删除《${book.title}》')));
+      messenger.showMotionSnackBar(context, SnackBar(behavior: SnackBarBehavior.floating, content: Text('已从书架移出《${book.title}》')));
     } catch (_) {
       if (!mounted) return;
       setState(() {
         _removingBookIds.remove(book.id);
-        _actionFeedback = '删除操作未能完成，请稍后刷新。';
+        _actionFeedback = '移出书架失败，请稍后重试。';
       });
     }
   }

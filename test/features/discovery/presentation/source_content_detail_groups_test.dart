@@ -104,8 +104,10 @@ void main() {
   testWidgets('deferred detail line retries and reuses the complete loaded line', (tester) async {
     final gateway = _DeferredVideoGateway();
     PluginChaptersResult? forwarded;
-    await tester.binding.setSurfaceSize(const Size(390, 900));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.light(),
@@ -141,8 +143,10 @@ void main() {
   testWidgets('detail switches source groups and forwards them to video playback', (tester) async {
     PluginChaptersResult? forwardedCatalog;
     PluginChapterSummary? forwardedEpisode;
-    await tester.binding.setSurfaceSize(const Size(390, 900));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
     await tester.pumpWidget(
       MaterialApp(
@@ -172,6 +176,7 @@ void main() {
     await tester.scrollUntilVisible(find.byKey(const Key('source-detail-group-tabs')), 240, scrollable: verticalScroll.first);
     await tester.pumpAndSettle();
     expect(tester.getSize(find.byKey(const Key('source-detail-group-laoz'))).height, greaterThanOrEqualTo(AppSpacing.minimumTouchTarget));
+    expect(find.byKey(const Key('source-detail-episode-laoz-laoz-1')).hitTestable(), findsOneWidget);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/source_content_detail_grouped_video_phone_light.png'));
 
     await tester.tap(find.byKey(const Key('source-detail-group-diff')));

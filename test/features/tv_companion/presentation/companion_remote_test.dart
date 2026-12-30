@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read/features/tv_companion/application/companion_controller.dart';
+import 'package:mg_read/features/tv_companion/application/companion_text_input.dart';
 import 'package:mg_read/features/tv_companion/domain/companion_command.dart';
 import 'package:mg_read/features/tv_companion/domain/companion_models.dart';
 import 'package:mg_read/features/tv_companion/presentation/companion_remote.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read_video_player/mg_read_video_player.dart';
 
 import '../../../support/tv_media_test_fixture.dart';
@@ -16,6 +18,84 @@ void main() {
   late CompanionPairFixture fixture;
 
   tearDown(() async => fixture.close());
+
+  testWidgets('phone search keeps composing text local and closes stale drafts without changing the TV', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final editor = TextEditingController(text: '原有搜索');
+    final submitted = <String>[];
+    await tester.runAsync(() async {
+      fixture = await CompanionPairFixture.create(onOpenSearch: () async {});
+      await HttpOverrides.runWithHttpOverrides(() => fixture.connect(), _LoopbackHttp());
+      await fixture.waitFor(() => fixture.phone.remoteState != null);
+      await fixture.phone.beginInteraction();
+    });
+    final input = fixture.tvContainer.read(companionTextInputProvider);
+    input.attach(editor, editor, () => submitted.add(editor.text));
+    addTearDown(() {
+      input.detach(editor);
+      editor.dispose();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(body: CompanionRemote(service: fixture.phone)),
+      ),
+    );
+    Future<void> waitFor(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(done(), isTrue);
+      await tester.pump(const Duration(milliseconds: 350));
+    }
+
+    final entry = find.text('电视输入');
+    final field = find.byType(EditableText);
+    final submit = find.text('提交搜索');
+    Future<void> open() async {
+      await tester.ensureVisible(entry);
+      await tester.pumpAndSettle();
+      await tester.tap(entry);
+      await waitFor(() => field.evaluate().isNotEmpty);
+      await tester.showKeyboard(field);
+    }
+
+    await open();
+    tester.testTextInput.updateEditingValue(const TextEditingValue(text: 'shan', composing: TextRange(start: 0, end: 4)));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, '提交搜索')).onPressed, isNull);
+    await tester.tap(submit);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(editor.text, '原有搜索');
+    expect(submitted, isEmpty);
+
+    await tester.enterText(field, '山海');
+    await tester.pump(const Duration(milliseconds: 260));
+    await waitFor(() => editor.text == '山海');
+    await tester.tap(find.text('取消并恢复'));
+    await waitFor(() => !input.active && field.evaluate().isEmpty);
+    expect(editor.text, '原有搜索');
+    await open();
+    editor.text = '电视上刚改的内容';
+    await tester.enterText(field, '手机旧草稿');
+    await tester.pump(const Duration(milliseconds: 260));
+    await waitFor(() => find.textContaining('旧输入会话已结束').evaluate().isNotEmpty);
+    expect(submit, findsNothing);
+    await tester.tap(find.text('关闭'));
+    await waitFor(() => field.evaluate().isEmpty);
+    expect(editor.text, '电视上刚改的内容');
+    await open();
+    await tester.enterText(field, '山海经');
+    await tester.pump();
+    await tester.tap(submit);
+    await waitFor(() => field.evaluate().isEmpty);
+    expect(submitted, ['山海经']);
+    expect(entry.hitTestable(), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
 
   testWidgets('loopback remote holds seek until release or cancel, then navigate TV menus without seeking', (tester) async {
     tester.view.physicalSize = const Size(1680, 880);

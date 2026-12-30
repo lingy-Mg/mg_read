@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,7 +27,7 @@ void main() {
     final gateway = _Gateway();
     await tester.pumpWidget(_page(gateway));
     expect(reads, 0);
-    await tester.tap(find.text('粘贴内容'));
+    await tester.tap(find.byTooltip('粘贴内容'));
     await tester.pumpAndSettle();
     expect(reads, 1);
     expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'BV1tGe36YEap');

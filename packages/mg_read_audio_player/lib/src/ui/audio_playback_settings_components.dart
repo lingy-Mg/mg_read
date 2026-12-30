@@ -1,7 +1,7 @@
 /// Visual building blocks for the cohesive playback-adjustment sheet.
 ///
 /// Responsibilities:
-/// - Render the session summary, control groups and completion action.
+/// - Render focused shortcuts and the main playback controls.
 /// - Provide accessible, animated rate, volume and sleep-timer controls.
 ///
 /// This part contains no media state or controller calls.
@@ -25,42 +25,32 @@ final class _SettingsHandle extends StatelessWidget {
 }
 
 final class _SettingsHeader extends StatelessWidget {
-  const _SettingsHeader({
-    required this.onClose,
-    this.hasRememberPosition = false,
-  });
-
+  const _SettingsHeader({required this.title, required this.onClose});
+  final String title;
   final VoidCallback onClose;
-  final bool hasRememberPosition;
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 2, 12, 4),
+    padding: const EdgeInsets.fromLTRB(20, 0, 8, 4),
     child: Row(
-      children: <Widget>[
+      children: [
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text('音乐播放设置', style: Theme.of(context).textTheme.titleLarge),
-              if (hasRememberPosition) ...[
-                const SizedBox(height: 3),
-                Text(
-                  '续播与屏幕偏好会自动保存',
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: AudioPlayerColors.muted,
-                  ),
-                ),
-              ],
-            ],
+          child: Semantics(
+            header: true,
+            child: Text(title, style: Theme.of(context).textTheme.titleMedium),
           ),
         ),
-        MotionIconButtonSurface(
-          child: IconButton(
-            key: const Key('audio-settings-close'),
-            tooltip: '关闭音乐播放设置',
+        Tooltip(
+          key: const Key('audio-settings-close'),
+          message: '关闭$title',
+          child: TextButton(
+            key: const Key('audio-settings-done'),
             onPressed: onClose,
-            icon: const Icon(Icons.close_rounded),
+            style: TextButton.styleFrom(
+              foregroundColor: AudioPlayerColors.selected,
+              minimumSize: const Size(64, AudioPlayerMetrics.minimumTapTarget),
+            ),
+            child: const Text('完成'),
           ),
         ),
       ],
@@ -68,195 +58,104 @@ final class _SettingsHeader extends StatelessWidget {
   );
 }
 
-final class _SessionSummary extends StatelessWidget {
-  const _SessionSummary({
-    required this.rate,
-    required this.volume,
-    required this.timer,
-    required this.disableAnimations,
-  });
+final class _SectionLabel extends StatelessWidget {
+  const _SectionLabel({required this.icon, required this.title});
+  final IconData icon;
+  final String title;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 10),
+    child: Row(
+      children: [
+        Icon(icon, size: 18, color: AudioPlayerColors.muted),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(title, style: Theme.of(context).textTheme.bodyMedium),
+        ),
+      ],
+    ),
+  );
+}
 
-  final double rate;
-  final double volume;
-  final Duration? timer;
-  final bool disableAnimations;
+final class _PlaybackPreference extends StatefulWidget {
+  const _PlaybackPreference({
+    required this.name,
+    required this.title,
+    required this.hint,
+    required this.initialValue,
+    required this.save,
+  });
+  final String name;
+  final String title;
+  final String hint;
+  final bool initialValue;
+  final Future<void> Function(bool value) save;
+
+  @override
+  State<_PlaybackPreference> createState() => _PlaybackPreferenceState();
+}
+
+final class _PlaybackPreferenceState extends State<_PlaybackPreference> {
+  late bool _value = widget.initialValue;
+  bool _saving = false;
+
+  Future<void> _change(bool next) async {
+    if (_saving || next == _value) return;
+    final previous = _value;
+    setState(() {
+      _saving = true;
+      _value = next;
+    });
+    try {
+      await widget.save(next);
+    } on Object {
+      if (mounted) setState(() => _value = previous);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final items = <(String, String)>[
-      ('${formatAudioRate(rate)}x', '播放速度'),
-      (formatAudioVolume(volume), '播放音量'),
-      (timer == null ? '未定时' : '${timer!.inMinutes} 分钟', '定时停止'),
-    ];
-    return Semantics(
-      container: true,
-      label: '当前播放调节摘要',
-      child: AudioSurfacePanel(
-        key: const Key('audio-settings-summary'),
+    final text = Theme.of(context).textTheme;
+    return MergeSemantics(
+      key: Key(widget.name),
+      child: InkWell(
+        onTap: _saving ? null : () => _change(!_value),
+        excludeFromSemantics: true,
+        borderRadius: BorderRadius.circular(12),
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 11),
+          padding: const EdgeInsets.symmetric(vertical: 8),
           child: Row(
-            children: <Widget>[
-              for (var index = 0; index < items.length; index++) ...<Widget>[
-                if (index > 0)
-                  const SizedBox(
-                    height: 28,
-                    child: VerticalDivider(
-                      width: 1,
-                      color: AudioPlayerColors.divider,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(widget.title, style: text.bodyMedium),
+                    const SizedBox(height: 3),
+                    Text(
+                      widget.hint,
+                      style: text.bodySmall?.copyWith(
+                        color: AudioPlayerColors.muted,
+                        height: 1.4,
+                      ),
                     ),
-                  ),
-                Expanded(
-                  child: _SummaryItem(
-                    value: items[index].$1,
-                    label: items[index].$2,
-                    disableAnimations: disableAnimations,
-                  ),
+                  ],
                 ),
-              ],
+              ),
+              const SizedBox(width: 12),
+              MotionSwitch(
+                key: Key('${widget.name}-switch'),
+                value: _value,
+                onChanged: _saving ? null : _change,
+              ),
             ],
           ),
         ),
       ),
     );
   }
-}
-
-final class _SummaryItem extends StatelessWidget {
-  const _SummaryItem({
-    required this.value,
-    required this.label,
-    required this.disableAnimations,
-  });
-
-  final String value;
-  final String label;
-  final bool disableAnimations;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    mainAxisSize: MainAxisSize.min,
-    children: <Widget>[
-      AnimatedSwitcher(
-        duration: disableAnimations
-            ? Duration.zero
-            : const Duration(milliseconds: 180),
-        child: Text(
-          value,
-          key: ValueKey(value),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.titleSmall,
-        ),
-      ),
-      const SizedBox(height: 1),
-      Text(
-        label,
-        style: Theme.of(
-          context,
-        ).textTheme.labelSmall?.copyWith(color: AudioPlayerColors.muted),
-      ),
-    ],
-  );
-}
-
-final class _SettingsGroup extends StatelessWidget {
-  const _SettingsGroup({
-    required this.icon,
-    required this.title,
-    this.value,
-    required this.child,
-    super.key,
-  });
-
-  final IconData icon;
-  final String title;
-  final String? value;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: <Widget>[
-      Row(
-        children: <Widget>[
-          Icon(icon, size: 20, color: AudioPlayerColors.muted),
-          const SizedBox(width: 9),
-          Expanded(
-            child: Text(title, style: Theme.of(context).textTheme.titleMedium),
-          ),
-          if (value case final label?)
-            Text(
-              label,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: AudioPlayerColors.muted),
-            ),
-        ],
-      ),
-      const SizedBox(height: 12),
-      child,
-    ],
-  );
-}
-
-final class _RememberPositionControl extends StatelessWidget {
-  const _RememberPositionControl({
-    required this.enabled,
-    required this.onChanged,
-  });
-
-  final bool enabled;
-  final ValueChanged<bool>? onChanged;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    children: <Widget>[
-      Expanded(
-        child: Text(
-          '书架音频下次从上次章节和时间点继续；关闭后从所选章节开头播放，保留已有记录。',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: AudioPlayerColors.muted,
-            height: 1.35,
-          ),
-        ),
-      ),
-      const SizedBox(width: 12),
-      MotionSwitch(
-        key: const Key('audio-remember-position-switch'),
-        value: enabled,
-        onChanged: onChanged,
-      ),
-    ],
-  );
-}
-
-final class _KeepScreenOnControl extends StatelessWidget {
-  const _KeepScreenOnControl({required this.enabled, required this.onChanged});
-
-  final bool enabled;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    children: <Widget>[
-      Expanded(
-        child: Text(
-          '保持屏幕开启，无操作时允许系统自动调暗；手动锁屏后仍会继续后台播放。',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            color: AudioPlayerColors.muted,
-            height: 1.35,
-          ),
-        ),
-      ),
-      const SizedBox(width: 12),
-      MotionSwitch(
-        key: const Key('audio-keep-screen-on-switch'),
-        value: enabled,
-        onChanged: onChanged,
-      ),
-    ],
-  );
 }
 
 final class _RateTrack extends StatelessWidget {
@@ -277,7 +176,7 @@ final class _RateTrack extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       const spacing = 8.0;
-      final columns = (constraints.maxWidth / 56).floor().clamp(3, 6);
+      const columns = 3;
       final width = (constraints.maxWidth - spacing * (columns - 1)) / columns;
       return Wrap(
         spacing: spacing,
@@ -307,6 +206,7 @@ final class _RateTrack extends StatelessWidget {
 final class _VolumeControl extends StatelessWidget {
   const _VolumeControl({
     required this.volume,
+    super.key,
     required this.onToggleMute,
     required this.onChanged,
   });
@@ -333,45 +233,36 @@ final class _VolumeControl extends StatelessWidget {
           ),
         ),
       ),
-      const SizedBox(width: 8),
       Expanded(
-        child: Column(
-          children: <Widget>[
-            SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                activeTrackColor: AudioPlayerColors.muted,
-                inactiveTrackColor: AudioPlayerColors.track,
-                thumbColor: AudioPlayerColors.accent,
-                overlayColor: AudioPlayerColors.accentSoft,
-                trackHeight: 4,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
-              ),
-              child: MotionSlider(
-                key: const Key('audio-volume-slider'),
-                value: volume,
-                semanticFormatterCallback: formatAudioVolume,
-                onChanged: onChanged,
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: <Widget>[
-                  Text('0', style: _scaleLabelStyle(context)),
-                  Text('100', style: _scaleLabelStyle(context)),
-                ],
-              ),
-            ),
-          ],
+        child: SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            activeTrackColor: AudioPlayerColors.selected,
+            inactiveTrackColor: AudioPlayerColors.track,
+            thumbColor: AudioPlayerColors.accent,
+            overlayColor: AudioPlayerColors.accentSoft,
+            trackHeight: 3,
+            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+          ),
+          child: MotionSlider(
+            key: const Key('audio-volume-slider'),
+            value: volume,
+            semanticFormatterCallback: (v) => '播放音量 ${formatAudioVolume(v)}',
+            onChanged: onChanged,
+          ),
+        ),
+      ),
+      SizedBox(
+        width: math.max(44, MediaQuery.textScalerOf(context).scale(44)),
+        child: Text(
+          formatAudioVolume(volume),
+          textAlign: TextAlign.right,
+          style: Theme.of(
+            context,
+          ).textTheme.bodySmall?.copyWith(color: AudioPlayerColors.muted),
         ),
       ),
     ],
   );
-
-  TextStyle? _scaleLabelStyle(BuildContext context) => Theme.of(
-    context,
-  ).textTheme.labelSmall?.copyWith(color: AudioPlayerColors.subtle);
 }
 
 final class _TimerSelector extends StatelessWidget {
@@ -442,6 +333,8 @@ final class _TimerOption extends StatelessWidget {
     button: true,
     selected: selected,
     label: semanticLabel ?? '定时停止 $label',
+    excludeSemantics: true,
+    onTap: onTap,
     child: MotionMaterial(
       color: Colors.transparent,
       child: InkWell(
@@ -458,9 +351,6 @@ final class _TimerOption extends StatelessWidget {
                 ? AudioPlayerColors.selectedSurface
                 : AudioPlayerColors.surface,
             borderRadius: BorderRadius.circular(12),
-            border: selected
-                ? Border.all(color: AudioPlayerColors.selected)
-                : null,
           ),
           child: Text(
             label,
@@ -474,41 +364,6 @@ final class _TimerOption extends StatelessWidget {
                   : null,
             ),
           ),
-        ),
-      ),
-    ),
-  );
-}
-
-final class _SettingsFooter extends StatelessWidget {
-  const _SettingsFooter({required this.onDone});
-
-  final VoidCallback onDone;
-
-  @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: const BoxDecoration(
-      color: AudioPlayerColors.surfaceStrong,
-      border: Border(top: BorderSide(color: AudioPlayerColors.divider)),
-    ),
-    child: SafeArea(
-      top: false,
-      minimum: const EdgeInsets.fromLTRB(20, 10, 20, 12),
-      child: SizedBox(
-        width: double.infinity,
-        height: 48,
-        child: FilledButton(
-          key: const Key('audio-settings-done'),
-          onPressed: onDone,
-          style: FilledButton.styleFrom(
-            backgroundColor: AudioPlayerColors.selectedSurface,
-            foregroundColor: AudioPlayerColors.selected,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
-            textStyle: Theme.of(context).textTheme.titleMedium,
-          ),
-          child: const Text('完成'),
         ),
       ),
     ),

@@ -6,6 +6,7 @@
 library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -209,14 +210,17 @@ final class _CompanionPageState extends ConsumerState<CompanionPage> {
               ),
             )
           : MotionScaffold(
-              appBar: MotionAppBarSurface(child: AppBar(title: const Text('电视遥控器'))),
               body: SafeArea(
-                top: false,
                 child: Center(
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 800),
                     child: Column(
                       children: [
+                        AppSecondaryPageTopBar(
+                          title: '电视遥控器',
+                          onBack: widget.onBackRequested ?? () => Navigator.of(context).maybePop(),
+                          actions: [AppSecondaryPageIconButton(label: '观看记录', icon: Icons.history_rounded, onPressed: _history)],
+                        ),
                         SizedBox(height: 3, child: _busy ? const MotionLinearProgressIndicator() : null),
                         if (service.connectionStatus == CompanionConnectionStatus.connected)
                           Padding(
@@ -246,8 +250,10 @@ final class _CompanionPageState extends ConsumerState<CompanionPage> {
     );
   }
 
+  void _history() => Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => const CompanionHistoryPage()));
+
   Widget _tools() => CompanionTools(
-    onHistory: () => Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => const CompanionHistoryPage())),
+    onHistory: _history,
     onSync: _busy && !TvModeScope.isEnabled(context) ? null : () => _run(() => ref.read(companionOpenDeviceSyncProvider)()),
   );
 

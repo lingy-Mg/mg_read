@@ -10,6 +10,7 @@ import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/core/errors/app_error.dart';
 import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
+import 'package:mg_read/features/discovery/application/batch_search.dart';
 import 'package:mg_read/features/discovery/presentation/source_content_detail_sheet.dart';
 
 import 'fixtures/alice_book_house_detail_fixture.dart';
@@ -23,7 +24,7 @@ void main() {
   });
 
   testWidgets('matches the compact light book detail reference baseline', (WidgetTester tester) async {
-    await _setViewport(tester, const Size(390, 900));
+    await _setViewport(tester, const Size(390, 844));
     await tester.pumpWidget(const _DetailGoldenHost(useReference: true));
     await tester.pumpAndSettle();
 
@@ -36,12 +37,67 @@ void main() {
     expect(find.text('已完结'), findsOneWidget);
     expect(find.text('9.7'), findsOneWidget);
     expect(find.text('42.3万人评分'), findsOneWidget);
-    expect(find.text('克苏鲁'), findsWidgets);
+    expect(find.text('克苏鲁'), findsOneWidget);
+    expect(find.text('第1268章 不可名状的低语（大结局）').hitTestable(), findsOneWidget);
+    expect(find.text('最新章节 · 1小时前更新'), findsOneWidget);
     expect(find.text('西幻'), findsOneWidget);
     expect(find.byKey(const Key('source-detail-recommendations-scroll')), findsOneWidget);
     final refresh = find.byKey(const Key('source-detail-recommendations-refresh'));
     expect(tester.getSize(refresh).height, greaterThanOrEqualTo(AppSpacing.minimumTouchTarget));
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/source_content_detail_compact_light.png'));
+  });
+
+  testWidgets('variant picker marks the active version and switches only on a new selection', (tester) async {
+    await _setViewport(tester, const Size(390, 844));
+    final gateway = _GoldenDetailGateway(useReference: true);
+    final choices = [
+      for (final (index, name) in ['书海', gateway.detail.sourceName, '云端书库'].indexed)
+        SourceSearchHit(
+          source: PluginSourceDescriptor(
+            id: index == 1 ? gateway.pluginId : 'fixture-$index',
+            displayName: name,
+            pluginVersion: '1.0.0',
+            contentKinds: const [PluginContentKind.novel],
+          ),
+          content: gateway.detail.summary,
+          sourceIndex: index,
+          sourceRank: 0,
+        ),
+    ];
+    final selected = <SourceSearchHit>[];
+    await tester.pumpWidget(MaterialApp(debugShowCheckedModeBanner: false, theme: AppTheme.light(), home: const Scaffold()));
+    unawaited(
+      showSourceContentDetailSheet(
+        tester.element(find.byType(Scaffold)),
+        gateway: gateway,
+        pluginId: gateway.pluginId,
+        id: gateway.bookId,
+        initialContent: gateway.detail.summary,
+        sourceVariants: choices,
+        onSourceVariantRequested: (hit) async => selected.add(hit),
+        onAddToShelf: (_, _) async {},
+      ),
+    );
+    await tester.pumpAndSettle();
+    final open = find.byKey(const Key('source-detail-source-variants'));
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+    expect(find.text('切换来源'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(ValueKey('source-variant-${gateway.pluginId}-${gateway.bookId}')),
+        matching: find.byIcon(Icons.check_rounded),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.text(gateway.detail.sourceName));
+    await tester.pumpAndSettle();
+    expect(selected, isEmpty);
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('云端书库'));
+    await tester.pumpAndSettle();
+    expect(selected, [choices.last]);
   });
 
   for (final rating in [true, false]) {

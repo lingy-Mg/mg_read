@@ -1,20 +1,10 @@
-/// 意见反馈页的感谢提示横幅。
-///
-/// 职责：
-/// - 渲染反馈页顶部的静态感谢文案与插画。
-/// - 复用全局主题 token，保持页面主体只负责状态和布局。
-///
-/// 注意：
-/// - 不发起上传、网络或持久化操作。
-/// - 插画仅依赖当前主题 token。
-///
+/// 反馈页的渠道说明与插画。仅展示公开反馈渠道，不收集用户信息。
 library;
 
 import 'package:flutter/material.dart';
 
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 
-/// 反馈页顶部的静态感谢横幅。
 class FeedbackThanksBanner extends StatelessWidget {
   const FeedbackThanksBanner({super.key});
 
@@ -22,32 +12,25 @@ class FeedbackThanksBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final AppThemeTokens tokens = AppThemeTokens.of(context);
-    return ConstrainedBox(
+    return Row(
       key: const Key('feedback-thanks-banner'),
-      constraints: const BoxConstraints(minHeight: AppDetailMetrics.feedbackBannerHeight),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.regular),
-        child: Row(
-          children: <Widget>[
-            const SizedBox(width: 68, height: 64, child: _FeedbackIllustration()),
-            const SizedBox(width: AppSpacing.regular),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text('感谢您的反馈！', style: theme.textTheme.titleMedium),
-                  const SizedBox(height: AppSpacing.compact),
-                  Text(
-                    '您的每一条建议都对我们非常重要，\n将帮助我们持续改进产品体验。',
-                    style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText, height: 1.5),
-                  ),
-                ],
+      children: [
+        const ExcludeSemantics(child: SizedBox(width: 56, height: 54, child: _FeedbackIllustration())),
+        const SizedBox(width: AppSpacing.regular),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Semantics(header: true, child: Text('在 GitHub 上反馈', style: theme.textTheme.titleLarge)),
+              const SizedBox(height: AppSpacing.unit),
+              Text(
+                '问题、功能建议和插件反馈均在 GitHub 提交，应用内不收集反馈内容。',
+                style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText, height: 1.5),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }
@@ -58,11 +41,7 @@ class _FeedbackIllustration extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppThemeTokens tokens = AppThemeTokens.of(context);
-    return Semantics(
-      image: true,
-      label: '反馈消息与爱心插画',
-      child: ExcludeSemantics(child: CustomPaint(painter: _FeedbackIllustrationPainter(tokens))),
-    );
+    return CustomPaint(painter: _FeedbackIllustrationPainter(tokens));
   }
 }
 

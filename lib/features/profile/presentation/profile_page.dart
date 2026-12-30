@@ -126,15 +126,13 @@ class _ProfilePageState extends State<ProfilePage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               widget.accountHeader!,
-              const SizedBox(height: AppSpacing.comfortable),
-              const _ProfileSectionTitle(title: '常用功能'),
-              const SizedBox(height: AppSpacing.comfortable / 2),
+              const SizedBox(height: AppSpacing.regular),
               overview,
             ],
           );
     final settings = [
       ..._settingsGroup('使用偏好', ProfileSettingsCatalog.preferences),
-      const SizedBox(height: AppSpacing.comfortable),
+      const SizedBox(height: AppSpacing.section),
       ..._settingsGroup('内容与设备', ProfileSettingsCatalog.management),
     ];
     final support = _settingsGroup('系统与支持', [ProfileSettingsCatalog.advanced, ...ProfileSettingsCatalog.support(widget.appVersion)]);
@@ -198,7 +196,7 @@ class _ProfilePageState extends State<ProfilePage> {
                                     crossAxisAlignment: CrossAxisAlignment.stretch,
                                     children: [
                                       summary,
-                                      const SizedBox(height: AppSpacing.comfortable),
+                                      const SizedBox(height: AppSpacing.section),
                                       ...support,
                                     ],
                                   ),
@@ -212,9 +210,9 @@ class _ProfilePageState extends State<ProfilePage> {
                             )
                           else ...[
                             summary,
-                            const SizedBox(height: AppSpacing.comfortable),
+                            const SizedBox(height: AppSpacing.section),
                             ...settings,
-                            const SizedBox(height: AppSpacing.comfortable),
+                            const SizedBox(height: AppSpacing.section),
                             ...support,
                           ],
                         ],
@@ -236,7 +234,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
   List<Widget> _settingsGroup(String title, List<ProfileSettingsItemViewData> items) => [
     _ProfileSectionTitle(title: title),
-    const SizedBox(height: AppSpacing.comfortable / 2),
+    const SizedBox(height: AppSpacing.unit),
     ProfileSettingsList(items: items, onItemPressed: _handleSettingsItemPressed),
   ];
 
@@ -368,7 +366,13 @@ class _ProfileSectionTitle extends StatelessWidget {
     final ThemeData theme = Theme.of(context);
     return Semantics(
       header: true,
-      child: Text(title, style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+      child: Row(
+        children: [
+          Text(title, style: theme.textTheme.bodyMedium?.copyWith(color: AppThemeTokens.of(context).accent)),
+          const SizedBox(width: AppSpacing.regular),
+          Expanded(child: Divider(height: 1, color: AppThemeTokens.of(context).divider)),
+        ],
+      ),
     );
   }
 }

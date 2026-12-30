@@ -22,7 +22,7 @@ void main() {
   });
 
   testWidgets('groups preferences, management and support on mobile', (WidgetTester tester) async {
-    await _setViewport(tester, const Size(390, 900));
+    await _setViewport(tester, const Size(390, 844));
     await tester.pumpWidget(_host());
     await tester.pumpAndSettle();
 
@@ -80,15 +80,26 @@ void main() {
     expect(find.text('高级设置'), findsOneWidget);
   });
 
+  testWidgets('keeps the full settings index above navigation and reads each description once', (tester) async {
+    await _setViewport(tester, const Size(390, 844));
+    await tester.pumpWidget(_host(topInset: 24));
+    await tester.pumpAndSettle();
+    final reading = find.byKey(const Key('profile-setting-reading-settings'));
+    expect(tester.getSemantics(reading).label, '阅读与播放，小说阅读、音频与视频播放器');
+    final feedback = find.byKey(const Key('profile-setting-feedback'));
+    expect(feedback.hitTestable(), findsOneWidget);
+    expect(tester.getBottomLeft(feedback).dy, lessThanOrEqualTo(tester.getTopLeft(find.byType(AppBottomNavigation)).dy));
+  });
+
   testWidgets('uses the reference text hierarchy and selected profile nav', (WidgetTester tester) async {
     final SemanticsHandle semantics = tester.ensureSemantics();
-    await _setViewport(tester, const Size(390, 900));
+    await _setViewport(tester, const Size(390, 844));
     await tester.pumpWidget(_host());
     await tester.pumpAndSettle();
 
     final Text pageTitle = tester.widget<Text>(find.descendant(of: find.byType(ProfileTopBar), matching: find.text('我的')));
     final Text settingTitle = tester.widget<Text>(find.text('阅读与播放'));
-    final Text settingDescription = tester.widget<Text>(find.text('小说阅读、音频与视频播放器'));
+    final Text settingDescription = tester.widget<Text>(find.text('小说 · 音频 · 视频'));
     final Finder profileNavigation = find.byKey(const Key('app-nav-profile'));
     final SemanticsNode profileSemantics = tester.getSemantics(profileNavigation);
 
@@ -132,7 +143,7 @@ void main() {
   });
 
   testWidgets('shows LAN sync as an explicit on-demand action', (WidgetTester tester) async {
-    await _setViewport(tester, const Size(390, 900));
+    await _setViewport(tester, const Size(390, 844));
     await tester.pumpWidget(_host());
     await tester.pumpAndSettle();
 
@@ -142,7 +153,7 @@ void main() {
   });
 
   testWidgets('shows the supplied installed version in the about row', (WidgetTester tester) async {
-    await _setViewport(tester, const Size(390, 900));
+    await _setViewport(tester, const Size(390, 844));
     await tester.pumpWidget(_host());
     await tester.pumpAndSettle();
 

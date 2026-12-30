@@ -60,19 +60,19 @@ void main() {
     await tester.pumpAndSettle();
     for (var tick = 0; tick < 20; tick++) {
       await tester.pump(const Duration(milliseconds: 50));
-      if (tester.widget<ChoiceChip>(find.byKey(const Key('video-decoder-auto'))).onSelected != null) break;
+      if (tester.widget<SwitchListTile>(find.byKey(const Key('video-ad-filter'))).onChanged != null) break;
     }
   }
 
   testWidgets('network statistics default off and can be toggled independently of BT downloads', (tester) async {
     await tester.pumpWidget(await host());
     await tester.pumpAndSettle();
-    expect(tester.widget<ChoiceChip>(find.byKey(const Key('video-network-stats-off'))).selected, isTrue);
-    await choose(tester, 'video-network-stats-on');
+    expect(tester.widget<SwitchListTile>(find.byKey(const Key('video-network-stats'))).value, isFalse);
+    await choose(tester, 'video-network-stats');
     expect(settings.get(AppSettingKeys.videoNetworkStats), isTrue);
     expect(settings.get(AppSettingKeys.videoTorrentAutoDownload), isFalse);
     expect(find.text('已保存，重新打开视频后生效。'), findsOneWidget);
-    await choose(tester, 'video-network-stats-off');
+    await choose(tester, 'video-network-stats');
     expect(settings.get(AppSettingKeys.videoNetworkStats), isFalse);
     expect(restartCount, 0);
   });
@@ -81,9 +81,9 @@ void main() {
     await tester.pumpWidget(await host());
     await tester.pumpAndSettle();
     expect(settings.get(AppSettingKeys.videoTorrentAutoDownload), isFalse);
-    await choose(tester, 'video-torrent-download-on');
+    await choose(tester, 'video-torrent-download');
     expect(settings.get(AppSettingKeys.videoTorrentAutoDownload), isTrue);
-    await choose(tester, 'video-torrent-download-off');
+    await choose(tester, 'video-torrent-download');
     expect(settings.get(AppSettingKeys.videoTorrentAutoDownload), isFalse);
     expect(restartCount, 0);
   });
@@ -91,19 +91,21 @@ void main() {
   testWidgets('global ad filtering defaults on and can be disabled without reopening a decoder', (tester) async {
     await tester.pumpWidget(await host());
     await tester.pumpAndSettle();
-    expect(tester.widget<ChoiceChip>(find.byKey(const Key('video-ad-filter-on'))).selected, isTrue);
-    await choose(tester, 'video-ad-filter-off');
+    expect(tester.widget<SwitchListTile>(find.byKey(const Key('video-ad-filter'))).value, isTrue);
+    await choose(tester, 'video-ad-filter');
     expect(settings.get(AppSettingKeys.videoAdFilterEnabled), isFalse);
-    expect(tester.widget<ChoiceChip>(find.byKey(const Key('video-ad-filter-off'))).selected, isTrue);
+    expect(tester.widget<SwitchListTile>(find.byKey(const Key('video-ad-filter'))).value, isFalse);
     expect(find.text('已保存，重新打开视频后生效。'), findsOneWidget);
     expect(restartCount, 0);
-    await choose(tester, 'video-ad-filter-on');
+    await choose(tester, 'video-ad-filter');
     expect(settings.get(AppSettingKeys.videoAdFilterEnabled), isTrue);
   });
 
   testWidgets('video choices remain valid and show paired corrections', (tester) async {
     await tester.pumpWidget(await host());
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('video-decoder-auto')), findsNothing);
+    await choose(tester, 'video-advanced');
     expect(tester.widget<ChoiceChip>(find.byKey(const Key('video-decoder-auto'))).selected, isTrue);
     await choose(tester, 'video-output-surface');
     expect(settings.get(AppSettingKeys.videoAndroidOutputMode), 'surface');
@@ -119,12 +121,16 @@ void main() {
   testWidgets('renderer save distinguishes active mode and offers explicit restart', (tester) async {
     await tester.pumpWidget(await host());
     await tester.pumpAndSettle();
+    await choose(tester, 'video-advanced');
     await choose(tester, 'android-renderer-vulkan');
     expect(nativeMode, 'vulkan');
     expect(find.textContaining('当前：OpenGL'), findsOneWidget);
     expect(find.byKey(const Key('android-renderer-restart')), findsOneWidget);
+    await choose(tester, 'video-advanced');
+    expect(find.byKey(const Key('android-renderer-auto')), findsNothing);
     await choose(tester, 'android-renderer-restart');
     expect(restartCount, 1);
+    await choose(tester, 'video-advanced');
     await choose(tester, 'android-renderer-auto');
     expect(find.byKey(const Key('android-renderer-restart')), findsNothing);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
@@ -132,6 +138,7 @@ void main() {
   testWidgets('native save failure keeps the last selected mode and shows retry feedback', (tester) async {
     await tester.pumpWidget(await host());
     await tester.pumpAndSettle();
+    await choose(tester, 'video-advanced');
     failSave = true;
     await choose(tester, 'android-renderer-vulkan');
     expect(nativeMode, 'auto');
@@ -147,6 +154,7 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(await host(textScale: 1.6));
     await tester.pumpAndSettle();
+    await choose(tester, 'video-advanced');
     await choose(tester, 'android-renderer-opengl');
     expect(tester.takeException(), isNull);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));

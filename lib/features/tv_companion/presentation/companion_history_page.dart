@@ -3,8 +3,10 @@
 library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
+
 import 'dart:async';
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:mg_read/shared/presentation/widgets/app_status_panel.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +15,7 @@ import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_search_shortcuts.dart';
+
 import '../application/companion_controller.dart';
 import '../domain/companion_models.dart';
 import '../domain/companion_command.dart';
@@ -28,6 +31,9 @@ class _CompanionHistoryPageState extends ConsumerState<CompanionHistoryPage> {
   List<VideoHistoryCheckpoint> _entries = [];
   bool _busy = false;
   String? _error;
+  VideoHistoryCheckpoint? _resuming;
+  (VideoHistoryCheckpoint, String)? _resumeError;
+  final _errorKey = GlobalKey();
   @override
   void initState() {
     super.initState();
@@ -36,7 +42,11 @@ class _CompanionHistoryPageState extends ConsumerState<CompanionHistoryPage> {
 
   Future<void> _load() async {
     if (_busy) return;
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _error = null;
+      _resumeError = null;
+    });
     try {
       final getter = ref.read(companionLibraryProvider);
       if (getter == null) throw const CompanionFailure('library_unavailable');
@@ -61,7 +71,6 @@ class _CompanionHistoryPageState extends ConsumerState<CompanionHistoryPage> {
     const title = '本机与 TV 观看记录';
     void refresh() {
       if (_busy) return;
-      _error = null;
       unawaited(_load());
     }
 
@@ -98,8 +107,16 @@ class _CompanionHistoryPageState extends ConsumerState<CompanionHistoryPage> {
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
             ),
             const SizedBox(height: 12),
-            if (_busy) const MotionLinearProgressIndicator(key: Key('companion-history-loading')),
-            if (_error != null) AppStatusPanel(icon: Icons.cloud_off_rounded, title: _error!, isError: true),
+            if (_busy && _resuming == null) const MotionLinearProgressIndicator(key: Key('companion-history-loading')),
+            if (_error != null)
+              AppStatusPanel(
+                icon: Icons.cloud_off_rounded,
+                title: _error!,
+                isError: true,
+                action: tv
+                    ? TvFocusable(onPressed: refresh, child: const Text('重新读取'))
+                    : TextButton.icon(onPressed: refresh, icon: const Icon(Icons.refresh_rounded), label: const Text('重新读取')),
+              ),
             if (_entries.isEmpty && !_busy && _error == null)
               const AppStatusPanel(icon: Icons.history_rounded, title: '暂无观看记录', description: '开始播放后，视频进度会自动保存在这里。'),
             for (final entry in _entries)
@@ -111,16 +128,20 @@ class _CompanionHistoryPageState extends ConsumerState<CompanionHistoryPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(entry.title, style: Theme.of(context).textTheme.titleLarge),
+                      Text(entry.title, style: Theme.of(context).textTheme.titleMedium),
+                      const SizedBox(height: 4),
                       Text(
                         '${entry.originDeviceId == service.identity?.deviceId ? '本机' : service.deviceLabel(entry.originDeviceId)} · ${_time(entry.position)} / ${_time(entry.duration)}',
+                        style: Theme.of(context).textTheme.bodyMedium,
                       ),
-                      if (entry.duration > Duration.zero) ...[
+                      if (entry.duration > Duration.zero || _resuming == entry) ...[
                         const SizedBox(height: 8),
                         ClipRRect(
                           borderRadius: BorderRadius.circular(4),
                           child: MotionLinearProgressIndicator(
-                            value: (entry.position.inMicroseconds / entry.duration.inMicroseconds).clamp(0.0, 1.0),
+                            value: _resuming == entry
+                                ? null
+                                : (entry.position.inMicroseconds / entry.duration.inMicroseconds).clamp(0.0, 1.0),
                           ),
                         ),
                       ],
@@ -130,46 +151,38 @@ class _CompanionHistoryPageState extends ConsumerState<CompanionHistoryPage> {
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
                       ),
                       Wrap(spacing: 12, runSpacing: tv ? 8 : 0, children: [action(entry, remote: false), action(entry, remote: true)]),
+                      if (_resumeError?.$1 == entry)
+                        Semantics(
+                          key: _errorKey,
+                          liveRegion: true,
+                          child: Text(
+                            _resumeError!.$2,
+                            style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.error),
+                          ),
+                        ),
                     ],
                   ),
                 ),
               ),
           ],
         );
-        if (tv) {
-          return TvSearchShortcuts(
-            onRefresh: refresh,
-            child: MotionScaffold(
-              body: SafeArea(
-                child: AppSecondaryPageContent(
-                  child: Column(
-                    children: [
-                      AppSecondaryPageTopBar(
-                        title: title,
-                        onBack: () => Navigator.of(context).maybePop(),
-                        actions: [AppSecondaryPageIconButton(label: '刷新观看记录', icon: Icons.refresh, onPressed: refresh)],
-                      ),
-                      Expanded(child: body),
-                    ],
+        final page = MotionScaffold(
+          body: SafeArea(
+            child: AppSecondaryPageContent(
+              child: Column(
+                children: [
+                  AppSecondaryPageTopBar(
+                    title: title,
+                    onBack: () => Navigator.of(context).maybePop(),
+                    actions: [AppSecondaryPageIconButton(label: '刷新观看记录', icon: Icons.refresh_rounded, onPressed: refresh)],
                   ),
-                ),
+                  Expanded(child: body),
+                ],
               ),
             ),
-          );
-        }
-        return MotionScaffold(
-          appBar: MotionAppBarSurface(
-            child: AppBar(
-              title: const Text(title),
-              actions: [
-                MotionIconButtonSurface(
-                  child: IconButton(tooltip: '刷新观看记录', onPressed: _busy ? null : refresh, icon: const Icon(Icons.refresh)),
-                ),
-              ],
-            ),
           ),
-          body: body,
         );
+        return tv ? TvSearchShortcuts(onRefresh: refresh, child: page) : page;
       },
     );
   }
@@ -178,7 +191,8 @@ class _CompanionHistoryPageState extends ConsumerState<CompanionHistoryPage> {
     if (_busy) return;
     setState(() {
       _busy = true;
-      _error = null;
+      _resuming = checkpoint;
+      _resumeError = null;
     });
     try {
       if (tv) {
@@ -200,11 +214,20 @@ class _CompanionHistoryPageState extends ConsumerState<CompanionHistoryPage> {
         await ref.read(companionLocalResumeLauncherProvider)(checkpoint);
       }
     } on Object catch (error) {
-      if (mounted) setState(() => _error = companionErrorText(error is CompanionFailure ? error.code : 'operation_failed'));
+      // 续播失败只影响选中的设备分支，不刷新列表或把提示挪到屏幕外的页首。
+      if (!mounted) return;
+      _resumeError = (checkpoint, companionErrorText(error is CompanionFailure ? error.code : 'operation_failed'));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final target = _errorKey.currentContext;
+        if (target != null) Scrollable.ensureVisible(target, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+      });
     } finally {
       if (mounted) {
-        setState(() => _busy = false);
-        unawaited(_load());
+        setState(() {
+          _busy = false;
+          _resuming = null;
+        });
+        if (_resumeError == null) unawaited(_load());
       }
     }
   }

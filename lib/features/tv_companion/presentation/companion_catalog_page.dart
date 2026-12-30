@@ -3,9 +3,13 @@
 library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
+
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
+import 'package:mg_read/shared/presentation/widgets/app_status_panel.dart';
+
 import '../application/companion_controller.dart';
 import '../domain/companion_models.dart';
 import '../domain/companion_command.dart';
@@ -60,8 +64,17 @@ class _CompanionCatalogPageState extends State<CompanionCatalogPage> {
   }
 
   Future<void> _search({bool more = false, String method = 'search'}) async {
+    if (_busy || _loadingSources) return;
     if (more) method = _method;
-    if (!more) _method = method;
+    if (method == 'search' && (_query.text.trim().isEmpty || _sources.isEmpty)) return;
+    FocusScope.of(context).unfocus();
+    if (!more) {
+      _method = method;
+      _cursor = null;
+      _browseOffset = null;
+      _hasMore = false;
+      _items = [];
+    }
     final generation = ++_generation;
     setState(() {
       _busy = true;
@@ -69,10 +82,6 @@ class _CompanionCatalogPageState extends State<CompanionCatalogPage> {
       _error = null;
     });
     try {
-      if (method == 'search' && _query.text.trim().isEmpty) {
-        setState(() => _items = []);
-        return;
-      }
       final result = await widget.service.request(
         method,
         arguments: method == 'search'
@@ -104,88 +113,114 @@ class _CompanionCatalogPageState extends State<CompanionCatalogPage> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final noSources = !_loadingSources && _sources.isEmpty;
+    final controlsEnabled = !_busy && !_loadingSources;
     final body = CustomScrollView(
       slivers: [
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.all(AppSpacing.compactPagePadding),
-            child: CompanionPanel(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text('在手机挑选，在 TV 播放', style: Theme.of(context).textTheme.titleLarge),
-                  const SizedBox(height: AppSpacing.compact),
-                  Text(
-                    '使用 TV 已安装的来源搜索，找片时不会打断电视画面。',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-                  ),
-                  const SizedBox(height: AppSpacing.comfortable),
-                  MotionTextField(
-                    controller: _query,
-                    maxLength: 256,
-                    textInputAction: TextInputAction.search,
-                    decoration: InputDecoration(hintText: '搜索电影、电视剧', prefixIcon: const Icon(Icons.search_rounded), counterText: ''),
-                    onSubmitted: _busy ? null : (_) => _search(),
-                  ),
-                  const SizedBox(height: AppSpacing.regular),
-                  MotionDropdownButtonFormField<String>(
-                    key: ValueKey(_source),
-                    initialValue: _source,
-                    isExpanded: true,
-                    decoration: const InputDecoration(labelText: 'TV 影视来源', prefixIcon: Icon(Icons.extension_outlined)),
-                    items: [
-                      const DropdownMenuItem(value: null, child: Text('全部影视来源')),
-                      for (final source in _sources)
-                        DropdownMenuItem(value: source['id'] as String, child: Text(source['label'] as String)),
-                    ],
-                    onChanged: _loadingSources || _busy ? null : (value) => setState(() => _source = value),
-                  ),
-                  const SizedBox(height: AppSpacing.regular),
-                  FilledButton.icon(
-                    onPressed: _busy ? null : () => _search(),
-                    icon: const Icon(Icons.search_rounded),
-                    label: const Text('在 TV 来源中搜索'),
-                  ),
-                  const SizedBox(height: AppSpacing.compact),
-                  Wrap(
-                    spacing: AppSpacing.compact,
-                    runSpacing: AppSpacing.compact,
-                    children: [
-                      OutlinedButton.icon(
-                        onPressed: _busy ? null : () => _search(method: 'favorites'),
-                        icon: const Icon(Icons.bookmark_border_rounded),
-                        label: const Text('TV 收藏'),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: _busy ? null : () => _search(method: 'history'),
-                        icon: const Icon(Icons.history_rounded),
-                        label: const Text('TV 观看记录'),
-                      ),
-                      TextButton(onPressed: _loadingSources ? null : _sourcesLoad, child: const Text('刷新来源')),
-                      if (_busy)
-                        TextButton(
-                          onPressed: () {
-                            _generation++;
-                            widget.service.cancelSearch();
-                            setState(() => _busy = false);
-                          },
-                          child: const Text('取消搜索'),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: MotionTextField(
+                        controller: _query,
+                        maxLength: 256,
+                        enabled: !noSources,
+                        textInputAction: TextInputAction.search,
+                        decoration: const InputDecoration(
+                          hintText: '搜索电影、电视剧',
+                          prefixIcon: Icon(Icons.search_rounded, size: 20),
+                          counterText: '',
                         ),
-                    ],
+                        onSubmitted: (_) => _search(),
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.compact),
+                    if (_busy)
+                      TextButton(
+                        onPressed: () {
+                          _generation++;
+                          widget.service.cancelSearch();
+                          setState(() => _busy = false);
+                        },
+                        child: const Text('取消搜索'),
+                      )
+                    else
+                      ValueListenableBuilder(
+                        valueListenable: _query,
+                        builder: (context, value, _) => FilledButton.tonal(
+                          onPressed: controlsEnabled && !noSources && value.text.trim().isNotEmpty ? () => _search() : null,
+                          child: const Text('搜索'),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.compact),
+                Row(
+                  children: [
+                    Expanded(
+                      child: MotionDropdownButtonFormField<String>(
+                        key: ValueKey(_source),
+                        initialValue: _source,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          prefixIcon: Icon(Icons.extension_outlined, size: 18),
+                          border: InputBorder.none,
+                          filled: false,
+                        ),
+                        items: [
+                          const DropdownMenuItem(value: null, child: Text('全部影视来源')),
+                          for (final source in _sources)
+                            DropdownMenuItem(
+                              value: source['id'] as String,
+                              child: Text(source['label'] as String, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            ),
+                        ],
+                        onChanged: !controlsEnabled || noSources ? null : (value) => setState(() => _source = value),
+                      ),
+                    ),
+                    MotionIconButtonSurface(
+                      child: IconButton(
+                        tooltip: '刷新来源',
+                        onPressed: controlsEnabled ? _sourcesLoad : null,
+                        icon: const Icon(Icons.refresh_rounded, size: 20),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.compact),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: AppSpacing.compact,
+                  runSpacing: AppSpacing.compact,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: controlsEnabled ? () => _search(method: 'favorites') : null,
+                      icon: const Icon(Icons.bookmark_border_rounded, size: 18),
+                      label: const Text('TV 收藏'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: controlsEnabled ? () => _search(method: 'history') : null,
+                      icon: const Icon(Icons.history_rounded, size: 18),
+                      label: const Text('TV 观看记录'),
+                    ),
+                  ],
+                ),
+                if (_error != null)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: AppSpacing.compact),
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(_error!, style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.error)),
+                    ),
                   ),
-                  if (_error != null)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: AppSpacing.compact),
-                      child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
-                    ),
-                  if (_busy || _loadingSources) const MotionLinearProgressIndicator(),
-                  if (!_loadingSources && _sources.isEmpty && _error == null)
-                    const Padding(
-                      padding: EdgeInsets.only(top: AppSpacing.compact),
-                      child: Text('TV 暂无可用影视来源，请先在电视上安装或启用数据源。'),
-                    ),
-                ],
-              ),
+                if (_busy || _loadingSources) const MotionLinearProgressIndicator(),
+              ],
             ),
           ),
         ),
@@ -196,23 +231,19 @@ class _CompanionCatalogPageState extends State<CompanionCatalogPage> {
                 padding: const EdgeInsets.all(16),
                 child: _cursor != null || _browseOffset != null
                     ? TextButton(onPressed: _busy ? null : () => _search(more: true), child: const Text('加载更多'))
-                    : _items.isEmpty && !_busy
-                    ? Column(
-                        children: [
-                          Icon(
-                            _queried ? Icons.search_off_rounded : Icons.movie_filter_outlined,
-                            size: 44,
-                            color: Theme.of(context).colorScheme.onSurfaceVariant,
-                          ),
-                          const SizedBox(height: AppSpacing.regular),
-                          Text(_queried ? '暂无匹配内容' : '下一部想看什么？', style: Theme.of(context).textTheme.titleMedium),
-                          const SizedBox(height: AppSpacing.compact),
-                          Text(
-                            _queried ? '试试其他关键词或来源，也可查看 TV 收藏。' : '输入片名搜索，或从 TV 收藏和观看记录中挑选。',
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-                          ),
-                        ],
+                    : _items.isEmpty && !_busy && !_loadingSources && _error == null
+                    ? AppStatusPanel(
+                        icon: _queried ? Icons.search_off_rounded : Icons.movie_filter_outlined,
+                        title: _queried
+                            ? '暂无匹配内容'
+                            : noSources
+                            ? '在电视上添加来源'
+                            : '下一部想看什么？',
+                        description: _queried
+                            ? '试试其他关键词或来源，也可查看 TV 收藏。'
+                            : noSources
+                            ? 'TV 暂无可用影视来源，请先在电视上安装或启用数据源。'
+                            : '使用电视上的来源搜索，不会打断当前播放。',
                       )
                     : Text(_hasMore ? '聚合结果较多，可选择单个来源继续分页。' : ''),
               );

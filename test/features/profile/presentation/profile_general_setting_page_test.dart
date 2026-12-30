@@ -151,6 +151,8 @@ void main() {
     expect(find.byKey(const Key('appearance-theme-mode')), findsNothing);
     expect(find.byKey(const Key('appearance-theme-color-preview')), findsNothing);
     expect(find.byKey(const Key('appearance-tv-mode')), findsNothing);
+    final metadata = find.byKey(const Key('appearance-cover-metadata-mode'));
+    expect(metadata, findsNothing);
     final Finder scrollable = find.descendant(
       of: find.byKey(const Key('profile-general-setting-bookshelf-settings')),
       matching: find.byType(Scrollable),
@@ -169,6 +171,19 @@ void main() {
     await tester.tap(find.text('封面内叠加'));
     await tester.pumpAndSettle();
     expect(settings.get(AppSettingKeys.homeCoverMetadataMode), 'insideCover');
+
+    await tester.tap(find.byKey(const Key('appearance-layout-mode-list')));
+    await tester.pumpAndSettle();
+    expect(metadata, findsNothing);
+    expect(settings.get(AppSettingKeys.homeCoverMetadataMode), 'insideCover');
+    await tester.tap(find.byKey(const Key('appearance-layout-mode-card')));
+    await tester.pumpAndSettle();
+    expect(metadata, findsOneWidget);
+    expect(settings.get(AppSettingKeys.homeCoverMetadataMode), 'insideCover');
+    final badge = find.byKey(const Key('bookshelf-unread-badge'));
+    await tester.tap(badge);
+    await tester.pumpAndSettle();
+    expect(settings.get(AppSettingKeys.bookshelfUnreadBadgeEnabled), isFalse);
   });
 
   testWidgets('appearance settings persists the host theme color', (WidgetTester tester) async {
@@ -185,6 +200,8 @@ void main() {
     expect(settings.get(AppSettingKeys.themeColor), 'blue');
     final previewContext = tester.element(find.byKey(const Key('appearance-theme-color-preview')));
     expect(AppThemeTokens.of(previewContext).accent, AppThemeColor.blue.accent);
+    final night = tester.element(find.byKey(const Key('appearance-dark-theme-color-preview')));
+    expect(AppThemeTokens.of(night).accent, AppDarkThemeColor.seaSaltBlue.accent);
   });
 
   testWidgets('appearance settings persists the independent night theme color', (WidgetTester tester) async {

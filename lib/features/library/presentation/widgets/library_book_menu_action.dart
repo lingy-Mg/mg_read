@@ -21,7 +21,7 @@ extension LibraryBookMenuAction on LibraryBookListAction {
         'set-private' => Icons.lock_outline_rounded,
         'restore-normal' => Icons.lock_open_rounded,
         'toggle-cover-blur' => Icons.blur_on_rounded,
-        'delete' => Icons.delete_outline_rounded,
+        'delete' => Icons.playlist_remove_rounded,
         _ => Icons.more_horiz_rounded,
       },
       isDestructive: id == 'delete',

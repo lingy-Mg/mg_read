@@ -11,7 +11,7 @@ library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
-import 'package:mg_read/features/profile/presentation/widgets/profile_panel.dart';
+import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
@@ -43,18 +43,11 @@ class FeedbackPage extends StatelessWidget {
               Expanded(
                 child: ProfileDetailList(
                   key: const Key('feedback-page-content'),
-                  padding: EdgeInsets.zero,
-                  children: <Widget>[
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: AppDetailMetrics.horizontalPadding),
-                      child: FeedbackThanksBanner(),
-                    ),
-                    const SizedBox(height: AppDetailMetrics.feedbackCardTopGap),
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: AppDetailMetrics.horizontalPadding),
-                      child: _GithubFeedbackCard(),
-                    ),
-                    const SizedBox(height: 24),
+                  padding: const EdgeInsets.symmetric(horizontal: AppDetailMetrics.horizontalPadding, vertical: AppSpacing.section),
+                  children: const [
+                    FeedbackThanksBanner(),
+                    SizedBox(height: AppSpacing.section),
+                    _FeedbackActions(),
                   ],
                 ),
               ),
@@ -66,59 +59,94 @@ class FeedbackPage extends StatelessWidget {
   }
 }
 
-class _GithubFeedbackCard extends StatelessWidget {
-  const _GithubFeedbackCard();
+class _FeedbackActions extends StatelessWidget {
+  const _FeedbackActions();
 
   @override
   Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final AppThemeTokens tokens = AppThemeTokens.of(context);
-    return ProfilePanel(
-      key: const Key('feedback-github-card'),
-      padding: const EdgeInsets.all(AppSpacing.comfortable),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const ProfileSectionHeading(
-            icon: Icons.forum_outlined,
-            title: '在 GitHub 上反馈',
-            description: '请在 GitHub Issues 提交问题、功能建议或插件反馈。应用内无法直接提交。',
-          ),
-          const SizedBox(height: AppSpacing.comfortable),
-          const ProfileNotice(icon: Icons.public_rounded, message: '反馈内容会公开显示，请勿填写账号、密码等个人信息。'),
-          const SizedBox(height: AppSpacing.comfortable),
-          Text('反馈地址', style: theme.textTheme.labelLarge?.copyWith(color: tokens.mutedText)),
-          const SizedBox(height: 4),
-          TextButton(
-            key: const Key('feedback-github-link'),
-            onPressed: () => _openGithubIssues(context),
-            style: TextButton.styleFrom(
-              padding: EdgeInsets.zero,
-              alignment: Alignment.centerLeft,
-              minimumSize: const Size(0, AppSpacing.minimumTouchTarget),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            ),
-            child: Text(githubFeedbackUrl, style: theme.textTheme.bodyMedium?.copyWith(color: tokens.accent)),
-          ),
-          const SizedBox(height: AppSpacing.compact),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              key: const Key('feedback-open-github'),
-              onPressed: () => _openGithubIssues(context),
-              icon: const Icon(Icons.open_in_new_rounded, size: 19),
-              label: const Text('在外部浏览器打开'),
-              style: FilledButton.styleFrom(
-                minimumSize: const Size.fromHeight(AppSpacing.minimumTouchTarget),
-                backgroundColor: tokens.accent,
-                foregroundColor: theme.colorScheme.onPrimary,
-                shape: const RoundedRectangleBorder(borderRadius: AppRadii.detailControl),
+    final text = Theme.of(context).textTheme;
+    final tokens = AppThemeTokens.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.public_rounded, size: 19, color: tokens.mutedText),
+            const SizedBox(width: AppSpacing.compact),
+            Expanded(child: Text('反馈内容会公开，请勿填写账号、密码等隐私信息。', style: text.bodyMedium?.copyWith(height: 1.5))),
+          ],
+        ),
+        const SizedBox(height: AppSpacing.regular),
+        Row(
+          children: [
+            Expanded(
+              child: InkWell(
+                key: const Key('feedback-open-github'),
+                borderRadius: AppRadii.detailControl,
+                onTap: () => _openGithubIssues(context),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.regular),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text('在浏览器打开 GitHub Issues', style: text.bodyLarge?.copyWith(color: tokens.accent)),
+                          ),
+                          const SizedBox(width: AppSpacing.compact),
+                          Icon(Icons.open_in_new_rounded, size: 17, color: tokens.accent),
+                        ],
+                      ),
+                      const SizedBox(height: AppSpacing.unit),
+                      Text(githubFeedbackUrl, style: text.bodySmall?.copyWith(color: tokens.mutedText)),
+                    ],
+                  ),
+                ),
               ),
             ),
-          ),
-        ],
-      ),
+            IconButton(
+              key: const Key('feedback-copy-address'),
+              tooltip: '复制反馈地址',
+              onPressed: () => _copyAddress(context),
+              icon: Icon(Icons.content_copy_rounded, size: 20, color: tokens.mutedText),
+            ),
+          ],
+        ),
+        Divider(height: AppSpacing.section, color: tokens.divider),
+        ExpansionTile(
+          key: const Key('feedback-preparation'),
+          tilePadding: EdgeInsets.zero,
+          shape: const Border(),
+          collapsedShape: const Border(),
+          expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+          title: Text('反馈时写什么？', style: text.bodyLarge),
+          children: [
+            Text(
+              '报告问题时，请写明应用版本、操作步骤、预期和实际结果。提出建议时，可以说明使用场景和想解决的问题。',
+              style: text.bodyMedium?.copyWith(color: tokens.mutedText, height: 1.6),
+            ),
+            const SizedBox(height: AppSpacing.compact),
+            Text('附上截图或日志前，请先隐藏个人信息。', style: text.bodyMedium?.copyWith(color: tokens.mutedText, height: 1.6)),
+          ],
+        ),
+      ],
     );
+  }
+
+  Future<void> _copyAddress(BuildContext context) async {
+    String message;
+    try {
+      await Clipboard.setData(const ClipboardData(text: githubFeedbackUrl));
+      message = '已复制反馈地址。';
+    } on Object {
+      message = '无法复制反馈地址。';
+    }
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showMotionSnackBar(context, SnackBar(content: Text(message)));
   }
 }
 

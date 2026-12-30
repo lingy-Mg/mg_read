@@ -22,6 +22,7 @@
 library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
+
 import 'source_preview_page.dart';
 import '../application/tv_discovery_session.dart';
 import 'widgets/discovery_filters.dart';
@@ -133,6 +134,11 @@ class RuntimeDiscoveryPage extends StatelessWidget {
     final resolvedSourceName = sourceName ?? result?.sourceName ?? '当前来源';
     final isNestedPage = navigationDepth > 0;
     final tv = TvModeScope.isEnabled(context);
+    // A leading filter bar belongs to the current category. Its first
+    // section title already appears next to Back on the phone.
+    final headingIndex = isNestedPage && !tv
+        ? components.indexWhere((component) => component is! PluginDiscoveryFiltersComponent && component is! PluginDiscoveryTabsComponent)
+        : 0;
     final outer = TvSourceNavigationScope.maybeOf(context);
     final tvContent = tv && outer?.showContent == true;
     final activeTvTitle = outer?.entries.where((entry) => entry.target == outer.target).firstOrNull?.label;
@@ -296,7 +302,7 @@ class RuntimeDiscoveryPage extends StatelessWidget {
                                                 pluginId: result.pluginId,
                                                 component: components[index],
                                                 hideSectionTitle:
-                                                    (!accountPage && isNestedPage && index == 0) ||
+                                                    (!accountPage && isNestedPage && index == headingIndex) ||
                                                     (accountTitle != null &&
                                                         index == 0 &&
                                                         _repeatsSectionTitle(components[index], accountTitle)) ||

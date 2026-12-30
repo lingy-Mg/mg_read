@@ -80,6 +80,9 @@ final class ChapterCacheTaskState {
 /// Schedules cache work without owning source or persistence implementations.
 final class ChapterCacheTaskController extends Notifier<ChapterCacheTaskState?> {
   int _generation = 0;
+
+  /// Distinguishes replacement jobs even if the same book is cached again.
+  int get taskId => _generation;
   void Function()? _cancel;
   Completer<void>? _resume;
 

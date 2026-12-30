@@ -11,6 +11,7 @@
 library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -28,6 +29,7 @@ class DiscoveryLandscapeContentListItem extends StatelessWidget {
     required this.variant,
     required this.onPressed,
     required this.keyPrefix,
+    this.sourceLabel,
     this.isInBookshelf = false,
     this.showRank = false,
     super.key,
@@ -37,6 +39,7 @@ class DiscoveryLandscapeContentListItem extends StatelessWidget {
   final DiscoveryCoverVariant variant;
   final VoidCallback onPressed;
   final String keyPrefix;
+  final String? sourceLabel;
   final bool showRank;
   final bool isInBookshelf;
 
@@ -52,12 +55,11 @@ class DiscoveryLandscapeContentListItem extends StatelessWidget {
       builder: (context, constraints) {
         final thumbnailWidth = math.min(208.0, math.max(132.0, constraints.maxWidth * 0.34));
         final thumbnailHeight = thumbnailWidth * AppSpacing.discoveryLandscapeCoverAspectRatio;
-        final rowBackground = isInBookshelf ? tokens.featureSurface.withValues(alpha: 0.48) : tokens.surface;
         return Semantics(
           button: true,
           label: '查看 ${content.title}${isInBookshelf ? '，已在书架' : ''}',
           child: MotionMaterial(
-            color: rowBackground,
+            color: Colors.transparent,
             child: InkWell(
               key: ValueKey<String>('$keyPrefix-${content.id}'),
               onTap: onPressed,
@@ -128,13 +130,23 @@ class DiscoveryLandscapeContentListItem extends StatelessWidget {
                                   style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText),
                                 ),
                               ],
-                              if (metadata != null) ...<Widget>[
+                              if (metadata != null || sourceLabel != null) ...<Widget>[
                                 const Spacer(),
-                                Text(
-                                  metadata,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText),
+                                Row(
+                                  spacing: AppSpacing.compact,
+                                  children: [
+                                    if (metadata != null)
+                                      Expanded(
+                                        child: Text(
+                                          metadata,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText),
+                                        ),
+                                      ),
+                                    if (sourceLabel != null)
+                                      Text(sourceLabel!, style: theme.textTheme.bodySmall?.copyWith(color: tokens.accent)),
+                                  ],
                                 ),
                               ],
                             ],

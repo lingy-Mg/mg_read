@@ -14,6 +14,7 @@
 library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -32,6 +33,7 @@ import 'package:mg_read/features/library/application/library_page_state.dart';
 import 'package:mg_read/features/library/presentation/library_book_list_view_data.dart';
 import 'package:mg_read/features/library/presentation/library_home_view_data.dart';
 import 'package:mg_read/features/library/presentation/widgets/library_book_list.dart';
+import 'package:mg_read/features/library/presentation/widgets/library_collection_filter.dart';
 import 'package:mg_read/features/library/presentation/widgets/library_book_list_action.dart';
 import 'package:mg_read/shared/presentation/widgets/bookshelf_removal_confirmation.dart';
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
@@ -40,7 +42,7 @@ import 'package:mg_read/shared/presentation/widgets/app_loading_state.dart';
 import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
 
 const _restoreBookAction = LibraryBookListAction(id: 'restore-normal', label: '取消隐私');
-const _deleteBookAction = LibraryBookListAction(id: 'delete', label: '删除', menuLabel: '从书架删除');
+const _deleteBookAction = LibraryBookListAction(id: 'delete', label: '移出', menuLabel: '移出书架');
 
 /// The privacy-only bookshelf reached from the library's privacy entry.
 class PrivateLibraryPage extends ConsumerWidget {
@@ -163,73 +165,77 @@ class _PrivateLibraryBodyState extends ConsumerState<_PrivateLibraryBody> {
       if (widget.visibilityChanger != null) _restoreBookAction,
       if (widget.remover != null) _deleteBookAction,
     ];
-    return MotionRefreshIndicator(
-      onRefresh: widget.controller.refresh,
-      child: CustomScrollView(
-        key: const Key('private-library-content'),
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: <Widget>[
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              AppSpacing.compactPagePadding,
-              AppSpacing.compact,
-              AppSpacing.compactPagePadding,
-              AppSpacing.bottomNavigationContentBottomPadding + MediaQuery.viewPaddingOf(context).bottom,
-            ),
-            sliver: SliverMainAxisGroup(
-              slivers: <Widget>[
-                if (_feedback != null || (state.hasFailure && state.hasRetainedData))
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: AppSpacing.compact),
-                      child: Column(
-                        spacing: AppSpacing.compact,
-                        children: <Widget>[
-                          if (_feedback case final feedback?)
-                            _PrivateLibraryFeedback(
-                              message: feedback.message,
-                              bookTitle: feedback.bookTitle,
-                              onDismiss: () => setState(() => _feedback = null),
-                            ),
-                          if (state.hasFailure && state.hasRetainedData)
-                            _PrivateLibraryFeedback(message: '刷新失败，仍显示上次加载的内容。', onRetry: () => unawaited(widget.controller.refresh())),
-                        ],
+    return LibraryCollectionFilter(
+      books: books,
+      builder: (visible) => MotionRefreshIndicator(
+        onRefresh: widget.controller.refresh,
+        child: CustomScrollView(
+          key: const Key('private-library-content'),
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: <Widget>[
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                AppSpacing.compactPagePadding,
+                AppSpacing.compact,
+                AppSpacing.compactPagePadding,
+                AppSpacing.bottomNavigationContentBottomPadding + MediaQuery.viewPaddingOf(context).bottom,
+              ),
+              sliver: SliverMainAxisGroup(
+                slivers: <Widget>[
+                  if (_feedback != null || (state.hasFailure && state.hasRetainedData))
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.only(bottom: AppSpacing.compact),
+                        child: Column(
+                          spacing: AppSpacing.compact,
+                          children: <Widget>[
+                            if (_feedback case final feedback?)
+                              _PrivateLibraryFeedback(
+                                message: feedback.message,
+                                bookTitle: feedback.bookTitle,
+                                onDismiss: () => setState(() => _feedback = null),
+                              ),
+                            if (state.hasFailure && state.hasRetainedData)
+                              _PrivateLibraryFeedback(message: '刷新失败，仍显示上次加载的内容。', onRetry: () => unawaited(widget.controller.refresh())),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-                if (state.status == LibraryPageStatus.initialLoading)
-                  const SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: AppLoadingState(label: '正在加载隐私书架', message: '正在加载隐私书架'),
-                  )
-                else if (state.overview == null)
-                  SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: _PrivateLibraryFailure(error: state.error!, onRetry: widget.controller.refresh),
-                  )
-                else if (books.isEmpty)
-                  const SliverFillRemaining(
-                    hasScrollBody: false,
-                    child: Center(
-                      child: AppStatusPanel(
-                        icon: Icons.lock_outline_rounded,
-                        title: '暂无隐私内容',
-                        description: '在书架的单本菜单中选择「移入隐私书架」。长按底部「首页」即可回到这里。',
+                  if (state.status == LibraryPageStatus.initialLoading)
+                    const SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: AppLoadingState(label: '正在加载隐私书架', message: '正在加载隐私书架'),
+                    )
+                  else if (state.overview == null)
+                    SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: _PrivateLibraryFailure(error: state.error!, onRetry: widget.controller.refresh),
+                    )
+                  else if (books.isEmpty)
+                    const SliverFillRemaining(
+                      hasScrollBody: false,
+                      child: Center(
+                        child: AppStatusPanel(
+                          icon: Icons.lock_outline_rounded,
+                          title: '暂无隐私内容',
+                          description: '在书架的单本菜单中选择「移入隐私书架」。长按底部「首页」即可回到这里。',
+                        ),
                       ),
+                    )
+                  else
+                    LibraryBookSliverList(
+                      books: visible,
+                      showDividers: false,
+                      onOpenBook: (book) => widget.onReaderRequested(book.id),
+                      actions: actions,
+                      onBookAction: _handleAction,
+                      presentation: LibraryBookListPresentation.shelf,
                     ),
-                  )
-                else
-                  LibraryBookSliverList(
-                    books: books,
-                    onOpenBook: (book) => widget.onReaderRequested(book.id),
-                    actions: actions,
-                    onBookAction: _handleAction,
-                    presentation: LibraryBookListPresentation.shelf,
-                  ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -272,11 +278,11 @@ class _PrivateLibraryBodyState extends ConsumerState<_PrivateLibraryBody> {
       await remover.removeBook(book.id);
       widget.controller.commitRemoval(book.id);
       if (!mounted) return;
-      setState(() => _feedback = (message: '已从书架删除', bookTitle: book.title));
+      setState(() => _feedback = (message: '已从书架移出', bookTitle: book.title));
     } on Object {
       widget.controller.rollbackRemoval(book.id);
       if (!mounted) return;
-      setState(() => _feedback = (message: '删除操作未能完成，请稍后刷新。', bookTitle: null));
+      setState(() => _feedback = (message: '移出书架失败，请稍后重试。', bookTitle: null));
     }
   }
 }

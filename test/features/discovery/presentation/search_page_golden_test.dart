@@ -19,7 +19,7 @@ void main() {
   });
 
   testWidgets('matches the compact light search reference baseline', (WidgetTester tester) async {
-    await _setViewport(tester, const Size(390, 900));
+    await _setViewport(tester, const Size(390, 844));
     await tester.pumpWidget(const _SearchPageGoldenHost());
     await tester.pumpAndSettle();
 
@@ -80,7 +80,9 @@ final class _GoldenSearchHistoryStore implements SearchHistoryStore {
 
 class _GoldenSourceGateway implements SourceContentGateway {
   @override
-  Future<List<PluginSourceDescriptor>> listSources() async => const <PluginSourceDescriptor>[];
+  Future<List<PluginSourceDescriptor>> listSources() async => [
+    PluginSourceDescriptor(id: 'books', displayName: '春山书屋', pluginVersion: '1.0.0', contentKinds: const [PluginContentKind.novel]),
+  ];
 
   @override
   Future<PluginSearchResult> search({required String pluginId, required String query, String? cursor, int pageSize = 20}) =>
@@ -92,7 +94,12 @@ class _GoldenSourceGateway implements SourceContentGateway {
         PluginSearchSuggestionsResult(
           pluginId: pluginId,
           sourceName: 'Golden 数据源',
-          items: const <PluginSearchSuggestion>[],
+          items: const [
+            PluginSearchSuggestion(query: '山海之间', metric: '8.3万'),
+            PluginSearchSuggestion(query: '旅人与猫', metric: '3.7万'),
+            PluginSearchSuggestion(query: '故乡的原风景', metric: '2.1万'),
+            PluginSearchSuggestion(query: '深冬', metric: '1.8万'),
+          ],
           nextCursor: null,
         ),
       );

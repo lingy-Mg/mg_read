@@ -7,6 +7,18 @@ import 'dart:io';
 import 'package:mg_read/features/profile/presentation/profile_view_data.dart';
 
 abstract final class ProfileSettingsCatalog {
+  /// 首页只保留定位子页所需的关键词。完整说明仍供读屏、TV 和子页使用。
+  static String? indexLabel(ProfileSettingsItemViewData item) => switch (item.id) {
+    'reading-settings' => '小说 · 音频 · 视频',
+    'theme-appearance' => '明暗 · 配色 · 书架',
+    'data-storage' => '缓存 · 导入导出',
+    'connection-devices' => '同步 · 遥控',
+    'advanced-settings' => _advanced.any((entry) => entry.id == 'node-runtime') ? '代理 · 运行时 · 诊断' : '代理 · 诊断',
+    'about' => item.description,
+    'feedback' => 'GitHub',
+    _ => null,
+  };
+
   static const preferences = [
     ProfileSettingsItemViewData(id: 'reading-settings', title: '阅读与播放', description: '小说阅读、音频与视频播放器', icon: ProfileSettingsIcon.reading),
     ProfileSettingsItemViewData(

@@ -2,9 +2,9 @@
 library;
 
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
@@ -25,6 +25,62 @@ const _episode = TorrentVideoFile(index: 8, path: 'season/episode2.mkv', size: 1
 const _next = TorrentVideoFile(index: 3, path: 'season/episode10.mkv', size: 2048);
 
 void main() {
+  testWidgets('a late paste cannot erase an edited magnet or start a connection before consent', (tester) async {
+    final response = Completer<Object?>();
+    final channel = tester.binding.defaultBinaryMessenger;
+    channel.setMockMethodCallHandler(SystemChannels.platform, (call) async => call.method == 'Clipboard.getData' ? response.future : null);
+    addTearDown(() => channel.setMockMethodCallHandler(SystemChannels.platform, null));
+    final session = _Session([_episode]);
+    await _show(tester, () => session);
+    await tester.tap(_action('粘贴'));
+    await tester.enterText(find.byType(EditableText), _magnet);
+    response.complete({'text': 'old text'});
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text, _magnet);
+    expect(session.magnet, isNull);
+    await _tap(tester, '同意并打开');
+    expect(session.magnet, _magnet);
+    await _tap(tester, '取消');
+  });
+
+  testWidgets('a season can be searched and cleared without changing the chosen file or starting playback', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final files = [for (var i = 1; i <= 24; i++) TorrentVideoFile(index: 100 + i, path: '剧集/Episode-$i.mp4', size: 1024)];
+    TorrentVideoFile? chosen;
+    await _show(
+      tester,
+      () => _Session(files),
+      onCache: (_, _, file) async {
+        chosen = file;
+      },
+      onPlay: (_, _, _) async => fail('Download must not start playback'),
+    );
+    await _tap(tester, '同意并打开');
+    expect(find.textContaining('请粘贴 magnet:'), findsOneWidget);
+    await tester.enterText(find.byType(EditableText), _magnet);
+    await tester.pumpAndSettle();
+    await _tap(tester, '同意并打开');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 316);
+    await tester.pumpAndSettle();
+    final searchPosition = tester.getTopLeft(find.byType(EditableText));
+    await tester.enterText(find.byType(EditableText), 'nothing');
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.byType(EditableText)), searchPosition);
+    expect(find.text('没有匹配的视频'), findsOneWidget);
+    await tester.tap(_action('清空搜索'));
+    await tester.pumpAndSettle();
+    expect(find.text(files.first.name), findsOneWidget);
+    await tester.enterText(find.byType(EditableText), 'episode-23');
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.byType(EditableText)), searchPosition);
+    expect(find.text('Episode-23.mp4'), findsOneWidget);
+    await tester.tap(_action('提前缓存'));
+    await tester.pumpAndSettle();
+    expect(chosen, same(files[22]));
+  });
+
   test('live limits follow the session and enabling a video proxy closes direct traffic', () async {
     final settings = AppSettingsManager(store: FakeSettingsStore(), registry: AppSettingKeys.registry);
     await settings.initialize();
@@ -53,7 +109,7 @@ void main() {
     await settings.initialize();
     addTearDown(settings.close);
     await _show(tester, () => _Session([_episode]), settings: settings);
-    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isFalse);
+    expect(tester.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, '自动保存完整视频')).value, isFalse);
     await tester.ensureVisible(find.text('自动保存完整视频'));
     await _tap(tester, '自动保存完整视频');
     expect(settings.get(AppSettingKeys.videoTorrentAutoDownload), isTrue);
@@ -62,7 +118,7 @@ void main() {
     await reopened.initialize();
     addTearDown(reopened.close);
     await _show(tester, () => _Session([_episode]), settings: reopened, source: (magnet: _magnet, title: 'test'));
-    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isTrue);
+    expect(tester.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, '自动保存完整视频')).value, isTrue);
     await _tap(tester, '取消');
   });
 
@@ -104,7 +160,7 @@ void main() {
     expect(find.text('全季 1080p'), findsOneWidget);
     expect(session.magnet, isNull);
     await _tap(tester, '使用公共 Tracker 加速');
-    expect(tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value, false);
+    expect(tester.widget<SwitchListTile>(find.widgetWithText(SwitchListTile, '使用公共 Tracker 加速')).value, isFalse);
     await _tap(tester, '同意并打开');
     expect(session.magnet, _magnet);
     expect(find.textContaining('正在查找节点'), findsOneWidget);
@@ -134,7 +190,7 @@ void main() {
     await _tap(tester, '同意并打开');
     expect(session.magnet, _magnet);
     expect(selected, isNull);
-    expect(find.text('提前缓存'), findsOneWidget);
+    expect(_action('提前缓存'), findsOneWidget);
     await _tap(tester, 'episode2.mkv');
     expect(selected, same(_episode));
     expect(session.closed, isFalse);
@@ -179,7 +235,8 @@ void main() {
     expect(session.limits, (500, 30, 32));
     expect(selections, isEmpty);
     expect(find.textContaining('8.0 GB'), findsOneWidget);
-    await _tap(tester, '提前缓存');
+    await tester.tap(_action('提前缓存'));
+    await tester.pumpAndSettle();
     expect(selections, [file]);
     expect(find.text('选择视频（1）'), findsNothing);
     expect(session.closed, isFalse);
@@ -210,8 +267,8 @@ void main() {
     );
     await _tap(tester, '选择 .torrent 文件');
     await _tap(tester, '同意并打开');
-    expect(find.text('提前缓存'), findsNWidgets(2));
-    await tester.tap(find.text('提前缓存').last);
+    expect(_action('提前缓存'), findsNWidgets(2));
+    await tester.tap(_action('提前缓存').last);
     await tester.pumpAndSettle();
     expect(plays, 0);
     expect(indices, [_next.index]);
@@ -384,6 +441,8 @@ Future<void> _show(
   );
   await _tap(tester, '打开');
 }
+
+Finder _action(String label) => find.byWidgetPredicate((widget) => widget is IconButton && widget.tooltip == label);
 
 Future<void> _tap(WidgetTester tester, String text) async {
   await tester.tap(find.text(text));

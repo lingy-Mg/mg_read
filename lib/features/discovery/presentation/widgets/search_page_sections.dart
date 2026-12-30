@@ -20,6 +20,7 @@ import 'package:mg_read/features/discovery/presentation/widgets/discovery_conten
 import 'package:mg_read/shared/presentation/widgets/async_book_cover_loader.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
+
 import '../widgets/discovery_book_cover.dart';
 import 'tv_discovery_workspace.dart';
 
@@ -33,7 +34,6 @@ class SearchSuggestionSections extends StatelessWidget {
     required this.onHistoryCleared,
     required this.onHotSearchSelected,
     required this.hotSearches,
-    required this.isSearchStarted,
     required this.onHotSearchRefreshed,
     super.key,
   });
@@ -43,7 +43,6 @@ class SearchSuggestionSections extends StatelessWidget {
   final VoidCallback onHistoryCleared;
   final ValueChanged<String> onHotSearchSelected;
   final List<PluginSearchSuggestion> hotSearches;
-  final bool isSearchStarted;
   final VoidCallback onHotSearchRefreshed;
 
   @override
@@ -51,25 +50,25 @@ class SearchSuggestionSections extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        _SearchHistoryRow(history: history, onHistorySelected: onHistorySelected, onHistoryCleared: onHistoryCleared),
-        if (hotSearches.isNotEmpty && !isSearchStarted) ...<Widget>[
-          const SizedBox(height: AppSpacing.compact),
+        if (history.isNotEmpty)
+          _SearchHistoryRow(history: history, onHistorySelected: onHistorySelected, onHistoryCleared: onHistoryCleared),
+        if (hotSearches.isNotEmpty) ...<Widget>[
+          if (history.isNotEmpty) const SizedBox(height: AppSpacing.regular),
           _SectionHeading(
             title: '热门搜索',
-            trailing: TextButton.icon(
+            trailing: IconButton(
               key: const Key('search-hot-refresh'),
+              tooltip: '换一换',
               onPressed: onHotSearchRefreshed,
-              icon: const Icon(Icons.refresh_rounded, size: 20),
-              label: const Text('换一换'),
+              icon: Icon(Icons.refresh_rounded, size: 20, color: AppThemeTokens.of(context).mutedText),
             ),
           ),
           LayoutBuilder(
             builder: (context, constraints) {
-              final compact = constraints.maxWidth < MediaQuery.textScalerOf(context).scale(AppTypography.body) * 23;
+              final compact = constraints.maxWidth < MediaQuery.textScalerOf(context).scale(AppTypography.body) * 32;
               final columnWidth = compact ? constraints.maxWidth : (constraints.maxWidth - AppSpacing.section) / 2;
               return Wrap(
                 spacing: AppSpacing.section,
-                runSpacing: AppSpacing.compact,
                 children: List<Widget>.generate(
                   hotSearches.length,
                   (index) => SizedBox(
@@ -114,46 +113,37 @@ class _SearchHistoryRowState extends State<_SearchHistoryRow> {
   @override
   Widget build(BuildContext context) {
     final tokens = AppThemeTokens.of(context);
-    final textTheme = Theme.of(context).textTheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _SectionHeading(
           title: '历史',
-          trailing: widget.history.isEmpty
-              ? null
-              : MotionIconButtonSurface(
-                  child: IconButton(
-                    key: const Key('search-history-clear'),
-                    tooltip: '清空搜索历史',
-                    onPressed: widget.onHistoryCleared,
-                    icon: Icon(Icons.delete_outline_rounded, size: 20, color: tokens.mutedText),
-                  ),
-                ),
+          trailing: MotionIconButtonSurface(
+            child: IconButton(
+              key: const Key('search-history-clear'),
+              tooltip: '清空搜索历史',
+              onPressed: widget.onHistoryCleared,
+              icon: Icon(Icons.delete_outline_rounded, size: 20, color: tokens.mutedText),
+            ),
+          ),
         ),
-        if (widget.history.isEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: AppSpacing.compact),
-            child: Text('暂无历史关键词', style: textTheme.bodyMedium?.copyWith(color: tokens.mutedText)),
-          )
-        else
-          ScrollConfiguration(
-            behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
-            child: HorizontalEdgeFade(
-              child: SingleChildScrollView(
-                key: const Key('search-history-scroll'),
-                controller: _scrollController,
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsetsDirectional.only(end: HorizontalEdgeFade.inset),
-                child: Row(
-                  spacing: AppSpacing.compact,
-                  children: [
-                    for (final value in widget.history) _SearchHistoryChip(label: value, onPressed: () => widget.onHistorySelected(value)),
-                  ],
-                ),
+        ScrollConfiguration(
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
+          child: HorizontalEdgeFade(
+            child: SingleChildScrollView(
+              key: const Key('search-history-scroll'),
+              controller: _scrollController,
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsetsDirectional.only(end: HorizontalEdgeFade.inset),
+              child: Row(
+                spacing: AppSpacing.compact,
+                children: [
+                  for (final value in widget.history) _SearchHistoryChip(label: value, onPressed: () => widget.onHistorySelected(value)),
+                ],
               ),
             ),
           ),
+        ),
       ],
     );
   }
@@ -275,23 +265,24 @@ class _SearchResultsSectionState extends State<SearchResultsSection> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        const Divider(),
-        const SizedBox(height: AppSpacing.comfortable),
         _ResultHeader(
           result: searchResult,
           sortOrder: sortOrder,
           onSortOrderChanged: onSortOrderChanged,
           isSearching: isSearching && searchResult.items.isNotEmpty,
         ),
-        if (error != null) ...<Widget>[
+        if (error != null && searchResult.failedSources.isEmpty) ...<Widget>[
           const SizedBox(height: AppSpacing.compact),
           _SearchRetry(message: _sourceErrorTitle(error), action: '重试', onRetry: onRetry),
         ],
         if (searchResult.failedSources.isNotEmpty) ...<Widget>[
           const SizedBox(height: AppSpacing.compact),
-          _SearchRetry(message: '${searchResult.failedSources.length} 个数据源搜索失败，已展示其他来源结果。', action: '重试失败来源', onRetry: onRetry),
+          _SearchRetry(
+            message: error == null ? '${searchResult.failedSources.length} 个来源搜索失败' : _sourceErrorTitle(error),
+            action: '重试失败来源',
+            onRetry: onRetry,
+          ),
         ],
-        const SizedBox(height: AppSpacing.compact),
         if (searchResult.items.isEmpty && isSearching && !searchResult.isComplete)
           _SearchInProgressState(query: query)
         else if (searchResult.items.isEmpty && !searchResult.isComplete)
@@ -301,14 +292,14 @@ class _SearchResultsSectionState extends State<SearchResultsSection> {
             title: '搜索已取消',
             message: '已停止搜索。再次点击“搜索”即可重新开始。',
           )
-        else if (searchResult.items.isEmpty)
+        else if (searchResult.items.isEmpty && !searchResult.allFailed)
           const _SearchResultMessage(
             key: Key('search-empty-result'),
             icon: Icons.search_off_rounded,
             title: '没有搜索结果',
             message: '试试更短的关键词，或切换数据源再搜一次。',
           )
-        else
+        else if (searchResult.items.isNotEmpty)
           Column(
             key: const Key('source-search-results'),
             children: <Widget>[
@@ -325,7 +316,7 @@ class _SearchResultsSectionState extends State<SearchResultsSection> {
           ),
         if (searchResult.hasMore) ...<Widget>[
           const SizedBox(height: AppSpacing.compact),
-          OutlinedButton.icon(
+          TextButton.icon(
             key: const Key('search-load-more'),
             onPressed: isSearching ? null : onLoadMore,
             icon: const Icon(Icons.expand_more_rounded),
@@ -393,38 +384,18 @@ class SearchResultTile extends StatelessWidget {
     return BookCoverSourceScope(
       pluginId: primary.source.id,
       pluginVersion: primary.source.pluginVersion,
-      child: Stack(
-        children: <Widget>[
-          DiscoveryContentListItem(
-            item: PluginDiscoveryContentItem(
-              content: primary.content,
-              rank: null,
-              metric: _searchMetric(primary.content),
-              recommendation: null,
-            ),
-            variant: variant,
-            onPressed: onPressed,
-            isInBookshelf: isInBookshelf,
-            keyPrefix: 'search-result',
-          ),
-          if (item.sourceCount > 1)
-            Positioned(
-              right: 8,
-              top: 8,
-              child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: Theme.of(context).colorScheme.surface.withValues(alpha: .92),
-                    borderRadius: BorderRadius.circular(99),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    child: Text('${item.sourceCount} 个来源', style: Theme.of(context).textTheme.labelSmall),
-                  ),
-                ),
-              ),
-            ),
-        ],
+      child: DiscoveryContentListItem(
+        item: PluginDiscoveryContentItem(
+          content: primary.content,
+          rank: null,
+          metric: _searchMetric(primary.content),
+          recommendation: null,
+        ),
+        variant: variant,
+        onPressed: onPressed,
+        isInBookshelf: isInBookshelf,
+        sourceLabel: item.sourceCount > 1 ? '${item.sourceCount} 个来源' : null,
+        keyPrefix: 'search-result',
       ),
     );
   }
@@ -462,16 +433,19 @@ class _SearchHistoryChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = AppThemeTokens.of(context);
     return MotionMaterial(
-      color: tokens.mutedSurface,
+      color: Colors.transparent,
       borderRadius: AppRadii.pill,
       child: InkWell(
         onTap: onPressed,
         borderRadius: AppRadii.pill,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: AppSpacing.searchHistoryChipHeight),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: AppSpacing.regular, vertical: AppSpacing.unit),
-            child: Center(child: Text(label, style: Theme.of(context).textTheme.bodyMedium)),
+          constraints: const BoxConstraints(minHeight: AppSpacing.minimumTouchTarget),
+          child: Center(
+            child: Ink(
+              decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.pill),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.regular, vertical: AppSpacing.compact),
+              child: Text(label, style: Theme.of(context).textTheme.bodyMedium),
+            ),
           ),
         ),
       ),
@@ -493,30 +467,30 @@ class _HotSearchItem extends StatelessWidget {
       key: ValueKey<String>('search-hot-$rank'),
       onTap: onPressed,
       borderRadius: AppRadii.control,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: AppSpacing.unit),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: AppSpacing.minimumTouchTarget),
         child: Row(
           children: <Widget>[
             SizedBox(
               width: AppSpacing.section,
               child: Text(
                 '$rank',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(color: isTopRank ? tokens.accent : tokens.mutedText),
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: isTopRank ? tokens.accent : tokens.mutedText),
               ),
             ),
-            Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis)),
+            Expanded(flex: 3, child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis)),
             if (metric != null) ...<Widget>[
               const SizedBox(width: AppSpacing.compact),
-              Flexible(
+              Expanded(
                 child: Text(
                   metric!,
+                  textAlign: TextAlign.end,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.mutedText),
                 ),
               ),
             ],
-            if (isTopRank) Icon(Icons.local_fire_department_rounded, size: 17, color: tokens.notification, semanticLabel: '热门'),
           ],
         ),
       ),
@@ -530,69 +504,76 @@ class _ResultHeader extends StatelessWidget {
   final SearchResultSortOrder sortOrder;
   final ValueChanged<SearchResultSortOrder> onSortOrderChanged;
   final bool isSearching;
+
+  String _sortLabel(SearchResultSortOrder order) => order == SearchResultSortOrder.pluginReturnOrder ? '来源默认' : order.label;
+
   @override
   Widget build(BuildContext context) {
     final count = result.items.length;
     final tokens = AppThemeTokens.of(context);
     final text = Theme.of(context).textTheme;
     final secondary = text.bodyMedium?.copyWith(color: tokens.mutedText);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      spacing: AppSpacing.compact,
       children: <Widget>[
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: AppSpacing.compact,
-          children: <Widget>[
-            Text('搜索结果', style: text.titleMedium),
-            MotionPopupMenuSurface(
-              child: PopupMenuButton<SearchResultSortOrder>(
-                popUpAnimationStyle: AppMotion.overlayStyle(context),
-                key: const Key('search-result-sort'),
-                tooltip: '选择搜索结果排序',
-                onSelected: onSortOrderChanged,
-                itemBuilder: (context) => <PopupMenuEntry<SearchResultSortOrder>>[
-                  for (final order in SearchResultSortOrder.values)
-                    PopupMenuItem<SearchResultSortOrder>(
-                      value: order,
-                      child: Semantics(
-                        selected: order == sortOrder,
-                        child: Row(
-                          children: <Widget>[
-                            SizedBox(
-                              width: 28,
-                              child: order == sortOrder ? Icon(Icons.check_rounded, color: tokens.accent, size: 20) : null,
-                            ),
-                            Expanded(
-                              child: Text(order.label, style: text.bodyLarge?.copyWith(color: order == sortOrder ? tokens.accent : null)),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: AppSpacing.minimumTouchTarget),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Flexible(child: Text(sortOrder.label, style: secondary)),
-                      Icon(Icons.expand_more_rounded, color: tokens.mutedText, size: 20),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
         Wrap(
           spacing: AppSpacing.compact,
           runSpacing: AppSpacing.unit,
-          children: <Widget>[
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text('$count 条结果', style: text.bodyMedium),
             if (isSearching) Text('搜索中', semanticsLabel: '搜索中，新结果追加在下方', style: secondary),
-            Text('（已聚合 $count 条）', style: secondary),
-            Text('已完成 ${result.completedSourceCount}/${result.totalSourceCount} 个来源', style: secondary),
+            if (result.totalSourceCount > 1)
+              Text(
+                '来源 ${result.completedSourceCount}/${result.totalSourceCount}',
+                semanticsLabel: '已完成 ${result.completedSourceCount}/${result.totalSourceCount} 个来源',
+                style: text.bodySmall?.copyWith(color: tokens.mutedText),
+              ),
           ],
+        ),
+        MotionPopupMenuSurface(
+          child: PopupMenuButton<SearchResultSortOrder>(
+            popUpAnimationStyle: AppMotion.overlayStyle(context),
+            shape: RoundedRectangleBorder(
+              borderRadius: AppRadii.control,
+              side: BorderSide(color: tokens.divider),
+            ),
+            key: const Key('search-result-sort'),
+            tooltip: '选择搜索结果排序',
+            onSelected: onSortOrderChanged,
+            itemBuilder: (context) => <PopupMenuEntry<SearchResultSortOrder>>[
+              for (final order in SearchResultSortOrder.values)
+                PopupMenuItem<SearchResultSortOrder>(
+                  value: order,
+                  child: Semantics(
+                    selected: order == sortOrder,
+                    child: Row(
+                      children: <Widget>[
+                        SizedBox(width: 28, child: order == sortOrder ? Icon(Icons.check_rounded, color: tokens.accent, size: 20) : null),
+                        Expanded(
+                          child: Text(
+                            _sortLabel(order),
+                            style: text.bodyMedium?.copyWith(color: order == sortOrder ? tokens.accent : null),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: AppSpacing.minimumTouchTarget),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Flexible(child: Text(_sortLabel(sortOrder), style: secondary)),
+                  Icon(Icons.expand_more_rounded, color: tokens.mutedText, size: 20),
+                ],
+              ),
+            ),
+          ),
         ),
       ],
     );

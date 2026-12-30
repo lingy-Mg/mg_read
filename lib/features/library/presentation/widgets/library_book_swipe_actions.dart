@@ -11,13 +11,16 @@
 library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
+
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/library/presentation/library_book_list_view_data.dart';
 import 'package:mg_read/features/library/presentation/widgets/library_book_list_action.dart';
+import 'package:mg_read/features/library/presentation/widgets/library_book_menu_action.dart';
 
 /// Wraps one book row with a revealable trailing action panel.
 class LibraryBookSwipeActions extends StatefulWidget {
@@ -33,131 +36,142 @@ class LibraryBookSwipeActions extends StatefulWidget {
 }
 
 class _LibraryBookSwipeActionsState extends State<LibraryBookSwipeActions> with SingleTickerProviderStateMixin {
-  static const double _buttonWidth = 84;
-  static const Duration _animationDuration = AppMotion.contentChange;
-
-  late final AnimationController _animationController;
-  Animation<double>? _animation;
-  double _offset = 0;
-
-  double get _maxOffset => widget.actions.length * _buttonWidth;
+  late final AnimationController _slide = AnimationController(vsync: this, duration: AppMotion.contentChange);
+  bool _opening = false;
 
   @override
-  void initState() {
-    super.initState();
-    _animationController = AnimationController(vsync: this, duration: _animationDuration)
-      ..addListener(() {
-        if (!mounted || _animation == null) return;
-        setState(() => _offset = _animation!.value);
-      });
+  void dispose() {
+    _slide.dispose();
+    super.dispose();
   }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (AppMotion.disablesAnimations(context) && _animationController.isAnimating) _animationController.value = 1;
+    if (AppMotion.disablesAnimations(context) && _slide.isAnimating) _slide.value = _opening ? 1 : 0;
   }
 
   @override
   void didUpdateWidget(covariant LibraryBookSwipeActions oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.actions.length != widget.actions.length && _offset > _maxOffset) {
-      _offset = _maxOffset;
-    }
+    if (widget.book.id != oldWidget.book.id || widget.actions.length != oldWidget.actions.length) _slide.value = 0;
   }
 
-  @override
-  void dispose() {
-    _animationController.dispose();
-    super.dispose();
+  void _setOpen(bool open) {
+    _opening = open;
+    final target = open ? 1.0 : 0.0;
+    if (AppMotion.disablesAnimations(context)) {
+      _slide.value = target;
+    } else {
+      _slide.animateTo(target, curve: Curves.easeOutCubic);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final AppThemeTokens tokens = AppThemeTokens.of(context);
-    return ClipRect(
-      child: Stack(
-        alignment: Alignment.centerRight,
-        children: <Widget>[
-          if (_offset > 0)
-            Positioned.fill(
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: SizedBox(
-                  width: _offset,
-                  child: ClipRect(
-                    child: OverflowBox(
-                      alignment: Alignment.centerRight,
-                      minWidth: _maxOffset,
-                      maxWidth: _maxOffset,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: <Widget>[
-                          for (final action in widget.actions)
-                            SizedBox(
-                              width: _buttonWidth,
-                              child: MotionMaterial(
-                                color: _actionColor(theme, tokens, action),
-                                child: InkWell(
-                                  key: ValueKey<String>('library-book-swipe-action-${action.id}'),
-                                  onTap: () {
-                                    _animateTo(0);
-                                    widget.onAction(action);
-                                  },
-                                  child: Center(
-                                    child: Text(
-                                      action.labelFor(widget.book),
-                                      style: theme.textTheme.bodyMedium?.copyWith(color: _actionForeground(theme, action)),
-                                    ),
-                                  ),
-                                ),
-                              ),
+    if (widget.actions.isEmpty) return widget.child;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        // 展开时保留原书封面，方便辨认操作对象和点按收起；五项操作也不能滑出行外。
+        final width = math.min(
+          widget.actions.length * 84.0,
+          math.max(
+            widget.actions.length * AppSpacing.minimumTouchTarget,
+            constraints.maxWidth - AppSpacing.listCoverWidth - AppSpacing.compact,
+          ),
+        );
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragUpdate: (details) => _slide.value -= details.delta.dx / width,
+          onHorizontalDragEnd: (details) {
+            final velocity = details.primaryVelocity ?? 0;
+            _setOpen(velocity.abs() > 450 ? velocity < 0 : _slide.value >= .5);
+          },
+          onHorizontalDragCancel: () => _setOpen(false),
+          child: ClipRect(
+            child: AnimatedBuilder(
+              animation: _slide,
+              child: widget.child,
+              builder: (context, child) {
+                final offset = _slide.value * width;
+                return Stack(
+                  children: [
+                    if (offset > 0)
+                      Positioned(
+                        top: AppSpacing.unit,
+                        bottom: AppSpacing.unit,
+                        left: constraints.maxWidth - offset,
+                        width: width,
+                        child: Row(children: [for (final action in widget.actions) Expanded(child: _shortcut(context, action))]),
+                      ),
+                    Padding(
+                      padding: EdgeInsets.only(right: offset),
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: offset > 0 ? () => _setOpen(false) : null,
+                        child: ClipRect(
+                          child: Align(
+                            alignment: Alignment.centerLeft,
+                            child: OverflowBox(
+                              alignment: Alignment.centerLeft,
+                              fit: OverflowBoxFit.deferToChild,
+                              minWidth: constraints.maxWidth,
+                              maxWidth: constraints.maxWidth,
+                              child: IgnorePointer(ignoring: offset > 0, child: child),
                             ),
-                        ],
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ),
-              ),
-            ),
-          Transform.translate(
-            offset: Offset(-_offset, 0),
-            child: GestureDetector(
-              behavior: HitTestBehavior.translucent,
-              onHorizontalDragUpdate: (DragUpdateDetails details) {
-                _animationController.stop();
-                setState(() => _offset = math.min(_maxOffset, math.max(0, _offset - details.delta.dx)));
+                  ],
+                );
               },
-              onHorizontalDragEnd: (_) => _animateTo(_offset >= _maxOffset / 2 ? _maxOffset : 0),
-              child: widget.child,
             ),
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 
-  void _animateTo(double target) {
-    final double begin = _offset;
-    if ((begin - target).abs() < 0.1) {
-      setState(() => _offset = target);
-      return;
-    }
-    _animation = Tween<double>(
-      begin: begin,
-      end: target,
-    ).animate(CurvedAnimation(parent: _animationController, curve: Curves.easeOutCubic));
-    _animationController
-      ..duration = MediaQuery.disableAnimationsOf(context) ? Duration.zero : _animationDuration
-      ..forward(from: 0);
-  }
-
-  Color _actionColor(ThemeData theme, AppThemeTokens tokens, LibraryBookListAction action) {
-    return action.id == 'delete' ? theme.colorScheme.error : tokens.mutedSurface;
-  }
-
-  Color _actionForeground(ThemeData theme, LibraryBookListAction action) {
-    return action.id == 'delete' ? theme.colorScheme.onError : theme.colorScheme.onSurface;
+  Widget _shortcut(BuildContext context, LibraryBookListAction action) {
+    final theme = Theme.of(context);
+    final tokens = AppThemeTokens.of(context);
+    final item = action.toMenuAction(
+      widget.book,
+      onSelected: () {
+        _setOpen(false);
+        widget.onAction(action);
+      },
+    );
+    final color = item.isDestructive ? theme.colorScheme.error : tokens.mutedText;
+    return MotionTooltip(
+      message: item.label,
+      excludeFromSemantics: true,
+      child: MotionMaterial(
+        color: Colors.transparent,
+        child: InkWell(
+          key: ValueKey<String>('library-book-swipe-action-${action.id}'),
+          onTap: item.onSelected,
+          borderRadius: AppRadii.control,
+          child: Semantics(
+            label: item.label,
+            button: true,
+            excludeSemantics: true,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(item.icon, color: color, size: 21),
+                const SizedBox(height: AppSpacing.unit),
+                Text(
+                  action.labelFor(widget.book),
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodySmall?.copyWith(color: color),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

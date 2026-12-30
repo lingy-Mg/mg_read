@@ -14,7 +14,9 @@ import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/core/errors/app_error.dart';
 import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'package:mg_read/features/discovery/presentation/discovery_view_data.dart';
+
 import 'discovery_content_list_item.dart';
+
 import 'package:mg_read/shared/presentation/widgets/tv_text_input_navigation.dart';
 
 class DiscoverySearchInput extends ConsumerStatefulWidget {
@@ -127,72 +129,73 @@ class _DiscoverySearchInputState extends ConsumerState<DiscoverySearchInput> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        TvTextInputNavigation(
-          child: MotionTextField(
-            key: ValueKey('discovery-input-${component.id}'),
-            controller: _input,
-            textInputAction: TextInputAction.search,
-            maxLength: 2000,
-            onChanged: (_) => setState(_clear),
-            onSubmitted: (_) => _submit(),
-            decoration: InputDecoration(
-              labelText: component.label,
-              hintText: component.placeholder,
-              counterText: '',
-              border: const OutlineInputBorder(),
-            ),
-          ),
-        ),
-        const SizedBox(height: AppSpacing.compact),
-        Wrap(
-          spacing: AppSpacing.compact,
-          runSpacing: AppSpacing.unit,
+        Row(
           children: [
-            FilledButton.icon(
-              key: ValueKey('discovery-input-submit-${component.id}'),
-              onPressed: _loading || _input.text.trim().isEmpty ? null : _submit,
-              icon: _loading
-                  ? const SizedBox.square(dimension: 18, child: MotionCircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.search_rounded),
-              label: Text(_loading ? '正在读取…' : component.submitLabel),
-            ),
-            OutlinedButton.icon(
-              key: ValueKey('discovery-input-paste-${component.id}'),
-              onPressed: _loading ? null : _paste,
-              icon: const Icon(Icons.content_paste_rounded, size: 18),
-              label: const Text('粘贴内容'),
-            ),
-            if (_input.text.isNotEmpty)
-              MotionIconButtonSurface(
-                child: IconButton(
-                  tooltip: '清空输入',
-                  onPressed: () => setState(() {
-                    _clear();
-                    _input.clear();
-                  }),
-                  icon: const Icon(Icons.clear_rounded),
+            Expanded(
+              child: TvTextInputNavigation(
+                child: MotionTextField(
+                  key: ValueKey('discovery-input-${component.id}'),
+                  controller: _input,
+                  textInputAction: TextInputAction.search,
+                  maxLength: 2000,
+                  onChanged: (_) => setState(_clear),
+                  onSubmitted: (_) => _submit(),
+                  decoration: InputDecoration(
+                    labelText: component.label,
+                    hintText: component.placeholder,
+                    counterText: '',
+                    filled: true,
+                    fillColor: AppThemeTokens.of(context).mutedSurface,
+                    border: const OutlineInputBorder(borderRadius: AppRadii.control, borderSide: BorderSide.none),
+                    enabledBorder: const OutlineInputBorder(borderRadius: AppRadii.control, borderSide: BorderSide.none),
+                    suffixIcon: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_input.text.isNotEmpty)
+                          MotionIconButtonSurface(
+                            child: IconButton(
+                              tooltip: '清空输入',
+                              onPressed: () => setState(() {
+                                _clear();
+                                _input.clear();
+                              }),
+                              icon: const Icon(Icons.clear_rounded, size: 20),
+                            ),
+                          ),
+                        IconButton(
+                          key: ValueKey('discovery-input-paste-${component.id}'),
+                          tooltip: '粘贴内容',
+                          onPressed: _loading ? null : _paste,
+                          icon: const Icon(Icons.content_paste_rounded, size: 20),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
+            ),
+            const SizedBox(width: AppSpacing.compact),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: MediaQuery.sizeOf(context).width * .32),
+              child: TextButton(
+                key: ValueKey('discovery-input-submit-${component.id}'),
+                onPressed: _loading || _input.text.trim().isEmpty ? null : _submit,
+                child: _loading
+                    ? Semantics(
+                        label: '正在读取',
+                        child: const SizedBox.square(dimension: 18, child: MotionCircularProgressIndicator(strokeWidth: 2)),
+                      )
+                    : Text(error == null ? component.submitLabel : '重试', textAlign: TextAlign.center),
+              ),
+            ),
           ],
         ),
-        if (_items == null && !_loading && error == null)
-          Padding(
-            padding: const EdgeInsets.only(top: AppSpacing.compact),
-            child: Text(
-              '粘贴后点击“${component.submitLabel}”，读取成功后选择内容继续。',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppThemeTokens.of(context).mutedText),
-            ),
-          ),
         if (error != null) ...[
           const SizedBox(height: AppSpacing.compact),
           Text(
             '${_errorMessage(error)}\n${error.detail ?? error.code.wireValue}',
             key: ValueKey('discovery-input-error-${component.id}'),
             style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(onPressed: _submit, child: const Text('重试')),
           ),
         ],
         if (_items?.isEmpty ?? false) const Text('没有找到内容，请检查输入后重试。'),

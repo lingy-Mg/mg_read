@@ -119,7 +119,9 @@ void main() {
     expect(find.text('已在书架'), findsNothing);
     final itemFinder = find.byKey(const ValueKey<String>('runtime-discovery-item-book:1'));
     final itemMaterial = tester.widget<Material>(find.ancestor(of: itemFinder, matching: find.byType(Material)).first);
-    expect(itemMaterial.color, AppThemeTokens.of(tester.element(itemFinder)).featureSurface.withValues(alpha: 0.48));
+    expect(itemMaterial.color, Colors.transparent);
+    expect(find.descendant(of: itemFinder, matching: find.byIcon(Icons.bookmark_rounded)), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('第一本，已在书架')), findsOneWidget);
 
     await tester.tap(find.byTooltip('刷新发现内容'));
     expect(refreshPressed, isTrue);

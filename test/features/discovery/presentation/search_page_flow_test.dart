@@ -125,6 +125,37 @@ void main() {
     expect(tester.getTopLeft(find.byKey(const ValueKey('later'))).dy, lessThan(tester.getTopLeft(find.byKey(const ValueKey('first'))).dy));
   });
 
+  testWidgets('failed sources share one retry and do not suggest changing the search term', (tester) async {
+    final result = AggregatedSearchResult(
+      query: '春山',
+      items: const [],
+      sourceStates: [BatchSearchSourceState.pending(_source('failed', '失败来源')).copyWith(status: BatchSearchSourceStatus.failure)],
+    );
+    var retries = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: Scaffold(
+          body: SearchResultsSection(
+            result: result,
+            status: SearchPageStatus.failure,
+            query: result.query,
+            error: null,
+            sortOrder: SearchResultSortOrder.relevance,
+            onSortOrderChanged: (_) {},
+            onContentPressed: (_) {},
+            onRetry: () => retries++,
+            onLoadMore: () {},
+          ),
+        ),
+      ),
+    );
+    expect(find.text('没有搜索结果'), findsNothing);
+    expect(find.text('1 个来源搜索失败'), findsOneWidget);
+    await tester.tap(find.text('重试失败来源'));
+    expect(retries, 1);
+  });
+
   testWidgets('wraps the source progress line at compact width with enlarged text', (tester) async {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.binding.setSurfaceSize(const Size(260, 600));
@@ -174,9 +205,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('搜索结果'), findsOneWidget);
-    expect(find.text('（已聚合 0 条）'), findsOneWidget);
-    expect(find.text('已完成 999/999 个来源'), findsOneWidget);
+    expect(find.text('0 条结果'), findsOneWidget);
+    expect(find.text('来源 999/999'), findsOneWidget);
   });
 
   testWidgets('large type keeps the long sort option and failed-source retry reachable', (tester) async {
@@ -259,7 +289,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(gateway.queries, isEmpty);
-    expect(find.text('输入关键词开始搜索'), findsOneWidget);
+    expect(find.text('输入关键词开始搜索'), findsNothing);
     expect(find.text('真实搜索结果'), findsNothing);
     expect(find.text('热门搜索'), findsOneWidget);
     final historyScroll = tester.widget<SingleChildScrollView>(find.byKey(const Key('search-history-scroll')));
@@ -272,10 +302,15 @@ void main() {
     expect(gateway.queries, <String>['诡秘之主']);
     expect(find.text('真实搜索结果'), findsWidgets);
     expect(find.text('热门搜索'), findsNothing);
-    expect(find.text('（已聚合 1 条）'), findsOneWidget);
-    expect(find.text('已完成 1/1 个来源'), findsOneWidget);
+    expect(find.byKey(const Key('search-history-scroll')), findsNothing);
+    expect(find.text('1 条结果'), findsOneWidget);
     expect(find.text('相关性'), findsOneWidget);
     expect(find.byKey(const Key('search-result-sort')), findsOneWidget);
+    await tester.tap(find.byTooltip('清空搜索'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('search-history-scroll')), findsOneWidget);
+    expect(find.text('热门搜索'), findsOneWidget);
+    expect(gateway.queries, ['诡秘之主']);
   });
 
   testWidgets('Discovery searches all sources and category search can expand to all without losing the category', (tester) async {
@@ -360,7 +395,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(gateway.pluginIds, <String>['source.second']);
-    expect(find.text('默认插件返回顺序'), findsOneWidget);
+    expect(find.text('来源默认'), findsOneWidget);
   });
 
   testWidgets('catalog change replaces a removed selected source immediately', (tester) async {
