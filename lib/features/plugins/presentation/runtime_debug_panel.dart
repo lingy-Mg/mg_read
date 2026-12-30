@@ -21,12 +21,18 @@ import 'package:mg_read/features/plugins/application/plugin_runtime_debug_http.d
 typedef RuntimeDebugEndpointLauncher = Future<bool> Function(Uri endpoint);
 
 class RuntimeDebugPanel extends ConsumerWidget {
-  const RuntimeDebugPanel({this.endpointLauncher, super.key});
+  const RuntimeDebugPanel({this.endpointLauncher, this.embedded = false, super.key});
 
   final RuntimeDebugEndpointLauncher? endpointLauncher;
+  final bool embedded;
 
   Future<void> _copyEndpoint(BuildContext context, String endpoint) async {
-    await Clipboard.setData(ClipboardData(text: endpoint));
+    try {
+      await Clipboard.setData(ClipboardData(text: endpoint));
+    } on Object {
+      if (context.mounted) ScaffoldMessenger.of(context).showMotionSnackBar(context, const SnackBar(content: Text('地址复制失败，请稍后重试。')));
+      return;
+    }
     if (!context.mounted) return;
     ScaffoldMessenger.of(context).showMotionSnackBar(context, const SnackBar(content: Text('调试地址已复制。')));
   }
@@ -55,27 +61,29 @@ class RuntimeDebugPanel extends ConsumerWidget {
     final temporaryPort = value.endpoints.isEmpty ? null : Uri.tryParse(value.endpoints.first)?.port;
     final tokens = AppThemeTokens.of(context);
     return DecoratedBox(
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        border: Border.all(color: tokens.divider, width: .5),
-        borderRadius: AppRadii.detailCard,
-      ),
+      decoration: BoxDecoration(color: tokens.surface, borderRadius: AppRadii.detailCard),
       child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.regular),
+        padding: EdgeInsets.fromLTRB(
+          AppSpacing.comfortable,
+          embedded ? 0 : AppSpacing.comfortable,
+          AppSpacing.comfortable,
+          AppSpacing.regular,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Row(
-              children: <Widget>[
-                Icon(Icons.bug_report_outlined, color: tokens.mutedText, size: 22),
-                const SizedBox(width: AppSpacing.compact),
-                Expanded(child: Text('数据源 Runtime 调试', style: Theme.of(context).textTheme.titleMedium)),
-                if (state.isLoading) const SizedBox.square(dimension: 18, child: MotionCircularProgressIndicator(strokeWidth: 2)),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.compact),
+            if (!embedded)
+              Row(
+                children: <Widget>[
+                  Icon(Icons.devices_rounded, color: tokens.mutedText, size: 22),
+                  const SizedBox(width: AppSpacing.compact),
+                  Expanded(child: Text('浏览器调试', style: Theme.of(context).textTheme.titleMedium)),
+                  if (state.isLoading) const SizedBox.square(dimension: 18, child: MotionCircularProgressIndicator(strokeWidth: 2)),
+                ],
+              ),
+            if (!embedded) const SizedBox(height: AppSpacing.compact),
             Text(
-              '打开 Runtime 检查页可查看数据源请求、URL、查询参数、运行日志和最近错误。仅在可信网络开启，排查完成后关闭。',
+              '开启后，能访问此地址的设备可查看数据源请求、网址、查询参数、运行日志和最近错误。仅在可信网络开启，排查完成后请关闭。',
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
             ),
             const SizedBox(height: AppSpacing.compact),
@@ -86,7 +94,7 @@ class RuntimeDebugPanel extends ConsumerWidget {
                 onPressed: state.isLoading
                     ? null
                     : () => ref.read(pluginRuntimeDebugHttpProvider.notifier).setEnabled(!value.configuredEnabled),
-                child: Text(value.configuredEnabled ? '关闭 Runtime 检查页' : '开启 Runtime 检查页'),
+                child: Text(value.configuredEnabled ? '关闭浏览器调试' : '开启浏览器调试'),
               )
             else
               MotionMaterial(
@@ -94,24 +102,21 @@ class RuntimeDebugPanel extends ConsumerWidget {
                 child: MotionSwitchListTile.adaptive(
                   key: const Key('runtime-debug-http-toggle'),
                   contentPadding: EdgeInsets.zero,
-                  title: Text(value.configuredEnabled ? 'Runtime 检查页已开启' : '开启 Runtime 检查页'),
-                  subtitle: Text(value.enabled ? '监听正常，可从下方地址打开。' : '保存设置后 Runtime 会启动本机调试 listener。'),
+                  title: const Text('允许浏览器访问'),
+                  subtitle: Text(value.enabled ? '在浏览器中打开下方地址。' : '开启后将在本机提供访问地址。'),
                   value: value.configuredEnabled,
                   onChanged: state.isLoading ? null : (enabled) => ref.read(pluginRuntimeDebugHttpProvider.notifier).setEnabled(enabled),
                 ),
               ),
             if (state.hasError)
-              Text('Runtime 调试状态读取失败，请确认 Runtime 已正常启动。', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.warning)),
+              Text('无法读取调试状态，请检查数据源引擎是否正常运行。', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.warning)),
             if (value.configuredEnabled && !value.enabled)
-              Text(
-                '调试 listener 暂不可用；保存状态不变，Runtime 下次启动会重试。',
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.warning),
-              ),
+              Text('调试服务暂不可用。开启设置已保留，下次启动时将重试。', style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.warning)),
             if (value.usingTemporaryPort)
               Padding(
                 padding: const EdgeInsets.only(top: AppSpacing.unit),
                 child: Text(
-                  '固定端口 52173 当前不可用，已临时使用端口 ${temporaryPort ?? '--'}；下次 Runtime 启动仍会优先尝试 52173。',
+                  '固定端口 52173 当前不可用，已临时使用端口 ${temporaryPort ?? '--'}。下次启动仍会优先尝试 52173。',
                   key: const Key('runtime-debug-http-temporary-port'),
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.warning),
                 ),

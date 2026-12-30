@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -33,13 +34,100 @@ void main() {
     });
   }
 
+  testWidgets('source checks are offered only on supported desktop platforms', (tester) async {
+    var checks = 0;
+    var health = 0;
+    await tester.pumpWidget(
+      _host(_FakeDiagnosticsViewerGateway(), _FakeDiagnosticsCapturePreferenceStore(), check: () => checks++, health: () => health++),
+    );
+    await tester.pumpAndSettle();
+    if (Platform.isWindows || Platform.isMacOS) {
+      await tester.tap(find.text('数据源自检'));
+      await tester.tap(find.text('运行状态'));
+      expect(checks, 1);
+    } else {
+      expect(find.textContaining('自检'), findsNothing);
+      await tester.tap(find.text('查看运行状态'));
+      expect(checks, 0);
+    }
+    expect(health, 1);
+  });
+
+  testWidgets('starts with the latest issue, keeps details private and links to runtime status without checks', (tester) async {
+    await _setViewport(tester, const Size(390, 844));
+    var health = 0;
+    String? copied;
+    final gateway = _FakeDiagnosticsViewerGateway();
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.setData') copied = (call.arguments as Map)['text'] as String;
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    await tester.pumpWidget(_host(gateway, _FakeDiagnosticsCapturePreferenceStore(), dark: true, health: () => health++));
+    await tester.pumpAndSettle();
+    expect(find.text('数据源请求失败').hitTestable(), findsOneWidget);
+    expect(find.text('runtime.facade.call.error'), findsNothing);
+    expect(find.byKey(const Key('diagnostics-detail-switch')), findsNothing);
+    expect(find.textContaining('自检'), findsNothing);
+    await tester.tap(find.text('查看运行状态'));
+    expect(health, 1);
+    expect(gateway.detailReads, 0);
+    await tester.tap(find.text('查看详情'));
+    await tester.pumpAndSettle();
+    expect(gateway.detailReads, 1);
+    expect(gateway.previewReads, 0);
+    expect(find.text('runtime.facade.call.error'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/diagnostics_details_dark.png'));
+    await tester.tap(find.text('复制摘要'));
+    await tester.pumpAndSettle();
+    expect(copied, contains('runtime.facade.call.error'));
+    expect(copied, isNot(contains('stage')));
+    expect(copied, isNot(contains('获取章节列表时')));
+    expect(gateway.previewReads, 0);
+  });
+
+  testWidgets('new routine activity does not hide an issue and remains accessible on demand', (tester) async {
+    await _setViewport(tester, const Size(390, 844));
+    final gateway = _FakeDiagnosticsViewerGateway()..includeRoutine = true;
+    await tester.pumpWidget(_host(gateway, _FakeDiagnosticsCapturePreferenceStore()));
+    await tester.pumpAndSettle();
+    expect(find.text('数据源请求失败').hitTestable(), findsOneWidget);
+    expect(find.text('页面切换完成'), findsNothing);
+    await tester.tap(find.byKey(const Key('diagnostics-other-records')));
+    await tester.pumpAndSettle();
+    expect(find.text('页面切换完成').hitTestable(), findsOneWidget);
+    expect(gateway.detailReads, 0);
+    await tester.tap(find.text('页面切换完成'));
+    await tester.pumpAndSettle();
+    expect(find.text('app.route.changed'), findsOneWidget);
+    expect(gateway.detailReads, 1);
+  });
+
+  testWidgets('file list refresh failure keeps the issue visible and retry recovers', (tester) async {
+    await _setViewport(tester, const Size(390, 844));
+    final gateway = _FakeDiagnosticsViewerGateway();
+    await tester.pumpWidget(_host(gateway, _FakeDiagnosticsCapturePreferenceStore()));
+    await tester.pumpAndSettle();
+    gateway.failNextList = true;
+    await tester.widget<MotionRefreshIndicator>(find.byType(MotionRefreshIndicator)).onRefresh();
+    await tester.pumpAndSettle();
+    expect(find.text('数据源请求失败'), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
+    await tester.tap(find.text('重试'));
+    await tester.pumpAndSettle();
+    expect(gateway.fileListReads, 3);
+    expect(find.text('重试'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('defaults to recent issues without file writes or restored capture', (tester) async {
     final gateway = _FakeDiagnosticsViewerGateway();
     final preferences = _FakeDiagnosticsCapturePreferenceStore(realtimeDetailsEnabled: true);
     await tester.pumpWidget(_host(gateway, preferences));
     await tester.pumpAndSettle();
-    expect(find.text('仅关注异常'), findsOneWidget);
-    expect(find.text('仅在内存中保留 · 不写出日志文件'), findsOneWidget);
+    expect(find.textContaining('仅记录警告与错误'), findsOneWidget);
+    expect(find.textContaining('记录仅保留在内存中'), findsOneWidget);
     expect(find.text('内存日志不可导出'), findsNothing);
     expect(gateway.startedModes, isEmpty);
     expect(gateway.eventReads, 1);
@@ -52,20 +140,20 @@ void main() {
     final preferences = _FakeDiagnosticsCapturePreferenceStore();
     await tester.pumpWidget(_host(gateway, preferences));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('diagnostics-detail-switch')));
+    await _tapRecordingControl(tester, 'diagnostics-detail-switch');
     await tester.pumpAndSettle();
     expect(gateway.startedModes, [DiagnosticsDetailMode.memoryOnly]);
     expect(preferences.diagnosticsEnabled, isFalse);
     expect(preferences.realtimeDetailsEnabled, isFalse);
     expect(find.text('正在记录排查过程'), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('diagnostics-master-switch')));
+    await _tapRecordingControl(tester, 'diagnostics-master-switch');
     await tester.pumpAndSettle();
     expect(preferences.diagnosticsEnabled, isTrue);
     expect(gateway.startedModes.last, DiagnosticsDetailMode.persistToText);
     expect(gateway.stoppedModes, [DiagnosticsDetailMode.memoryOnly]);
 
-    await tester.tap(find.byKey(const Key('diagnostics-master-switch')));
+    await _tapRecordingControl(tester, 'diagnostics-master-switch');
     await tester.pumpAndSettle();
     expect(preferences.diagnosticsEnabled, isFalse);
     expect(gateway.startedModes.last, DiagnosticsDetailMode.memoryOnly);
@@ -77,7 +165,7 @@ void main() {
     await tester.pumpWidget(_host(gateway, preferences));
     await tester.pumpAndSettle();
     expect(find.text('正在记录排查过程'), findsOneWidget);
-    await tester.tap(find.byKey(const Key('diagnostics-detail-switch')));
+    await _tapRecordingControl(tester, 'diagnostics-detail-switch');
     await tester.pumpAndSettle();
     expect(gateway.activeCapture, isNull);
   });
@@ -87,16 +175,16 @@ void main() {
     final preferences = _FakeDiagnosticsCapturePreferenceStore();
     await tester.pumpWidget(_host(gateway, preferences));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('diagnostics-detail-switch')));
+    await _tapRecordingControl(tester, 'diagnostics-detail-switch');
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('diagnostics-capture-message')), findsOneWidget);
-    expect(find.text('仅关注异常'), findsOneWidget);
+    expect(find.textContaining('仅记录警告与错误'), findsOneWidget);
     expect(preferences.diagnosticsEnabled, isFalse);
-    await tester.tap(find.byKey(const Key('diagnostics-detail-switch')));
+    await _tapRecordingControl(tester, 'diagnostics-detail-switch');
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('diagnostics-capture-message')), findsNothing);
     expect(gateway.activeCapture?.mode, DiagnosticsDetailMode.memoryOnly);
-    await tester.tap(find.byKey(const Key('diagnostics-detail-switch')));
+    await _tapRecordingControl(tester, 'diagnostics-detail-switch');
     await tester.pumpAndSettle();
   });
 
@@ -105,23 +193,23 @@ void main() {
     final preferences = _FakeDiagnosticsCapturePreferenceStore();
     await tester.pumpWidget(_host(gateway, preferences));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('diagnostics-master-switch')));
+    await _tapRecordingControl(tester, 'diagnostics-master-switch');
     await tester.pumpAndSettle();
     expect(preferences.diagnosticsEnabled, isTrue);
     expect(gateway.startedModes, isEmpty);
-    expect(find.text('仅关注异常'), findsOneWidget);
+    expect(find.textContaining('仅记录警告与错误'), findsOneWidget);
   });
 
   testWidgets('capture automatically returns to warnings after fifteen minutes', (tester) async {
     final gateway = _FakeDiagnosticsViewerGateway();
     await tester.pumpWidget(_host(gateway, _FakeDiagnosticsCapturePreferenceStore()));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('diagnostics-detail-switch')));
+    await _tapRecordingControl(tester, 'diagnostics-detail-switch');
     await tester.pumpAndSettle();
     await tester.pump(const Duration(minutes: 15));
     await tester.pumpAndSettle();
     expect(gateway.stoppedModes, [DiagnosticsDetailMode.memoryOnly]);
-    expect(find.text('仅关注异常'), findsOneWidget);
+    expect(find.textContaining('仅记录警告与错误'), findsOneWidget);
   });
 
   testWidgets('history and event payloads load only on selection', (tester) async {
@@ -137,7 +225,8 @@ void main() {
     expect(gateway.requestedFiles.last, 'log_file_current');
     expect(find.text('导出文件'), findsOneWidget);
     expect(find.text('删除文件'), findsNothing);
-    await tester.tap(find.text('app.bootstrap.success'));
+    expect(find.text('app.bootstrap.success'), findsNothing);
+    await tester.tap(find.text('应用启动完成'));
     await tester.pumpAndSettle();
     expect(gateway.detailReads, 1);
     final preview = find.text('纯文本预览前 32 KiB');
@@ -185,7 +274,7 @@ void main() {
     final gateway = _FakeDiagnosticsViewerGateway();
     await tester.pumpWidget(_host(gateway, _FakeDiagnosticsCapturePreferenceStore()));
     await tester.pumpAndSettle();
-    final event = find.text('runtime.facade.call.error');
+    final event = find.text('数据源请求失败');
     final eventTop = tester.getTopLeft(event);
     final gate = Completer<void>();
     gateway.eventReadGate = gate.future;
@@ -208,8 +297,7 @@ void main() {
     await tester.pumpWidget(_host(_FakeDiagnosticsViewerGateway(), _FakeDiagnosticsCapturePreferenceStore()));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    await tester.ensureVisible(find.byKey(const Key('diagnostics-master-switch')));
-    await tester.tap(find.byKey(const Key('diagnostics-master-switch')));
+    await _tapRecordingControl(tester, 'diagnostics-master-switch');
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
@@ -288,7 +376,27 @@ Future<void> _setViewport(WidgetTester tester, Size size) async {
   await tester.pump();
 }
 
-Widget _host(DiagnosticsViewerGateway gateway, DiagnosticsCapturePreferenceStore preferences, {bool dark = false}) {
+Future<void> _tapRecordingControl(WidgetTester tester, String key) async {
+  final control = find.byKey(Key(key));
+  if (control.evaluate().isEmpty) {
+    final options = find.byKey(const PageStorageKey('diagnostics-recording-options'));
+    await tester.ensureVisible(options);
+    await tester.pumpAndSettle();
+    await tester.tap(options);
+    await tester.pumpAndSettle();
+  }
+  await tester.ensureVisible(control);
+  await tester.pumpAndSettle();
+  await tester.tap(control);
+}
+
+Widget _host(
+  DiagnosticsViewerGateway gateway,
+  DiagnosticsCapturePreferenceStore preferences, {
+  bool dark = false,
+  VoidCallback? check,
+  VoidCallback? health,
+}) {
   return ProviderScope(
     overrides: [
       diagnosticsViewerGatewayProvider.overrideWithValue(gateway),
@@ -298,7 +406,12 @@ Widget _host(DiagnosticsViewerGateway gateway, DiagnosticsCapturePreferenceStore
     child: MaterialApp(
       debugShowCheckedModeBanner: false,
       theme: dark ? AppTheme.dark() : AppTheme.light(),
-      home: DiagnosticsViewerPage(onBackRequested: () {}, onDestinationRequested: (_) {}),
+      home: DiagnosticsViewerPage(
+        onBackRequested: () {},
+        onDestinationRequested: (_) {},
+        onSourceVerificationRequested: check,
+        onRuntimeHealthRequested: health ?? () {},
+      ),
     ),
   );
 }
@@ -350,6 +463,8 @@ final class _FakeDiagnosticsViewerGateway implements DiagnosticsViewerGateway {
   Future<void>? eventReadGate;
   var fileListReads = 0;
   var failNextCapture = false;
+  var includeRoutine = false;
+  var failNextList = false;
   final requestedFiles = <String>[];
 
   @override
@@ -358,6 +473,10 @@ final class _FakeDiagnosticsViewerGateway implements DiagnosticsViewerGateway {
   @override
   Future<List<DiagnosticsViewerLogFile>> listLogFiles() async {
     fileListReads += 1;
+    if (failNextList) {
+      failNextList = false;
+      throw const DiagnosticsViewerException('file_read_error');
+    }
     return const <DiagnosticsViewerLogFile>[
       DiagnosticsViewerLogFile(
         fileId: 'live-current',
@@ -389,12 +508,27 @@ final class _FakeDiagnosticsViewerGateway implements DiagnosticsViewerGateway {
     await eventReadGate;
     return DiagnosticsViewerEventPage(
       items: <DiagnosticsViewerEvent>[
+        if (includeRoutine)
+          DiagnosticsViewerEvent(
+            source: source,
+            eventId: 'newer',
+            component: 'app',
+            eventName: 'app.route.changed',
+            summary: '打开书架',
+            severity: 'info',
+            phase: 'terminal',
+            outcome: 'success',
+            occurredAtUtcMicros: 1_800_001_000_000_000,
+            attachmentCount: 0,
+            capturedBytes: 0,
+            logFileId: logFileId,
+          ),
         DiagnosticsViewerEvent(
           source: source,
           eventId: 'app_event_00000001',
           component: logFileId == 'live-current' ? 'feature.plugins' : 'app.bootstrap',
           eventName: logFileId == 'live-current' ? 'runtime.facade.call.error' : 'app.bootstrap.success',
-          summary: 'Application started.',
+          summary: logFileId == 'live-current' ? '获取章节列表时未能完成请求。' : '应用启动完成。',
           severity: logFileId == 'live-current' ? 'error' : 'info',
           phase: 'terminal',
           outcome: logFileId == 'live-current' ? 'error' : 'success',
@@ -412,7 +546,7 @@ final class _FakeDiagnosticsViewerGateway implements DiagnosticsViewerGateway {
   Future<DiagnosticsViewerEventDetails> loadEventDetails(DiagnosticsViewerEvent event) async {
     detailReads += 1;
     return DiagnosticsViewerEventDetails(
-      attributesText: '{\n  "stage": "ready"\n}',
+      attributesText: '{\n  "stage": "catalog"\n}',
       attachments: <DiagnosticsViewerAttachment>[
         DiagnosticsViewerAttachment(
           source: event.source,

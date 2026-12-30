@@ -152,6 +152,31 @@ void main() {
     expect(find.text('检测已中断'), findsNothing);
   });
 
+  testWidgets('compact batch verification shows ongoing work and retained problems', (tester) async {
+    tester.view.physicalSize = const Size(390, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final gateway = _PendingGateway(firstFails: true, names: const ['静夜书屋', '拾光阅读']);
+    String? managed;
+    await _mount(tester, gateway, onSourceRequested: (sourceId) => managed = sourceId);
+    expect(tester.widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator)).value, .5);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/source_verification_phone.png'));
+    await tester.tap(find.byKey(const Key('source-verification-cancel')));
+    await tester.pumpAndSettle();
+    expect(gateway.cancellation!.isCancelled, isTrue);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/source_verification_results_phone.png'));
+    await tester.tap(find.text('待处理'));
+    await tester.pumpAndSettle();
+    expect(find.text('拾光阅读'), findsNothing);
+    await tester.tap(find.text('静夜书屋'));
+    await tester.pumpAndSettle();
+    expect(find.text('引擎与数据源状态'), findsOneWidget);
+    await tester.ensureVisible(find.text('管理数据源'));
+    await tester.tap(find.text('管理数据源'));
+    expect(managed, 'source-0');
+  });
+
   testWidgets('live completed results and filters fit a narrow screen with large text', (tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1;
@@ -173,12 +198,19 @@ void main() {
   });
 }
 
-Future<void> _mount(WidgetTester tester, _PendingGateway gateway, {VoidCallback? onBack, bool largeText = false, bool tv = false}) async {
+Future<void> _mount(
+  WidgetTester tester,
+  _PendingGateway gateway, {
+  VoidCallback? onBack,
+  ValueChanged<String>? onSourceRequested,
+  bool largeText = false,
+  bool tv = false,
+}) async {
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
         sourceContentGatewayProvider.overrideWithValue(gateway),
-        if (tv)
+        if (tv || gateway.names != null)
           sourceVerificationEngineProvider.overrideWithValue(SourceVerificationEngine(gateway, stopwatchFactory: _GoldenStopwatch.new)),
       ],
       child: MaterialApp(
@@ -188,7 +220,7 @@ Future<void> _mount(WidgetTester tester, _PendingGateway gateway, {VoidCallback?
           data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(largeText ? 1.5 : 1)),
           child: TvModeScope(enabled: tv, onChanged: (_) {}, child: child!),
         ),
-        home: SourceVerificationPage(onBackRequested: onBack ?? () {}),
+        home: SourceVerificationPage(onBackRequested: onBack ?? () {}, onSourceRequested: onSourceRequested),
       ),
     ),
   );
@@ -197,7 +229,8 @@ Future<void> _mount(WidgetTester tester, _PendingGateway gateway, {VoidCallback?
 }
 
 final class _PendingGateway implements SourceContentGateway, CancellableSourceContentGateway {
-  _PendingGateway({this.holdList = false, this.firstFails = false});
+  _PendingGateway({this.holdList = false, this.firstFails = false, this.names});
+  final List<String>? names;
   final bool holdList;
   final bool firstFails;
   final list = Completer<List<PluginSourceDescriptor>>();
@@ -216,7 +249,11 @@ final class _PendingGateway implements SourceContentGateway, CancellableSourceCo
       ? list.future
       : [
           for (var i = 0; i < (firstFails ? 2 : 1); i++)
-            PluginSourceDescriptor(id: 'source-$i', displayName: '用于验证长名称换行的数据源 $i', contentKinds: const [PluginContentKind.novel]),
+            PluginSourceDescriptor(
+              id: 'source-$i',
+              displayName: names?[i] ?? '用于验证长名称换行的数据源 $i',
+              contentKinds: const [PluginContentKind.novel],
+            ),
         ];
 
   @override

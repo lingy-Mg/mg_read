@@ -79,7 +79,8 @@ void main() {
     await tester.pumpWidget(_host(gateway, 'org.example.live-source'));
     await tester.pumpAndSettle();
 
-    expect(find.text('开发数据源插件（即时生效）'), findsOneWidget);
+    expect(find.text('开发中 · 即时生效'), findsOneWidget);
+    await _showMetadata(tester);
     expect(find.text('工作区开发数据源插件'), findsOneWidget);
     expect(find.text('开发中（即时生效）'), findsOneWidget);
     if (Platform.isWindows || Platform.isMacOS) {
@@ -146,18 +147,18 @@ void main() {
     await tester.pumpWidget(_host(gateway, 'org.example.installed', onVerificationRequested: (pluginId) => verifiedPluginId = pluginId));
     await tester.pumpAndSettle();
 
-    expect(find.text('已安装数据源插件'), findsOneWidget);
-    expect(find.text('数据源简介'), findsOneWidget);
     expect(find.text('已安装数据源简介。'), findsOneWidget);
+    expect(find.text('来源网址'), findsNothing);
+    await _showMetadata(tester);
     expect(find.text('来源网址'), findsOneWidget);
-    expect(find.text('缺少'), findsOneWidget);
-    expect(find.text('Runtime 已安装数据源插件'), findsOneWidget);
+    expect(find.text('未提供'), findsOneWidget);
+    expect(find.text('已安装数据源插件'), findsOneWidget);
     expect(find.text('已启用'), findsNWidgets(2));
     await tester.scrollUntilVisible(find.byKey(const Key('data-source-installation-size-card')), 200, scrollable: find.byType(Scrollable));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('data-source-installation-size-card')), findsOneWidget);
     expect(find.text('安装后大小'), findsOneWidget);
-    expect(find.textContaining('整个数据源插件：0 B'), findsOneWidget);
+    expect(find.text('共占用 0 B'), findsOneWidget);
     expect(find.textContaining('原始安装包'), findsOneWidget);
     expect(find.textContaining('数据文件'), findsOneWidget);
     await tester.ensureVisible(find.byKey(const Key('data-source-detail-verify')));
@@ -216,6 +217,52 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final (url, available) in [('https://example.org/books', true), ('file:///books', false), ('https://bad host/', false)]) {
+    testWidgets('unavailable source limits preview and validates its site link $url', (tester) async {
+      final gateway = _DirectoryGateway(
+        PluginRuntimeConnection(
+          isHealthy: true,
+          nodeVersion: '26.10.0',
+          runtimeVersion: 'test',
+          plugins: [
+            PluginRuntimePlugin(
+              activeVersion: '1.0.0',
+              contentKinds: const ['novel'],
+              displayName: '静夜书屋',
+              enabled: true,
+              id: 'org.example.invalid',
+              name: '@example/invalid',
+              pendingVersion: null,
+              status: 'active',
+              sourceState: 'invalid',
+              sourceStateReason: '来源地址已失效。',
+              sourceUrl: url,
+            ),
+          ],
+        ),
+      );
+      final opened = <String>[];
+      await tester.pumpWidget(
+        _host(
+          gateway,
+          'org.example.invalid',
+          onDiscoverSource: opened.add,
+          onSearchSource: opened.add,
+          onVerificationRequested: opened.add,
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('来源地址已失效。'), findsOneWidget);
+      expect(find.textContaining('检查数据源更新'), findsOneWidget);
+      expect(find.byKey(const Key('data-source-detail-website')), available ? findsOneWidget : findsNothing);
+      await tester.tap(find.text('浏览内容'));
+      await tester.tap(find.text('站内搜索'));
+      await tester.tap(find.text('检测数据源'));
+      expect(opened, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('keeps long metadata values readable on a phone-width viewport', (WidgetTester tester) async {
     const String longVersion = '3.0.3-devsync.1790432308072.adfb713d31da5bc78d6108eaa514406c343ff5dd4369f2b48d301525bb5a2964';
     final gateway = _DirectoryGateway(_longMetadataConnection);
@@ -226,17 +273,35 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
 
-    await tester.pumpWidget(_host(gateway, 'org.mgread.discovery-demo'));
+    String? discovery;
+    String? search;
+    await tester.pumpWidget(
+      _host(
+        gateway,
+        'org.mgread.discovery-demo',
+        onDiscoverSource: (id) => discovery = id,
+        onSearchSource: (id) => search = id,
+        onVerificationRequested: (_) {},
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
     await expectLater(find.byType(PluginRuntimeSourceDetailPage), matchesGoldenFile('goldens/source_detail_metadata_phone.png'));
+    await tester.tap(find.text('浏览内容'));
+    await tester.tap(find.text('站内搜索'));
+    expect(discovery, 'org.mgread.discovery-demo');
+    expect(search, discovery);
+    expect(find.text(longVersion), findsNothing);
+    await _showMetadata(tester);
     expect(find.text(longVersion), findsOneWidget);
     final Text version = tester.widget<Text>(find.text(longVersion));
     expect(version.maxLines, 1);
     expect(version.softWrap, isFalse);
     expect(find.text('org.mgread.discovery-demo'), findsOneWidget);
     expect(tester.getSize(find.text(longVersion)).height, lessThan(64));
+    await tester.ensureVisible(find.byKey(const Key('data-source-detail-version')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('data-source-detail-version')));
     await tester.pumpAndSettle();
     final Finder completeVersion = find.byKey(const Key('data-source-detail-full-version'));
@@ -261,13 +326,12 @@ void main() {
       await tester.scrollUntilVisible(verify, 200, scrollable: scrollable);
       final Rect normalButton = tester.getRect(verify);
       expect(normalButton.height, greaterThanOrEqualTo(48));
-      expect(
-        tester.getRect(find.byIcon(Icons.fact_check_outlined)).center.dy,
-        closeTo(tester.getRect(find.text('检测搜索、发现与阅读链路')).center.dy, 1),
-      );
+      expect(tester.getRect(find.byIcon(Icons.fact_check_outlined)).center.dy, closeTo(tester.getRect(find.text('检测数据源')).center.dy, 1));
 
       tester.view.physicalSize = const Size(320, 900);
-      await tester.pumpWidget(_host(gateway, 'org.example.installed', textScaler: const TextScaler.linear(2)));
+      await tester.pumpWidget(
+        _host(gateway, 'org.example.installed', textScaler: const TextScaler.linear(2), onDiscoverSource: (_) {}, onSearchSource: (_) {}),
+      );
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(verify, 200, scrollable: find.byType(Scrollable));
 
@@ -278,10 +342,11 @@ void main() {
         expect(rect.right, lessThanOrEqualTo(320));
         expect(rect.height, greaterThanOrEqualTo(48));
       }
-      expect(find.text('检测搜索、发现与阅读链路'), findsOneWidget);
+      expect(find.text('检测数据源'), findsOneWidget);
       expect(find.text('卸载数据源'), findsOneWidget);
+      await tester.ensureVisible(verify);
+      await tester.pumpAndSettle();
       expect(tester.getSemantics(verify).label, contains('检测搜索、发现与阅读链路'));
-      await tester.scrollUntilVisible(verify, 200, scrollable: find.byType(Scrollable));
       expect(tester.takeException(), isNull);
     } finally {
       semantics.dispose();
@@ -293,6 +358,8 @@ Widget _host(
   _DirectoryGateway gateway,
   String pluginId, {
   ValueChanged<String>? onVerificationRequested,
+  ValueChanged<String>? onDiscoverSource,
+  ValueChanged<String>? onSearchSource,
   TextScaler? textScaler,
   bool tv = false,
   VoidCallback? onBack,
@@ -311,9 +378,19 @@ Widget _host(
       pluginId: pluginId,
       onBackRequested: onBack ?? () {},
       onVerificationRequested: onVerificationRequested,
+      onDiscoverSource: onDiscoverSource,
+      onSearchSource: onSearchSource,
     ),
   ),
 );
+
+Future<void> _showMetadata(WidgetTester tester) async {
+  final metadata = find.byKey(const Key('data-source-detail-metadata'));
+  await tester.ensureVisible(metadata);
+  await tester.pumpAndSettle();
+  await tester.tap(metadata);
+  await tester.pumpAndSettle();
+}
 
 Future<void> _setViewport(WidgetTester tester, Size size) async {
   tester.view.physicalSize = size;

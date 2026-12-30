@@ -6,7 +6,7 @@
 ///
 /// 注意：
 /// - 页面只调用应用层窄端口，不接触 Runtime HTTP 或资源 token。
-/// - 低频工具统一收纳到更多面板；安装和卸载互斥，调试持久化仍归 Runtime 所有。
+/// - 在线安装、导入、检查更新直接可达，低频排障与卸载在工具面板内；安装和卸载互斥，调试持久化仍归 Runtime 所有。
 /// - TV 使用独立双栏布局；分类、查询共用本页状态，导入只展示一次进度。
 ///
 library;
@@ -42,6 +42,7 @@ import 'source_update_actions.dart';
 
 part 'data_source_management_tv.dart';
 part 'data_source_management_content.dart';
+part 'data_source_quick_actions.dart';
 part 'data_source_management_widgets.dart';
 part 'data_source_management_import.dart';
 
@@ -54,6 +55,8 @@ class PluginRuntimeStatusPage extends ConsumerWidget {
     this.onDiscoverSource,
     this.onSearchSource,
     this.onRuntimeStatusRequested,
+    this.onDiagnosticsRequested,
+    this.onCacheRequested,
     this.launchSourceUrl,
     this.onVerifyAllRequested,
     super.key,
@@ -65,6 +68,8 @@ class PluginRuntimeStatusPage extends ConsumerWidget {
   final ValueChanged<String>? onDiscoverSource;
   final ValueChanged<String>? onSearchSource;
   final VoidCallback? onRuntimeStatusRequested;
+  final VoidCallback? onDiagnosticsRequested;
+  final VoidCallback? onCacheRequested;
   final Future<bool> Function(Uri url)? launchSourceUrl;
   final VoidCallback? onVerifyAllRequested;
 
@@ -83,6 +88,8 @@ class PluginRuntimeStatusPage extends ConsumerWidget {
             canCheckUpdates: supportsSourceCollectionImport,
             canVerify: onVerifyAllRequested != null,
             canDiagnose: onRuntimeStatusRequested != null,
+            canViewLogs: onDiagnosticsRequested != null,
+            canManageCache: onCacheRequested != null,
             canUninstall: sources.any((source) => !source.isDevelopment),
             busy: importing || pending.isNotEmpty,
           );
@@ -97,6 +104,10 @@ class PluginRuntimeStatusPage extends ConsumerWidget {
         if (!_managementBusy(ref)) onVerifyAllRequested?.call();
       case DataSourceManagementAction.diagnostics:
         onRuntimeStatusRequested?.call();
+      case DataSourceManagementAction.logs:
+        onDiagnosticsRequested?.call();
+      case DataSourceManagementAction.cache:
+        onCacheRequested?.call();
       case DataSourceManagementAction.help:
         await Navigator.of(context).push<void>(MaterialPageRoute<void>(builder: (_) => const PluginRuntimeHelpPage()));
       case DataSourceManagementAction.uninstall:
@@ -149,10 +160,9 @@ class PluginRuntimeStatusPage extends ConsumerWidget {
   }
 
   Future<void> _openSourceUrl(BuildContext context, DataSourceManagementRowData source) async {
-    final sourceUrl = source.sourceUrl;
-    if (sourceUrl == null) return;
+    final uri = source.website;
+    if (uri == null) return;
     try {
-      final uri = Uri.parse(sourceUrl);
       final opened = launchSourceUrl == null ? await launchUrl(uri, mode: LaunchMode.externalApplication) : await launchSourceUrl!(uri);
       if (!opened && context.mounted) {
         ScaffoldMessenger.of(context).showMotionSnackBar(context, const SnackBar(content: Text('无法调用系统浏览器打开来源网址。')));
@@ -179,8 +189,8 @@ class PluginRuntimeStatusPage extends ConsumerWidget {
                 actions: <Widget>[
                   AppSecondaryPageIconButton(
                     key: const Key('data-source-more'),
-                    label: '更多管理',
-                    icon: Icons.more_horiz_rounded,
+                    label: '数据源工具',
+                    icon: TvModeScope.isEnabled(context) ? Icons.more_horiz_rounded : Icons.handyman_outlined,
                     onPressed: () => _openManagementTools(context, ref),
                   ),
                 ],
@@ -237,7 +247,7 @@ class _DataSourceFailure extends StatelessWidget {
             isError: true,
             icon: Icons.cloud_off_rounded,
             title: '无法读取数据源',
-            description: '请重试，或在更多管理中查看运行诊断。',
+            description: '请重试，或在右上角的工具中查看运行状态。',
             action: isTv
                 ? TvFocusable(key: retryKey, autofocus: true, onPressed: onRetry, child: const Text('重试'))
                 : FilledButton.icon(key: retryKey, onPressed: onRetry, icon: const Icon(Icons.refresh_rounded), label: const Text('重试')),

@@ -58,6 +58,8 @@ Widget _host(bool dark) => ProviderScope(
       onDiscoverSource: (_) {},
       onSearchSource: (_) {},
       onVerifyAllRequested: () {},
+      onCacheRequested: () {},
+      onDiagnosticsRequested: () {},
       onRuntimeStatusRequested: () {},
     ),
   ),

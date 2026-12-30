@@ -98,20 +98,19 @@ class _PluginRuntimeHelpPageState extends ConsumerState<PluginRuntimeHelpPage> {
                           _HelpSection(
                             icon: Icons.auto_stories_outlined,
                             title: '管理数据源',
-                            body: '列表右侧开关控制启停；点击数据源查看详情、检测或卸载。按内容类型和状态筛选，或搜索名称、标识和网址。停用保留数据，卸载会删除运行数据与安装包，书架内容会保留。',
+                            body: '点名称看详情，长按或右键可以浏览、搜索或打开网站。右侧开关控制启停，停用保留数据。点「已启用」或「已停用」可以快速查看对应的源。',
                           ),
                           const SizedBox(height: AppSpacing.regular),
                           const _HelpSection(
                             icon: Icons.add_to_queue_rounded,
                             title: '添加与更新',
-                            body:
-                                '在“添加数据源”中选择在线仓库、本地安装包或合集。在线仓库与合集先勾选，再确认安装；更新覆盖会显示版本差异。手动更新在“更多管理”中检查，自动更新在“数据与存储 → 数据源更新”中设置。已下载但未激活的版本会标明下次启动生效。',
+                            body: '点「在线安装」挑选数据源，已有文件就用「本地导入」。点「检查更新」核对版本再安装。部分更新需重启应用后生效。自动更新可在「数据与存储」中设置。',
                           ),
                           const SizedBox(height: AppSpacing.regular),
                           const _HelpSection(
                             icon: Icons.help_outline_rounded,
                             title: '异常与存储',
-                            body: '“待处理”筛选可定位不可用或待生效的数据源。单源详情显示具体原因；更多管理中的运行诊断用于排查服务故障。缓存清理统一在“数据与存储 → 缓存管理”中操作。',
+                            body: '打开「待处理」查看具体原因。右上角的工具提供问题诊断和缓存管理。只想移除一个源，请在它的详情页卸载。',
                           ),
                           const SizedBox(height: AppSpacing.regular),
                           ExpansionTile(

@@ -7,6 +7,7 @@ part of '../diagnostics_viewer_page.dart';
 
 class _LogFilePicker extends StatelessWidget {
   const _LogFilePicker({
+    required this.hasIssue,
     required this.files,
     required this.selectedFileId,
     required this.onSelected,
@@ -14,6 +15,7 @@ class _LogFilePicker extends StatelessWidget {
     required this.onExport,
   });
   final List<DiagnosticsViewerLogFile> files;
+  final bool hasIssue;
   final String? selectedFileId;
   final ValueChanged<DiagnosticsViewerLogFile> onSelected;
   final VoidCallback onDelete;
@@ -31,7 +33,7 @@ class _LogFilePicker extends StatelessWidget {
       children: [
         Row(
           children: [
-            Expanded(child: Text(live ? '最近记录' : '已保存的记录', style: theme.textTheme.titleMedium)),
+            Expanded(child: Text(live ? (hasIssue ? '最近问题' : '最近记录') : '已保存的记录', style: theme.textTheme.titleMedium)),
             if (history.isNotEmpty)
               MotionPopupMenuSurface(
                 child: PopupMenuButton<DiagnosticsViewerLogFile>(
@@ -67,7 +69,12 @@ class _LogFilePicker extends StatelessWidget {
           ],
         ),
         if (selected != null && !live) ...[
-          Text(_formatFileDate(selected.startedAtUtcMicros), style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
+          Text(
+            '${_formatFileDate(selected.startedAtUtcMicros)} · ${formatTransferBytes(selected.storedBytes)}',
+            style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText),
+          ),
+          const SizedBox(height: AppSpacing.unit),
+          Text('导出文件可能包含请求内容，分享前请检查个人信息。', style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
           Wrap(
             spacing: AppSpacing.compact,
             children: [
@@ -130,25 +137,18 @@ String _formatFileDate(int micros) {
   return '${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')} ${_formatTimestamp(micros).substring(0, 8)}';
 }
 
-class _SelectLogFile extends StatelessWidget {
-  const _SelectLogFile();
-
-  @override
-  Widget build(BuildContext context) => const Padding(
-    padding: EdgeInsets.all(AppSpacing.page),
-    child: Center(child: Text('暂无记录')),
-  );
-}
-
 class _EventCard extends StatelessWidget {
   const _EventCard({
     required this.event,
+    required this.featured,
     required this.expanded,
     required this.loadingDetails,
     required this.previews,
     required this.loadingPreviews,
     required this.onToggle,
     required this.onPreview,
+    this.onCheck,
+    this.onHealth,
     this.details,
     this.detailError,
   });
@@ -157,90 +157,160 @@ class _EventCard extends StatelessWidget {
   final DiagnosticsViewerEventDetails? details;
   final DiagnosticsViewerEvent event;
   final bool expanded;
+  final bool featured;
   final bool loadingDetails;
   final Set<String> loadingPreviews;
   final ValueChanged<DiagnosticsViewerAttachment> onPreview;
   final VoidCallback onToggle;
+  final VoidCallback? onCheck;
+  final VoidCallback? onHealth;
   final Map<String, String> previews;
+
+  Future<void> _copySummary(BuildContext context) async {
+    // Only the operation metadata belongs on the clipboard. Raw fields,
+    // captured requests and event summaries can contain personal data.
+    final text = [
+      _eventTitle(event),
+      _formatFileDate(event.occurredAtUtcMicros),
+      event.eventName,
+      '${event.component} · ${event.severity}',
+      if (event.durationMicros != null) '耗时 ${event.durationMicros} µs',
+    ].join('\n');
+    var message = '已复制诊断摘要，不含请求和附件内容';
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+    } on Object {
+      message = '复制失败，请稍后重试';
+    }
+    if (context.mounted) ScaffoldMessenger.of(context).showMotionSnackBar(context, SnackBar(content: Text(message)));
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = AppThemeTokens.of(context);
-    final severityColor = _severityColor(context, event.severity);
+    final tone = _severityColor(context, event.severity);
+    final issue = _isIssue(event);
+    final hint = _eventAdvice(event, canCheck: onCheck != null);
+    final subtitle = theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText);
+    final toggleLabel = expanded ? '收起详情' : '查看详情';
     return MotionMaterial(
       color: tokens.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: AppRadii.detailCard,
-        side: BorderSide(color: tokens.divider, width: 0.5),
-      ),
+      borderRadius: AppRadii.detailCard,
+      clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          InkWell(
-            key: ValueKey<String>('diagnostic-event-${event.identity}'),
-            borderRadius: AppRadii.detailCard,
-            onTap: onToggle,
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.comfortable),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Row(
-                    children: <Widget>[
-                      DecoratedBox(
-                        decoration: BoxDecoration(color: severityColor.withValues(alpha: 0.07), borderRadius: AppRadii.pill),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.compact, vertical: AppSpacing.unit),
-                          child: Text(switch (event.severity) {
-                            'fatal' => '严重错误',
-                            'error' => '错误',
-                            'warn' => '警告',
-                            'info' => '信息',
-                            _ => '调试',
-                          }, style: theme.textTheme.labelMedium?.copyWith(color: severityColor)),
-                        ),
+        children: [
+          Semantics(
+            button: true,
+            expanded: expanded,
+            hint: toggleLabel,
+            child: InkWell(
+              key: ValueKey<String>('diagnostic-event-${event.identity}'),
+              onTap: onToggle,
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.comfortable),
+                child: Row(
+                  children: [
+                    Container(
+                      width: featured ? 42 : 36,
+                      height: featured ? 42 : 36,
+                      decoration: BoxDecoration(color: tone.withValues(alpha: .10), borderRadius: AppRadii.control),
+                      child: Icon(
+                        issue
+                            ? (event.severity == 'warn' ? Icons.warning_amber_rounded : Icons.error_outline_rounded)
+                            : Icons.info_outline_rounded,
+                        color: tone,
+                        size: featured ? 24 : 20,
+                        semanticLabel: switch (event.severity) {
+                          'error' => '错误',
+                          'fatal' => '严重错误',
+                          'warn' => '警告',
+                          _ => '信息',
+                        },
                       ),
-                      const SizedBox(width: AppSpacing.compact),
-                      Expanded(
-                        child: Text(_componentTitle(event.component), overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
+                    ),
+                    const SizedBox(width: AppSpacing.regular),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(_eventTitle(event), style: featured ? theme.textTheme.titleMedium : theme.textTheme.titleSmall),
+                          const SizedBox(height: AppSpacing.unit),
+                          Text(_formatFileDate(event.occurredAtUtcMicros), style: subtitle),
+                        ],
                       ),
-                      Text(
-                        _formatTimestamp(event.occurredAtUtcMicros),
-                        style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText),
-                      ),
-                      Icon(expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: tokens.mutedText),
-                    ],
-                  ),
-                  const SizedBox(height: AppSpacing.compact),
-                  Text(
-                    _eventTitle(event),
-                    style: theme.textTheme.bodyMedium,
-                    maxLines: expanded ? null : 3,
-                    overflow: expanded ? null : TextOverflow.ellipsis,
-                  ),
-                  const SizedBox(height: AppSpacing.unit),
-                  Text(
-                    event.eventName,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText),
-                  ),
-                ],
+                    ),
+                    if (!featured) Icon(expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded, color: tokens.mutedText),
+                  ],
+                ),
               ),
             ),
           ),
-          if (expanded) ...<Widget>[
-            Divider(height: 1, color: tokens.divider),
+          if (featured || expanded)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(AppSpacing.comfortable, 0, AppSpacing.comfortable, AppSpacing.compact),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (hint != null) ...[
+                    Text(hint, style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText, height: 1.55)),
+                    const SizedBox(height: AppSpacing.regular),
+                  ],
+                  if (featured)
+                    Wrap(
+                      spacing: AppSpacing.regular,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (onCheck != null || onHealth != null)
+                          FilledButton.icon(
+                            key: Key(onCheck != null ? 'diagnostics-check-source' : 'diagnostics-view-health'),
+                            onPressed: onCheck ?? onHealth,
+                            icon: Icon(onCheck != null ? Icons.troubleshoot_rounded : Icons.monitor_heart_outlined, size: 18),
+                            label: Text(onCheck != null ? '数据源自检' : '查看运行状态'),
+                          ),
+                        TextButton.icon(
+                          onPressed: onToggle,
+                          iconAlignment: IconAlignment.end,
+                          icon: Icon(expanded ? Icons.expand_less_rounded : Icons.expand_more_rounded, size: 18),
+                          label: Text(toggleLabel),
+                        ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+          if (expanded) ...[
+            Divider(height: 1, thickness: .5, color: tokens.divider, indent: AppSpacing.comfortable, endIndent: AppSpacing.comfortable),
             Padding(
               padding: const EdgeInsets.all(AppSpacing.comfortable),
-              child: _EventDetails(
-                details: details,
-                loading: loadingDetails,
-                errorCode: detailError,
-                previews: previews,
-                loadingPreviews: loadingPreviews,
-                onPreview: onPreview,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: AppSpacing.regular,
+                    children: [
+                      Text('技术详情', style: theme.textTheme.titleSmall),
+                      TextButton.icon(
+                        onPressed: () => _copySummary(context),
+                        icon: const Icon(Icons.copy_rounded, size: 16),
+                        label: const Text('复制摘要'),
+                      ),
+                    ],
+                  ),
+                  SelectableText(event.eventName, style: theme.textTheme.bodyMedium),
+                  Text(event.summary, style: subtitle),
+                  const SizedBox(height: AppSpacing.regular),
+                  _EventDetails(
+                    details: details,
+                    loading: loadingDetails,
+                    errorCode: detailError,
+                    previews: previews,
+                    loadingPreviews: loadingPreviews,
+                    onPreview: onPreview,
+                  ),
+                ],
               ),
             ),
           ],
@@ -280,7 +350,8 @@ class _EventDetails extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Text('结构化字段', style: theme.textTheme.titleSmall),
+        Text('记录内容', style: theme.textTheme.titleSmall),
+        Text('可能包含访问地址或个人信息，分享前请检查。', style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
         const SizedBox(height: AppSpacing.compact),
         _PlainTextPreview(text: value.attributesText),
         if (value.attachments.isNotEmpty) ...<Widget>[
@@ -352,9 +423,7 @@ class _PlainTextPreview extends StatelessWidget {
         borderRadius: AppRadii.control,
         border: Border.all(color: tokens.divider),
       ),
-      child: SingleChildScrollView(
-        child: SelectableText(text, style: Theme.of(context).textTheme.bodySmall?.copyWith(fontFamily: 'monospace')),
-      ),
+      child: SingleChildScrollView(child: SelectableText(text, style: Theme.of(context).textTheme.bodySmall)),
     );
   }
 }
@@ -373,7 +442,7 @@ class _LoadFailure extends StatelessWidget {
         children: <Widget>[
           const Icon(Icons.error_outline_rounded, size: 40),
           const SizedBox(height: AppSpacing.compact),
-          Text('日志读取失败：$errorCode'),
+          Text(errorCode == 'timeout' ? '读取记录超时，请稍后重试。' : '暂时无法读取记录，请稍后重试。'),
           const SizedBox(height: AppSpacing.compact),
           FilledButton(onPressed: onRetry, child: const Text('重试')),
         ],
@@ -390,51 +459,79 @@ class _EmptyEvents extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = AppThemeTokens.of(context);
-    return Padding(
-      padding: const EdgeInsets.all(AppSpacing.page),
-      child: Text(
-        isLive ? '暂无记录\n出现警告或错误时会自动显示。' : '这个文件中没有可显示的记录。',
-        key: const Key('diagnostics-viewer-empty'),
-        textAlign: TextAlign.center,
-        style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
+    final theme = Theme.of(context);
+    return Container(
+      key: const Key('diagnostics-viewer-empty'),
+      padding: const EdgeInsets.all(AppSpacing.section),
+      decoration: BoxDecoration(color: tokens.surface, borderRadius: AppRadii.detailCard),
+      child: Column(
+        children: [
+          Icon(
+            isLive ? Icons.check_circle_outline_rounded : Icons.description_outlined,
+            size: 32,
+            color: isLive ? tokens.success : tokens.mutedText,
+          ),
+          const SizedBox(height: AppSpacing.regular),
+          Text(isLive ? '暂未发现异常' : '这份记录没有内容', style: theme.textTheme.titleMedium),
+          const SizedBox(height: AppSpacing.compact),
+          Text(
+            isLive ? '如果仍然遇到问题，可以在记录设置中开启详细记录，再回到原页面试一次。' : '请在历史记录中选择其他文件。',
+            textAlign: TextAlign.center,
+            style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
+          ),
+        ],
       ),
     );
   }
 }
 
-String _componentTitle(String component) => switch (component) {
-  'feature.plugins' => '数据源',
-  'feature.library' || 'core.content-library' => '内容与书架',
-  'feature.reader' => '阅读器',
-  'app.bootstrap' => '应用启动',
-  'app.error' => '应用',
-  'app.settings' => '设置',
-  'app.persistence' => '本地存储',
-  'app.diagnostics' => '诊断',
-  _ => component,
-};
+bool _isIssue(DiagnosticsViewerEvent event) =>
+    const {'warn', 'error', 'fatal'}.contains(event.severity) || const {'error', 'timeout'}.contains(event.outcome);
+
+bool _isSourceEvent(DiagnosticsViewerEvent event) => event.component == 'feature.plugins' || event.eventName.startsWith('runtime.');
 
 String _eventTitle(DiagnosticsViewerEvent event) {
   final name = event.eventName;
   if (name == 'performance.slow') return '操作耗时较长';
   if (name == 'app.error.unhandled') return '应用发生异常';
-  final operation = name.startsWith('runtime.facade.')
-      ? '数据源调用'
-      : name.startsWith('app.bootstrap.')
-      ? '应用启动'
-      : name.startsWith('library.')
-      ? '书架操作'
-      : null;
-  if (operation != null) {
-    return '$operation${switch (event.outcome) {
-      'error' => '失败',
-      'timeout' => '超时',
-      'success' => '完成',
-      'cancelled' => '已取消',
-      _ => '记录',
-    }}';
+  if (name == 'audio.playback.failure') return '音频播放失败';
+  final operation = switch (name.split('.').first) {
+    'runtime' => '数据源请求',
+    'video' => '视频播放',
+    'audio' => '音频播放',
+    'library' => '书架操作',
+    'reader' => name.startsWith('reader.launch') ? '打开阅读器' : '章节加载',
+    'discovery' => '发现页加载',
+    'settings' => '设置更新',
+    'persistence' => '本地存储操作',
+    'diagnostics' => '诊断记录',
+    'lan' => '局域网同步',
+    'app' when name.startsWith('app.bootstrap') || name.startsWith('app.startup') => '应用启动',
+    'app' when name.startsWith('app.route') => '页面切换',
+    _ => _isSourceEvent(event) ? '数据源请求' : '应用操作',
+  };
+  return '$operation${switch (event.outcome) {
+    'error' => '失败',
+    'timeout' => '超时',
+    'success' => '完成',
+    'cancelled' => '已取消',
+    _ when _isIssue(event) => '异常',
+    _ => '记录',
+  }}';
+}
+
+String? _eventAdvice(DiagnosticsViewerEvent event, {required bool canCheck}) {
+  if (!_isIssue(event)) return null;
+  if (_isSourceEvent(event)) {
+    return canCheck ? '先检查网络，再试一次。如果只有部分内容打不开，可通过自检找出异常的数据源。' : '先检查网络，再试一次。如果仍然无法加载，请查看数据源引擎是否正常运行。';
   }
-  return event.summary;
+  final name = event.eventName;
+  if (name == 'performance.slow') return '等待当前操作完成。如果经常卡顿，可以查看运行状态。';
+  if (name.startsWith('reader.')) return '回到书架重新打开这本书。如果只有部分章节无法加载，可以尝试切换数据源。';
+  if (name.startsWith('persistence.')) return '请检查设备剩余空间，再重试刚才的操作。';
+  if (name.startsWith('lan.')) return '确认两台设备连接到同一个局域网，再尝试同步。';
+  if (name.startsWith('video.') || name.startsWith('audio.')) return '检查网络后重新播放，或尝试切换线路。';
+  return '请重试刚才的操作。如果问题反复出现，可以开启详细记录，再操作一次。';
 }
 
 Color _severityColor(BuildContext context, String severity) {

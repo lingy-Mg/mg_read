@@ -143,7 +143,7 @@ class _DataSourceContentState extends ConsumerState<_DataSourceContent> {
     final busy = importing.isImporting || pending.isNotEmpty || removal.isRemoving;
     final matchingQuery = sources.where((source) => _matchesSourceQuery(source, _query));
     final visible = matchingQuery.where(_filters.matches).toList(growable: false);
-    final onAdd = busy ? null : _importDataSource;
+    final VoidCallback? onAdd = busy ? null : _importDataSource;
     final progress = importing.isImporting
         ? _DataSourceImportProgress(state: importing)
         : removal.isRemoving
@@ -156,6 +156,7 @@ class _DataSourceContentState extends ConsumerState<_DataSourceContent> {
       return DataSourceManagementRow(
         key: ValueKey(source.id),
         compact: !_filters.showDescriptions,
+        dense: _shortSourcePage(context),
         source: source,
         isPending: pending.contains(source.id),
         writesLocked: busy,
@@ -167,7 +168,7 @@ class _DataSourceContentState extends ConsumerState<_DataSourceContent> {
         },
         onDiscover: widget.onDiscoverSource == null ? null : () => widget.onDiscoverSource!(source.id),
         onSearch: widget.onSearchSource == null ? null : () => widget.onSearchSource!(source.id),
-        onOpenSourceUrl: source.sourceUrl == null ? null : () => widget.onOpenSourceUrl(source),
+        onOpenSourceUrl: source.website == null ? null : () => widget.onOpenSourceUrl(source),
         onChanged: (enabled) => _setSourceEnabled(source, enabled),
       );
     }
@@ -199,16 +200,31 @@ class _DataSourceContentState extends ConsumerState<_DataSourceContent> {
     final hasCriteria = _filters.activeCount > 0 || _query.trim().isNotEmpty;
     final list = CustomScrollView(
       key: const PageStorageKey('data-source-management-content'),
+      physics: const AlwaysScrollableScrollPhysics(),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       slivers: [
+        SliverPadding(
+          padding: gutter,
+          sliver: SliverToBoxAdapter(
+            child: _SourceQuickActions(
+              onLocal: onAdd,
+              onOnline: busy ? null : () => _importDataSource(online: true),
+              onUpdate: busy || sources.isEmpty ? null : () => checkSourceUpdates(context, ref),
+              showUpdate: sources.isNotEmpty,
+            ),
+          ),
+        ),
         if (sources.isEmpty)
           SliverFillRemaining(
             hasScrollBody: false,
             child: _DataSourceEmptyState(
               icon: Icons.layers_outlined,
               title: importing.isImporting ? '正在添加数据源' : '还没有数据源',
-              description: '从在线仓库安装，或导入本地安装包。',
-              action: _AddDataSourceButton(onPressed: onAdd),
+              description: importing.isImporting
+                  ? '完成后，已安装的数据源会显示在这里。'
+                  : supportsSourceCollectionImport
+                  ? '点「在线安装」挑选数据源，或从本地文件导入。启用后就能在发现和搜索中使用。'
+                  : '从本地文件导入，启用后就能在发现和搜索中使用。',
             ),
           )
         else ...[
@@ -217,7 +233,10 @@ class _DataSourceContentState extends ConsumerState<_DataSourceContent> {
             sliver: SliverToBoxAdapter(
               child: _DataSourceListControls(
                 total: sources.length,
-                enabled: sources.where((source) => source.enabled).length,
+                counts: {
+                  for (final status in _DataSourceStatusFilter.values)
+                    status: matchingQuery.where(_filters.kind.matches).where(status.matches).length,
+                },
                 visible: visible.length,
                 filtered: hasCriteria,
                 filters: _filters,
@@ -229,7 +248,8 @@ class _DataSourceContentState extends ConsumerState<_DataSourceContent> {
                   _setQuery('');
                 },
                 onFilters: _openFilters,
-                onAdd: onAdd,
+                onStatus: (status) => _setFilters(_filters.copyWith(status: status)),
+                onClearKind: () => _setFilters(_filters.copyWith(kind: _DataSourceFilter.all)),
               ),
             ),
           ),
@@ -262,7 +282,21 @@ class _DataSourceContentState extends ConsumerState<_DataSourceContent> {
               logs: importing.isImporting ? importing.logs : const [],
             ),
           ),
-        Expanded(child: list),
+        Expanded(
+          child: MotionRefreshIndicator(
+            onRefresh: () async {
+              if (ref.read(pluginRuntimeSourceManagementBusyProvider)) return;
+              // 错误由上层的 connection.when 负责，已有列表在刷新时仍可浏览。
+              try {
+                ref.invalidate(pluginRuntimeConnectionProvider);
+                await ref.read(pluginRuntimeConnectionProvider.future);
+              } on Object {
+                return;
+              }
+            },
+            child: list,
+          ),
+        ),
       ],
     );
   }

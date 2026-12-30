@@ -10,6 +10,8 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
@@ -69,18 +71,33 @@ void main() {
     expect(find.text('缓存管理'), findsOneWidget);
     expect(find.byKey(const Key('cache-management-overview')), findsOneWidget);
     expect(find.text('数据源网页与文件缓存'), findsOneWidget);
-    expect(find.text('测试数据源'), findsOneWidget);
+    expect(find.text('13.5 KB'), findsOneWidget);
     expect(find.text('1.5 KB'), findsOneWidget);
+    expect(find.text('测试数据源'), findsNothing);
+    await tester.tap(find.byKey(const Key('cache-source-details')));
+    await tester.pumpAndSettle();
+    expect(find.text('测试数据源'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('plugin-cache-clear-org.mgread.fixture')));
+    await tester.pumpAndSettle();
+    expect(find.text('清理 测试数据源 的缓存？'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('plugin-cache-back')));
+    await tester.pumpAndSettle();
+    expect(find.text('13.5 KB'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('数据库缓存'), 240, scrollable: find.byType(Scrollable));
     expect(find.text('数据库缓存'), findsOneWidget);
-    expect(find.text('无引用正文对象'), findsOneWidget);
+    expect(find.byKey(const Key('database-cache-clear')), findsNothing);
     expect(databaseGateway.inspectCalls, 1);
     await tester.scrollUntilVisible(find.text('封面缓存'), 240, scrollable: find.byType(Scrollable));
     expect(find.text('封面缓存'), findsOneWidget);
-    expect(find.text('4.0 KB。封面可按需重新下载，清理不会删除书架数据。'), findsOneWidget);
+    expect(find.text('4.0 KB'), findsOneWidget);
     await tester.scrollUntilVisible(find.text('漫画正文图片缓存'), 240, scrollable: find.byType(Scrollable));
     expect(find.text('漫画正文图片缓存'), findsOneWidget);
-    expect(find.textContaining('总计 8.0 KB。图片可按需重新下载'), findsOneWidget);
+    expect(find.text('8.0 KB'), findsOneWidget);
+    expect(find.text('漫画甲'), findsNothing);
+    await tester.tap(find.byKey(const Key('manga-image-cache-details')));
+    await tester.pumpAndSettle();
     expect(find.text('各漫画缓存'), findsOneWidget);
     expect(find.text('漫画甲'), findsOneWidget);
     expect(find.text('漫画乙'), findsOneWidget);
@@ -97,24 +114,27 @@ void main() {
 
     expect(coverGateway.clearCalls, 1);
     expect(find.text('封面缓存已清理完成。'), findsOneWidget);
-    expect(find.textContaining('0 B。封面可按需重新下载'), findsOneWidget);
+    expect(find.text('9.5 KB'), findsOneWidget);
 
     await tester.ensureVisible(find.byKey(const Key('manga-image-cache-clear')));
     await tester.tap(find.byKey(const Key('manga-image-cache-clear')));
     await tester.pumpAndSettle();
     expect(find.text('清理漫画正文图片缓存？'), findsOneWidget);
-    expect(find.text('只会删除可重新下载的漫画正文图片，不影响书架、章节清单（manifest）、阅读进度和书签。'), findsOneWidget);
+    expect(find.textContaining('书架、章节目录、阅读进度和书签都会保留'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('manga-image-cache-confirm')));
     await tester.pumpAndSettle();
 
     expect(mangaImageGateway.clearCalls, 1);
     expect(find.text('漫画正文图片缓存已清理完成。'), findsOneWidget);
-    expect(find.textContaining('总计 0 B。图片可按需重新下载'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('cache-management-overview')), matching: find.text('1.5 KB')), findsOneWidget);
     expect(find.byKey(const Key('manga-image-cache-unattributed')), findsNothing);
-    expect(find.descendant(of: find.byKey(const Key('manga-image-cache-entry-manga-a')), matching: find.text('0 B')), findsOneWidget);
+    expect(find.byKey(const Key('manga-image-cache-entry-manga-a')), findsNothing);
 
-    await tester.scrollUntilVisible(find.byKey(const Key('database-cache-clear')), -240, scrollable: find.byType(Scrollable));
+    await tester.ensureVisible(find.byKey(const Key('database-cache-details')));
+    await tester.tap(find.byKey(const Key('database-cache-details')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('database-cache-clear')));
     await tester.tap(find.byKey(const Key('database-cache-clear')));
     await tester.pumpAndSettle();
     expect(find.text('清理数据库缓存？'), findsOneWidget);
@@ -162,13 +182,13 @@ void main() {
 
     await tester.scrollUntilVisible(find.byKey(const Key('manga-image-cache-retry')), 240, scrollable: find.byType(Scrollable));
     expect(find.text('漫画正文图片缓存信息暂不可用。'), findsOneWidget);
-    await tester.drag(find.byType(Scrollable), const Offset(0, -200));
-    await tester.pumpAndSettle();
+    expect(find.text('部分用量未能读取'), findsOneWidget);
     await tester.tap(find.byKey(const Key('manga-image-cache-retry')));
     await tester.pumpAndSettle();
 
     expect(mangaImageGateway.usageCalls, 2);
-    expect(find.textContaining('总计 2.0 KB。图片可按需重新下载'), findsOneWidget);
+    expect(find.text('2.0 KB'), findsOneWidget);
+    expect(find.text('6.0 KB'), findsOneWidget);
   });
 
   testWidgets('automatically scans database cache and retries a failed scan', (tester) async {
@@ -203,8 +223,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(databaseGateway.inspectCalls, 2);
-    expect(find.text('无引用正文对象'), findsOneWidget);
-    expect(find.text('1 个'), findsOneWidget);
+    expect(find.text('可整理 128 B 的闲置正文'), findsOneWidget);
   });
 
   testWidgets('renders the cache page before the database scan completes', (tester) async {
@@ -237,7 +256,51 @@ void main() {
 
     databaseGateway.complete();
     await tester.pumpAndSettle();
-    expect(find.text('未发现可清理的无引用正文对象。'), findsOneWidget);
+    expect(find.text('暂无可整理的正文'), findsOneWidget);
+  });
+  testWidgets('bulk cleanup is cancelable and never includes database space or unselected images', (tester) async {
+    final covers = _CoverCacheGateway(), manga = _MangaImageCacheGateway(), database = _DatabaseCacheGateway();
+    await tester.pumpWidget(_cachePreview(covers: covers, manga: manga, database: database));
+    await tester.pumpAndSettle();
+    expect(find.text('12.0 KB'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('cache-choose')));
+    await tester.pumpAndSettle();
+    expect(find.text('清理 12.0 KB'), findsOneWidget);
+    expect(find.byKey(const Key('cache-choose-sources')), findsNothing);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(covers.clearCalls + manga.clearCalls, 0);
+    await tester.tap(find.byKey(const Key('cache-choose')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('cache-choose-manga')));
+    await tester.pumpAndSettle();
+    expect(find.text('清理 4.0 KB'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('cache-choose-covers')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(find.byKey(const Key('cache-choose-confirm'))).onPressed, isNull);
+    await tester.tap(find.byKey(const Key('cache-choose-covers')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('cache-choose-confirm')));
+    await tester.pumpAndSettle();
+    expect(covers.clearCalls, 1);
+    expect(manga.clearCalls, 0);
+    expect(database.clearCalls + database.compactCalls, 0);
+    expect(find.descendant(of: find.byKey(const Key('cache-management-overview')), matching: find.text('8.0 KB')), findsOneWidget);
+  });
+
+  testWidgets('short TV screen keeps cancel as the first remote confirmation', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(640, 360));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final covers = _CoverCacheGateway(), manga = _MangaImageCacheGateway();
+    await tester.pumpWidget(_cachePreview(tv: true, dark: true, covers: covers, manga: manga));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('cache-choose')));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('cache-choose-confirm')), findsNothing);
+    expect(covers.clearCalls + manga.clearCalls, 0);
+    expect(tester.takeException(), isNull);
   });
   _registerCacheVisualGoldens();
 }

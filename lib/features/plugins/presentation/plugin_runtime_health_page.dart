@@ -3,6 +3,8 @@
 /// TV makes each value and source row a remote-readable scroll stop.
 library;
 
+import 'dart:io' show Platform;
+
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -21,9 +23,10 @@ import 'source_management_tv.dart';
 /// template engine. New Runtime fields can be added as typed sections without
 /// introducing a second UI stack.
 class PluginRuntimeHealthPage extends ConsumerWidget {
-  const PluginRuntimeHealthPage({required this.onBackRequested, super.key});
+  const PluginRuntimeHealthPage({required this.onBackRequested, this.onSourceVerificationRequested, super.key});
 
   final VoidCallback onBackRequested;
+  final VoidCallback? onSourceVerificationRequested;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -52,7 +55,7 @@ class PluginRuntimeHealthPage extends ConsumerWidget {
                 child: status.when(
                   loading: () => const AppLoadingState(label: '正在读取运行状态', message: '正在读取运行状态', progressKey: Key('runtime-health-loading')),
                   error: (Object _, StackTrace _) => _RuntimeHealthFailure(onRetry: () => ref.invalidate(pluginRuntimeStatusProvider)),
-                  data: (PluginRuntimeStatus value) => _RuntimeHealthContent(status: value),
+                  data: (PluginRuntimeStatus value) => _RuntimeHealthContent(status: value, onCheck: onSourceVerificationRequested),
                 ),
               ),
             ],
@@ -70,16 +73,41 @@ class _RuntimeHealthFailure extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AppThemeTokens.of(context);
     return Center(
-      child: TextButton(key: const Key('runtime-health-retry'), onPressed: onRetry, child: const Text('运行状态暂不可用，点击重试')),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(AppSpacing.section),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.monitor_heart_outlined, size: 36, color: tokens.mutedText),
+            const SizedBox(height: AppSpacing.comfortable),
+            Text('暂时无法读取运行状态', style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: AppSpacing.compact),
+            Text(
+              '数据源引擎可能还在启动，请稍后重试。',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
+            ),
+            const SizedBox(height: AppSpacing.comfortable),
+            FilledButton.tonalIcon(
+              key: const Key('runtime-health-retry'),
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh_rounded),
+              label: const Text('重新检查'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
 
 class _RuntimeHealthContent extends StatelessWidget {
-  const _RuntimeHealthContent({required this.status});
+  const _RuntimeHealthContent({required this.status, this.onCheck});
 
   final PluginRuntimeStatus status;
+  final VoidCallback? onCheck;
 
   @override
   Widget build(BuildContext context) {
@@ -114,6 +142,12 @@ class _RuntimeHealthContent extends StatelessWidget {
         ],
       );
     }
+    final tokens = AppThemeTokens.of(context);
+    final theme = Theme.of(context);
+    final healthy = status.isHealthy && (status.nativeStatus?.isHealthy ?? true);
+    final hasEnabled = status.plugins.any((plugin) => plugin.enabled);
+    final canCheck = healthy && hasEnabled && onCheck != null && (Platform.isWindows || Platform.isMacOS);
+    final tone = healthy ? tokens.success : tokens.warning;
     return ListView(
       key: const Key('runtime-health-content'),
       padding: const EdgeInsets.fromLTRB(
@@ -123,17 +157,69 @@ class _RuntimeHealthContent extends StatelessWidget {
         AppSpacing.comfortable,
       ),
       children: <Widget>[
-        _RuntimeSummaryCard(status: status),
-        const SizedBox(height: AppSpacing.regular),
-        _RuntimeMemoryCard(memory: status.memory, runtimeKind: status.runtimeKind),
-        if (status.nativeStatus case final native?) ...<Widget>[
-          const SizedBox(height: AppSpacing.regular),
-          _RuntimeSummaryCard(status: native),
-          const SizedBox(height: AppSpacing.regular),
-          _RuntimeMemoryCard(memory: native.memory, runtimeKind: native.runtimeKind),
-        ],
-        const SizedBox(height: AppSpacing.regular),
+        Container(
+          padding: const EdgeInsets.all(AppSpacing.comfortable),
+          decoration: BoxDecoration(color: tone.withValues(alpha: .07), borderRadius: AppRadii.detailCard),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(healthy ? Icons.check_circle_outline_rounded : Icons.error_outline_rounded, color: tone, size: 26),
+              const SizedBox(width: AppSpacing.regular),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(healthy ? '数据源引擎运行正常' : '数据源引擎运行异常', style: theme.textTheme.titleMedium),
+                    const SizedBox(height: AppSpacing.unit),
+                    Text(
+                      !healthy
+                          ? '请稍后刷新状态。若仍有异常，请重新启动应用再试。'
+                          : !hasEnabled
+                          ? '还没有启用的数据源。请到数据源管理中添加或启用。'
+                          : canCheck
+                          ? '如果搜索或加载仍然失败，可通过自检确认网站能否访问。'
+                          : '如果搜索或加载仍然失败，请检查网络，或换一个数据源再试。',
+                      style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText, height: 1.5),
+                    ),
+                    if (canCheck) ...[
+                      const SizedBox(height: AppSpacing.regular),
+                      FilledButton.tonalIcon(
+                        onPressed: onCheck,
+                        icon: const Icon(Icons.troubleshoot_rounded, size: 18),
+                        label: const Text('数据源自检'),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: AppSpacing.comfortable),
         _RuntimePluginsCard(plugins: status.plugins),
+        const SizedBox(height: AppSpacing.comfortable),
+        MotionMaterial(
+          color: tokens.surface,
+          borderRadius: AppRadii.detailCard,
+          clipBehavior: Clip.antiAlias,
+          child: ExpansionTile(
+            key: const PageStorageKey('runtime-health-technical'),
+            shape: const Border(),
+            collapsedShape: const Border(),
+            leading: Icon(Icons.memory_rounded, color: tokens.mutedText),
+            title: Text('技术信息', style: theme.textTheme.titleSmall),
+            subtitle: Text('引擎版本、运行时长与内存占用', style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
+            children: [
+              _RuntimeSummaryCard(status: status),
+              _RuntimeMemoryCard(memory: status.memory, runtimeKind: status.runtimeKind),
+              if (status.nativeStatus case final native?) ...<Widget>[
+                _RuntimeSummaryCard(status: native),
+                _RuntimeMemoryCard(memory: native.memory, runtimeKind: native.runtimeKind),
+              ],
+            ],
+          ),
+        ),
+        SizedBox(height: MediaQuery.viewPaddingOf(context).bottom),
       ],
     );
   }
@@ -232,8 +318,8 @@ class _RuntimePluginsCard extends StatelessWidget {
     final enabled = plugins.where((PluginRuntimePlugin plugin) => plugin.enabled).length;
     return _StatusCard(
       cardKey: const Key('runtime-health-plugins-card'),
-      title: '数据源插件',
-      icon: Icons.extension_rounded,
+      title: '数据源状态',
+      icon: Icons.dns_outlined,
       trailing: Text(
         '$enabled/${plugins.length} 已启用',
         key: const Key('runtime-health-plugin-count'),
@@ -242,7 +328,7 @@ class _RuntimePluginsCard extends StatelessWidget {
       child: plugins.isEmpty
           ? const Padding(
               padding: EdgeInsets.symmetric(vertical: AppSpacing.compact),
-              child: Text('暂无数据源插件'),
+              child: Text('还没有安装数据源'),
             )
           : Column(
               children: List<Widget>.generate(plugins.length, (int index) {
@@ -250,7 +336,8 @@ class _RuntimePluginsCard extends StatelessWidget {
                 return Column(
                   children: <Widget>[
                     SourceManagementInfo(child: _RuntimePluginRow(plugin: plugin)),
-                    if (index < plugins.length - 1) Divider(color: AppThemeTokens.of(context).divider),
+                    if (index < plugins.length - 1)
+                      Divider(indent: 42, height: 1, thickness: .5, color: AppThemeTokens.of(context).divider),
                   ],
                 );
               }),
@@ -267,15 +354,42 @@ class _RuntimePluginRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = AppThemeTokens.of(context);
+    final status = switch (plugin.status) {
+      'damaged' => '不可用',
+      'quarantined' => '已隔离',
+      'pending' => '待激活',
+      'disabled' => '已停用',
+      _ when !plugin.enabled => '未启用',
+      _ when !plugin.canDiscoverAndSearch => plugin.sourceStateLabel,
+      'development' => '开发中',
+      'active' => '已启用',
+      _ => '状态未知',
+    };
+    final ready = plugin.enabled && plugin.canDiscoverAndSearch && const {'active', 'development'}.contains(plugin.status);
+    final inactive = !plugin.enabled || plugin.status == 'disabled';
+    final tone = inactive
+        ? tokens.mutedText
+        : ready
+        ? tokens.success
+        : tokens.warning;
     return Padding(
       key: ValueKey<String>('runtime-health-plugin-${plugin.id}'),
       padding: const EdgeInsets.symmetric(vertical: AppSpacing.compact),
       child: Row(
         children: <Widget>[
-          Icon(
-            plugin.enabled ? Icons.check_circle_outline_rounded : Icons.pause_circle_outline_rounded,
-            color: plugin.enabled ? tokens.success : tokens.mutedText,
-            size: 20,
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(color: tone.withValues(alpha: .09), borderRadius: AppRadii.control),
+            child: Icon(
+              inactive
+                  ? Icons.pause_rounded
+                  : ready
+                  ? Icons.check_rounded
+                  : Icons.priority_high_rounded,
+              color: tone,
+              size: 20,
+            ),
           ),
           const SizedBox(width: AppSpacing.compact),
           Expanded(
@@ -285,12 +399,14 @@ class _RuntimePluginRow extends StatelessWidget {
                 Text(plugin.displayName, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleSmall),
                 const SizedBox(height: AppSpacing.unit / 2),
                 Text(
-                  '${plugin.status} · ${plugin.activeVersion ?? '未激活'}',
+                  plugin.activeVersion == null ? '暂无启用版本' : '版本 ${plugin.activeVersion}',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.mutedText),
                 ),
               ],
             ),
           ),
+          const SizedBox(width: AppSpacing.compact),
+          Text(status, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: ready ? tokens.mutedText : tone)),
         ],
       ),
     );
@@ -311,11 +427,7 @@ class _StatusCard extends StatelessWidget {
     final tokens = AppThemeTokens.of(context);
     return DecoratedBox(
       key: cardKey,
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: AppRadii.profileList,
-        border: Border.all(color: tokens.divider, width: .5),
-      ),
+      decoration: BoxDecoration(color: tokens.surface, borderRadius: AppRadii.profileList),
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.comfortable),
         child: Column(

@@ -110,7 +110,7 @@ class _DataSourceSearchField extends StatelessWidget {
         onChanged: onChanged,
         textInputAction: TextInputAction.search,
         decoration: InputDecoration(
-          hintText: '搜名称、标识或网址',
+          hintText: '搜索已安装的数据源',
           prefixIcon: const Icon(Icons.search_rounded, size: 21),
           suffixIcon: query.isEmpty
               ? null
@@ -140,7 +140,7 @@ class _DataSourceSearchField extends StatelessWidget {
 class _DataSourceListControls extends StatelessWidget {
   const _DataSourceListControls({
     required this.total,
-    required this.enabled,
+    required this.counts,
     required this.visible,
     required this.filtered,
     required this.filters,
@@ -149,11 +149,12 @@ class _DataSourceListControls extends StatelessWidget {
     required this.onQuery,
     required this.onClearQuery,
     required this.onFilters,
-    required this.onAdd,
+    required this.onStatus,
+    required this.onClearKind,
   });
 
   final int total;
-  final int enabled;
+  final Map<_DataSourceStatusFilter, int> counts;
   final int visible;
   final bool filtered;
   final _DataSourceFilters filters;
@@ -162,103 +163,144 @@ class _DataSourceListControls extends StatelessWidget {
   final ValueChanged<String> onQuery;
   final VoidCallback onClearQuery;
   final VoidCallback onFilters;
-  final VoidCallback? onAdd;
+  final ValueChanged<_DataSourceStatusFilter> onStatus;
+  final VoidCallback onClearKind;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = AppThemeTokens.of(context);
-    final criteria = [
-      if (filters.kind != _DataSourceFilter.all) filters.kind.label,
-      if (filters.status != _DataSourceStatusFilter.all) filters.status.label,
+    final hasKind = filters.kind != _DataSourceFilter.all;
+    final statuses = [
+      _DataSourceStatusFilter.all,
+      if (counts[_DataSourceStatusFilter.attention]! > 0 || filters.status == _DataSourceStatusFilter.attention)
+        _DataSourceStatusFilter.attention,
+      _DataSourceStatusFilter.enabled,
+      _DataSourceStatusFilter.disabled,
+      if (counts[_DataSourceStatusFilter.development]! > 0 || filters.status == _DataSourceStatusFilter.development)
+        _DataSourceStatusFilter.development,
     ];
-    return Padding(
-      padding: const EdgeInsets.only(top: AppSpacing.unit, bottom: AppSpacing.regular),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('$total 个数据源', style: theme.textTheme.titleMedium),
-                    const SizedBox(height: AppSpacing.unit),
-                    Text('$enabled 个已启用', style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
-                  ],
-                ),
-              ),
-              const SizedBox(width: AppSpacing.compact),
-              _AddDataSourceButton(onPressed: onAdd),
-            ],
-          ),
-          const SizedBox(height: AppSpacing.regular),
-          Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.detailControl),
+          child: Row(
             children: [
               Expanded(
                 child: _DataSourceSearchField(controller: controller, query: query, onChanged: onQuery, onClear: onClearQuery),
               ),
-              const SizedBox(width: AppSpacing.compact),
-              MotionIconButtonSurface(
-                child: IconButton.filledTonal(
-                  key: const Key('data-source-open-filters'),
-                  tooltip: criteria.isEmpty ? '筛选数据源' : '筛选数据源，${criteria.join('、')}',
-                  isSelected: criteria.isNotEmpty,
-                  onPressed: onFilters,
-                  style: IconButton.styleFrom(
-                    minimumSize: const Size.square(AppSpacing.minimumTouchTarget),
-                    backgroundColor: criteria.isEmpty ? tokens.mutedSurface : tokens.accentSoft,
-                    foregroundColor: criteria.isEmpty ? tokens.mutedText : tokens.accent,
-                    shape: RoundedRectangleBorder(borderRadius: AppRadii.detailControl),
-                  ),
-                  icon: const Icon(Icons.tune_rounded),
-                  selectedIcon: Badge(child: const Icon(Icons.tune_rounded)),
-                ),
+              Container(height: 18, width: 1, color: tokens.divider),
+              IconButton(
+                key: const Key('data-source-open-filters'),
+                tooltip: '筛选与显示',
+                onPressed: onFilters,
+                color: hasKind || filters.showDescriptions ? tokens.accent : tokens.mutedText,
+                icon: Badge(isLabelVisible: hasKind || filters.showDescriptions, child: const Icon(Icons.tune_rounded, size: 20)),
               ),
             ],
           ),
-          if (filtered) ...[
-            const SizedBox(height: AppSpacing.compact),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
+        ),
+        SizedBox(height: _shortSourcePage(context) ? AppSpacing.unit : AppSpacing.compact),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final status in statuses)
+                Padding(
+                  padding: const EdgeInsets.only(right: AppSpacing.comfortable),
+                  child: _SourceStatusTab(
+                    status: status,
+                    count: counts[status]!,
+                    selected: filters.status == status,
+                    onTap: () => onStatus(status),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (filtered && (hasKind || query.trim().isNotEmpty))
+          Row(
+            children: [
+              if (hasKind)
+                Flexible(
+                  child: TextButton.icon(
+                    key: const Key('data-source-remove-kind'),
+                    icon: const Icon(Icons.close_rounded, size: 15),
+                    onPressed: onClearKind,
+                    label: Text(filters.kind.label),
+                  ),
+                ),
+              const Spacer(),
+              Text('$visible / $total', style: theme.textTheme.labelMedium?.copyWith(color: tokens.mutedText)),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+class _SourceStatusTab extends StatelessWidget {
+  const _SourceStatusTab({required this.status, required this.selected, required this.count, required this.onTap});
+  final _DataSourceStatusFilter status;
+  final bool selected;
+  final int count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final tokens = AppThemeTokens.of(context);
+    final color = selected ? tokens.accent : tokens.mutedText;
+    final label = status == _DataSourceStatusFilter.all ? '全部' : status.label;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: InkWell(
+        key: Key('data-source-quick-${status.name}'),
+        borderRadius: AppRadii.control,
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: AppSpacing.minimumTouchTarget),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 5),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Expanded(child: Text(criteria.isNotEmpty ? criteria.join(' · ') : '搜索结果', style: theme.textTheme.titleSmall)),
-                Text('$visible / $total', style: theme.textTheme.labelMedium?.copyWith(color: tokens.mutedText)),
+                const SizedBox(height: 6),
+                Text.rich(
+                  TextSpan(
+                    text: label,
+                    children: [
+                      TextSpan(
+                        text: ' $count',
+                        style: theme.textTheme.labelMedium?.copyWith(color: color),
+                      ),
+                    ],
+                  ),
+                  style: theme.textTheme.titleSmall?.copyWith(color: color),
+                ),
+                const SizedBox(height: 5),
+                DecoratedBox(
+                  decoration: BoxDecoration(color: selected ? color : Colors.transparent, borderRadius: AppRadii.pill),
+                  child: const SizedBox(height: 2.5, width: 20),
+                ),
               ],
             ),
-          ],
-        ],
+          ),
+        ),
       ),
     );
   }
 }
 
-class _AddDataSourceButton extends StatelessWidget {
-  const _AddDataSourceButton({this.onPressed});
-
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) => FilledButton.tonalIcon(
-    key: const Key('data-source-add'),
-    onPressed: onPressed,
-    style: FilledButton.styleFrom(
-      minimumSize: const Size(0, AppSpacing.minimumTouchTarget),
-      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.regular, vertical: AppSpacing.compact),
-    ),
-    icon: const Icon(Icons.add_rounded, size: 19),
-    label: const Text('添加数据源'),
-  );
-}
-
 class _DataSourceEmptyState extends StatelessWidget {
-  const _DataSourceEmptyState({required this.icon, required this.title, required this.description, required this.action});
+  const _DataSourceEmptyState({required this.icon, required this.title, required this.description, this.action});
 
   final IconData icon;
   final String title;
   final String description;
-  final Widget action;
+  final Widget? action;
 
   @override
   Widget build(BuildContext context) => SafeArea(
@@ -355,7 +397,7 @@ class _DataSourceFilterSheetState extends State<_DataSourceFilterSheet> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('筛选数据源', style: theme.textTheme.titleLarge),
+                      Text('筛选与显示', style: theme.textTheme.titleLarge),
                       const SizedBox(height: AppSpacing.comfortable),
                       Text('内容类型', style: theme.textTheme.titleSmall),
                       const SizedBox(height: AppSpacing.unit),
@@ -365,31 +407,16 @@ class _DataSourceFilterSheetState extends State<_DataSourceFilterSheet> {
                           for (final kind in _DataSourceFilter.values)
                             _chip(
                               key: Key('data-source-filter-${kind.name}'),
-                              label: kind.label,
+                              label: '${kind.label} ${matchingQuery.where(kind.matches).length}',
                               selected: _draft.kind == kind,
                               select: () => setState(() => _draft = _draft.copyWith(kind: kind)),
                             ),
                         ],
                       ),
                       const SizedBox(height: AppSpacing.regular),
-                      Text('运行状态', style: theme.textTheme.titleSmall),
-                      const SizedBox(height: AppSpacing.unit),
-                      Wrap(
-                        spacing: AppSpacing.compact,
-                        children: [
-                          for (final status in _DataSourceStatusFilter.values)
-                            _chip(
-                              key: Key('data-source-status-${status.name}'),
-                              label: '${status.label} ${matchingQuery.where(_draft.kind.matches).where(status.matches).length}',
-                              selected: _draft.status == status,
-                              select: () => setState(() => _draft = _draft.copyWith(status: status)),
-                            ),
-                        ],
-                      ),
-                      const SizedBox(height: AppSpacing.compact),
                       MotionSwitchListTile.adaptive(
                         contentPadding: EdgeInsets.zero,
-                        title: const Text('在列表显示简介'),
+                        title: const Text('显示简介和网址'),
                         value: _draft.showDescriptions,
                         onChanged: (value) => setState(() => _draft = _draft.copyWith(showDescriptions: value)),
                       ),
@@ -401,7 +428,9 @@ class _DataSourceFilterSheetState extends State<_DataSourceFilterSheet> {
               Row(
                 children: [
                   TextButton(
-                    onPressed: _draft.activeCount == 0 ? null : () => setState(() => _draft = _draft.withoutCriteria),
+                    onPressed: _draft.activeCount == 0 && !_draft.showDescriptions
+                        ? null
+                        : () => setState(() => _draft = const _DataSourceFilters()),
                     child: const Text('重置'),
                   ),
                   const SizedBox(width: AppSpacing.compact),

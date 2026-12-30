@@ -36,8 +36,8 @@ void main() {
     await tester.pumpWidget(_host(onDetail: (id) => detail = id, onDiscover: (id) => discovered = id));
     await tester.pumpAndSettle();
     expect(find.text('数据源管理'), findsOneWidget);
-    expect(find.text('6 个数据源'), findsOneWidget);
-    expect(find.text('4 个已启用'), findsOneWidget);
+    expect(find.text('全部 6', findRichText: true), findsOneWidget);
+    expect(find.text('已启用 4', findRichText: true), findsOneWidget);
     expect(find.byKey(const Key('data-source-description-org.mgread.qidian')), findsNothing);
     final toggle = find.byKey(const Key('data-source-enabled-org.mgread.qidian'));
     await tester.ensureVisible(toggle);
@@ -45,7 +45,7 @@ void main() {
     expect(detail, 'org.mgread.qidian');
     expect(discovered, isNull);
     expect(tester.widget<Switch>(toggle).value, isTrue);
-    await tester.tap(find.byKey(const Key('data-source-menu-org.mgread.qidian')));
+    await tester.longPress(find.byKey(const Key('data-source-open-org.mgread.qidian')));
     await tester.pumpAndSettle();
     expect(find.text('停用数据源'), findsNothing);
     await tester.tap(find.text('浏览内容'));
@@ -57,9 +57,10 @@ void main() {
   testWidgets('status and content filters compose with identifier and website search', (tester) async {
     await tester.pumpWidget(_host());
     await tester.pumpAndSettle();
-    await _applyFilter(tester, 'status-disabled');
+    await tester.tap(find.byKey(const Key('data-source-quick-disabled')));
+    await tester.pumpAndSettle();
     expect(find.text('起点中文网'), findsNothing);
-    expect(find.text('2 / 6'), findsOneWidget);
+    expect(find.text('已停用 2', findRichText: true), findsOneWidget);
     await tester.enterText(find.byKey(const Key('data-source-search')), 'org.mgread.17k');
     await tester.pumpAndSettle();
     expect(find.text('1 / 6'), findsOneWidget);
@@ -68,7 +69,7 @@ void main() {
     await tester.ensureVisible(reset);
     await tester.tap(reset);
     await tester.pumpAndSettle();
-    expect(find.text('6 个数据源'), findsOneWidget);
+    expect(find.text('全部 6', findRichText: true), findsOneWidget);
     await tester.enterText(find.byKey(const Key('data-source-search')), 'www.qidian.com');
     await tester.pumpAndSettle();
     expect(find.text('1 / 6'), findsOneWidget);
@@ -107,7 +108,7 @@ void main() {
     expect(find.text('R18'), findsOneWidget);
     await tester.tap(find.byKey(const Key('data-source-enabled-disabled')));
     expect(enabled, isTrue);
-    await tester.tap(find.byKey(const Key('data-source-menu-disabled')));
+    await tester.longPress(find.byKey(const Key('data-source-open-disabled')));
     await tester.pumpAndSettle();
     for (final title in ['浏览内容', '搜索内容', '打开来源网站']) {
       final item = tester.widget<PopupMenuItem<String>>(find.ancestor(of: find.text(title), matching: find.byType(PopupMenuItem<String>)));
@@ -132,7 +133,7 @@ void main() {
     expect(find.text('1 / 6'), findsOneWidget);
     await tester.tap(find.byKey(const Key('data-source-search-clear')));
     await tester.pumpAndSettle();
-    expect(find.text('6 个数据源'), findsOneWidget);
+    expect(find.text('全部 6', findRichText: true), findsOneWidget);
   });
 
   testWidgets('phone preserves applied filters, query and scroll when leaving a source detail', (tester) async {
@@ -154,19 +155,22 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
     final list = find.byKey(const PageStorageKey('data-source-management-content'));
-    await tester.drag(list, const Offset(0, -250));
+    await tester.dragFrom(tester.getBottomLeft(list) + const Offset(72, -32), const Offset(0, -320));
     await tester.pumpAndSettle();
     final scroll = find.descendant(of: list, matching: find.byType(Scrollable)).first;
     final position = tester.state<ScrollableState>(scroll).position;
+    final lastSource = find.byKey(const Key('data-source-open-org.mgread.17k'));
+    await tester.scrollUntilVisible(lastSource, 140, scrollable: scroll);
+    await tester.pumpAndSettle();
     final offset = position.pixels;
     expect(offset, greaterThan(0));
-    await tester.tap(find.byKey(const Key('data-source-open-org.mgread.17k')).hitTestable());
+    await tester.tap(lastSource.hitTestable());
     await tester.pumpAndSettle();
     expect(find.text('org.mgread.17k'), findsOneWidget);
     detail.currentState!.pop();
     await tester.pumpAndSettle();
     expect(tester.state<ScrollableState>(scroll).position.pixels, offset);
-    await tester.drag(list, const Offset(0, 600));
+    await tester.drag(list, Offset(0, offset));
     await tester.pumpAndSettle();
     expect(find.text('小说'), findsOneWidget);
     expect(find.text('org.mgread'), findsOneWidget);
@@ -245,9 +249,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('还没有数据源'), findsOneWidget);
     expect(find.byKey(const Key('data-source-search')), findsNothing);
+    expect(find.byKey(const Key('data-source-online')).hitTestable(), findsOneWidget);
+    expect(find.byKey(const Key('data-source-update')), findsNothing);
     await tester.tap(find.byKey(const Key('data-source-add')));
     await tester.pumpAndSettle();
-    expect(find.byKey(const Key('data-source-add-online-repository')), findsOneWidget);
+    expect(find.byKey(const Key('data-source-add-node')), findsOneWidget);
+    expect(find.byKey(const Key('data-source-add-online-repository')), findsNothing);
   });
 }
 

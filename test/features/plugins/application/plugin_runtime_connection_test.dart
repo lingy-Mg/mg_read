@@ -334,8 +334,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('数据源管理'), findsOneWidget);
-    expect(find.text('1 个数据源'), findsOneWidget);
-    expect(find.text('1 个已启用'), findsOneWidget);
+    expect(find.text('全部 1', findRichText: true), findsOneWidget);
+    expect(find.text('已启用 1', findRichText: true), findsOneWidget);
     expect(find.text('示例插件'), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('data-source-org.example.fixture')), findsOneWidget);
     expect(find.byKey(const Key('data-source-add')), findsOneWidget);

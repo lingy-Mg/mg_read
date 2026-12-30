@@ -110,6 +110,11 @@ void main() {
 
   testWidgets('phone double text keeps a three-digit import count on one line', (tester) async {
     await _open(tester, _cases[2], true, (_) {}, candidates: _catalog(256));
+    final selectAll = find.text('全选可导入');
+    await tester.ensureVisible(selectAll);
+    await tester.pumpAndSettle();
+    await tester.tap(selectAll);
+    await tester.pumpAndSettle();
     _expectFooter(tester);
     expect(tester.getSize(find.text('导入 255 项')).height, lessThanOrEqualTo(tester.getSize(find.text('取消')).height + 1));
     await _capture(tester, 'phone-large-text-max-count');

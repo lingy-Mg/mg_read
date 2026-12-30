@@ -205,10 +205,22 @@ class _SourceCollectionSelector extends StatefulWidget {
 class _SourceCollectionSelectorState extends State<_SourceCollectionSelector> {
   _CollectionKind _kind = _CollectionKind.all;
   bool _showR18 = false;
+  String _query = '';
+  final _search = TextEditingController();
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   late final Set<String> _selectedIds = <String>{
     for (final candidate in widget.candidates)
-      if (candidate.canImport && !candidate.requiresOverwriteChoice && (!widget.onlineRepository || candidate.plugin.r18 == false))
+      // 本地合集保留可导入项预选。在线安装由用户明确勾选，TV 沿用遥控器批量流程。
+      if ((!widget.onlineRepository || TvModeScope.isEnabled(context)) &&
+          candidate.canImport &&
+          !candidate.requiresOverwriteChoice &&
+          (!widget.onlineRepository || candidate.plugin.r18 == false))
         candidate.plugin.id,
   };
 
@@ -216,11 +228,13 @@ class _SourceCollectionSelectorState extends State<_SourceCollectionSelector> {
       .where(
         (item) =>
             (!widget.onlineRepository || _showR18 || item.plugin.r18 == false) &&
-            (_kind == _CollectionKind.all || item.plugin.contentKinds.contains(_kind.name)),
+            (_kind == _CollectionKind.all || item.plugin.contentKinds.contains(_kind.name)) &&
+            (_query.isEmpty || '${item.plugin.name} ${item.plugin.id}'.toLowerCase().contains(_query)),
       )
       .toList();
 
-  void _changeFilters({_CollectionKind? kind, bool? showR18}) => setState(() {
+  void _changeFilters({_CollectionKind? kind, bool? showR18, String? query}) => setState(() {
+    if (query != null) _query = query.trim().toLowerCase();
     _kind = kind ?? _kind;
     _showR18 = showR18 ?? _showR18;
     final visibleIds = _visibleCandidates.map((item) => item.plugin.id).toSet();
@@ -275,6 +289,7 @@ class _SourceCollectionSelectorState extends State<_SourceCollectionSelector> {
               Flexible(
                 child: ListView.builder(
                   shrinkWrap: true,
+                  keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                   itemCount: visibleCandidates.isEmpty ? 2 : visibleCandidates.length + 1,
                   itemBuilder: (context, index) {
                     if (index == 0) {
@@ -296,6 +311,30 @@ class _SourceCollectionSelectorState extends State<_SourceCollectionSelector> {
                             ],
                           ),
                           const SizedBox(height: AppSpacing.compact),
+                          if (widget.onlineRepository) ...[
+                            MotionTextField(
+                              key: const Key('source-collection-search'),
+                              controller: _search,
+                              onChanged: (value) => _changeFilters(query: value),
+                              textInputAction: TextInputAction.search,
+                              decoration: InputDecoration(
+                                hintText: '按名称或标识搜索',
+                                isDense: true,
+                                prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                                suffixIcon: _search.text.isEmpty
+                                    ? null
+                                    : IconButton(
+                                        tooltip: '清除搜索',
+                                        onPressed: () {
+                                          _search.clear();
+                                          _changeFilters(query: '');
+                                        },
+                                        icon: const Icon(Icons.close_rounded, size: 18),
+                                      ),
+                              ),
+                            ),
+                            const SizedBox(height: AppSpacing.compact),
+                          ],
                           filters,
                           Wrap(
                             spacing: AppSpacing.compact,
@@ -411,7 +450,7 @@ class _SourceCollectionSelectorState extends State<_SourceCollectionSelector> {
                                 ScaffoldMessenger.of(context).showMotionSnackBar(context, SnackBar(content: Text(error.message)));
                               }
                             },
-                      child: Text('导入 ${_selectedIds.length} 项'),
+                      child: Text(_selectedIds.isEmpty ? '请选择数据源' : '导入 ${_selectedIds.length} 项'),
                     ),
                   ),
                 ],

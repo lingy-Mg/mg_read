@@ -72,6 +72,24 @@ void main() {
     });
   }
 
+  testWidgets('online installation starts empty and only submits sources matching the search', (tester) async {
+    SourceCollectionSelection? selection;
+    await _open(tester, tv: false, online: true, onSelected: (value) => selection = value);
+    final submit = find.byKey(const Key('source-collection-import-selected'));
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+    await _activate(tester, null, false, text: '全选可导入');
+    final field = find.byKey(const Key('source-collection-search'));
+    await tester.ensureVisible(field);
+    await tester.enterText(field, ' MaNGa ');
+    await tester.pumpAndSettle();
+    expect(find.text('导入 1 项'), findsOneWidget);
+    await tester.tap(find.byTooltip('清除搜索'));
+    await tester.pumpAndSettle();
+    expect(find.text('导入 1 项'), findsOneWidget);
+    await _activate(tester, 'source-collection-import-selected', false);
+    expect(selection!.artifacts.map((item) => item.artifact.pluginId), ['manga']);
+  });
+
   testWidgets('online filters and confirmation fit a narrow large-text viewport', (tester) async {
     await _open(tester, tv: false, online: true, size: const Size(320, 640), textScale: 2);
     expect(find.byKey(const Key('source-collection-import-selected')).hitTestable(), findsOneWidget);

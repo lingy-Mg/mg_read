@@ -11,7 +11,50 @@ import 'package:mg_read/features/plugins/application/plugin_runtime_connection.d
 import 'package:mg_read/features/plugins/presentation/plugin_cache_management_page.dart';
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
 
+import '../../../support/visual_evidence.dart';
+
 void main() {
+  testWidgets('lists larger sources first, collapses empty rows and avoids showing a failed scan as zero', (tester) async {
+    await loadVisualEvidenceFonts();
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          pluginCacheGatewayProvider.overrideWithValue(_PreviewGateway()),
+          pluginRuntimeConnectionProvider.overrideWith(
+            (ref) async => _connection([
+              _plugin('source.manga', '漫游书库'),
+              _plugin('source.book', '山海书屋'),
+              _plugin('source.audio', '听书电台'),
+              _plugin('source.empty', '空缓存书源'),
+            ]),
+          ),
+        ],
+        child: MaterialApp(
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.light(),
+          home: PluginCacheManagementPage(onBackRequested: () {}, onDestinationRequested: (_) {}),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(find.text('漫游书库')).dy, lessThan(tester.getTopLeft(find.text('山海书屋')).dy));
+    expect(find.text('空缓存书源'), findsNothing);
+    expect(find.text('14.0 MB'), findsOneWidget);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/source_cache_phone.png'));
+    await tester.tap(find.byKey(const Key('plugin-cache-clear-source.manga')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('约 8.0 MB'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('plugin-cache-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.text('已统计部分用量，1 个读取失败'), findsOneWidget);
+    expect(find.text('暂时无法读取缓存用量'), findsOneWidget);
+    expect(find.text('数据源缓存已清理 8.0 MB。'), findsOneWidget);
+  });
+
   test('a superseded cache listing cannot start another usage scan', () async {
     final gateway = _CacheGateway();
     final connection = Completer<PluginRuntimeConnection>();
@@ -115,7 +158,8 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(cacheGateway.usageRequests, 2);
-    expect(find.text('1.5 KB'), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('plugin-cache-org.mgread.fixture')), matching: find.text('1.5 KB')), findsOneWidget);
+    expect(find.text('已统计 1 / 2 个数据源'), findsOneWidget);
 
     cacheGateway.completeNext(const PluginCacheUsage(pluginId: 'org.mgread.fixture.second', bytes: 2048));
     await tester.pump();
@@ -130,7 +174,7 @@ void main() {
     await tester.tap(find.byKey(const Key('plugin-cache-confirm')));
     await tester.pump();
     await tester.pump();
-    expect(find.text('缓存已清理完成。'), findsOneWidget);
+    expect(find.text('数据源缓存已清理 3.5 KB。'), findsOneWidget);
 
     cacheGateway.completeNext(const PluginCacheUsage(pluginId: 'org.mgread.fixture', bytes: 0));
     await tester.pump();
@@ -139,6 +183,11 @@ void main() {
 
     await tester.pump(const Duration(seconds: 2));
     expect(cacheGateway.usageRequests, 4);
+    expect(find.text('2 个数据源暂无缓存'), findsOneWidget);
+    expect(find.text('测试数据源'), findsNothing);
+    await tester.tap(find.byKey(const Key('plugin-cache-show-empty')));
+    await tester.pumpAndSettle();
+    expect(find.text('测试数据源'), findsOneWidget);
   });
 }
 
@@ -155,6 +204,31 @@ PluginRuntimePlugin _plugin(String id, String displayName) => PluginRuntimePlugi
   pendingVersion: null,
   status: 'active',
 );
+
+final class _PreviewGateway extends _ImmediateCacheGateway {
+  bool cleared = false;
+  @override
+  Future<PluginCacheUsage> usageForPlugin(String pluginId) async {
+    if (cleared && pluginId == 'source.book') throw StateError('unavailable');
+    final mb = switch (pluginId) {
+      'source.manga' => cleared ? 0 : 8,
+      'source.book' => 4,
+      'source.audio' => 2,
+      _ => 0,
+    };
+    return PluginCacheUsage(pluginId: pluginId, bytes: mb * 1024 * 1024);
+  }
+
+  @override
+  Future<PluginCacheClearResult> clearPlugin(String pluginId) async {
+    cleared = true;
+    return PluginCacheClearResult(
+      items: [
+        PluginCacheClearItem(pluginId: pluginId, bytesBefore: 8 * 1024 * 1024, bytesRemaining: 0, status: PluginCacheClearStatus.cleared),
+      ],
+    );
+  }
+}
 
 final class _ImmediateCacheGateway implements PluginCacheGateway {
   @override

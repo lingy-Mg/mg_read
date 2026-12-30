@@ -3,9 +3,12 @@
 part of 'plugin_runtime_status_page.dart';
 
 extension _DataSourceImportFlow on _DataSourceContentState {
-  Future<void> _importDataSource() async {
+  Future<void> _importDataSource({bool online = false}) async {
+    if (ref.read(pluginRuntimeSourceManagementBusyProvider)) return;
     if (!TvModeScope.isEnabled(context)) FocusScope.of(context).unfocus();
-    final choice = await showDataSourceImportSheet(context);
+    final choice = online
+        ? DataSourceImportChoice.onlineRepository
+        : await showDataSourceImportSheet(context, localOnly: !TvModeScope.isEnabled(context));
     if (!mounted || choice == null || ref.read(pluginRuntimeSourceManagementBusyProvider)) {
       return;
     }
@@ -44,7 +47,7 @@ extension _DataSourceImportFlow on _DataSourceContentState {
           return ref
               .read(sourcePluginTransferGatewayProvider)
               .importArtifacts(selection.artifacts, forceUpgradePluginIds: selection.forceUpgradePluginIds);
-        }, initialMessage: useOnlineRepository ? '正在读取在线插件仓库' : '正在准备数据源合集');
+        }, initialMessage: useOnlineRepository ? '正在获取在线数据源' : '正在准备数据源合集');
         if (!mounted || results == null) return true;
         await showSourceCollectionImportResults(
           context,
@@ -65,13 +68,13 @@ extension _DataSourceImportFlow on _DataSourceContentState {
         final retry = await showSourceManagementDialog<bool>(
           context: context,
           builder: (dialogContext) => SourceManagementDialog(
-            title: Text(choice == DataSourceImportChoice.onlineRepository ? '在线插件仓库无法使用' : '数据源合集无法导入'),
+            title: Text(choice == DataSourceImportChoice.onlineRepository ? '暂时无法打开在线仓库' : '数据源合集无法导入'),
             content: SelectableText(
               error is SourceCollectionImportException
                   ? error.message
                   : choice == DataSourceImportChoice.onlineRepository
-                  ? 'Runtime 未能完成在线数据源安装，请稍后重试。'
-                  : 'Runtime 未能完成合集批量安装，请稍后重试。',
+                  ? '请检查网络连接后重试。'
+                  : '未能导入这份合集，请检查文件后重试。',
             ),
             actions: <Widget>[
               TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: const Text('关闭')),

@@ -1,7 +1,7 @@
 /// 数据源管理列表行与品牌标记。
 ///
 /// 职责：
-/// - 点击条目打开详情，右侧开关直接启停；内容浏览收纳为独立的次级操作。
+/// - 点击条目打开详情，右侧开关直接启停；长按或右键可快速浏览、搜索。
 /// - 将开发数据源插件与已安装数据源插件的视觉状态保持一致且可访问。
 ///
 /// 注意：
@@ -62,6 +62,13 @@ final class DataSourceManagementRowData {
   final String? availabilityLabel;
   final String? unavailableReason;
 
+  Uri? get website {
+    final text = sourceUrl?.trim() ?? '';
+    final uri = Uri.tryParse(text);
+    if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http') || uri.host.isEmpty || RegExp(r'\s').hasMatch(text)) return null;
+    return uri;
+  }
+
   bool get needsAttention => pendingVersion != null || (enabled && !canOpen);
   String get statusLabel => !enabled
       ? '已停用'
@@ -81,6 +88,7 @@ class DataSourceManagementRow extends StatelessWidget {
     this.onOpenSourceUrl,
     this.writesLocked = false,
     this.compact = false,
+    this.dense = false,
     this.first = true,
     this.last = true,
     super.key,
@@ -95,6 +103,7 @@ class DataSourceManagementRow extends StatelessWidget {
   final VoidCallback? onOpenSourceUrl;
   final bool writesLocked;
   final bool compact;
+  final bool dense;
   final bool first;
   final bool last;
 
@@ -114,188 +123,179 @@ class DataSourceManagementRow extends StatelessWidget {
     }
     final theme = Theme.of(context);
     final tokens = AppThemeTokens.of(context);
-    final cardRadius = AppRadii.detailCard;
-    final radius = BorderRadius.only(
-      topLeft: first ? cardRadius.topLeft : Radius.zero,
-      topRight: first ? cardRadius.topRight : Radius.zero,
-      bottomLeft: last ? cardRadius.bottomLeft : Radius.zero,
-      bottomRight: last ? cardRadius.bottomRight : Radius.zero,
-    );
+    final kind = source.contentKinds.isEmpty ? source.kindLabel : pluginContentKindsLabel(source.contentKinds);
+    final host = source.website?.host.replaceFirst(RegExp(r'^www\.'), '');
     final status = isPending
         ? '正在处理'
         : source.pendingVersion != null
-        ? '更新待生效'
-        : source.statusLabel;
-    final kind = source.contentKinds.isEmpty ? source.kindLabel : pluginContentKindsLabel(source.contentKinds);
-    final statusColor = source.needsAttention
-        ? tokens.notification
-        : isPending
-        ? tokens.accent
-        : tokens.mutedText;
+        ? '重启后更新'
+        : !source.enabled || !source.canOpen
+        ? source.statusLabel
+        : source.isDevelopment
+        ? '开发中'
+        : null;
+    final metadata = status != null
+        ? '$status · $kind'
+        : [kind, if (host != null && host.isNotEmpty) host else if (source.version != null) 'v${source.version}'].join(' · ');
+    final canPreview = onDiscover != null || onSearch != null || onOpenSourceUrl != null;
     return Semantics(
       key: ValueKey<String>('data-source-${source.id}'),
       container: true,
-      child: DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          border: first ? null : Border(top: BorderSide(color: tokens.divider, width: .5)),
-        ),
-        child: MotionMaterial(
-          color: tokens.surface,
-          borderRadius: radius,
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: InkWell(
-                      key: ValueKey('data-source-open-${source.id}'),
-                      onTap: onPressed,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(AppSpacing.regular, AppSpacing.compact, AppSpacing.unit, AppSpacing.compact),
-                        child: Row(
-                          children: [
-                            SizedBox.square(
-                              key: ValueKey('data-source-icon-${source.id}'),
-                              dimension: 34,
-                              child: _DataSourceBrandMark(
-                                sourceId: source.id,
-                                displayName: source.name,
-                                brand: source.brand,
-                                isDevelopment: source.isDevelopment,
-                                iconUrl: source.iconUrl,
-                              ),
+      child: MotionMaterial(
+        color: Colors.transparent,
+        child: Column(
+          children: [
+            if (!first) Divider(indent: 54, height: 1, thickness: .5, color: tokens.divider),
+            Row(
+              children: [
+                Expanded(
+                  child: InkWell(
+                    key: ValueKey('data-source-open-${source.id}'),
+                    borderRadius: AppRadii.control,
+                    onTap: onPressed,
+                    onLongPress: canPreview ? () => _contentMenu(context) : null,
+                    onSecondaryTap: canPreview ? () => _contentMenu(context) : null,
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(vertical: dense ? 5 : 12),
+                      child: Row(
+                        children: [
+                          SizedBox.square(
+                            key: ValueKey('data-source-icon-${source.id}'),
+                            dimension: 40,
+                            child: _DataSourceBrandMark(
+                              sourceId: source.id,
+                              displayName: source.name,
+                              brand: source.brand,
+                              isDevelopment: source.isDevelopment,
+                              iconUrl: source.iconUrl,
                             ),
-                            const SizedBox(width: AppSpacing.regular),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Flexible(
-                                        child: Text(
-                                          source.name,
-                                          maxLines: compact ? 1 : 2,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: theme.textTheme.titleSmall,
-                                        ),
+                          ),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        source.name,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.titleMedium,
                                       ),
-                                      if (source.r18) ...[const SizedBox(width: 5), const SourceRatingBadge()],
-                                    ],
-                                  ),
-                                  const SizedBox(height: AppSpacing.unit),
-                                  Text.rich(
-                                    key: ValueKey('data-source-status-${source.id}'),
-                                    TextSpan(
-                                      text: status,
-                                      style: TextStyle(color: statusColor),
-                                      children: [
-                                        TextSpan(
-                                          text: ' · $kind',
-                                          style: TextStyle(color: tokens.mutedText),
-                                        ),
-                                      ],
                                     ),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: theme.textTheme.bodySmall,
+                                    if (source.r18) ...[const SizedBox(width: 5), const SourceRatingBadge()],
+                                  ],
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  metadata,
+                                  key: ValueKey('data-source-status-${source.id}'),
+                                  maxLines: source.needsAttention ? 2 : 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: source.needsAttention
+                                        ? tokens.notification
+                                        : isPending
+                                        ? tokens.accent
+                                        : tokens.mutedText,
                                   ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
-                          ],
-                        ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
-                  if (!source.isDevelopment)
-                    MotionTooltip(
-                      message: source.enabled ? '停用 ${source.name}' : '启用 ${source.name}',
+                ),
+                if (source.isDevelopment)
+                  IconButton(tooltip: '查看详情', icon: const Icon(Icons.chevron_right_rounded), onPressed: onPressed)
+                else
+                  MotionTooltip(
+                    message: source.enabled ? '停用 ${source.name}' : '启用 ${source.name}',
+                    // 缩小开关外观，仍由原尺寸的 Switch 响应点击、键盘和语义操作。
+                    child: Transform.scale(
+                      scale: .82,
+                      transformHitTests: false,
                       child: MotionSwitch.adaptive(
                         key: ValueKey('data-source-enabled-${source.id}'),
                         value: source.enabled,
                         onChanged: writesLocked || isPending ? null : onChanged,
                       ),
                     ),
-                  _contentMenu(context),
-                ],
-              ),
-              if (!compact)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${source.kindLabel}${source.version == null ? '' : ' · v${source.version}'}',
-                        style: theme.textTheme.labelMedium?.copyWith(color: tokens.mutedText),
-                      ),
-                      if (source.pendingVersion != null)
-                        Text('v${source.pendingVersion} 已下载，下次启动生效', style: theme.textTheme.bodySmall?.copyWith(color: statusColor)),
-                      const SizedBox(height: AppSpacing.unit),
-                      Text(
-                        source.description,
-                        key: ValueKey('data-source-description-${source.id}'),
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
-                      ),
+                  ),
+              ],
+            ),
+            if (!compact)
+              Padding(
+                padding: const EdgeInsets.only(left: 54, bottom: 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      source.description,
+                      key: ValueKey('data-source-description-${source.id}'),
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
+                    ),
+                    if (source.sourceUrl != null) ...[
                       const SizedBox(height: AppSpacing.unit),
                       SelectableText(
-                        source.sourceUrl ?? '未提供来源网址',
+                        source.sourceUrl!,
                         key: ValueKey('data-source-url-${source.id}'),
                         style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText),
                       ),
                     ],
-                  ),
+                  ],
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _contentMenu(BuildContext context) {
-    if (onDiscover == null && onSearch == null && onOpenSourceUrl == null) {
-      return IconButton(tooltip: '查看${source.name}详情', icon: const Icon(Icons.chevron_right_rounded), onPressed: onPressed);
-    }
+  Future<void> _contentMenu(BuildContext context) async {
+    final box = context.findRenderObject()! as RenderBox;
+    final overlay = Navigator.of(context).overlay!.context.findRenderObject()! as RenderBox;
+    final origin = box.localToGlobal(Offset.zero, ancestor: overlay);
     final canOpen = source.canOpen && source.enabled && !isPending;
-    return MotionPopupMenuSurface(
-      child: PopupMenuButton<String>(
-        popUpAnimationStyle: AppMotion.overlayStyle(context),
-        key: ValueKey('data-source-menu-${source.id}'),
-        tooltip: '${source.name}内容操作',
-        icon: Icon(Icons.more_horiz_rounded, size: 21, color: AppThemeTokens.of(context).mutedText),
-        onSelected: (value) {
-          if (value == 'discover') onDiscover?.call();
-          if (value == 'search') onSearch?.call();
-          if (value == 'website') onOpenSourceUrl?.call();
-        },
-        itemBuilder: (_) => [
-          if (onDiscover != null)
-            PopupMenuItem(
-              value: 'discover',
-              enabled: canOpen,
-              child: AppMenuLabel(Icons.explore_outlined, '浏览内容', enabled: canOpen),
-            ),
-          if (onSearch != null)
-            PopupMenuItem(
-              value: 'search',
-              enabled: canOpen,
-              child: AppMenuLabel(Icons.search_rounded, '搜索内容', enabled: canOpen),
-            ),
+    final action = await showMenu<String>(
+      context: context,
+      semanticLabel: '${source.name}内容操作',
+      position: RelativeRect.fromRect(origin & box.size, Offset.zero & overlay.size),
+      popUpAnimationStyle: AppMotion.overlayStyle(context),
+      items: [
+        PopupMenuItem(
+          enabled: false,
+          child: Text(source.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.labelMedium),
+        ),
+        if (onDiscover != null)
           PopupMenuItem(
-            value: 'website',
-            enabled: onOpenSourceUrl != null,
-            child: AppMenuLabel(Icons.open_in_new_rounded, '打开来源网站', enabled: onOpenSourceUrl != null),
+            value: 'discover',
+            enabled: canOpen,
+            child: AppMenuLabel(Icons.explore_outlined, '浏览内容', enabled: canOpen),
           ),
-        ],
-      ),
+        if (onSearch != null)
+          PopupMenuItem(
+            value: 'search',
+            enabled: canOpen,
+            child: AppMenuLabel(Icons.search_rounded, '搜索内容', enabled: canOpen),
+          ),
+        PopupMenuItem(
+          value: 'website',
+          enabled: onOpenSourceUrl != null,
+          child: AppMenuLabel(Icons.open_in_new_rounded, '打开来源网站', enabled: onOpenSourceUrl != null),
+        ),
+      ],
     );
+    if (!context.mounted) return;
+    if (action == 'discover') onDiscover?.call();
+    if (action == 'search') onSearch?.call();
+    if (action == 'website') onOpenSourceUrl?.call();
   }
 }
 

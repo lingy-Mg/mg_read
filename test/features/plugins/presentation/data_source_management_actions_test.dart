@@ -116,9 +116,8 @@ void main() {
     await tester.pumpWidget(_host(_Gateway(), catalog: catalog, sourceTransfers: gateway));
     await tester.pumpAndSettle();
 
-    await _openTools(tester);
-    expect(find.byKey(const Key('data-source-check-updates')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('data-source-check-updates')));
+    expect(find.byKey(const Key('data-source-update')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('data-source-update')));
     await _pumpUntilVisible(tester, find.byKey(const Key('source-updates-confirm-overwrite')));
 
     expect(catalog.readCount, 1);
@@ -131,8 +130,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(gateway.importCalls, 0);
 
-    await _openTools(tester);
-    await tester.tap(find.byKey(const Key('data-source-check-updates')));
+    await tester.tap(find.byKey(const Key('data-source-update')));
     await _pumpUntilVisible(tester, find.byKey(const Key('source-updates-confirm-overwrite')));
     await tester.tap(find.byKey(const Key('source-updates-confirm-overwrite')));
     await _pumpUntilVisible(tester, find.text('数据源更新完成'));
@@ -157,19 +155,21 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await _openTools(tester);
-    await tester.tap(find.byKey(const Key('data-source-check-updates')));
+    await tester.tap(find.byKey(const Key('data-source-update')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(catalog.readCount, 1);
     expect(find.text('正在检查数据源更新'), findsWidgets);
     expect(tester.widget<FilledButton>(find.byKey(const Key('data-source-add'))).onPressed, isNull);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('data-source-update'))).onPressed, isNull);
     await _openTools(tester, settling: false);
-    await _expectToolEnabled(tester, 'data-source-check-updates', false);
+    await _revealRemoval(tester);
     await _expectToolEnabled(tester, 'data-source-clear-all', false);
     catalog.pending!.complete(catalog.collection);
     await tester.pumpAndSettle();
-    await _expectToolEnabled(tester, 'data-source-check-updates', true);
+    Navigator.of(tester.element(find.text('数据源工具'))).pop();
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilledButton>(find.byKey(const Key('data-source-update'))).onPressed, isNotNull);
     expect(tester.takeException(), isNull);
   });
 
@@ -199,8 +199,7 @@ void main() {
     await tester.pumpWidget(_host(_Gateway(), catalog: catalog, sourceTransfers: gateway));
     await tester.pumpAndSettle();
 
-    await _openTools(tester);
-    await tester.tap(find.byKey(const Key('data-source-check-updates')));
+    await tester.tap(find.byKey(const Key('data-source-update')));
     await tester.pumpAndSettle();
 
     expect(catalog.readCount, 1);
@@ -221,8 +220,7 @@ void main() {
     await tester.pumpWidget(_host(_Gateway(), catalog: catalog, sourceTransfers: gateway));
     await tester.pumpAndSettle();
 
-    await _openTools(tester);
-    await tester.tap(find.byKey(const Key('data-source-check-updates')));
+    await tester.tap(find.byKey(const Key('data-source-update')));
     await _pumpUntilVisible(tester, find.text('检查更新失败，请检查网络后重试。'));
 
     expect(gateway.importCalls, 0);
@@ -234,6 +232,36 @@ void main() {
     expect(gateway.importCalls, 0);
     await tester.pump(const Duration(seconds: 1));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('online shortcut opens the catalog directly without installing anything on cancel', (tester) async {
+    final catalog = _CatalogReader(_catalog('1.1.0'));
+    final transfers = _SourceTransferGateway(action: PluginTransferPlanAction.upgrade, receiverVersion: '1.0.0');
+    await tester.pumpWidget(_host(_Gateway(), catalog: catalog, sourceTransfers: transfers));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('data-source-online')));
+    await _pumpUntilVisible(tester, find.byKey(const Key('source-collection-search')));
+    // 选择期间导入锁持有，列表的未定进度动画会一直播放。
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(catalog.readCount, 1);
+    expect(find.byKey(const Key('data-source-add-node')), findsNothing);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(transfers.importCalls, 0);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('data-source-online'))).onPressed, isNotNull);
+  });
+
+  testWidgets('cache and issue shortcuts close the tools sheet before navigating', (tester) async {
+    final destinations = <String>[];
+    await tester.pumpWidget(_host(_Gateway(), onLogs: () => destinations.add('logs'), onCache: () => destinations.add('cache')));
+    await tester.pumpAndSettle();
+    for (final key in ['data-source-diagnostics', 'data-source-cache']) {
+      await _openTools(tester);
+      await tester.tap(find.byKey(Key(key)));
+      await tester.pumpAndSettle();
+      expect(find.text('数据源工具'), findsNothing);
+    }
+    expect(destinations, ['logs', 'cache']);
   });
 
   testWidgets('tools route to diagnostics and help after closing the sheet', (tester) async {
@@ -256,6 +284,7 @@ void main() {
     await tester.pumpWidget(_host(gateway));
     await tester.pumpAndSettle();
     await _openTools(tester);
+    await _revealRemoval(tester);
     await tester.tap(find.byKey(const Key('data-source-clear-all')));
     await tester.pumpAndSettle();
     expect(find.textContaining('将删除 6 个'), findsOneWidget);
@@ -264,6 +293,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(gateway.removals, 0);
     await _openTools(tester);
+    await _revealRemoval(tester);
     await tester.tap(find.byKey(const Key('data-source-clear-all')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('data-source-clear-all-confirm')));
@@ -286,7 +316,7 @@ void main() {
     await tester.tap(find.byKey(const Key('data-source-add')));
     await tester.pumpAndSettle();
     expect(gateway.imports, 0);
-    Navigator.of(tester.element(find.text('本地安装包（Node）'))).pop();
+    Navigator.of(tester.element(find.text('普通安装包'))).pop();
     await tester.pumpAndSettle();
     expect(gateway.imports, 0);
     await tester.tap(find.byKey(const Key('data-source-add')));
@@ -297,6 +327,7 @@ void main() {
     expect(gateway.imports, 1);
     expect(tester.widget<FilledButton>(find.byKey(const Key('data-source-add'))).onPressed, isNull);
     await _openTools(tester, settling: false);
+    await _revealRemoval(tester);
     await _expectToolEnabled(tester, 'data-source-clear-all', false);
     await _expectToolEnabled(tester, 'data-source-verify-all', false);
     gateway.importing.complete(false);
@@ -380,6 +411,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(tester.takeException(), isNull);
     await _openTools(tester);
+    await _revealRemoval(tester);
     await tester.ensureVisible(find.byKey(const Key('data-source-clear-all')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('data-source-clear-all')).hitTestable(), findsOneWidget);
@@ -395,6 +427,18 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(tester.takeException(), isNull);
   });
+}
+
+Future<void> _revealRemoval(WidgetTester tester) async {
+  expect(find.byKey(const Key('data-source-clear-all')), findsNothing);
+  final section = find.byKey(const Key('data-source-remove-section'));
+  await tester.ensureVisible(section);
+  await tester.pump();
+  await tester.tap(section);
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 400));
+  await tester.ensureVisible(find.byKey(const Key('data-source-clear-all')));
+  await tester.pump();
 }
 
 Future<void> _expectToolEnabled(WidgetTester tester, String key, bool enabled) async {
@@ -425,6 +469,8 @@ Future<void> _pumpUntilVisible(WidgetTester tester, Finder finder) async {
 Widget _host(
   _Gateway gateway, {
   VoidCallback? onDiagnostics,
+  VoidCallback? onLogs,
+  VoidCallback? onCache,
   double textScale = 1,
   OnlineSourceCatalogReader? catalog,
   SourcePluginTransferGateway? sourceTransfers,
@@ -452,6 +498,8 @@ Widget _host(
       onDestinationRequested: (_) {},
       onVerifyAllRequested: () {},
       onRuntimeStatusRequested: onDiagnostics,
+      onDiagnosticsRequested: onLogs,
+      onCacheRequested: onCache,
     ),
   ),
 );

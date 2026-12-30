@@ -1,12 +1,13 @@
 /// Source details keep Runtime IO in application ports. TV metadata and commands
 /// are separate remote stops; overlays restore focus to their originating page.
-/// Standard-mode metadata uses aligned label/value rows without nested cards.
+/// Standard mode prioritizes browsing and source controls. Technical metadata is disclosed on demand.
 library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'source_management_tv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
@@ -16,6 +17,7 @@ import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/core/errors/app_error.dart';
 import 'package:mg_read/features/plugins/application/plugin_runtime_connection.dart';
 import 'package:mg_read/shared/presentation/widgets/app_loading_state.dart';
+import 'package:mg_read/shared/presentation/widgets/app_status_panel.dart';
 import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
 import 'package:mg_read/shared/presentation/source_branding.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
@@ -37,11 +39,20 @@ part 'plugin_runtime_source_detail_actions.dart';
 /// - 打包和目录选择均经 application port 与 Runtime Facade 完成。
 ///
 class PluginRuntimeSourceDetailPage extends ConsumerWidget {
-  const PluginRuntimeSourceDetailPage({required this.pluginId, required this.onBackRequested, this.onVerificationRequested, super.key});
+  const PluginRuntimeSourceDetailPage({
+    required this.pluginId,
+    required this.onBackRequested,
+    this.onVerificationRequested,
+    this.onDiscoverSource,
+    this.onSearchSource,
+    super.key,
+  });
 
   final String pluginId;
   final VoidCallback onBackRequested;
   final ValueChanged<String>? onVerificationRequested;
+  final ValueChanged<String>? onDiscoverSource;
+  final ValueChanged<String>? onSearchSource;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -72,6 +83,8 @@ class PluginRuntimeSourceDetailPage extends ConsumerWidget {
                     return _DetailContent(
                       source: source,
                       onVerificationRequested: onVerificationRequested,
+                      onDiscoverSource: onDiscoverSource,
+                      onSearchSource: onSearchSource,
                       onRemoved: () {
                         if (!context.mounted || ModalRoute.isCurrentOf(context) == false) return;
                         ScaffoldMessenger.of(context).showMotionSnackBar(context, SnackBar(content: Text('已卸载“${source.displayName}”。')));
@@ -90,11 +103,19 @@ class PluginRuntimeSourceDetailPage extends ConsumerWidget {
 }
 
 class _DetailContent extends ConsumerWidget {
-  const _DetailContent({required this.source, required this.onVerificationRequested, required this.onRemoved});
+  const _DetailContent({
+    required this.source,
+    required this.onVerificationRequested,
+    required this.onDiscoverSource,
+    required this.onSearchSource,
+    required this.onRemoved,
+  });
 
   final PluginRuntimePlugin source;
   final VoidCallback onRemoved;
   final ValueChanged<String>? onVerificationRequested;
+  final ValueChanged<String>? onDiscoverSource;
+  final ValueChanged<String>? onSearchSource;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -114,6 +135,16 @@ class _DetailContent extends ConsumerWidget {
     final removing = ref.watch(pluginRuntimeSourceActionProvider).contains(source.id);
     final busy = ref.watch(pluginRuntimeSourceManagementBusyProvider) || opening || packaging;
     final enabledControl = _SourceEnabledControl(source: source, busy: busy);
+    final available =
+        source.enabled && source.canDiscoverAndSearch && source.activeVersion != null && (isDevelopment || source.status == 'active');
+    final address = source.sourceUrl?.trim() ?? '';
+    final url = Uri.tryParse(address);
+    final canOpenSite =
+        url != null && (url.scheme == 'http' || url.scheme == 'https') && url.host.isNotEmpty && !RegExp(r'\s').hasMatch(address);
+    void request(ValueChanged<String>? callback) {
+      if (!busy && available && !ref.read(pluginRuntimeSourceManagementBusyProvider)) callback?.call(source.id);
+    }
+
     final actions = _DetailActions(
       busy: busy,
       enabledControl: enabledControl,
@@ -124,18 +155,12 @@ class _DetailContent extends ConsumerWidget {
       opening: opening,
       packaging: packaging,
       removing: removing,
-      canVerify:
-          !busy &&
-          isDesktop &&
-          source.canDiscoverAndSearch &&
-          source.enabled &&
-          source.activeVersion != null &&
-          onVerificationRequested != null,
-      onVerify: onVerificationRequested == null
-          ? null
-          : () {
-              if (!ref.read(pluginRuntimeSourceManagementBusyProvider)) onVerificationRequested!(source.id);
-            },
+      canVerify: !busy && isDesktop && available && onVerificationRequested != null,
+      onVerify: () => request(onVerificationRequested),
+      onDiscover: onDiscoverSource == null ? null : () => request(onDiscoverSource),
+      onSearch: onSearchSource == null ? null : () => request(onSearchSource),
+      canBrowse: !busy && available,
+      onWebsite: canOpenSite ? () => _openWebsite(context, url) : null,
       onOpenDirectory: () => _openDirectory(context, ref, source, isDevelopment),
       onPackage: () => _packageDevelopmentSource(context, ref, source),
       onRemove: () => _uninstall(context, ref, source),
@@ -143,117 +168,137 @@ class _DetailContent extends ConsumerWidget {
     if (TvModeScope.isEnabled(context)) {
       return _TvSourceDetail(source: source, dataUsage: dataUsage, archiveUsage: archiveUsage, actions: actions);
     }
-    return ListView(
+    final text = Theme.of(context).textTheme;
+    final notice = _sourceNotice(source, opensArchive);
+    return SingleChildScrollView(
       key: const Key('data-source-detail-content'),
-      padding: const EdgeInsets.fromLTRB(AppDetailMetrics.horizontalPadding, 0, AppDetailMetrics.horizontalPadding, AppSpacing.comfortable),
-      children: <Widget>[
-        DecoratedBox(
-          key: const Key('data-source-detail-card'),
-          decoration: BoxDecoration(
-            color: tokens.surface,
-            borderRadius: AppRadii.profileList,
-            border: Border.all(color: tokens.divider, width: .5),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.comfortable),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    SourceIcon(
-                      key: const Key('data-source-detail-icon'),
-                      sourceId: source.id,
-                      displayName: source.displayName,
-                      iconUrl: source.iconUrl,
-                      size: AppSpacing.dataSourceManagementMarkExtent,
-                      borderRadius: 14,
-                    ),
-                    const SizedBox(width: AppSpacing.comfortable),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            source.displayName,
-                            key: const Key('data-source-detail-name'),
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                          const SizedBox(height: AppSpacing.unit),
-                          Text(
-                            isDevelopment ? '开发数据源插件（即时生效）' : '已安装数据源插件',
-                            style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
-                          ),
-                        ],
-                      ),
+      padding: EdgeInsets.fromLTRB(
+        AppDetailMetrics.horizontalPadding,
+        AppSpacing.regular,
+        AppDetailMetrics.horizontalPadding,
+        AppSpacing.section + MediaQuery.paddingOf(context).bottom,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            key: const Key('data-source-detail-card'),
+            children: [
+              SourceIcon(
+                key: const Key('data-source-detail-icon'),
+                sourceId: source.id,
+                displayName: source.displayName,
+                iconUrl: source.iconUrl,
+                size: AppSpacing.dataSourceManagementMarkExtent,
+                borderRadius: 14,
+              ),
+              const SizedBox(width: AppSpacing.comfortable),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(source.displayName, key: const Key('data-source-detail-name'), style: text.titleLarge),
+                    const SizedBox(height: AppSpacing.unit),
+                    Wrap(
+                      spacing: AppSpacing.compact,
+                      runSpacing: AppSpacing.unit,
+                      children: [
+                        Text(pluginContentKindsLabel(source.contentKinds), style: text.bodyMedium?.copyWith(color: tokens.mutedText)),
+                        if (source.r18) Text('R18', style: text.labelMedium?.copyWith(color: tokens.notification)),
+                        if (isDevelopment) Text('开发中 · 即时生效', style: text.bodyMedium?.copyWith(color: tokens.accent)),
+                      ],
                     ),
                   ],
                 ),
-                const SizedBox(height: AppSpacing.regular),
-                enabledControl,
-                const SizedBox(height: AppSpacing.regular),
-                Container(
-                  key: const Key('data-source-detail-description'),
-                  width: double.infinity,
-                  decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.discoveryTile),
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.regular),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text('数据源简介', style: Theme.of(context).textTheme.titleSmall),
-                        const SizedBox(height: AppSpacing.unit),
-                        Text(
-                          SourceBranding.description(sourceId: source.id, displayName: source.displayName, value: source.description),
-                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
-                        ),
-                      ],
-                    ),
-                  ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.regular),
+          Text(
+            SourceBranding.description(sourceId: source.id, displayName: source.displayName, value: source.description),
+            key: const Key('data-source-detail-description'),
+            style: text.bodyMedium?.copyWith(color: tokens.mutedText, height: 1.6),
+          ),
+          const SizedBox(height: AppSpacing.comfortable),
+          if (!isDevelopment) enabledControl,
+          if (notice != null) ...[
+            const SizedBox(height: AppSpacing.compact),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.info_outline_rounded, color: tokens.mutedText, size: 18),
+                const SizedBox(width: AppSpacing.compact),
+                Expanded(
+                  child: Text(notice, style: text.bodyMedium?.copyWith(color: tokens.mutedText)),
                 ),
               ],
             ),
-          ),
-        ),
-        const SizedBox(height: AppSpacing.comfortable),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: tokens.surface,
-            borderRadius: AppRadii.profileList,
-            border: Border.all(color: tokens.divider, width: .5),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(AppSpacing.comfortable),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+          ],
+          const SizedBox(height: AppSpacing.regular),
+          actions,
+          Divider(height: AppSpacing.regular, color: tokens.divider),
+          MotionMaterial(
+            color: Colors.transparent,
+            child: ExpansionTile(
+              key: PageStorageKey('source-metadata-${source.id}'),
+              shape: const Border(),
+              collapsedShape: const Border(),
+              tilePadding: const EdgeInsets.symmetric(horizontal: AppSpacing.compact),
+              childrenPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.compact),
+              expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+              leading: Icon(Icons.info_outline_rounded, color: tokens.mutedText, size: 22),
+              title: Text('数据源信息', key: const Key('data-source-detail-metadata'), style: text.bodyLarge),
+              subtitle: Text(
+                source.activeVersion == null ? '等待启用新版本' : '版本 ${source.activeVersion}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: text.bodyMedium?.copyWith(color: tokens.mutedText),
+              ),
               children: [
-                Text('数据源信息', style: Theme.of(context).textTheme.titleMedium),
-                const SizedBox(height: AppSpacing.regular),
                 _DetailMetadataGrid(
-                  fields: <_DetailFieldData>[
-                    _DetailFieldData(label: '来源网址', value: source.sourceUrl ?? '缺少', wide: true),
-                    _DetailFieldData(label: '来源方式', value: isDevelopment ? '工作区开发数据源插件' : 'Runtime 已安装数据源插件'),
-                    _DetailFieldData(label: '类型', value: pluginContentKindsLabel(source.contentKinds)),
-                    if (source.r18) const _DetailFieldData(label: '分级', value: 'R18'),
+                  fields: [
                     _DetailFieldData(label: '版本', value: source.activeVersion ?? '等待激活', wide: true, expandable: true),
                     if (source.pendingVersion != null)
                       _DetailFieldData(label: '待生效版本', value: '${source.pendingVersion}（下次启动生效）', wide: true),
+                    _DetailFieldData(label: '来源网址', value: source.sourceUrl ?? '未提供', wide: true),
+                    _DetailFieldData(label: '来源方式', value: isDevelopment ? '工作区开发数据源插件' : '已安装数据源插件'),
                     _DetailFieldData(label: '状态', value: source.canDiscoverAndSearch ? _statusLabel(source) : source.sourceStateLabel),
-                    if (!source.canDiscoverAndSearch)
-                      _DetailFieldData(label: '不可用说明', value: '${source.sourceStateReason ?? '发现和搜索不可用。'} 已缓存内容仍可查看。', wide: true),
                     _DetailFieldData(label: '标识', value: source.id, wide: true),
                   ],
                 ),
+                if (!isDevelopment) _InstallationSizeCard(archiveUsage: archiveUsage!, dataUsage: dataUsage!),
               ],
             ),
           ),
-        ),
-        const SizedBox(height: AppSpacing.comfortable),
-        if (!isDevelopment) _InstallationSizeCard(archiveUsage: archiveUsage!, dataUsage: dataUsage!),
-        if (!isDevelopment) const SizedBox(height: AppSpacing.comfortable),
-        actions,
-      ],
+          if (!isDevelopment) ...[
+            const SizedBox(height: AppSpacing.section),
+            _RemoveSourceButton(isRemoving: removing, onPressed: busy ? null : () => _uninstall(context, ref, source)),
+          ],
+        ],
+      ),
     );
+  }
+
+  String? _sourceNotice(PluginRuntimePlugin source, bool opensArchive) {
+    if (!source.canDiscoverAndSearch) {
+      return '${source.sourceStateReason ?? '发现和搜索暂不可用。'} 已缓存的内容仍可查看。可返回管理页检查数据源更新。';
+    }
+    if (opensArchive || source.status == 'damaged' || source.status == 'quarantined') {
+      return '数据源无法正常加载。请返回管理页检查更新，或重新导入安装包。';
+    }
+    if (source.pendingVersion != null || source.status == 'pending') return '新版本将在下次启动应用时生效。';
+    if (source.activeVersion == null) return '还没有可用的版本，请检查数据源更新。';
+    return null;
+  }
+
+  Future<void> _openWebsite(BuildContext context, Uri url) async {
+    try {
+      if (await launchUrl(url, mode: LaunchMode.externalApplication)) return;
+    } on Object {
+      // Some platforms throw when a browser is unavailable, others return false.
+    }
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showMotionSnackBar(context, const SnackBar(content: Text('无法打开来源网站，请检查系统浏览器设置。')));
   }
 
   Future<void> _packageDevelopmentSource(BuildContext context, WidgetRef ref, PluginRuntimePlugin source) async {
@@ -337,13 +382,14 @@ class _InstallationSizeCard extends StatelessWidget {
         : null;
     final dataResult = dataUsage is AsyncData<PluginInstallationSize> ? (dataUsage as AsyncData<PluginInstallationSize>).value : null;
     final total = archiveResult == null || dataResult == null ? null : archiveResult.bytes + dataResult.bytes;
+    final totalLabel = archiveUsage.hasError || dataUsage.hasError
+        ? '统计失败'
+        : total == null
+        ? '统计中…'
+        : formatStorageBytes(total, gigabyteDigits: 2);
     return DecoratedBox(
       key: const Key('data-source-installation-size-card'),
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: AppRadii.profileList,
-        border: Border.all(color: tokens.divider, width: .5),
-      ),
+      decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.control),
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.comfortable),
         child: Column(
@@ -351,10 +397,7 @@ class _InstallationSizeCard extends StatelessWidget {
           children: <Widget>[
             Text('安装后大小', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: AppSpacing.unit),
-            Text(
-              '整个数据源插件：${total == null ? '统计中…' : formatStorageBytes(total, gigabyteDigits: 2)}',
-              style: Theme.of(context).textTheme.bodyMedium,
-            ),
+            Text('共占用 $totalLabel', style: Theme.of(context).textTheme.bodyMedium),
             _InstallationSizeRow(label: '原始安装包', usage: archiveUsage),
             _InstallationSizeRow(label: '数据文件', usage: dataUsage),
           ],
@@ -531,13 +574,15 @@ class _DetailFailure extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Center(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        Text(message),
-        const SizedBox(height: AppSpacing.regular),
-        TextButton(onPressed: onRetry, child: const Text('重试')),
-      ],
+    child: SingleChildScrollView(
+      child: AppStatusPanel(
+        icon: Icons.cloud_off_rounded,
+        title: message,
+        description: '请重试，或返回管理页查看当前数据源。',
+        action: TvModeScope.isEnabled(context)
+            ? TvFocusable(onPressed: onRetry, child: const Text('重试'))
+            : FilledButton.icon(onPressed: onRetry, icon: const Icon(Icons.refresh_rounded), label: const Text('重试')),
+      ),
     ),
   );
 }

@@ -15,8 +15,10 @@ library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:mg_read/shared/presentation/byte_size.dart';
@@ -34,10 +36,18 @@ part 'widgets/diagnostics_viewer_log_widgets.dart';
 
 /// Dedicated, bounded viewer for app and Runtime diagnostic TXT records.
 class DiagnosticsViewerPage extends ConsumerStatefulWidget {
-  const DiagnosticsViewerPage({required this.onBackRequested, required this.onDestinationRequested, super.key});
+  const DiagnosticsViewerPage({
+    required this.onBackRequested,
+    required this.onDestinationRequested,
+    this.onSourceVerificationRequested,
+    this.onRuntimeHealthRequested,
+    super.key,
+  });
 
   final VoidCallback onBackRequested;
   final ValueChanged<AppNavigationDestination> onDestinationRequested;
+  final VoidCallback? onSourceVerificationRequested;
+  final VoidCallback? onRuntimeHealthRequested;
 
   @override
   ConsumerState<DiagnosticsViewerPage> createState() => _DiagnosticsViewerPageState();
@@ -67,6 +77,7 @@ class _DiagnosticsViewerPageState extends ConsumerState<DiagnosticsViewerPage> {
   var _loading = true;
   var _refreshingEvents = false;
   var _loadingMore = false;
+  var _showOtherRecords = false;
   var _captureBusy = false;
   var _diagnosticsEnabled = false;
   var _activationBusy = false;
@@ -106,6 +117,13 @@ class _DiagnosticsViewerPageState extends ConsumerState<DiagnosticsViewerPage> {
 
   @override
   Widget build(BuildContext context) {
+    // During a detailed capture the session includes routine operations.
+    // Surface the latest failure first without loading any event payloads.
+    final latestIssue = _events.where(_isIssue).firstOrNull;
+    final featured = latestIssue ?? _events.firstOrNull;
+    final sourceIssue = latestIssue != null && _isSourceEvent(latestIssue);
+    final check = Platform.isWindows || Platform.isMacOS ? widget.onSourceVerificationRequested : null;
+    final showHealthAction = sourceIssue && check == null;
     return MotionScaffold(
       extendBody: true,
       body: SafeArea(
@@ -116,7 +134,7 @@ class _DiagnosticsViewerPageState extends ConsumerState<DiagnosticsViewerPage> {
               ProfileDetailTopBar(title: '问题诊断', onBack: widget.onBackRequested),
               Expanded(
                 child: MotionRefreshIndicator(
-                  onRefresh: _loadLogFiles,
+                  onRefresh: _refreshLogFiles,
                   child: CustomScrollView(
                     key: const Key('diagnostics-viewer-content'),
                     slivers: <Widget>[
@@ -129,26 +147,8 @@ class _DiagnosticsViewerPageState extends ConsumerState<DiagnosticsViewerPage> {
                         ),
                         sliver: SliverList.list(
                           children: <Widget>[
-                            DiagnosticsViewerRecordingPanel(
-                              detailed: _capture != null,
-                              saving: _diagnosticsEnabled,
-                              busy: _activationBusy || _captureBusy || _loading,
-                              onDetailedChanged: (enabled) => _changeCaptureMode(
-                                enabled
-                                    ? (_diagnosticsEnabled ? DiagnosticsDetailMode.persistToText : DiagnosticsDetailMode.memoryOnly)
-                                    : DiagnosticsDetailMode.off,
-                              ),
-                              onSavingChanged: _changeDiagnosticsEnabled,
-                              errorCode: _captureError,
-                            ),
-                            const SizedBox(height: AppSpacing.compact),
-                            const ExpansionTile(
-                              leading: Icon(Icons.developer_mode_rounded),
-                              title: Text('数据源检查工具'),
-                              children: [RuntimeDebugPanel()],
-                            ),
-                            const SizedBox(height: AppSpacing.regular),
                             _LogFilePicker(
+                              hasIssue: latestIssue != null,
                               files: _logFiles,
                               selectedFileId: _selectedLogFile?.fileId,
                               onSelected: _selectLogFile,
@@ -161,15 +161,27 @@ class _DiagnosticsViewerPageState extends ConsumerState<DiagnosticsViewerPage> {
                                 padding: EdgeInsets.all(AppSpacing.page),
                                 child: Center(child: MotionCircularProgressIndicator(key: Key('diagnostics-viewer-loading'))),
                               )
-                            else if (_events.isNotEmpty)
-                              ..._events.map(_buildEventCard)
-                            else if (_selectedLogFile == null && _loadError == null)
-                              const _SelectLogFile()
-                            else if (_loadError == null)
-                              _EmptyEvents(isLive: _selectedLogFile?.isLive ?? false),
-                            if (!_loading && _loadError != null)
-                              _LoadFailure(errorCode: _loadError!, onRetry: () => _loadEvents(reset: true)),
-                            if (!_loading && _nextCursor != null)
+                            else if (featured != null) ...[
+                              _buildEventCard(
+                                featured,
+                                featured: true,
+                                onCheck: sourceIssue ? check : null,
+                                onHealth: showHealthAction ? widget.onRuntimeHealthRequested : null,
+                              ),
+                              if (_events.length > 1)
+                                TextButton.icon(
+                                  key: const Key('diagnostics-other-records'),
+                                  onPressed: () => setState(() => _showOtherRecords = !_showOtherRecords),
+                                  icon: Icon(_showOtherRecords ? Icons.expand_less_rounded : Icons.expand_more_rounded),
+                                  label: Text(_showOtherRecords ? '收起其他记录' : '查看其他 ${_events.length - 1} 条记录'),
+                                ),
+                              if (_showOtherRecords)
+                                for (final event in _events)
+                                  if (event.identity != featured.identity) _buildEventCard(event),
+                            ] else if (_loadError == null)
+                              _EmptyEvents(isLive: _selectedLogFile?.isLive ?? true),
+                            if (!_loading && _loadError != null) _LoadFailure(errorCode: _loadError!, onRetry: _loadLifecycle),
+                            if (!_loading && _nextCursor != null && (_showOtherRecords || _events.length <= 1))
                               Padding(
                                 padding: const EdgeInsets.only(top: AppSpacing.compact),
                                 child: OutlinedButton.icon(
@@ -178,9 +190,25 @@ class _DiagnosticsViewerPageState extends ConsumerState<DiagnosticsViewerPage> {
                                   icon: _loadingMore
                                       ? const SizedBox.square(dimension: 16, child: MotionCircularProgressIndicator(strokeWidth: 2))
                                       : const Icon(Icons.expand_more_rounded),
-                                  label: Text(_loadingMore ? '正在读取…' : '读取更早日志'),
+                                  label: Text(_loadingMore ? '正在读取…' : '查看更早记录'),
                                 ),
                               ),
+                            const SizedBox(height: AppSpacing.section),
+                            DiagnosticsViewerRecordingPanel(
+                              detailed: _capture != null,
+                              saving: _diagnosticsEnabled,
+                              busy: _activationBusy || _captureBusy || _loading,
+                              onCheck: sourceIssue ? null : check,
+                              onHealth: showHealthAction ? null : widget.onRuntimeHealthRequested,
+                              onDetailedChanged: (enabled) => _changeCaptureMode(
+                                enabled
+                                    ? (_diagnosticsEnabled ? DiagnosticsDetailMode.persistToText : DiagnosticsDetailMode.memoryOnly)
+                                    : DiagnosticsDetailMode.off,
+                              ),
+                              onSavingChanged: _changeDiagnosticsEnabled,
+                              errorCode: _captureError,
+                              debugPanel: const RuntimeDebugPanel(embedded: true),
+                            ),
                           ],
                         ),
                       ),
@@ -201,7 +229,6 @@ class _DiagnosticsViewerPageState extends ConsumerState<DiagnosticsViewerPage> {
       if (!mounted) return;
       setState(() {
         _diagnosticsEnabled = _activation?.enabledForCurrentRun ?? enabled;
-        _loading = false;
       });
       await _loadLogFiles();
     } on Object catch (error) {
@@ -255,6 +282,14 @@ class _DiagnosticsViewerPageState extends ConsumerState<DiagnosticsViewerPage> {
     }
   }
 
+  Future<void> _refreshLogFiles() async {
+    try {
+      await _loadLogFiles();
+    } on Object catch (error) {
+      if (mounted) setState(() => _loadError = _viewerErrorCode(error));
+    }
+  }
+
   Future<void> _loadLogFiles() async {
     final files = await _gateway.listLogFiles();
     if (!mounted) return;
@@ -271,6 +306,7 @@ class _DiagnosticsViewerPageState extends ConsumerState<DiagnosticsViewerPage> {
       _logFiles = files;
       if (selected?.fileId != previousFileId) _clearEventPage();
       _selectedLogFile = selected;
+      _loadError = null;
       _loading = false;
     });
     if (selected != null) await _loadEvents(reset: true);
@@ -289,6 +325,7 @@ class _DiagnosticsViewerPageState extends ConsumerState<DiagnosticsViewerPage> {
     ++_generation;
     _events = const <DiagnosticsViewerEvent>[];
     _nextCursor = null;
+    _showOtherRecords = false;
     _expandedEvent = null;
     _loadError = null;
     _refreshingEvents = false;
@@ -345,12 +382,15 @@ class _DiagnosticsViewerPageState extends ConsumerState<DiagnosticsViewerPage> {
     }
   }
 
-  Widget _buildEventCard(DiagnosticsViewerEvent event) {
+  Widget _buildEventCard(DiagnosticsViewerEvent event, {bool featured = false, VoidCallback? onCheck, VoidCallback? onHealth}) {
     final expanded = _expandedEvent == event.identity;
     return Padding(
       key: ValueKey(event.identity),
       padding: const EdgeInsets.only(bottom: AppSpacing.compact),
       child: _EventCard(
+        featured: featured,
+        onCheck: onCheck,
+        onHealth: onHealth,
         event: event,
         expanded: expanded,
         details: _details[event.identity],

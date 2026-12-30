@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/plugins/application/source_verification.dart';
 import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
+import 'package:mg_read/shared/presentation/widgets/app_status_panel.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 
@@ -23,9 +24,10 @@ part 'source_verification_widgets.dart';
 part 'source_verification_tv.dart';
 
 class SourceVerificationPage extends ConsumerStatefulWidget {
-  const SourceVerificationPage({required this.onBackRequested, this.pluginId, super.key});
+  const SourceVerificationPage({required this.onBackRequested, this.pluginId, this.onSourceRequested, super.key});
 
   final String? pluginId;
+  final ValueChanged<String>? onSourceRequested;
   final VoidCallback onBackRequested;
 
   @override
@@ -94,7 +96,7 @@ class _SourceVerificationPageState extends ConsumerState<SourceVerificationPage>
   }
 
   Future<void> _start() async {
-    if (_running) return;
+    if (_running || _exporting) return;
     final token = SourceVerificationCancellationToken();
     final finished = Completer<void>();
     _runFinished = finished;
@@ -201,119 +203,152 @@ class _SourceVerificationPageState extends ConsumerState<SourceVerificationPage>
 
   Widget _buildBody(BuildContext context) {
     if (!_supportsDesktopVerification) {
-      return const _VerificationMessage(
-        key: Key('source-verification-desktop-only'),
-        icon: Icons.desktop_windows_outlined,
-        title: '当前仅支持桌面端检测',
-        message: '请在 Windows 或 macOS 正式宿主中运行数据源全链路检测。',
+      return const Center(
+        child: SingleChildScrollView(
+          child: _VerificationMessage(
+            key: Key('source-verification-desktop-only'),
+            icon: Icons.desktop_windows_outlined,
+            title: '当前仅支持桌面端检测',
+            message: '请在 Windows 或 macOS 上运行检测。你也可以通过浏览和搜索确认来源是否可用。',
+          ),
+        ),
       );
     }
     final report = _report;
     final completed = report?.sources ?? _progress?.completedSources ?? const <SourceVerificationSourceResult>[];
-    final visible = completed
-        .where(
-          (source) => switch (_filter) {
-            _ResultFilter.all => true,
-            _ResultFilter.issues =>
-              source.status == SourceVerificationResultStatus.failed || source.status == SourceVerificationResultStatus.interactionRequired,
-            _ResultFilter.passed => source.status == SourceVerificationResultStatus.passed,
-          },
-        )
-        .toList(growable: false);
+    // 分组时保留每组的完成顺序，不更改导出报告的原始顺序。
+    final visible = [
+      for (final status in const [
+        SourceVerificationResultStatus.failed,
+        SourceVerificationResultStatus.interactionRequired,
+        SourceVerificationResultStatus.cancelled,
+        SourceVerificationResultStatus.passed,
+      ])
+        if (_filter.includes(status)) ...completed.where((source) => source.status == status),
+    ];
     final current = _progress;
     final active = _running && current != null && !completed.any((source) => source.pluginId == current.pluginId);
     if (TvModeScope.isEnabled(context)) return _buildTvResults(visible, completed.length, active);
+    final tokens = AppThemeTokens.of(context);
+    final text = Theme.of(context).textTheme;
+    final canOpen = !_running && !_exporting && widget.pluginId == null && widget.onSourceRequested != null;
+    final control = _running
+        ? TextButton.icon(
+            key: const Key('source-verification-cancel'),
+            onPressed: _stopping ? null : _stop,
+            icon: const Icon(Icons.stop_circle_outlined, size: 18),
+            label: Text(_stopping ? '正在中断…' : '中断检测'),
+          )
+        : FilledButton.tonalIcon(
+            key: const Key('source-verification-restart'),
+            onPressed: _exporting ? null : _start,
+            icon: const Icon(Icons.refresh_rounded, size: 18),
+            label: const Text('重新检测'),
+          );
     return ListView(
       key: const Key('source-verification-content'),
-      padding: const EdgeInsets.fromLTRB(
+      padding: EdgeInsets.fromLTRB(
         AppDetailMetrics.horizontalPadding,
         AppSpacing.regular,
         AppDetailMetrics.horizontalPadding,
-        AppSpacing.section,
+        AppSpacing.section + MediaQuery.paddingOf(context).bottom,
       ),
       children: [
-        _VerificationOverview(running: _running, stopping: _stopping, progress: current, report: report, errorCode: _runErrorCode),
-        const SizedBox(height: AppSpacing.regular),
-        Wrap(
-          spacing: AppSpacing.regular,
-          runSpacing: AppSpacing.unit,
-          children: [
-            if (_running)
-              OutlinedButton.icon(
-                key: const Key('source-verification-cancel'),
-                onPressed: _stopping ? null : _stop,
-                icon: const Icon(Icons.stop_circle_outlined),
-                label: Text(_stopping ? '正在中断…' : '中断检测'),
-              )
-            else
-              FilledButton.icon(
-                key: const Key('source-verification-restart'),
-                onPressed: _start,
-                icon: const Icon(Icons.refresh),
-                label: const Text('重新检测'),
-              ),
-          ],
-        ),
-        const SizedBox(height: AppSpacing.comfortable),
         if (_runErrorCode != null)
           _VerificationMessage(
             key: const Key('source-verification-run-failure'),
             icon: Icons.error_outline,
             title: _runErrorCode == 'source_list_empty' ? '暂无可检测的数据源' : '无法开始检测',
             message: _runErrorMessage(_runErrorCode!),
+            action: control,
+          )
+        else
+          _VerificationOverview(
+            running: _running,
+            stopping: _stopping,
+            progress: current,
+            report: report,
+            errorCode: _runErrorCode,
+            control: control,
+            active: active,
           ),
-        if (active) ...[
-          Text('当前检测', style: Theme.of(context).textTheme.titleSmall),
-          const SizedBox(height: AppSpacing.regular),
-          _SourceResultCard(
-            source: SourceVerificationSourceResult(
-              pluginId: current.pluginId,
-              displayName: current.displayName,
-              version: '',
-              status: SourceVerificationResultStatus.passed,
-              duration: Duration.zero,
-              stages: current.stages,
-            ),
-            activeStage: current.running ? current.stage : 'next',
-          ),
-          const SizedBox(height: AppSpacing.comfortable),
-        ],
         if (completed.isNotEmpty) ...[
-          Text('检测结果 · ${completed.length}', style: Theme.of(context).textTheme.titleSmall),
-          const SizedBox(height: AppSpacing.regular),
-          Wrap(
-            spacing: AppSpacing.unit,
-            runSpacing: AppSpacing.unit,
+          const SizedBox(height: AppSpacing.section),
+          Text('检测结果 · ${completed.length}', style: text.titleMedium),
+          if (widget.pluginId == null) ...[
+            const SizedBox(height: AppSpacing.compact),
+            Wrap(
+              spacing: AppSpacing.compact,
+              runSpacing: AppSpacing.unit,
+              children: [
+                for (final filter in _ResultFilter.values)
+                  MotionChoiceChip(
+                    chipAnimationStyle: motionChipAnimationStyle(context),
+                    label: Text(switch (filter) {
+                      _ResultFilter.all => '全部',
+                      _ResultFilter.issues => '待处理',
+                      _ResultFilter.passed => '通过',
+                    }),
+                    showCheckmark: false,
+                    shape: const StadiumBorder(),
+                    side: BorderSide.none,
+                    selectedColor: tokens.accentSoft,
+                    backgroundColor: tokens.mutedSurface,
+                    labelStyle: text.labelLarge?.copyWith(color: filter == _filter ? tokens.accent : tokens.mutedText),
+                    selected: _filter == filter,
+                    onSelected: (_) => _selectFilter(filter),
+                  ),
+              ],
+            ),
+          ],
+          const SizedBox(height: AppSpacing.compact),
+          if (visible.isEmpty)
+            AppStatusPanel(
+              icon: Icons.filter_list_rounded,
+              title: '暂无符合条件的结果',
+              action: TextButton(onPressed: () => _selectFilter(_ResultFilter.all), child: const Text('查看全部结果')),
+            ),
+          for (final (i, source) in visible.indexed) ...[
+            if (i > 0) Divider(height: 1, indent: AppSpacing.minimumTouchTarget, color: tokens.divider),
+            _SourceResultCard(
+              key: ValueKey('source-verification-result-${source.pluginId}'),
+              source: source,
+              onOpen: canOpen ? () => widget.onSourceRequested!(source.pluginId) : null,
+            ),
+          ],
+        ],
+        const SizedBox(height: AppSpacing.section),
+        MotionMaterial(
+          color: Colors.transparent,
+          child: ExpansionTile(
+            shape: const Border(),
+            collapsedShape: const Border(),
+            tilePadding: EdgeInsets.zero,
+            leading: Icon(Icons.help_outline_rounded, color: tokens.mutedText, size: 19),
+            title: Text('检测范围', style: text.bodyMedium?.copyWith(color: tokens.mutedText)),
             children: [
-              for (final filter in _ResultFilter.values)
-                MotionChoiceChip(
-                  chipAnimationStyle: motionChipAnimationStyle(context),
-                  label: Text(switch (filter) {
-                    _ResultFilter.all => '全部',
-                    _ResultFilter.issues => '异常 / 待处理',
-                    _ResultFilter.passed => '通过',
-                  }),
-                  selected: _filter == filter,
-                  onSelected: (_) => setState(() => _filter = filter),
-                ),
+              Text(
+                '依次检查已启用来源的发现、搜索、详情和目录，抽查正文及媒体资源。跳过的项目没有经过验证。视频资源可访问也可能无法播放。检测不会写入书架。',
+                style: text.bodyMedium?.copyWith(color: tokens.mutedText, height: 1.6),
+              ),
             ],
           ),
-          const SizedBox(height: AppSpacing.regular),
-          if (visible.isEmpty) const Padding(padding: EdgeInsets.all(AppSpacing.comfortable), child: Text('暂无符合条件的结果')),
-          for (final source in visible) ...[_SourceResultCard(source: source), const SizedBox(height: AppSpacing.regular)],
-        ],
-        const SizedBox(height: AppSpacing.comfortable),
-        Text('检测范围', style: Theme.of(context).textTheme.titleSmall),
-        const SizedBox(height: AppSpacing.unit),
-        Text(
-          '使用当前网络设置，依次检查已启用数据源的发现、搜索、详情、完整目录、内容抽样及封面和内容资源。跳过的项目不代表验证通过；视频资源可访问不代表实际播放成功。检测不会写入书架。',
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(color: AppThemeTokens.of(context).mutedText),
         ),
       ],
     );
   }
 }
 
-enum _ResultFilter { all, issues, passed }
+enum _ResultFilter {
+  all,
+  issues,
+  passed;
+
+  bool includes(SourceVerificationResultStatus status) => switch (this) {
+    all => true,
+    issues => status == SourceVerificationResultStatus.failed || status == SourceVerificationResultStatus.interactionRequired,
+    passed => status == SourceVerificationResultStatus.passed,
+  };
+}
 
 bool get _supportsDesktopVerification => Platform.isWindows || Platform.isMacOS;
