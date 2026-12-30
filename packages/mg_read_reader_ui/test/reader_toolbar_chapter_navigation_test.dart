@@ -4,8 +4,121 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:novel_reader_ui/novel_reader_ui.dart';
+import 'package:novel_reader_ui/src/platform/reader_platform.dart';
 
 void main() {
+  testWidgets('repeated catalog done closes only the panel above the novel', (
+    tester,
+  ) async {
+    final controller = TextReaderController();
+    addTearDown(controller.dispose);
+    final observer = _ToolbarObserver(() {});
+    await tester.pumpWidget(
+      MaterialApp(
+        home: const Scaffold(body: Text('作品详情')),
+        initialRoute: '/read',
+        routes: {
+          '/read': (_) => TextReaderView(
+            bookId: 'catalog',
+            dataSource: _DelayedToolbarChapterDataSource(2),
+            stateStore: const _ToolbarChapterStateStore(),
+            controller: controller,
+            observer: observer,
+          ),
+        },
+      ),
+    );
+    await _pumpUntil(tester, () => controller.snapshot.isReady);
+    await controller.showControls();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('目录'));
+    await tester.pumpAndSettle();
+    final done = tester
+        .widget<TextButton>(find.byKey(const ValueKey('reader-library-done')))
+        .onPressed!;
+    done();
+    done();
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.byType(TextReaderView), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('作品详情'), findsOneWidget);
+    expect(observer.exits, 0);
+  });
+
+  for (final back in [false, true]) {
+    testWidgets(
+      back
+          ? 'leaving the reader during immersive settings preparation cannot reopen the sheet'
+          : 'cancelling pending immersive settings keeps the book and its toolbar',
+      (tester) async {
+        final previous = ReaderPlatform.instance;
+        final platform = _DelayedSystemBars();
+        ReaderPlatform.instance = platform;
+        final controller = TextReaderController();
+        try {
+          await tester.pumpWidget(
+            MaterialApp(
+              home: const Scaffold(body: Text('作品详情')),
+              initialRoute: '/read',
+              routes: {
+                '/read': (_) => TextReaderView(
+                  bookId: 'immersive',
+                  dataSource: _DelayedToolbarChapterDataSource(2),
+                  stateStore: const _ToolbarChapterStateStore(
+                    preferences: TextReaderPreferences(
+                      keepScreenOn: false,
+                      immersiveMode: true,
+                    ),
+                  ),
+                  controller: controller,
+                ),
+              },
+            ),
+          );
+          await _pumpUntil(tester, () => controller.snapshot.isReady);
+          await tester.pumpAndSettle();
+          await controller.showControls();
+          await tester.pumpAndSettle();
+          final settings = find.byKey(const Key('reader-toolbar-settings'));
+          await tester.tap(settings);
+          await tester.pump();
+          if (back) {
+            await tester.binding.handlePopRoute();
+            await tester.pump();
+            platform.restore.complete();
+            await tester.pumpAndSettle();
+            expect(find.text('作品详情'), findsOneWidget);
+            expect(find.byType(BottomSheet), findsNothing);
+            return;
+          }
+          await tester.tap(
+            find.byKey(const Key('reader-settings-interaction-lock')),
+          );
+          await tester.pumpAndSettle();
+          platform.restore.complete();
+          await tester.pumpAndSettle();
+          expect(find.byType(TextReaderView), findsOneWidget);
+          expect(find.byType(BottomSheet), findsNothing);
+          expect(settings.hitTestable(), findsOneWidget);
+          await tester.tap(settings);
+          await tester.pumpAndSettle();
+          expect(find.byType(BottomSheet), findsOneWidget);
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+          expect(settings.hitTestable(), findsOneWidget);
+        } finally {
+          if (!platform.restore.isCompleted) platform.restore.complete();
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pumpAndSettle();
+          controller.dispose();
+          ReaderPlatform.instance = previous;
+        }
+      },
+    );
+  }
+
   testWidgets(
     'TV novel gives arrows and OK to visible controls, then returns to reading',
     (tester) async {
@@ -171,6 +284,23 @@ void main() {
   }
 }
 
+final class _DelayedSystemBars extends ReaderPlatform {
+  final restore = Completer<void>();
+
+  @override
+  Future<ReaderPlatformCapabilities> capabilities() async =>
+      const ReaderPlatformCapabilities(immersiveMode: true);
+
+  @override
+  Future<void> setReaderSystemUi({
+    required bool keepScreenOn,
+    required bool immersiveMode,
+    bool allowScreenDimming = false,
+  }) async {
+    if (!immersiveMode) await restore.future;
+  }
+}
+
 class _ToolbarObserver extends ReaderObserver {
   _ToolbarObserver(this.close);
   final VoidCallback close;
@@ -284,14 +414,16 @@ final class _DelayedToolbarChapterDataSource implements TextReaderDataSource {
 }
 
 final class _ToolbarChapterStateStore implements TextReaderStateStore {
-  const _ToolbarChapterStateStore();
+  const _ToolbarChapterStateStore({this.preferences});
+
+  final TextReaderPreferences? preferences;
 
   @override
   Future<List<ReaderBookmark>> loadBookmarks(String bookId) async =>
       const <ReaderBookmark>[];
 
   @override
-  Future<TextReaderPreferences?> loadPreferences() async => null;
+  Future<TextReaderPreferences?> loadPreferences() async => preferences;
 
   @override
   Future<ReaderProgress?> loadProgress(String bookId) async =>

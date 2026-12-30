@@ -535,7 +535,9 @@ class _SearchPageHeader extends ConsumerWidget {
     return AppSecondaryPageTopBar(
       title: '搜索',
       backButtonKey: const Key('search-back'),
-      onBack: () => Navigator.of(context).maybePop(),
+      onBack: () {
+        if (context.mounted && ModalRoute.of(context)?.isCurrent == true) Navigator.of(context).maybePop();
+      },
       actions: [
         if (TvModeScope.isEnabled(context))
           selector

@@ -317,9 +317,7 @@ extension _ComicReaderCatalog on _ComicReaderViewState {
                         ),
                         onPressed: () async {
                           if (!isCurrent()) {
-                            if (sheetContext.mounted) {
-                              Navigator.of(sheetContext).pop();
-                            }
+                            _closeSheet(sheetContext);
                             return;
                           }
                           await _completeCatalogForSheet(
@@ -431,11 +429,7 @@ extension _ComicReaderCatalog on _ComicReaderViewState {
                         : const SizedBox.shrink(),
                   ),
                   onTap: () {
-                    if (!isCurrent()) {
-                      Navigator.of(context).pop();
-                      return;
-                    }
-                    Navigator.of(context).pop();
+                    if (!_closeSheet(context) || !isCurrent()) return;
                     unawaited(_openChapter((_) => chapter));
                   },
                 ),

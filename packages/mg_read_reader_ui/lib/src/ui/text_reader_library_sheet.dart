@@ -94,7 +94,14 @@ extension _TextReaderLibrarySheet on _TextReaderViewState {
                                   _libraryHeader(
                                     context,
                                     onDone: () {
-                                      if (!current()) return;
+                                      if (!current() ||
+                                          !sheetContext.mounted ||
+                                          ModalRoute.of(
+                                                sheetContext,
+                                              )?.isCurrent !=
+                                              true) {
+                                        return;
+                                      }
                                       Navigator.of(sheetContext).pop();
                                       _setControlsVisible(false);
                                     },

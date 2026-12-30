@@ -454,8 +454,11 @@ extension _TextReaderPersistence on _TextReaderViewState {
   }
 
   void _dismissReaderSettingsFromReader() {
-    if (!_readerSettingsVisible || !mounted) return;
-    Navigator.of(context).pop();
+    // Before the sheet exists the top route is still the book. The modal
+    // barrier handles taps once the settings route has actually been pushed.
+    if (!mounted || _pendingSettingsOpen == null) return;
+    _pendingSettingsOpen = null;
+    unawaited(_setReaderSettingsVisible(false));
   }
 
   void _publishSnapshot() {

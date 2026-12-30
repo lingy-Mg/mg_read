@@ -279,6 +279,7 @@ class _TextReaderViewState extends State<TextReaderView>
   bool _bookRefreshLoading = false;
   bool _layoutDebugMode = false;
   bool _readerSettingsVisible = false;
+  Future<void>? _pendingSettingsOpen;
   bool _readerLibraryVisible = false;
   bool _readerOverflowMenuExpanded = false;
   bool _foreground = true;
@@ -695,15 +696,23 @@ class _TextReaderViewState extends State<TextReaderView>
   Future<void> _showSettingsSheet() async {
     if (_readerSettingsVisible) return;
     _stopAutoReading();
-    // Restore the system bars before the modal is laid out. The preference is
-    // deliberately left untouched; closing the modal reconciles it again.
-    await _setReaderSettingsVisible(true);
-    if (!mounted || !_readerSettingsVisible) return;
+    final readerRoute = ModalRoute.of(context);
     final int routeSession = _sessionGeneration;
     final String routeBookId = widget.bookId;
     final TextReaderStateStore routeStore = widget.stateStore;
     bool routeIsCurrent() =>
         _isRouteSessionCurrent(routeSession, routeBookId, store: routeStore);
+    // Restoring system bars can outlive a cancelled tap, a book change or
+    // the route itself. Never present a late sheet on the page underneath.
+    final opening = _setReaderSettingsVisible(true);
+    _pendingSettingsOpen = opening;
+    await opening;
+    if (!mounted || !identical(_pendingSettingsOpen, opening)) return;
+    _pendingSettingsOpen = null;
+    if (!routeIsCurrent() || readerRoute?.isCurrent == false) {
+      unawaited(_setReaderSettingsVisible(false));
+      return;
+    }
     unawaited(
       showReaderSettingsSheet(
         context: context,

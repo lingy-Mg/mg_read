@@ -3,7 +3,7 @@
 /// 职责：
 /// - 验证生产 bootstrap 注入的保存与阅读适配器共享同一预取任务。
 /// - 验证发现阅读和书架阅读共用正文、进度、书签与全局小说设置。
-/// - 从搜索结果直接阅读未入架小说，验证全局偏好的加载与写回。
+/// - 从多级分类搜索并阅读未入架小说，验证共用偏好及返回时逐层恢复。
 /// - 只替换 typed Source gateway，不启动真实 Runtime、窗口或平台设备。
 library;
 
@@ -18,7 +18,6 @@ import 'package:novel_reader_ui/novel_reader_ui.dart';
 
 import 'package:mg_read/app/app_content_library_source_prefetcher_coordinator.dart';
 import 'package:mg_read/app/app_settings_lifecycle.dart';
-import 'package:mg_read/app/app_router.dart';
 import 'package:mg_read/app/app_startup.dart';
 import 'package:mg_read/app/bootstrap.dart';
 import 'package:mg_read/core/content_library/content_library.dart';
@@ -31,9 +30,10 @@ import 'package:mg_read/features/plugins/application/source_content_gateway.dart
 import 'package:mg_read/features/reader/application/library_reader_launcher.dart';
 import 'package:mg_read/features/reader/application/reader_launch_request.dart';
 import 'package:mg_read/features/reader/presentation/reader_entry_transition.dart';
-import 'package:mg_read/shared/presentation/theme/app_theme.dart';
+import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
 
 import '../core/settings/settings_testkit.dart';
+import 'mg_read_app_test_support.dart';
 
 void main() {
   testWidgets('search opens an unshelved novel with shared preferences and adding it keeps the reader open', (tester) async {
@@ -68,21 +68,25 @@ void main() {
       AppContentLibrarySourcePrefetcherCoordinator(diagnostics),
       settings,
     );
+    final app = testMgReadApp(settings, sourceGateway: gateway) as ProviderScope;
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
-          appSettingsProvider.overrideWithValue(settings),
-          sourceContentGatewayProvider.overrideWithValue(gateway),
+          ...app.overrides,
           libraryReaderLauncherProvider.overrideWithValue(launcher),
           discoveryBookshelfSaverProvider.overrideWithValue(ContentLibraryDiscoveryBookshelfSaver(library)),
         ],
-        child: MaterialApp(
-          navigatorKey: appRootNavigatorKey,
-          theme: AppTheme.light(),
-          home: Builder(builder: const SearchRoute().buildContent),
-        ),
+        child: app.child,
       ),
     );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('app-nav-discover')));
+    await tester.pumpAndSettle();
+    for (final title in ['书库', '排行榜']) {
+      await tester.tap(find.text(title));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byKey(const Key('discovery-search-action')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('source-search-query')), '共享预取');
     await tester.tap(find.byKey(const Key('source-search-submit')));
@@ -119,8 +123,25 @@ void main() {
     expect(tester.widget<ReaderEntryTransition>(find.byType(ReaderEntryTransition)).request, same(request));
     await tester.runAsync(() async => expect((await library.listLibrary(const LibraryQuery())).items.single.id.value, request.bookId));
     expect(gateway.contentCalls, 1);
-    appRootNavigatorKey.currentState!.pop();
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('source-detail-start-reading')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('source-detail-back')));
+    await tester.pumpAndSettle();
+    expect(find.text(_detail.summary.title), findsOneWidget);
+    expect(find.descendant(of: find.byKey(const Key('source-search-query')), matching: find.text('共享预取')), findsOneWidget);
+    final back = find.byKey(const Key('search-back'));
+    final queuedBack = tester.widget<AppSecondaryPageIconButton>(back).onPressed;
+    await tester.tap(back);
+    queuedBack();
+    await tester.pumpAndSettle();
+    expect(find.text('本周榜单'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('排行榜'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('runtime-discovery-back')));
+    await tester.pumpAndSettle();
+    expect(find.text('书库'), findsOneWidget);
   });
 
   test('a long discovery session resumes without re-downloading when added, removed and added again', () async {
@@ -358,6 +379,33 @@ final class _GatedSourceContentGateway implements SourceContentGateway {
 
   @override
   Future<List<PluginSourceDescriptor>> listSources() async => [_source];
+
+  @override
+  Future<PluginDiscoverResult> discover({
+    required String pluginId,
+    String? target,
+    String? cursor,
+    String? collectionId,
+    int pageSize = 20,
+  }) async {
+    final next = target == null ? '书库' : '排行榜';
+    return PluginDiscoveryDocumentResult(
+      pluginId: pluginId,
+      sourceName: _source.displayName,
+      document: PluginDiscoveryDocument(
+        components: [
+          if (target == '排行榜')
+            const PluginDiscoveryTextComponent(id: 'rankings', text: '本周榜单')
+          else
+            PluginDiscoveryCategoryCollectionComponent(
+              id: 'categories',
+              layout: PluginDiscoveryCategoryLayout.list,
+              categories: [PluginDiscoveryCategory(id: next, title: next, target: next, count: null, url: null)],
+            ),
+        ],
+      ),
+    );
+  }
 
   @override
   Future<PluginSearchSuggestionsResult> searchSuggestions({required String pluginId, String? cursor, int pageSize = 20}) async =>

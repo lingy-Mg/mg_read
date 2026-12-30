@@ -206,11 +206,17 @@ class _ReaderEntryTransitionState extends State<ReaderEntryTransition> with Tick
     _entryCoverImage = coverBytes == null || coverBytes.isEmpty ? null : MemoryImage(Uint8List.fromList(coverBytes));
     _boundRequest = switch (widget.request) {
       NovelReaderLaunchRequest request => request.withObserver(
-        _ReaderEntryObserver(delegate: request.observer, firstContentHandler: _presentFirstContent, failureHandler: _presentInitialFailure),
+        _ReaderEntryObserver(
+          delegate: request.observer,
+          exitHandler: _bindExit<ReaderProgress>(request.observer?.onExitRequested),
+          firstContentHandler: _presentFirstContent,
+          failureHandler: _presentInitialFailure,
+        ),
       ),
       ComicReaderLaunchRequest request => request.withObserver(
         _ComicEntryObserver(
           delegate: request.observer,
+          exitHandler: _bindExit<ComicReaderProgress>(request.observer?.onExitRequested),
           sessionStartedHandler: _handleComicSessionStarted,
           chapterReadyHandler: _markComicChapterReady,
           firstContentHandler: _presentComicContent,
@@ -347,6 +353,21 @@ class _ReaderEntryTransitionState extends State<ReaderEntryTransition> with Tick
     } else {
       _entryController.forward();
     }
+  }
+
+  // The cover, system back and reader controls share one in-flight request.
+  // An observer can leave the reader open, so a later retry must still work.
+  Future<void> Function(T?) _bindExit<T>(FutureOr<void> Function(T?)? notify) {
+    var pending = false;
+    return (progress) async {
+      if (pending || notify == null || !mounted || ModalRoute.isCurrentOf(context) == false) return;
+      pending = true;
+      try {
+        await notify(progress);
+      } finally {
+        pending = false;
+      }
+    };
   }
 
   void _requestExit() {
@@ -632,9 +653,15 @@ class _ReaderEntryStatus extends StatelessWidget {
 }
 
 final class _ReaderEntryObserver extends ReaderObserver {
-  const _ReaderEntryObserver({required this.delegate, required this.firstContentHandler, required this.failureHandler});
+  const _ReaderEntryObserver({
+    required this.delegate,
+    required this.exitHandler,
+    required this.firstContentHandler,
+    required this.failureHandler,
+  });
 
   final ReaderObserver? delegate;
+  final Future<void> Function(ReaderProgress?) exitHandler;
   final void Function(ReaderFirstContentPresentation presentation) firstContentHandler;
   final void Function(ReaderFailure failure) failureHandler;
 
@@ -676,14 +703,13 @@ final class _ReaderEntryObserver extends ReaderObserver {
   }
 
   @override
-  Future<void> onExitRequested(ReaderProgress? progress) async {
-    await delegate?.onExitRequested(progress);
-  }
+  Future<void> onExitRequested(ReaderProgress? progress) => exitHandler(progress);
 }
 
 final class _ComicEntryObserver extends ComicReaderObserver {
   const _ComicEntryObserver({
     required this.delegate,
+    required this.exitHandler,
     required this.sessionStartedHandler,
     required this.chapterReadyHandler,
     required this.firstContentHandler,
@@ -691,6 +717,7 @@ final class _ComicEntryObserver extends ComicReaderObserver {
     required this.imageFailureHandler,
   });
   final ComicReaderObserver? delegate;
+  final Future<void> Function(ComicReaderProgress?) exitHandler;
   final VoidCallback sessionStartedHandler;
   final VoidCallback chapterReadyHandler;
   final void Function(ComicFirstContentPresentation) firstContentHandler;
@@ -730,5 +757,5 @@ final class _ComicEntryObserver extends ComicReaderObserver {
   }
 
   @override
-  Future<void> onExitRequested(ComicReaderProgress? progress) async => delegate?.onExitRequested(progress);
+  Future<void> onExitRequested(ComicReaderProgress? progress) => exitHandler(progress);
 }

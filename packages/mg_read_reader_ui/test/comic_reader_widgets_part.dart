@@ -164,6 +164,45 @@ void _registerComicWidgetTests() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('repeated settings done closes only the panel above the comic', (
+    tester,
+  ) async {
+    final observer = _RecordingComicObserver();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: const Scaffold(body: Text('作品详情')),
+        initialRoute: '/read',
+        routes: {
+          '/read': (_) => ComicReaderView(
+            bookId: 'book',
+            dataSource: _FakeComicSource(),
+            stateStore: _MemoryComicStateStore(),
+            observer: observer,
+          ),
+        },
+      ),
+    );
+    await _decodeFirstComicImage(tester);
+    await tester.tap(
+      find.byKey(const ValueKey('comic-reader-content-surface')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('comic-reader-settings')));
+    await tester.pumpAndSettle();
+    final done = tester
+        .widget<InkWell>(find.byKey(const ValueKey('comic-settings-done')))
+        .onTap!;
+    done();
+    done();
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.byType(ComicReaderView), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('作品详情'), findsOneWidget);
+    expect(observer.exitCount, 0);
+  });
+
   testWidgets('comic reader exposes stable actions and sends exit observer', (
     WidgetTester tester,
   ) async {

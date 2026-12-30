@@ -83,13 +83,9 @@ class _ReaderKeyboardInputState extends State<ReaderKeyboardInput> {
     return PopScope<void>(
       canPop: !tv,
       onPopInvokedWithResult: (didPop, _) {
-        // On TV the observer performs the actual pop. Its success notification
-        // must not issue another exit request to the host.
-        if (!tv && didPop) {
-          widget.onExit();
-        } else if (tv && !didPop) {
-          back();
-        }
+        // A successful pop is the result of leaving, never a new request.
+        // The host handles normal back. TV can first dismiss the toolbar.
+        if (tv && !didPop) back();
       },
       child: Focus(
         focusNode: widget.focusNode,
@@ -97,6 +93,9 @@ class _ReaderKeyboardInputState extends State<ReaderKeyboardInput> {
         skipTraversal: widget.controlsVisible,
         onKeyEvent: (node, event) {
           if (event is KeyUpEvent) return KeyEventResult.ignored;
+          if (ModalRoute.isCurrentOf(context) == false) {
+            return KeyEventResult.ignored;
+          }
           final keyboard = HardwareKeyboard.instance;
           final key = event.logicalKey;
           if (keyboard.isControlPressed ||

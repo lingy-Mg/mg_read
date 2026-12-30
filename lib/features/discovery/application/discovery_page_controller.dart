@@ -51,7 +51,6 @@ class DiscoveryPageController extends Notifier<DiscoveryPageState> {
   int _latestGeneration = 0;
   String? _catalogReloadSourceId;
   int _catalogGeneration = 0;
-  int? _pendingCategoryGeneration;
   bool _disposed = false;
   _ActiveDiscoveryLoad? _activeLoad;
   PluginInvocationCancellation? _requestCancellation;
@@ -166,7 +165,6 @@ class DiscoveryPageController extends Notifier<DiscoveryPageState> {
         return;
       }
       if (!affectsSelected && selected != null) return;
-      _pendingCategoryGeneration = null;
       _catalogReloadSourceId = null;
       state = DiscoveryPageState.failure(
         sources: state.sources,
@@ -181,6 +179,10 @@ class DiscoveryPageController extends Notifier<DiscoveryPageState> {
     }
   }
 
+  // A pushed category occupies its route immediately, but only successful
+  // documents join the stack. Loading and failed children both retain a parent.
+  bool get _hasUncommittedCategory => _stack.isNotEmpty && state.navigationDepth == _stack.length;
+
   Future<void> retry() {
     if (state.error != null) ref.invalidate(pluginRuntimeConnectionProvider);
     if (state.sources.isEmpty) {
@@ -190,10 +192,12 @@ class DiscoveryPageController extends Notifier<DiscoveryPageState> {
     }
     final selected = state.selectedSourceId ?? state.sources.first.id;
     if (_tvMode && _tvSession == null) return _loadTvHome(selected, state.sources);
+    final push = _hasUncommittedCategory;
     return _loadDocument(
       pluginId: selected,
       target: state.target ?? _stack.lastOrNull?.target,
-      push: state.canNavigateBack && state.result == null,
+      push: push,
+      replaceCurrent: state.canNavigateBack && !push,
     );
   }
 
@@ -201,7 +205,8 @@ class DiscoveryPageController extends Notifier<DiscoveryPageState> {
     final entry = _stack.lastOrNull;
     final pluginId = state.selectedSourceId;
     if (_tvMode && pluginId != null && state.target == null) return _loadTvHome(pluginId, state.sources);
-    if (_tvMode && state.status == DiscoveryPageStatus.failure && state.target != entry?.target) return retry();
+    if (_hasUncommittedCategory || (_tvMode && state.status == DiscoveryPageStatus.failure && state.target != entry?.target))
+      return retry();
     if (entry == null || pluginId == null) return retry();
     return _loadDocument(pluginId: pluginId, target: entry.target, replaceCurrent: true);
   }
@@ -262,7 +267,6 @@ class DiscoveryPageController extends Notifier<DiscoveryPageState> {
         ++_latestGeneration;
         _cancelActiveRequest();
         _endActiveLoad(DiagnosticOutcome.cancelled);
-        _pendingCategoryGeneration = null;
       }
       _tvSession?.dispose();
       _tvSession = null;
@@ -363,7 +367,6 @@ class DiscoveryPageController extends Notifier<DiscoveryPageState> {
     ++_latestGeneration;
     _cancelActiveRequest();
     _endActiveLoad(DiagnosticOutcome.cancelled);
-    _pendingCategoryGeneration = null;
     _commitDocument(target: target, document: cached, push: false, replaceCurrent: false, resetStack: true);
     _publish(cached);
     return Future.value();
@@ -399,30 +402,13 @@ class DiscoveryPageController extends Notifier<DiscoveryPageState> {
   }
 
   void goBack() {
-    if (_pendingCategoryGeneration != null && _stack.isNotEmpty) {
-      // The pending category has not been committed to the stack yet. Return
-      // to the retained parent snapshot and discard its eventual result.
-      ++_latestGeneration;
-      _cancelActiveRequest();
-      _endActiveLoad(DiagnosticOutcome.cancelled);
-      _pendingCategoryGeneration = null;
-      _publish(_stack.last.document);
-      return;
-    }
-    if (_stack.length < 2) {
-      if (_stack.isNotEmpty && state.canNavigateBack) {
-        // A failed pushed request is not committed to _stack. Its local route
-        // still needs to reveal the retained parent when the user goes back.
-        _publish(_stack.last.document);
-      }
-      return;
-    }
+    if (!state.canNavigateBack || _stack.isEmpty) return;
     // A pending category request must not repopulate a page after the user
     // has already returned to its parent document.
     ++_latestGeneration;
     _cancelActiveRequest();
     _endActiveLoad(DiagnosticOutcome.cancelled);
-    _stack.removeLast();
+    if (!_hasUncommittedCategory) _stack.removeLast();
     _publish(_stack.last.document);
   }
 
@@ -574,7 +560,6 @@ class DiscoveryPageController extends Notifier<DiscoveryPageState> {
       navigationDepth: navigationDepth,
     );
     _activeLoad = load;
-    _pendingCategoryGeneration = push && !hasCachedDocument ? requestGeneration : null;
     if (cachedDocument != null) {
       _commitDocument(target: target, document: cachedDocument, push: push, replaceCurrent: replaceCurrent, resetStack: resetStack);
       _publish(cachedDocument, sources: availableSources, selectedSourceId: pluginId);
@@ -582,7 +567,7 @@ class DiscoveryPageController extends Notifier<DiscoveryPageState> {
       state = DiscoveryPageState.loadingContent(
         sources: availableSources,
         selectedSourceId: pluginId,
-        canNavigateBack: _stack.length > 1 || push,
+        canNavigateBack: navigationDepth > 0,
         navigationDepth: navigationDepth,
         target: target,
         previousResult: push ? parent?.document : null,
@@ -595,11 +580,9 @@ class DiscoveryPageController extends Notifier<DiscoveryPageState> {
           ? await session.load(target, refresh: true)
           : await runCancellableSourceRequest(_gateway, cancellation, () => _gateway.discover(pluginId: pluginId, target: target));
       if (!_isCurrent(requestGeneration) || result is! PluginDiscoveryDocumentResult) {
-        _clearPendingCategory(requestGeneration);
         _endLoad(load, DiagnosticOutcome.cancelled);
         return;
       }
-      _clearPendingCategory(requestGeneration);
       _commitDocument(
         target: target,
         document: result,
@@ -615,7 +598,6 @@ class DiscoveryPageController extends Notifier<DiscoveryPageState> {
         _endLoad(load, DiagnosticOutcome.cancelled);
         return;
       }
-      _clearPendingCategory(requestGeneration);
       final appError = AppError.fromUnknown(error);
       final current = _stack.lastOrNull;
       final uncachedTvTab =
@@ -630,7 +612,7 @@ class DiscoveryPageController extends Notifier<DiscoveryPageState> {
         sources: availableSources,
         selectedSourceId: pluginId,
         error: appError,
-        canNavigateBack: _stack.length > 1 || push,
+        canNavigateBack: navigationDepth > 0,
         navigationDepth: navigationDepth,
         target: target,
         previousResult: push ? parent?.document : null,
@@ -722,12 +704,6 @@ class DiscoveryPageController extends Notifier<DiscoveryPageState> {
   }
 
   bool _isCurrent(int generation) => !_disposed && generation == _latestGeneration;
-
-  void _clearPendingCategory(int generation) {
-    if (_pendingCategoryGeneration == generation) {
-      _pendingCategoryGeneration = null;
-    }
-  }
 
   void _endActiveLoad(DiagnosticOutcome outcome) {
     final load = _activeLoad;

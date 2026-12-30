@@ -282,7 +282,6 @@ class _DiscoveryRuntimeLayer extends ConsumerWidget {
     required this.onComicChapterRequested,
     required this.onAudioChapterRequested,
     required this.onVideoEpisodeRequested,
-    this.isPredictiveBackRoute = false,
   });
 
   final int visualDepth;
@@ -293,7 +292,6 @@ class _DiscoveryRuntimeLayer extends ConsumerWidget {
   final SourceComicChapterRequested? onComicChapterRequested;
   final SourceAudioChapterRequested? onAudioChapterRequested;
   final SourceVideoEpisodeRequested? onVideoEpisodeRequested;
-  final bool isPredictiveBackRoute;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -301,13 +299,12 @@ class _DiscoveryRuntimeLayer extends ConsumerWidget {
     final controller = ref.read(discoveryPageControllerProvider.notifier);
     final bookshelfMembership = ref.watch(bookshelfMembershipProvider);
     final selectedSource = _selectedSource(state);
-    if (selectedSource == null) return const SizedBox.shrink();
-    if (isPredictiveBackRoute && visualDepth > state.navigationDepth) {
-      // A login change also revokes the routes that mirrored private pages.
+    if (visualDepth > state.navigationDepth) {
+      // A login or source change also revokes the routes mirroring old pages.
       if (ModalRoute.isCurrentOf(context) == true) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (context.mounted &&
-              ModalRoute.isCurrentOf(context) == true &&
+              ModalRoute.of(context)?.isCurrent == true &&
               ref.read(discoveryPageControllerProvider).navigationDepth < visualDepth) {
             Navigator.pop(context);
           }
@@ -315,6 +312,7 @@ class _DiscoveryRuntimeLayer extends ConsumerWidget {
       }
       return const SizedBox.shrink();
     }
+    if (selectedSource == null) return const SizedBox.shrink();
 
     final bool isCoveredByChild = visualDepth < state.navigationDepth;
     final retained = visualDepth < state.retainedParents.length ? state.retainedParents[visualDepth] : null;
@@ -402,12 +400,17 @@ class _DiscoveryRuntimeLayer extends ConsumerWidget {
       // The landing page searches all sources. A category starts in its own source.
       onSearchRequested: onSearchRequested == null ? null : () => onSearchRequested!(canNavigateBack ? state.selectedSourceId : null),
       onSourcePressed: () => unawaited(_selectDiscoverySource(context, ref, state, controller, onSourceManagementRequested)),
-      onTabSelected: (target) =>
-          unawaited(controller.tvNavigation == null ? controller.selectTab(target) : controller.selectTvFilter(target)),
-      onCategorySelected: (target) => _pushCategoryRoute(context, ref, controller, target),
+      onTabSelected: (target) {
+        if (!_isCurrent(context, ref)) return;
+        // TV filters are promoted only on the root tab. A child replaces its own document.
+        unawaited(visualDepth == 0 && controller.tvNavigation != null ? controller.selectTvFilter(target) : controller.selectTab(target));
+      },
+      onCategorySelected: (target) => unawaited(_pushCategoryRoute(context, ref, controller, target)),
       isInBookshelf: (content) =>
           bookshelfMembership.contains(pluginId: state.selectedSourceId!, title: content.title, remoteContentId: content.id),
-      onContentPressed: (content) => unawaited(openContent(content)),
+      onContentPressed: (content) {
+        if (_isCurrent(context, ref)) unawaited(openContent(content));
+      },
       onRefreshRequested: () {
         final account = ref.exists(sourceAccountProvider) ? ref.read(sourceAccountProvider) : null;
         if (account != null && account.waiting && account.source.id == selectedSource.id && account.source.account!.usesForm) {
@@ -418,10 +421,12 @@ class _DiscoveryRuntimeLayer extends ConsumerWidget {
       },
       onLoadMore: (collection) => unawaited(controller.loadMore(collection)),
       canNavigateBack: canNavigateBack,
-      onBackRequested: isPredictiveBackRoute ? () => Navigator.of(context).pop() : controller.goBack,
+      onBackRequested: () {
+        if (canNavigateBack && _isCurrent(context, ref)) Navigator.of(context).pop();
+      },
       loadingCollectionId: isActiveLayer ? state.loadingCollectionId : null,
       navigationDepth: visualDepth,
-      allowsRoutePop: isPredictiveBackRoute,
+      allowsRoutePop: canNavigateBack,
       isContentLoading: isActiveLayer && state.status == DiscoveryPageStatus.loadingContent,
       contentIsEmpty: isActiveLayer && state.status == DiscoveryPageStatus.empty,
       contentFailureMessage: isActiveLayer && state.status == DiscoveryPageStatus.failure ? _sourceErrorTitle(state.error!) : null,
@@ -433,15 +438,24 @@ class _DiscoveryRuntimeLayer extends ConsumerWidget {
     );
   }
 
-  void _pushCategoryRoute(BuildContext context, WidgetRef ref, DiscoveryPageController controller, String target) {
+  bool _isCurrent(BuildContext context, WidgetRef ref) =>
+      context.mounted &&
+      ModalRoute.of(context)?.isCurrent != false &&
+      ref.read(discoveryPageControllerProvider).navigationDepth == visualDepth;
+
+  Future<void> _pushCategoryRoute(BuildContext context, WidgetRef ref, DiscoveryPageController controller, String target) async {
+    if (!_isCurrent(context, ref)) return;
     unawaited(controller.openCategory(target));
     final int childDepth = ref.read(discoveryPageControllerProvider).navigationDepth;
     if (childDepth <= visualDepth) return;
-    Navigator.of(context, rootNavigator: true).push<void>(
-      MaterialPageRoute<void>(
+    final container = ProviderScope.containerOf(context, listen: false);
+    // A quick back can pop the route before its first frame installs a PopScope.
+    // Let route completion commit exactly one matching document, even then.
+    await Navigator.of(context, rootNavigator: true).push<void>(
+      _DiscoveryCategoryRoute(
         builder: (BuildContext routeContext) => UncontrolledProviderScope(
-          container: ProviderScope.containerOf(context),
-          child: _DiscoveryPredictiveBackChildPage(
+          container: container,
+          child: _DiscoveryRuntimeLayer(
             visualDepth: childDepth,
             onDestinationRequested: onDestinationRequested,
             onSearchRequested: onSearchRequested,
@@ -454,49 +468,20 @@ class _DiscoveryRuntimeLayer extends ConsumerWidget {
         ),
       ),
     );
+    if (context.mounted && ref.read(discoveryPageControllerProvider).navigationDepth == childDepth) {
+      controller.goBack();
+    }
   }
 }
 
-/// A locally routed child layer that lets Android preview the retained parent.
-class _DiscoveryPredictiveBackChildPage extends ConsumerWidget {
-  const _DiscoveryPredictiveBackChildPage({
-    required this.visualDepth,
-    required this.onDestinationRequested,
-    required this.onSearchRequested,
-    required this.onSourceManagementRequested,
-    required this.onTextChapterRequested,
-    required this.onComicChapterRequested,
-    required this.onAudioChapterRequested,
-    required this.onVideoEpisodeRequested,
-  });
+class _DiscoveryCategoryRoute extends MaterialPageRoute<void> {
+  _DiscoveryCategoryRoute({required super.builder});
 
-  final int visualDepth;
-  final ValueChanged<AppNavigationDestination> onDestinationRequested;
-  final ValueChanged<String?>? onSearchRequested;
-  final VoidCallback? onSourceManagementRequested;
-  final SourceTextChapterRequested? onTextChapterRequested;
-  final SourceComicChapterRequested? onComicChapterRequested;
-  final SourceAudioChapterRequested? onAudioChapterRequested;
-  final SourceVideoEpisodeRequested? onVideoEpisodeRequested;
-
+  // Navigator.maybePop still checks willPop before popDisposition. Until
+  // the first frame there's no modal scope or child veto to consult.
   @override
-  Widget build(BuildContext context, WidgetRef ref) => PopScope<void>(
-    canPop: true,
-    onPopInvokedWithResult: (bool didPop, _) {
-      if (didPop) ref.read(discoveryPageControllerProvider.notifier).goBack();
-    },
-    child: _DiscoveryRuntimeLayer(
-      visualDepth: visualDepth,
-      onDestinationRequested: onDestinationRequested,
-      onSearchRequested: onSearchRequested,
-      onSourceManagementRequested: onSourceManagementRequested,
-      onTextChapterRequested: onTextChapterRequested,
-      onComicChapterRequested: onComicChapterRequested,
-      onAudioChapterRequested: onAudioChapterRequested,
-      onVideoEpisodeRequested: onVideoEpisodeRequested,
-      isPredictiveBackRoute: true,
-    ),
-  );
+  @Deprecated('Use popDisposition as soon as Navigator.maybePop no longer calls willPop.')
+  Future<RoutePopDisposition> willPop() => subtreeContext == null ? Future.value(popDisposition) : super.willPop();
 }
 
 Future<void> _selectDiscoverySource(

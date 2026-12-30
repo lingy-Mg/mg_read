@@ -67,10 +67,19 @@ extension _ComicReaderSheets on _ComicReaderViewState {
 
   void _popSheetAfterFrame(BuildContext sheetContext) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!sheetContext.mounted) return;
-      final ModalRoute<Object?>? route = ModalRoute.of(sheetContext);
-      if (route?.isCurrent ?? false) Navigator.of(sheetContext).pop();
+      _closeSheet(sheetContext);
     });
+  }
+
+  // A sheet stays mounted while it animates out. A second callback must
+  // never close the book or a different sheet that has taken its place.
+  bool _closeSheet(BuildContext sheetContext) {
+    if (!sheetContext.mounted ||
+        ModalRoute.of(sheetContext)?.isCurrent != true) {
+      return false;
+    }
+    Navigator.of(sheetContext).pop();
+    return true;
   }
 
   void _showBookmarks() {
@@ -124,21 +133,15 @@ extension _ComicReaderSheets on _ComicReaderViewState {
                                       Icons.delete_outline_rounded,
                                     ),
                                     onPressed: () {
-                                      if (!isCurrent()) {
-                                        Navigator.of(context).pop();
+                                      if (!_closeSheet(context) || !isCurrent())
                                         return;
-                                      }
-                                      Navigator.of(context).pop();
                                       unawaited(_removeBookmark(bookmark));
                                     },
                                   ),
                                 ),
                                 onTap: () {
-                                  if (!isCurrent()) {
-                                    Navigator.of(context).pop();
+                                  if (!_closeSheet(context) || !isCurrent())
                                     return;
-                                  }
-                                  Navigator.of(context).pop();
                                   unawaited(_openBookmark(bookmark));
                                 },
                               );
@@ -174,10 +177,15 @@ extension _ComicReaderSheets on _ComicReaderViewState {
     final ComicReaderStateStore store = widget.stateStore;
     bool isCurrent() => _isSession(session, bookId, source, store);
     final int sheetGeneration = _beginSheet();
+    final readerRoute = ModalRoute.of(context);
     // The sheet needs the normal system-bar geometry. This is a session-only
     // override; the persisted immersive preference is restored on dismissal.
     await _setSettingsVisible(true);
-    if (!mounted || _disposed || !isCurrent()) {
+    if (!mounted ||
+        _disposed ||
+        !isCurrent() ||
+        sheetGeneration != _sheetGeneration ||
+        readerRoute?.isCurrent == false) {
       await _setSettingsVisible(false);
       return;
     }
@@ -212,7 +220,7 @@ extension _ComicReaderSheets on _ComicReaderViewState {
                   bool persist = true,
                 }) {
                   if (!isCurrent()) {
-                    Navigator.of(context).pop();
+                    _closeSheet(context);
                     return;
                   }
                   final ComicReaderPreferences normalized = value.normalized();
@@ -260,8 +268,7 @@ extension _ComicReaderSheets on _ComicReaderViewState {
                     onPageChanged: (value) =>
                         sheetSetState(() => showTurns = value),
                     onDone: () {
-                      done = true;
-                      Navigator.of(context).pop();
+                      if (_closeSheet(context)) done = true;
                     },
                   ),
                 );

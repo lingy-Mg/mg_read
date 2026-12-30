@@ -56,7 +56,7 @@ class _ReaderDestinationPageState extends ConsumerState<ReaderDestinationPage> {
   late final ShelfReaderLaunchCoordinator _shelfCoordinator;
   DiagnosticSpanHandle? _launchSpan;
   Stopwatch? _launchStopwatch;
-  NavigatorState? _navigator;
+  ModalRoute<dynamic>? _route;
   ReaderLaunchRequest? _request;
   DiagnosticSpanHandle? _readerMountStage;
   Object? _error;
@@ -89,7 +89,7 @@ class _ReaderDestinationPageState extends ConsumerState<ReaderDestinationPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _navigator = Navigator.of(context);
+    _route = ModalRoute.of(context);
   }
 
   Future<void> _resolve() async {
@@ -123,13 +123,17 @@ class _ReaderDestinationPageState extends ConsumerState<ReaderDestinationPage> {
   }
 
   Future<void> _leaveReaderRoute() {
+    // The delegate may have awaited other observers. Only close this reader,
+    // never the detail beneath it or a new route that covered it meanwhile.
+    final route = _route;
+    if (!mounted || route == null || !route.isCurrent) return Future<void>.value();
     _generation++;
     if (widget.prepareSource != null && _request != null) {
       // A shelf prewarm can have captured an older anchor while this reader
       // was active, including just after promotion from the reader menu.
       _shelfCoordinator.evictWarm(_request!.bookId);
     }
-    final NavigatorState? navigator = _navigator;
+    final navigator = route.navigator;
     if (navigator != null && navigator.mounted && navigator.canPop()) {
       navigator.pop();
     }

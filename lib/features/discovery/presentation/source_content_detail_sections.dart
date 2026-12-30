@@ -14,7 +14,9 @@ class _DetailHeader extends StatelessWidget {
     onSourcePressed: () {},
     onSearchPressed: () {},
     onToggleTheme: () => AppThemeModeScope.of(context).onToggleTheme(Theme.of(context).brightness),
-    onBackPressed: () => Navigator.of(context).pop(),
+    onBackPressed: () {
+      if (context.mounted && ModalRoute.of(context)?.isCurrent == true) Navigator.of(context).pop();
+    },
     backButtonKey: const Key('source-detail-back'),
     barKey: const Key('source-detail-header'),
     titleKey: const Key('source-detail-header-title'),

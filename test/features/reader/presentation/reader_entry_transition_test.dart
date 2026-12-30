@@ -35,6 +35,67 @@ part 'reader_snack_bar_isolation_part.dart';
 
 void main() {
   _registerReaderSnackBarIsolation();
+  for (final comic in [false, true]) {
+    for (final action in ['system', 'toolbar', 'escape']) {
+      testWidgets('${comic ? 'comic' : 'novel'} $action back closes only the reader above a discovery detail', (tester) async {
+        final textObserver = _RecordingObserver();
+        final comicObserver = _RecordingComicObserver();
+        final request = comic
+            ? _comicRequest(observer: comicObserver)
+            : _request(dataSource: const _ImmediateDataSource(), observer: textObserver);
+        await _openReaderAboveDetail(tester, request);
+        if (comic) {
+          await _presentComicImage(tester);
+        } else {
+          await _pumpReader(tester);
+          await tester.pumpAndSettle();
+        }
+        expect(find.byKey(const Key('reader-entry-back')), findsNothing);
+
+        switch (action) {
+          case 'system':
+            await tester.binding.handlePopRoute();
+          case 'toolbar':
+            await tester.tapAt(tester.getCenter(find.byType(comic ? ComicReaderView : TextReaderView)));
+            await tester.pumpAndSettle();
+            await tester.tap(find.byKey(Key(comic ? 'comic-reader-back-action' : 'reader-back-action')));
+          case 'escape':
+            await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        }
+        await tester.pumpAndSettle();
+        expect(comic ? comicObserver.exitRequests : textObserver.exitRequests, 1);
+        expect(find.byType(ReaderDestinationPage), findsNothing);
+        expect(find.text('书籍详情'), findsOneWidget);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(find.text('书籍详情'), findsNothing);
+        expect(find.text('分类列表'), findsOneWidget);
+      });
+    }
+  }
+
+  testWidgets('a slow exit observer cannot close a newer overlay or handle the same exit twice', (tester) async {
+    final observer = _DelayedExitObserver();
+    final navigator = await _openReaderAboveDetail(tester, _request(dataSource: const _ImmediateDataSource(), observer: observer));
+    await _pumpReader(tester);
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.binding.handlePopRoute();
+    expect(observer.requests, 1);
+
+    unawaited(navigator.push<void>(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('新页面')))));
+    await tester.pumpAndSettle();
+    observer.ready.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('新页面'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(TextReaderView), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('书籍详情'), findsOneWidget);
+  });
+
   testWidgets('exiting during discovery preparation discards the late session without reopening the reader', (tester) async {
     final result = Completer<ReaderLaunchRequest>();
     final source = _DisposableComicDataSource();
@@ -443,6 +504,38 @@ Widget _readerApp(ReaderLaunchRequest request, {bool reduceMotion = false, Theme
   ),
   home: ReaderEntryTransition(request: request),
 );
+
+Future<NavigatorState> _openReaderAboveDetail(WidgetTester tester, ReaderLaunchRequest request) async {
+  final key = GlobalKey<NavigatorState>();
+  await tester.pumpWidget(
+    ProviderScope(
+      child: MaterialApp(
+        navigatorKey: key,
+        theme: AppTheme.light(),
+        home: const Scaffold(body: Text('分类列表')),
+      ),
+    ),
+  );
+  final navigator = key.currentState!;
+  unawaited(showModalBottomSheet<void>(context: tester.element(find.text('分类列表')), builder: (_) => const Text('书籍详情')));
+  await tester.pumpAndSettle();
+  unawaited(
+    navigator.push<void>(MaterialPageRoute<void>(builder: (_) => ReaderDestinationPage.fromSource(prepareSource: () async => request))),
+  );
+  await tester.pump();
+  return navigator;
+}
+
+class _DelayedExitObserver extends ReaderObserver {
+  final ready = Completer<void>();
+  int requests = 0;
+
+  @override
+  Future<void> onExitRequested(ReaderProgress? progress) {
+    requests++;
+    return ready.future;
+  }
+}
 
 Future<void> _presentComicImage(WidgetTester tester) async {
   final body = find.byKey(const Key('comic-reader-image-comic-chapter-1-comic-image-1'));
