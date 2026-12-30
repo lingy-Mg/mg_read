@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
-import 'package:novel_reader_ui/novel_reader_ui.dart' show ComicReaderProgress;
+import 'package:novel_reader_ui/novel_reader_ui.dart' show ComicPageTurnLayout, ComicReaderPreferences, ComicReaderProgress;
 
 import 'package:mg_read/app/app_content_library_source_prefetcher_coordinator.dart';
 import 'package:mg_read/app/app_startup.dart';
@@ -102,6 +102,50 @@ void main() {
     final warm = await launcher.warmLocal(manga.id.value);
     expect(warm, isA<ComicReaderLaunchRequest>());
     addTearDown(((warm as ComicReaderLaunchRequest).dataSource as DisposableReaderDataSource).dispose);
+  });
+
+  test('unshelved comics share reader preferences across sources without changing novel settings', () async {
+    final settings = AppSettingsManager(store: FakeSettingsStore(), registry: AppSettingKeys.registry);
+    addTearDown(settings.close);
+    await settings.initialize();
+    await settings.set(AppSettingKeys.readerPreferences, {'fontSize': 26});
+    final launcher = DeferredLibraryReaderLauncher(
+      () async => library,
+      gateway,
+      AppContentLibrarySourcePrefetcherCoordinator(diagnostics),
+      settings,
+    );
+
+    Future<ComicReaderLaunchRequest> open(String source, {String? chapterId}) async {
+      final book = BookshelfAddRequest(
+        title: '漫画 $source',
+        author: null,
+        kind: ContentKind.manga,
+        pluginId: source,
+        pluginVersion: '1',
+        remoteContentId: 'manga',
+      );
+      final catalog = await gateway.getChapters(pluginId: source, id: book.remoteContentId);
+      final entry = SourceReaderEntry(chapterId: chapterId);
+      final request = await launcher.launchSource(book: book, catalog: catalog, entry: entry) as ComicReaderLaunchRequest;
+      addTearDown(request.disposeDataSource);
+      return request;
+    }
+
+    await settings.set(AppSettingKeys.comicReaderPreferences, {'contentWidthFraction': .65, 'pageTurnLayout': 'horizontal'});
+    final first = await open('source.first');
+    const saved = ComicReaderPreferences(contentWidthFraction: .65, pageTurnLayout: ComicPageTurnLayout.horizontal);
+    expect(await first.stateStore.loadPreferences(), saved);
+    final changed = saved.copyWith(brightness: .75, pageTurnFraction: .8);
+    await first.stateStore.savePreferences(changed);
+
+    final second = await open('source.second', chapterId: 'chapter-2');
+    expect(second.bookId, isNot(first.bookId));
+    expect(await second.stateStore.loadPreferences(), changed);
+    await second.stateStore.savePreferences(changed.copyWith(singleHandMode: true));
+    expect((await first.stateStore.loadPreferences())?.singleHandMode, isTrue);
+    expect(await library.loadShelfProjection(), isEmpty);
+    expect(settings.get(AppSettingKeys.readerPreferences), {'fontSize': 26});
   });
 
   test('a selected discovery comic chapter resumes from its persisted manifest and image after shelf add and restart', () async {
