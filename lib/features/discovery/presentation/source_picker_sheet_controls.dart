@@ -37,7 +37,7 @@ class _SourcePickerHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = AppThemeTokens.of(context);
-    final tabs = filters;
+    final tabs = searchExpanded ? null : filters;
     return Semantics(
       container: true,
       header: true,
@@ -53,10 +53,7 @@ class _SourcePickerHeader extends StatelessWidget {
           child: LayoutBuilder(
             builder: (context, constraints) {
               // 分类能与三个操作并排时，直接作为标题栏。输入框始终留在首行，键盘改变高度时保留焦点。
-              final inline =
-                  tabs != null &&
-                  !searchExpanded &&
-                  (compact || tabs.fitsWidth(context, constraints.maxWidth - 3 * AppSpacing.minimumTouchTarget));
+              final inline = tabs != null && (compact || tabs.fitsWidth(context, constraints.maxWidth - 3 * AppSpacing.minimumTouchTarget));
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -72,7 +69,6 @@ class _SourcePickerHeader extends StatelessWidget {
                   Row(
                     key: const Key('discovery-source-picker-toolbar'),
                     children: [
-                      if (searchExpanded) _searchToggle(back: true),
                       Expanded(
                         child: searchExpanded
                             ? _searchField(context)
@@ -91,7 +87,7 @@ class _SourcePickerHeader extends StatelessWidget {
                                 ),
                               ),
                       ),
-                      if (sourceCount > 0) ...[if (!searchExpanded) _searchToggle(back: false), _moreMenu(context)],
+                      if (sourceCount > 0) ...[_searchToggle(), _moreMenu(context)],
                       MotionIconButtonSurface(
                         child: IconButton(
                           key: const Key('discovery-source-picker-close'),
@@ -117,14 +113,26 @@ class _SourcePickerHeader extends StatelessWidget {
     );
   }
 
-  Widget _searchToggle({required bool back}) => MotionIconButtonSurface(
-    child: IconButton(
-      key: const Key('discovery-source-picker-search-toggle'),
-      tooltip: back ? '退出搜索' : '搜索数据源',
-      onPressed: onToggleSearch,
-      icon: Icon(back ? Icons.arrow_back_rounded : Icons.search_rounded, size: 22),
-    ),
-  );
+  Widget _searchToggle() {
+    const key = Key('discovery-source-picker-search-toggle');
+    if (searchExpanded) {
+      return Tooltip(
+        message: '退出搜索',
+        child: TextButton(
+          key: key,
+          onPressed: onToggleSearch,
+          style: TextButton.styleFrom(
+            minimumSize: const Size.square(AppSpacing.minimumTouchTarget),
+            padding: const EdgeInsets.symmetric(horizontal: 5),
+          ),
+          child: const Text('取消'),
+        ),
+      );
+    }
+    return MotionIconButtonSurface(
+      child: IconButton(key: key, tooltip: '搜索数据源', onPressed: onToggleSearch, icon: const Icon(Icons.search_rounded, size: 22)),
+    );
+  }
 
   Widget _searchField(BuildContext context) {
     final theme = Theme.of(context);
@@ -140,7 +148,9 @@ class _SourcePickerHeader extends StatelessWidget {
         isDense: true,
         constraints: const BoxConstraints(minHeight: AppSpacing.minimumTouchTarget),
         contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.regular, vertical: AppSpacing.compact),
-        hintText: '搜索数据源',
+        hintText: '搜索全部数据源',
+        prefixIcon: Icon(Icons.search_rounded, size: 19, color: tokens.mutedText),
+        prefixIconConstraints: const BoxConstraints(minWidth: 34),
         hintStyle: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText),
         suffixIcon: query.isEmpty
             ? null
@@ -188,65 +198,108 @@ class _SourcePickerHeader extends StatelessWidget {
   );
 }
 
-/// 只显示目录里存在的类型；搜索时保留各分类入口，便于切换。
+/// 只展示目录中可用的类型，搜索时让出整行左侧空间。
 class _PickerKinds extends StatelessWidget {
-  const _PickerKinds({required this.kinds, required this.matches, required this.selected, required this.onChanged});
+  const _PickerKinds({
+    required this.kinds,
+    required this.matches,
+    required this.selected,
+    required this.hasFavorites,
+    required this.favoritesOnly,
+    required this.onFavorites,
+    required this.onChanged,
+  });
 
   final Set<PluginContentKind> kinds;
   final List<PluginSourceDescriptor> matches;
   final PluginContentKind? selected;
+  final bool hasFavorites;
+  final bool favoritesOnly;
+  final VoidCallback onFavorites;
   final ValueChanged<PluginContentKind?> onChanged;
 
-  // 每项预留两个汉字、计数与两侧内边距。更窄的横屏仍可左右滚动。
-  bool fitsWidth(BuildContext context, double width) {
+  static const _compactPadding = 6.0;
+  static const _compactGap = 2.0;
+
+  // 常规字号宁可左右滑动分类，也不让标题重复占一行。放大字体时预留第二行。
+  bool fitsWidth(BuildContext context, double width) =>
+      MediaQuery.textScalerOf(context).scale(AppTypography.body) <= AppTypography.itemTitle ||
+      _requiredWidth(context, compact: hasFavorites) <= width;
+
+  double _requiredWidth(BuildContext context, {required bool compact}) {
     final scaler = MediaQuery.textScalerOf(context);
-    final digits = matches.length.toString().length;
-    final itemWidth =
-        2 * scaler.scale(AppTypography.itemTitle) +
-        digits * scaler.scale(AppTypography.caption) * .6 +
-        2 * AppSpacing.compact +
-        AppSpacing.unit;
-    return itemWidth * (kinds.length + 1) <= width;
+    final label = 2 * scaler.scale(compact ? AppTypography.body : AppTypography.itemTitle);
+    final count = matches.length.toString().length * scaler.scale(AppTypography.caption) * .6;
+    final plain = (label + 2 * AppSpacing.compact).clamp(AppSpacing.minimumTouchTarget, double.infinity).toDouble();
+    final counted = label + count + (compact ? 2 * _compactPadding + _compactGap : 2 * AppSpacing.compact + AppSpacing.unit);
+    final categories = kinds.length > 1 ? kinds.length : 0;
+    return counted + categories * (compact ? plain : counted) + (hasFavorites ? plain : 0);
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final compact = _requiredWidth(context, compact: false) > constraints.maxWidth;
+      final overflow = _requiredWidth(context, compact: compact) > constraints.maxWidth;
+      final strip = _buildTabs(context, compact: compact, overflow: overflow);
+      if (!overflow) return strip;
+      // 淡出边缘作为横向滑动提示，为最后一项留出完整的显示区域。
+      return ShaderMask(
+        blendMode: BlendMode.dstIn,
+        shaderCallback: (rect) =>
+            const LinearGradient(colors: [Colors.white, Colors.white, Colors.transparent], stops: [0, .87, 1]).createShader(rect),
+        child: strip,
+      );
+    },
+  );
+
+  Widget _buildTabs(BuildContext context, {required bool compact, required bool overflow}) {
     final tokens = AppThemeTokens.of(context);
     final theme = Theme.of(context);
-    Widget tab(PluginContentKind? kind) {
-      final active = selected == kind;
+    Widget tab(PluginContentKind? kind, {bool favorites = false}) {
+      final active = favorites ? favoritesOnly : !favoritesOnly && selected == kind;
+      final showCount = !favorites && (!compact || kind == null);
       final count = kind == null ? matches.length : matches.where((s) => s.contentKinds.contains(kind)).length;
-      final label = kind?.label ?? '全部';
+      final label = favorites ? '常用' : kind?.label ?? '全部';
       final color = active ? tokens.accent : tokens.mutedText;
-      return Semantics(
-        selected: active,
-        button: true,
-        child: InkWell(
-          key: ValueKey('source-kind-${kind?.code ?? 'all'}'),
-          onTap: () => onChanged(kind),
-          borderRadius: AppRadii.pill,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: AppSpacing.minimumTouchTarget),
-            child: Center(
-              child: Ink(
-                decoration: BoxDecoration(color: active ? tokens.accentSoft : Colors.transparent, borderRadius: AppRadii.pill),
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.compact, vertical: 6),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      label,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        color: color,
-                        fontWeight: active ? AppTypography.heading : AppTypography.medium,
+      return Builder(
+        builder: (tabContext) => Semantics(
+          selected: active,
+          button: true,
+          child: InkWell(
+            key: ValueKey('source-kind-${favorites ? 'favorites' : kind?.code ?? 'all'}'),
+            onTap: () {
+              unawaited(Scrollable.ensureVisible(tabContext, alignment: .5));
+              favorites ? onFavorites() : onChanged(kind);
+            },
+            borderRadius: AppRadii.pill,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: AppSpacing.minimumTouchTarget, minHeight: AppSpacing.minimumTouchTarget),
+              child: Center(
+                child: Ink(
+                  decoration: BoxDecoration(color: active ? tokens.accentSoft : Colors.transparent, borderRadius: AppRadii.pill),
+                  padding: EdgeInsets.symmetric(horizontal: compact && showCount ? _compactPadding : AppSpacing.compact, vertical: 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        label,
+                        semanticsLabel: kind != null && !showCount ? '$label，$count 个数据源' : null,
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          fontSize: compact ? AppTypography.body : AppTypography.itemTitle,
+                          color: color,
+                          fontWeight: active ? AppTypography.heading : AppTypography.medium,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: AppSpacing.unit),
-                    Text(
-                      '$count',
-                      style: theme.textTheme.bodySmall?.copyWith(color: color, fontWeight: AppTypography.medium),
-                    ),
-                  ],
+                      if (showCount) ...[
+                        SizedBox(width: compact ? _compactGap : AppSpacing.unit),
+                        Text(
+                          '$count',
+                          style: theme.textTheme.bodySmall?.copyWith(color: color, fontWeight: AppTypography.medium),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -256,14 +309,18 @@ class _PickerKinds extends StatelessWidget {
     }
 
     return SingleChildScrollView(
+      key: const PageStorageKey('source-picker-kind-strip'),
+      padding: EdgeInsets.only(right: overflow ? 32 : 0),
       scrollDirection: Axis.horizontal,
       child: MotionMaterial(
         type: MaterialType.transparency,
         child: Row(
           children: [
             tab(null),
-            for (final kind in const [PluginContentKind.novel, PluginContentKind.manga, PluginContentKind.audio, PluginContentKind.video])
-              if (kinds.contains(kind)) tab(kind),
+            if (hasFavorites) tab(null, favorites: true),
+            if (kinds.length > 1)
+              for (final kind in const [PluginContentKind.novel, PluginContentKind.manga, PluginContentKind.audio, PluginContentKind.video])
+                if (kinds.contains(kind)) tab(kind),
           ],
         ),
       ),

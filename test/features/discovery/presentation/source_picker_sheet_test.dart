@@ -1,27 +1,49 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
 import 'package:mg_read/features/discovery/presentation/source_picker_sheet.dart';
 
+import '../fixtures/source_picker_catalog.dart';
+
 void main() {
-  final sources = <PluginSourceDescriptor>[
-    PluginSourceDescriptor(
-      id: 'org.mgread.aisishuwu',
-      displayName: '爱丽丝书屋',
-      description: '成人向原创网络小说数据源。',
-      r18: true,
-      contentKinds: const <PluginContentKind>[PluginContentKind.novel],
-    ),
-    PluginSourceDescriptor(
-      id: 'org.example.manga',
-      displayName: '示例漫画源',
-      iconUrl: 'http://127.0.0.1:1/v1/plugin-icon/picker-test-token',
-      contentKinds: const <PluginContentKind>[PluginContentKind.manga],
-    ),
-  ];
+  final sources = PickerVisualCatalog.fromProjects(const ['aisishuwu', 'kanman-manga']).sources;
+  final catalog = PickerVisualCatalog.fromProjects(const [
+    '35ge-info',
+    '51ss-novel',
+    '88xiaoshuo-novel',
+    'aijjxs-novel',
+    'banshanren-novel',
+    'baozimh-com',
+    'bilibili-audio',
+    'bilibili-video',
+    'biquge555-novel',
+    'deqi-novel',
+    'elkoparts-net',
+    'fanqie-novel',
+    'fanshu-anime',
+    'geged-novel',
+    'haohao-audio',
+    'hongye-novel',
+    'i275-audio',
+    'ixdzs-novel',
+    'jingdianbook-novel',
+    'jjwxc-novel',
+    'juzi-tv',
+    'kanman-manga',
+    'kanxiaoshuo-novel',
+    'kepub-novel',
+    'kuaikan-manga',
+    'kxdu-novel',
+    'mhua5-manga',
+    'mifun-video',
+    'nunubook-novel',
+    'qimao-novel',
+    '22mt-novel',
+    'webdav',
+  ]).sources;
+  final byName = List.of(catalog)..sort((a, b) => a.displayName.toLowerCase().compareTo(b.displayName.toLowerCase()));
 
   testWidgets('picker searches, selects and marks the current source', (tester) async {
     DiscoverySourcePickerResult? result;
@@ -58,7 +80,10 @@ void main() {
     expect(find.text('全部'), findsOneWidget);
     expect(find.text('R18'), findsOneWidget);
     expect(find.text('已启用'), findsNothing);
-    expect(find.text('成人向原创网络小说数据源。'), findsOneWidget);
+    expect(find.text(sources.first.description!), findsOneWidget);
+    final type = find.byKey(const ValueKey('source-types-org.mgread.aisishuwu'));
+    expect(tester.getCenter(type).dy, tester.getCenter(find.text('爱丽丝书屋')).dy);
+    expect(tester.getTopLeft(type).dx, greaterThan(tester.getTopRight(find.text('爱丽丝书屋')).dx));
     expect(find.descendant(of: all, matching: find.text('2')), findsOneWidget);
     expect(find.textContaining('当前：'), findsNothing);
     expect(find.byIcon(Icons.check_rounded), findsOneWidget);
@@ -70,16 +95,13 @@ void main() {
       lessThan(tester.getTopLeft(find.byKey(const Key('discovery-source-picker-close'))).dx),
     );
     expect(find.byKey(const ValueKey<String>('discovery-source-picker-actions-org.mgread.aisishuwu')), findsOneWidget);
-    final Image image = tester.widget<Image>(find.byKey(const Key('source-icon-network-org.example.manga')));
-    expect(
-      image.image,
-      isA<NetworkImage>().having((NetworkImage provider) => provider.url, 'url', 'http://127.0.0.1:1/v1/plugin-icon/picker-test-token'),
-    );
+    final Image image = tester.widget<Image>(find.byKey(const Key('source-icon-network-org.mgread.kanman-manga')));
+    expect(image.image, isA<NetworkImage>().having((NetworkImage provider) => provider.url, 'url', sources[1].iconUrl));
     await tester.tap(find.byKey(const ValueKey('source-kind-manga')));
     await tester.pumpAndSettle();
     expect(find.text('爱丽丝书屋'), findsNothing);
     expect(find.text('R18'), findsNothing);
-    expect(find.text('示例漫画源'), findsOneWidget);
+    expect(find.text('看漫画'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('source-kind-all')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('discovery-source-picker-search-toggle')));
@@ -89,7 +111,10 @@ void main() {
       greaterThanOrEqualTo(AppSpacing.minimumTouchTarget),
     );
     expect(tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus, isTrue);
-    expect(tester.getSize(header).height, lessThanOrEqualTo(120));
+    expect(tester.getSize(header).height, lessThanOrEqualTo(72));
+    expect(all, findsNothing);
+    expect(find.byKey(const ValueKey('source-kind-manga')), findsNothing);
+    expect(find.text('取消'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('discovery-source-picker-search')), '漫画');
     await tester.pump();
 
@@ -109,11 +134,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('discovery-source-picker-search')), '漫画');
     await tester.pump();
-    await tester.tap(find.byKey(const ValueKey<String>('discovery-source-picker-org.example.manga')));
+    await tester.tap(find.byKey(const ValueKey<String>('discovery-source-picker-org.mgread.kanman-manga')));
     await tester.pumpAndSettle();
 
     expect(result, isA<DiscoverySourceSelected>());
-    expect((result! as DiscoverySourceSelected).sourceId, 'org.example.manga');
+    expect((result! as DiscoverySourceSelected).sourceId, 'org.mgread.kanman-manga');
   });
 
   testWidgets('phone picker fits a dense source list and leaves results reachable above the keyboard', (tester) async {
@@ -127,19 +152,7 @@ void main() {
         home: Builder(
           builder: (context) => Scaffold(
             body: FilledButton(
-              onPressed: () => showDiscoverySourcePicker(
-                context,
-                selectedSourceId: 's0',
-                sources: [
-                  for (var i = 0; i < 16; i++)
-                    PluginSourceDescriptor(
-                      id: 's$i',
-                      displayName: '长名称测试数据源$i',
-                      contentKinds: [PluginContentKind.values[i % 4]],
-                      r18: i.isEven,
-                    ),
-                ],
-              ),
+              onPressed: () => showDiscoverySourcePicker(context, selectedSourceId: 'org.mgread.fanqie-novel', sources: catalog),
               child: const Text('打开'),
             ),
           ),
@@ -148,18 +161,21 @@ void main() {
     );
     await tester.tap(find.text('打开'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('长名称测试数据源').hitTestable().evaluate().length, greaterThanOrEqualTo(8));
+    expect(
+      catalog.where((s) => find.byKey(ValueKey('discovery-source-picker-${s.id}')).hitTestable().evaluate().isNotEmpty).length,
+      greaterThanOrEqualTo(8),
+    );
     await tester.tap(find.byKey(const Key('discovery-source-picker-search-toggle')));
     await tester.pumpAndSettle();
     tester.view.viewInsets = FakeViewPadding(bottom: 300 * tester.view.devicePixelRatio);
     addTearDown(tester.view.resetViewInsets);
-    await tester.enterText(find.byKey(const Key('discovery-source-picker-search')), '数据源15');
+    await tester.enterText(find.byKey(const Key('discovery-source-picker-search')), '晋江');
     await tester.pumpAndSettle();
-    expect(find.text('长名称测试数据源15').hitTestable(), findsOneWidget);
+    expect(find.text('晋江文学城（公开阅读）').hitTestable(), findsOneWidget);
     tester.view.physicalSize = const Size(740, 360);
     tester.view.viewInsets = FakeViewPadding(bottom: 224 * tester.view.devicePixelRatio);
     await tester.pumpAndSettle();
-    expect(find.text('长名称测试数据源15').hitTestable(), findsOneWidget);
+    expect(find.text('晋江文学城（公开阅读）').hitTestable(), findsOneWidget);
     expect(tester.widget<EditableText>(find.byType(EditableText)).focusNode.hasFocus, isTrue);
     expect(tester.takeException(), isNull);
   });
@@ -223,6 +239,10 @@ void main() {
     await tester.tap(find.byKey(const Key('discovery-source-picker-search-toggle')));
     await tester.pumpAndSettle();
     final search = find.byKey(const Key('discovery-source-picker-search'));
+    expect(manga, findsNothing);
+    await tester.enterText(search, '爱丽丝');
+    await tester.pumpAndSettle();
+    expect(find.text('爱丽丝书屋'), findsOneWidget);
     await tester.enterText(search, '漫画');
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('discovery-source-picker-more')));
@@ -236,9 +256,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('discovery-source-picker-search')), findsNothing);
     expect(find.text('爱丽丝书屋'), findsNothing);
-    await tester.tap(find.text('示例漫画源'));
+    await tester.tap(find.text('看漫画'));
     await tester.pumpAndSettle();
-    expect(result, isA<DiscoverySourceSelected>().having((s) => s.sourceId, 'id', 'org.example.manga'));
+    expect(result, isA<DiscoverySourceSelected>().having((s) => s.sourceId, 'id', 'org.mgread.kanman-manga'));
   });
 
   testWidgets('single-kind picker uses a short title and has no category strip', (tester) async {
@@ -319,7 +339,7 @@ void main() {
     expect((result! as DiscoverySourceWebViewActionRequested).action, DiscoverySourceWebViewAction.enterDebug);
   });
 
-  testWidgets('picker orders available sources by display name after pinned sources', (tester) async {
+  testWidgets('phone list keeps the name order regardless of the selection', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.light(),
@@ -328,7 +348,7 @@ void main() {
             onPressed: () => showDiscoverySourcePicker(
               context,
               sources: <PluginSourceDescriptor>[sources[1], sources[0]],
-              selectedSourceId: 'org.mgread.aisishuwu',
+              selectedSourceId: sources[1].id,
             ),
             child: const Text('打开'),
           ),
@@ -341,11 +361,11 @@ void main() {
 
     expect(
       tester.getTopLeft(find.byKey(const ValueKey<String>('discovery-source-picker-org.mgread.aisishuwu'))).dy,
-      lessThan(tester.getTopLeft(find.byKey(const ValueKey<String>('discovery-source-picker-org.example.manga'))).dy),
+      lessThan(tester.getTopLeft(find.byKey(const ValueKey<String>('discovery-source-picker-org.mgread.kanman-manga'))).dy),
     );
   });
 
-  testWidgets('picker pins a source, persists the callback and moves it to the top', (tester) async {
+  testWidgets('favorites can be added by menu and removed by long press without moving rows or closing the picker', (tester) async {
     final pinnedSourceIds = <String>[];
     await tester.pumpWidget(
       MaterialApp(
@@ -370,17 +390,86 @@ void main() {
 
     await tester.tap(find.text('打开'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey<String>('discovery-source-picker-pin-org.example.manga')));
+    final manga = find.byKey(const ValueKey('discovery-source-picker-org.mgread.kanman-manga'));
+    final favoriteTab = find.byKey(const ValueKey('source-kind-favorites'));
+    expect(favoriteTab, findsNothing);
+    expect(find.byIcon(Icons.push_pin_outlined), findsNothing);
+    final initialY = tester.getTopLeft(manga).dy;
+    await tester.tap(find.byKey(const ValueKey('discovery-source-picker-actions-org.mgread.kanman-manga')));
     await tester.pumpAndSettle();
+    await tester.tap(find.text('加入常用'));
+    await tester.pumpAndSettle();
+    expect(pinnedSourceIds, <String>['org.mgread.kanman-manga']);
+    expect(find.byIcon(Icons.star_rounded), findsOneWidget);
+    expect(tester.getTopLeft(manga).dy, initialY);
+    await tester.tap(favoriteTab);
+    await tester.pumpAndSettle();
+    expect(find.text('爱丽丝书屋'), findsNothing);
+    expect(manga.hitTestable(), findsOneWidget);
+    await tester.longPress(manga);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('移出常用'));
+    await tester.pumpAndSettle();
+    expect(pinnedSourceIds, isEmpty);
+    expect(favoriteTab, findsNothing);
+    expect(find.text('爱丽丝书屋'), findsOneWidget);
+    expect(find.byIcon(Icons.star_rounded), findsNothing);
+  });
 
-    expect(pinnedSourceIds, <String>['org.example.manga']);
-    expect(find.text('已置顶'), findsOneWidget);
-    expect(find.text('其他数据源'), findsOneWidget);
-    expect(
-      tester.getTopLeft(find.byKey(const ValueKey<String>('discovery-source-picker-org.example.manga'))).dy,
-      lessThan(tester.getTopLeft(find.byKey(const ValueKey<String>('discovery-source-picker-org.mgread.aisishuwu'))).dy),
-    );
-    expect(find.byIcon(Icons.push_pin_rounded), findsOneWidget);
+  testWidgets('large catalog opens on the current row and can jump back from either direction and another category', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 740);
+    addTearDown(tester.view.reset);
+    const id = 'org.mgread.22mt-novel';
+    final index = byName.indexWhere((s) => s.id == id);
+    await _openPicker(tester, catalog, selectedId: id, onResult: (_) {});
+    final list = find.byKey(const Key('discovery-source-picker-list'));
+    final current = find.byKey(const ValueKey('discovery-source-picker-$id'));
+    final locate = find.byKey(const Key('discovery-source-picker-locate'));
+    expect(tester.getCenter(current).dy, closeTo(tester.getCenter(list).dy, 32));
+    expect(find.text(byName[index - 1].displayName).hitTestable(), findsOneWidget);
+    expect(find.text(byName[index + 1].displayName).hitTestable(), findsOneWidget);
+    expect(find.text(byName.first.displayName), findsNothing);
+    expect(locate, findsNothing);
+    for (final distance in [840.0, -840.0]) {
+      await tester.drag(list, Offset(0, distance));
+      await tester.pumpAndSettle();
+      expect(current.hitTestable(), findsNothing);
+      await tester.tap(locate);
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(current).dy, closeTo(tester.getCenter(list).dy, 32));
+      expect(locate, findsNothing);
+    }
+    await tester.tap(find.byKey(const ValueKey('source-kind-manga')));
+    await tester.pumpAndSettle();
+    expect(current, findsNothing);
+    await tester.tap(locate);
+    await tester.pumpAndSettle();
+    expect(current.hitTestable(), findsOneWidget);
+    await tester.tap(find.byTooltip('搜索数据源'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('discovery-source-picker-search')), '35小说');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('discovery-source-picker-org.mgread.35ge-info')).hitTestable(), findsOneWidget);
+    await tester.tap(locate);
+    await tester.pumpAndSettle();
+    expect(current.hitTestable(), findsOneWidget);
+    expect(find.byType(EditableText), findsNothing);
+    await tester.tap(find.byTooltip('搜索数据源'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('discovery-source-picker-search')), '没有匹配项');
+    await tester.pumpAndSettle();
+    await tester.tap(locate);
+    await tester.pumpAndSettle();
+    expect(current.hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('a mixed source announces all types even when the visual label is compact', (tester) async {
+    final mixed = catalog.singleWhere((s) => s.id == 'org.mgread.webdav');
+    await _openPicker(tester, [mixed], onResult: (_) {}, scale: 1.6);
+    expect(tester.widget<Text>(find.byKey(const ValueKey('source-types-org.mgread.webdav'))).semanticsLabel, '小说·漫画·音频·视频');
+    expect(find.byIcon(Icons.menu_book_rounded), findsNothing);
+    expect(find.text('--'), findsNothing);
   });
 }
 
@@ -389,6 +478,7 @@ Future<void> _openPicker(
   List<PluginSourceDescriptor> sources, {
   required ValueChanged<DiscoverySourcePickerResult?> onResult,
   double scale = 1,
+  String? selectedId,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
@@ -401,7 +491,7 @@ Future<void> _openPicker(
         builder: (context) => Scaffold(
           body: TextButton(
             onPressed: () async {
-              onResult(await showDiscoverySourcePicker(context, sources: sources, selectedSourceId: sources.firstOrNull?.id));
+              onResult(await showDiscoverySourcePicker(context, sources: sources, selectedSourceId: selectedId ?? sources.firstOrNull?.id));
             },
             child: const Text('打开'),
           ),

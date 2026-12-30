@@ -8,6 +8,7 @@ library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart' show PluginContentKind;
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -23,6 +24,7 @@ import 'package:mg_read/shared/presentation/widgets/tv_search_shortcuts.dart';
 
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focus_region.dart';
+
 import 'widgets/tv_discovery_workspace.dart';
 import 'widgets/tv_source_filters.dart';
 import 'widgets/tv_source_summary.dart';
@@ -30,6 +32,7 @@ import 'widgets/tv_source_summary.dart';
 part 'source_picker_tv.dart';
 part 'source_picker_sheet_controls.dart';
 part 'source_picker_sheet_list.dart';
+part 'source_picker_mobile_list.dart';
 
 /// Result returned by the discovery source picker.
 sealed class DiscoverySourcePickerResult {
@@ -133,6 +136,7 @@ class _DiscoverySourcePickerSheet extends StatefulWidget {
 
 class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet> {
   PluginContentKind? _kind;
+  bool _favoritesOnly = false;
   bool _searchExpanded = false;
   String _query = '';
   late final TextEditingController _searchController;
@@ -153,7 +157,7 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
     super.dispose();
   }
 
-  List<PluginSourceDescriptor> get _visibleSources {
+  List<PluginSourceDescriptor> _visibleSources({required bool tv}) {
     final query = _query.trim().toLowerCase();
     final visible = widget.sources.where((source) {
       if (query.isEmpty) return true;
@@ -162,20 +166,21 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
           source.contentKinds.any((kind) => kind.label.contains(query)) ||
           (source.r18 && query == 'r18');
     }).toList();
-    final pinOrder = <String, int>{for (var index = 0; index < _pinnedSourceIds.length; index++) _pinnedSourceIds[index]: index};
+    // 手机端「全部」的顺序只取决于名称和标识。电视端保留置顶分组与当前项优先。
+    final pinOrder = <String, int>{
+      if (tv || (_favoritesOnly && !_searchExpanded))
+        for (var index = 0; index < _pinnedSourceIds.length; index++) _pinnedSourceIds[index]: index,
+    };
     return visible..sort((left, right) {
-      final leftOrder = pinOrder[left.id];
-      final rightOrder = pinOrder[right.id];
-      if (leftOrder == null && rightOrder == null) {
+      final order = (pinOrder[left.id] ?? pinOrder.length).compareTo(pinOrder[right.id] ?? pinOrder.length);
+      if (order != 0) return order;
+      if (tv && !pinOrder.containsKey(left.id)) {
         final leftSelected = left.id == widget.selectedSourceId;
         final rightSelected = right.id == widget.selectedSourceId;
         if (leftSelected != rightSelected) return leftSelected ? -1 : 1;
-        final nameOrder = left.displayName.toLowerCase().compareTo(right.displayName.toLowerCase());
-        return nameOrder == 0 ? left.id.compareTo(right.id) : nameOrder;
       }
-      if (leftOrder == null) return 1;
-      if (rightOrder == null) return -1;
-      return leftOrder.compareTo(rightOrder);
+      final nameOrder = left.displayName.toLowerCase().compareTo(right.displayName.toLowerCase());
+      return nameOrder == 0 ? left.id.compareTo(right.id) : nameOrder;
     });
   }
 
@@ -191,7 +196,22 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
 
   void _setTvQuery(String value) => setState(() => _query = value);
 
-  void _setKind(PluginContentKind? value) => setState(() => _kind = value);
+  void _setKind(PluginContentKind? value, {bool favoritesOnly = false}) {
+    setState(() {
+      _kind = value;
+      _favoritesOnly = favoritesOnly;
+    });
+  }
+
+  void _locateCurrent() {
+    _searchController.clear();
+    setState(() {
+      _searchExpanded = false;
+      _query = '';
+      _kind = null;
+      _favoritesOnly = false;
+    });
+  }
 
   void _clearQuery() {
     _searchController.clear();
@@ -206,26 +226,43 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
   }
 
   Future<void> _togglePinned(String sourceId) async {
+    if (!mounted) return;
     final pinned = !_isPinned(sourceId);
-    final previous = List<String>.of(_pinnedSourceIds);
+    final previousIndex = _pinnedSourceIds.indexOf(sourceId);
+    final tv = TvModeScope.isEnabled(context);
     setState(() {
       _pinnedSourceIds.remove(sourceId);
       if (pinned) _pinnedSourceIds.insert(0, sourceId);
     });
     try {
       await widget.onPinChanged?.call(sourceId, pinned);
+      if (mounted && _favoritesOnly && !widget.sources.any((source) => _isPinned(source.id))) _setKind(null);
     } on Object {
       if (!mounted) return;
-      setState(() => _pinnedSourceIds = previous);
-      ScaffoldMessenger.of(context).showMotionSnackBar(context, const SnackBar(content: Text('置顶状态保存失败，请稍后重试。')));
+      setState(() {
+        _pinnedSourceIds.remove(sourceId);
+        if (!pinned) _pinnedSourceIds.insert(previousIndex.clamp(0, _pinnedSourceIds.length), sourceId);
+      });
+      ScaffoldMessenger.of(context).showMotionSnackBar(context, SnackBar(content: Text(tv ? '置顶状态保存失败，请稍后重试。' : '常用数据源保存失败，请稍后重试。')));
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final visibleSources = _visibleSources.toList(growable: false);
     final tv = TvModeScope.isEnabled(context);
-    final filtered = _kind != null ? visibleSources.where((source) => source.contentKinds.contains(_kind)).toList() : visibleSources;
+    final visibleSources = _visibleSources(tv: tv);
+    final savedIds = _pinnedSourceIds.toSet();
+    final hasFavorites = !tv && widget.sources.any((source) => savedIds.contains(source.id));
+    // 手机搜索临时覆盖分类，取消后恢复原分类。电视侧栏保留组合筛选。
+    final searchAll = !tv && _searchExpanded;
+    final favorites = _favoritesOnly && hasFavorites && !searchAll;
+    final filtered = searchAll
+        ? visibleSources
+        : favorites
+        ? visibleSources.where((source) => savedIds.contains(source.id)).toList()
+        : _kind != null
+        ? visibleSources.where((source) => source.contentKinds.contains(_kind)).toList()
+        : visibleSources;
     final allSources = _AllSourcesPickerRow(
       selected: widget.selectedSourceId == null,
       onPressed: () => Navigator.of(context).pop(const DiscoveryAllSourcesSelected()),
@@ -237,6 +274,7 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
       pinnedSourceIds: _pinnedSourceIds,
       query: _query,
       hasAnySources: widget.sources.isNotEmpty,
+      onLocateCurrent: !tv && widget.sources.any((source) => source.id == widget.selectedSourceId) ? _locateCurrent : null,
       onAdd: tv || widget.sources.isNotEmpty ? null : () => Navigator.of(context).pop(const DiscoverySourceManagementRequested()),
       onClearQuery: _clearQuery,
       onSourcePressed: (sourceId) => Navigator.of(context).pop(DiscoverySourceSelected(sourceId)),
@@ -258,7 +296,17 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
       compact: availableHeight < 160,
       sourceCount: widget.sources.length,
       selectedSourceLabel: _selectedSourceLabel,
-      filters: kinds.length > 1 ? _PickerKinds(kinds: kinds, matches: visibleSources, selected: _kind, onChanged: _setKind) : null,
+      filters: kinds.length > 1 || hasFavorites
+          ? _PickerKinds(
+              kinds: kinds,
+              matches: visibleSources,
+              selected: _kind,
+              onChanged: _setKind,
+              hasFavorites: hasFavorites,
+              favoritesOnly: favorites,
+              onFavorites: () => _setKind(null, favoritesOnly: true),
+            )
+          : null,
       searchExpanded: _searchExpanded,
       query: _query,
       searchController: _searchController,
@@ -291,9 +339,7 @@ class _DiscoverySourcePickerSheetState extends State<_DiscoverySourcePickerSheet
                       header(constraints.maxHeight),
                       if (widget.allowAllSources && keyboard == 0) allSources,
                       Expanded(
-                        child: filtered.isEmpty && visibleSources.isNotEmpty
-                            ? Center(child: Text('暂无${_kind?.label}数据源'))
-                            : KeyedSubtree(key: ValueKey(_kind), child: sourceList),
+                        child: KeyedSubtree(key: ValueKey((_kind, favorites, _query.trim(), searchAll)), child: sourceList),
                       ),
                     ],
                   ),
