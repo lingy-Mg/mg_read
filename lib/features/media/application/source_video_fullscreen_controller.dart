@@ -9,7 +9,7 @@ library;
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:window_manager/window_manager.dart';
+import 'package:window_manager/window_manager.dart' show WindowManager;
 
 import 'package:mg_read/features/media/application/source_media_system_ui_controller.dart';
 
@@ -45,7 +45,10 @@ final class SystemSourceVideoFullscreenPlatform implements SourceVideoFullscreen
   Future<void> restore() => _delegate.restore();
 
   @override
-  Future<void> setDesktopWindowFullscreen(bool fullscreen) => windowManager.setFullScreen(fullscreen);
+  Future<void> setDesktopWindowFullscreen(bool fullscreen) async {
+    // Resolve on demand. The host window may already be gone during teardown.
+    WindowManager.instance.getCurrent()?.isFullScreen = fullscreen;
+  }
 }
 
 /// Owns one video route's serialized fullscreen platform state.

@@ -24,6 +24,7 @@ permissions:
   contents: read
 
 env:
+  FLUTTER_VERSION: "3.47.9"
   NODE_VERSION: "26.10.0"
   NPM_VERSION: "11.19.1"
 
@@ -77,13 +78,19 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.47.4"
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
           pub-cache: true
 
       - name: Flutter dependencies
         run: flutter pub get
+
+      # Flutter tests compile the desktop nativeapi hook on the Linux runner.
+      - name: Install native window dependencies for Flutter tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev libx11-dev libxi-dev
 
       - name: Check startup code and regressions
         timeout-minutes: 10
@@ -212,7 +219,7 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.47.4"
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
           pub-cache: true
@@ -243,9 +250,9 @@ jobs:
         uses: actions/cache@v5
         with:
           path: .dart_tool/flutter_build
-          key: flutter-build-linux-3.47.4-${{ matrix.name }}-${{ hashFiles('pubspec.*', 'lib/**', 'assets/**', 'packages/**/lib/**', 'packages/**/pubspec.*') }}
+          key: flutter-build-linux-${{ env.FLUTTER_VERSION }}-${{ matrix.name }}-${{ hashFiles('pubspec.*', 'lib/**', 'assets/**', 'packages/**/lib/**', 'packages/**/pubspec.*') }}
           restore-keys: |
-            flutter-build-linux-3.47.4-${{ matrix.name }}-
+            flutter-build-linux-${{ env.FLUTTER_VERSION }}-${{ matrix.name }}-
 
       - name: Build Android APK
         run: |
@@ -337,7 +344,7 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.47.4"
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
           pub-cache: true
@@ -349,8 +356,8 @@ jobs:
         uses: actions/cache@v5
         with:
           path: .dart_tool/flutter_build
-          key: flutter-build-v2-${{ runner.os }}-${{ runner.arch }}-3.47.4-${{ github.sha }}
-          restore-keys: flutter-build-v2-${{ runner.os }}-${{ runner.arch }}-3.47.4-
+          key: flutter-build-v2-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-${{ github.sha }}
+          restore-keys: flutter-build-v2-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-
 
       - name: Build Windows
         run: flutter build windows --release --no-pub
@@ -492,7 +499,7 @@ jobs:
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.47.4"
+          flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
           pub-cache: true
@@ -504,8 +511,8 @@ jobs:
         uses: actions/cache@v5
         with:
           path: .dart_tool/flutter_build
-          key: flutter-build-v2-${{ runner.os }}-${{ runner.arch }}-3.47.4-${{ github.sha }}
-          restore-keys: flutter-build-v2-${{ runner.os }}-${{ runner.arch }}-3.47.4-
+          key: flutter-build-v2-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-${{ github.sha }}
+          restore-keys: flutter-build-v2-${{ runner.os }}-${{ runner.arch }}-${{ env.FLUTTER_VERSION }}-
 
       - name: Restore CocoaPods downloads
         uses: actions/cache@v5

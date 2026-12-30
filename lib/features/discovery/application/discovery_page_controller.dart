@@ -16,6 +16,7 @@ library;
 
 import 'dart:async';
 import 'dart:collection';
+
 import 'active_source.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -26,8 +27,10 @@ import 'package:mg_read/core/errors/app_error.dart';
 import 'package:mg_read/features/discovery/application/discovery_page_state.dart';
 import 'package:mg_read/features/discovery/application/discovery_source_selection_store.dart';
 import 'package:mg_read/features/plugins/application/source_content_gateway.dart';
+
 import 'tv_discovery_session.dart';
 import 'tv_discovery_navigation_snapshot.dart';
+
 import 'package:mg_read/features/plugins/application/plugin_runtime_connection.dart';
 
 part 'discovery_tv_startup.dart';
@@ -205,8 +208,9 @@ class DiscoveryPageController extends Notifier<DiscoveryPageState> {
     final entry = _stack.lastOrNull;
     final pluginId = state.selectedSourceId;
     if (_tvMode && pluginId != null && state.target == null) return _loadTvHome(pluginId, state.sources);
-    if (_hasUncommittedCategory || (_tvMode && state.status == DiscoveryPageStatus.failure && state.target != entry?.target))
+    if (_hasUncommittedCategory || (_tvMode && state.status == DiscoveryPageStatus.failure && state.target != entry?.target)) {
       return retry();
+    }
     if (entry == null || pluginId == null) return retry();
     return _loadDocument(pluginId: pluginId, target: entry.target, replaceCurrent: true);
   }

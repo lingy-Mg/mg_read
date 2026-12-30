@@ -15,7 +15,8 @@ import 'package:mg_read/app/app_router.dart';
 import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/discovery/application/discovery_page_controller.dart';
 import 'package:mg_read/features/library/presentation/widgets/tv_library_shell.dart';
-import 'package:window_manager/window_manager.dart';
+import 'package:window_manager/window_manager.dart' show SizeToNative, WindowManager;
+
 import '../test/app/mg_read_app_test_support.dart';
 import '../test/support/tv_discovery_test_fixture.dart';
 
@@ -24,8 +25,7 @@ void main() {
   testWidgets('TV switches between pointer, touch, trackpad and remote on the same route stack', (tester) async {
     if (Platform.isAndroid) expect(const String.fromEnvironment('MGREAD_APPLICATION_ID_SUFFIX'), 'tvqa');
     if (Platform.isWindows) {
-      await windowManager.ensureInitialized();
-      await windowManager.setSize(const Size(720, 520));
+      WindowManager.instance.getCurrent()!.setSize(const Size(720, 520).toNative(), false);
     }
     final settings = await createTestAppSettings();
     addTearDown(settings.close);
@@ -92,7 +92,7 @@ void main() {
     report['pointerDialogRemoteReturn'] = true;
 
     if (Platform.isWindows) {
-      await windowManager.setSize(const Size(1260, 740));
+      WindowManager.instance.getCurrent()!.setSize(const Size(1260, 740).toNative(), false);
       await _settle(tester);
       final resized = tester.view.physicalSize / tester.view.devicePixelRatio;
       report['resizedWindow'] = {'width': resized.width, 'height': resized.height};

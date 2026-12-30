@@ -1,11 +1,11 @@
 import 'dart:async';
 import 'dart:io';
+
 import 'package:mg_read/core/lifecycle/desktop_restart.dart';
 import 'package:mg_read/features/local_import/data/local_import_ingress.dart';
 
 import 'package:flutter/widgets.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
-import 'package:window_manager/window_manager.dart';
 
 import 'package:mg_read/app/bootstrap.dart';
 import 'package:mg_read/app/local_content_licenses.dart';
@@ -28,7 +28,6 @@ Future<void> main(List<String> arguments) async {
   }
   registerLocalContentLicenses();
   LocalImportIngress.instance.queuePaths(arguments.where((argument) => !argument.startsWith('--')).toList());
-  if (Platform.isWindows) await windowManager.ensureInitialized();
   SourceVerificationCommand? verificationCommand;
   try {
     verificationCommand = parseSourceVerificationCommand(arguments);

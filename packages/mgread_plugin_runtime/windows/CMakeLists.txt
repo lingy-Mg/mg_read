@@ -11,8 +11,8 @@ set(PLUGIN_NAME "mgread_plugin_runtime_plugin")
 include(FetchContent)
 FetchContent_Declare(
   mgread_webview2_sdk
-  URL "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.4129.50"
-  URL_HASH "SHA256=D3934F482D484B89FB4825DF720C710664E1143A1E90F7B3A60794EF33F473D2"
+  URL "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.4443.33"
+  URL_HASH "SHA256=A570CB0767DB31C525040C4F889AA32CEDBD71FF92D5FC2E0E98B85F9530D44B"
 )
 FetchContent_GetProperties(mgread_webview2_sdk)
 if(NOT mgread_webview2_sdk_POPULATED)

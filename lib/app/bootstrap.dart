@@ -13,7 +13,9 @@
 library;
 
 import 'dart:async';
+
 import 'package:mg_read/features/local_import/application/local_import_controller.dart';
+
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -71,14 +73,18 @@ import 'package:mg_read/features/library/domain/library_item_summary.dart';
 import 'package:mg_read/features/lan_sync/application/lan_peer_service.dart';
 import 'package:mg_read/features/tv_companion/application/companion_controller.dart';
 import 'package:mg_read/features/tv_companion/data/companion_repository.dart';
+
 import 'app_tv_companion.dart';
 import 'app_tv_companion_video.dart';
 
 typedef SettingsDataRootResolver = Future<Directory> Function();
 typedef MgReadAppRunner = void Function(Widget app);
 typedef AppDiagnosticsServiceFactory = Future<AppDiagnosticsService> Function(Directory dataRoot);
-typedef ContentLibraryFactory =
-    Future<ContentLibrary> Function(Directory dataRoot, DiagnosticsManager diagnostics, AppPersistence? persistence);
+typedef ContentLibraryFactory = Future<ContentLibrary> Function(
+  Directory dataRoot,
+  DiagnosticsManager diagnostics,
+  AppPersistence? persistence,
+);
 typedef AppPersistenceFactory = Future<AppPersistence> Function(Directory dataRoot, DiagnosticsManager diagnostics);
 
 final class _UseDefaultDiagnosticsFactory {
@@ -342,7 +348,7 @@ Future<void> bootstrapMgReadApp({
             (ref) => DeferredLibraryBookRemover(
               getLibrary,
               onRemoved: (bookId) {
-                if (ref.mounted && ref.exists(bookshelfMembershipProvider)) {
+                if (ref.mounted && ref.read(bookshelfMembershipProvider.exists)) {
                   ref.read(bookshelfMembershipProvider.notifier).markRemovedByItemId(bookId);
                 }
               },

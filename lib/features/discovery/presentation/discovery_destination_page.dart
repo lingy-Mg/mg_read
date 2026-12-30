@@ -12,9 +12,12 @@
 library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
+
 import 'dart:async';
 import 'dart:io';
+
 import 'tv_discovery_sources_page.dart';
+
 import 'package:mg_read/shared/presentation/tv_source_navigation_scope.dart';
 
 import 'source_preview_page.dart';
@@ -363,9 +366,8 @@ class _DiscoveryRuntimeLayer extends ConsumerWidget {
         builder: (_) => SourceLoginCookieDialog(onCopy: cookies.copy, onImport: cookies.restore),
       );
       if (!context.mounted || imported == null) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showMotionSnackBar(context, SnackBar(content: Text(imported ? 'Cookie 已导入，登录验证成功。' : '已复制登录 Cookie，使用后请清空剪贴板。')));
+      ScaffoldMessenger.of(context)
+          .showMotionSnackBar(context, SnackBar(content: Text(imported ? 'Cookie 已导入，登录验证成功。' : '已复制登录 Cookie，使用后请清空剪贴板。')));
       if (imported && ref.read(discoveryPageControllerProvider).selectedSourceId == HgemeLoginCookies.sourceId) {
         if (ref.read(sourceAccountProvider)?.source.id == HgemeLoginCookies.sourceId) ref.invalidate(sourceAccountProvider);
         await controller.reloadAfterAccountChange(HgemeLoginCookies.sourceId);
@@ -422,7 +424,7 @@ class _DiscoveryRuntimeLayer extends ConsumerWidget {
         if (_isCurrent(context, ref)) unawaited(openContent(content));
       },
       onRefreshRequested: () {
-        final account = ref.exists(sourceAccountProvider) ? ref.read(sourceAccountProvider) : null;
+        final account = ref.read(sourceAccountProvider.exists) ? ref.read(sourceAccountProvider) : null;
         if (account != null && account.waiting && account.source.id == selectedSource.id && account.source.account!.usesForm) {
           unawaited(ref.read(sourceAccountProvider.notifier).refresh());
         } else {

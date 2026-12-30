@@ -2,6 +2,7 @@
 library;
 
 import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
@@ -165,7 +166,8 @@ class SourceAccountController extends Notifier<SourceAccountState?> {
     await _act(PluginAccountAction.state);
     if (token.isCancelled || !before.source.account!.usesForm || before.checkingIdentity) return;
     if (!before.waiting && before.signedIn == state?.signedIn) return;
-    if (ref.exists(discoveryPageControllerProvider) && ref.read(discoveryPageControllerProvider).selectedSourceId == before.source.id) {
+    if (ref.read(discoveryPageControllerProvider.exists) &&
+        ref.read(discoveryPageControllerProvider).selectedSourceId == before.source.id) {
       await ref.read(discoveryPageControllerProvider.notifier).reloadAfterAccountChange(before.source.id);
     }
   }

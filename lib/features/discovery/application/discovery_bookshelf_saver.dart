@@ -95,8 +95,9 @@ final class ContentLibraryDiscoveryBookshelfSaver implements DiscoveryBookshelfS
       if (current != null &&
           current.isOnShelf &&
           current.source.pluginId == source.id &&
-          current.source.remoteContentId == detail.summary.id)
+          current.source.remoteContentId == detail.summary.id) {
         return;
+      }
     }
     onMutationStarted?.call(mutation);
     try {

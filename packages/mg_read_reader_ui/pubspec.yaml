@@ -12,13 +12,13 @@ dependencies:
     path: ../mg_read_motion
   flutter:
     sdk: flutter
-  flutter_svg: 2.3.2
-  plugin_platform_interface: ^2.1.8
-  screen_brightness: 2.1.11
-  url_launcher: ^6.3.2
+  flutter_svg: 2.6.0
+  plugin_platform_interface: 2.1.8
+  screen_brightness: 2.1.12
+  url_launcher: 6.3.3
 
 dev_dependencies:
-  flutter_lints: ^6.0.0
+  flutter_lints: 6.0.0
   flutter_test:
     sdk: flutter
 

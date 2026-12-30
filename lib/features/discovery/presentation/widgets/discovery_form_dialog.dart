@@ -93,7 +93,7 @@ class _DiscoveryFormDialogState extends ConsumerState<DiscoveryFormDialog> {
         if (done.state == PluginDialogState.done) {
           await _completed(done);
         } else if (done.state == PluginDialogState.stay &&
-            ref.exists(sourceAccountProvider) &&
+            ref.read(sourceAccountProvider.exists) &&
             ref.read(sourceAccountProvider.notifier).waitForForm(pluginId, done.message)) {
           return;
         } else {
@@ -132,7 +132,7 @@ class _DiscoveryFormDialogState extends ConsumerState<DiscoveryFormDialog> {
 
   Future<void> _completed(PluginDialogReply done) async {
     final pluginId = widget.pluginId;
-    if (done.accountChanged && ref.exists(sourceAudioPlaybackServiceProvider)) {
+    if (done.accountChanged && ref.read(sourceAudioPlaybackServiceProvider.exists)) {
       final playback = ref.read(sourceAudioPlaybackServiceProvider);
       if (playback.request?.detail.pluginId == pluginId) {
         await ref.read(sourceAudioPlaybackServiceProvider.notifier).stop(sessionId: playback.sessionId);
@@ -156,7 +156,7 @@ class _DiscoveryFormDialogState extends ConsumerState<DiscoveryFormDialog> {
       if (gateway is MgReadSourceContentGateway) gateway.invalidateSourceGroups(pluginId);
       final account = ref.read(sourceAccountProvider);
       if (account?.source.id == pluginId && account?.source.account?.usesForm == true) ref.invalidate(sourceAccountProvider);
-      if (!ref.exists(discoveryPageControllerProvider)) return;
+      if (!ref.read(discoveryPageControllerProvider.exists)) return;
       final controller = ref.read(discoveryPageControllerProvider.notifier);
       if (done.accountChanged) {
         await controller.reloadAfterAccountChange(pluginId);
@@ -174,7 +174,7 @@ class _DiscoveryFormDialogState extends ConsumerState<DiscoveryFormDialog> {
       if (busy) return const Center(child: MotionCircularProgressIndicator(semanticsLabel: '正在打开网页'));
       return builder(_open);
     }
-    if (component.direct && component.toggleValue == null && !widget.inline && ref.exists(sourceAccountProvider)) {
+    if (component.direct && component.toggleValue == null && !widget.inline && ref.read(sourceAccountProvider.exists)) {
       final account = ref.watch(sourceAccountProvider);
       if (account != null && account.source.id == widget.pluginId && account.waiting && account.source.account!.usesForm) {
         return DiscoveryActionRow(
