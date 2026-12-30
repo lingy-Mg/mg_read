@@ -4,10 +4,11 @@ part of 'text_reader_view.dart';
 
 extension _TextReaderChromeWidgets on _TextReaderViewState {
   Widget _buildChrome() {
+    final visible = _controlsVisible && !_readerLibraryVisible;
     return IgnorePointer(
-      ignoring: !_controlsVisible,
+      ignoring: !visible,
       child: AnimatedOpacity(
-        opacity: _controlsVisible ? 1 : 0,
+        opacity: visible ? 1 : 0,
         duration: MediaQuery.disableAnimationsOf(context)
             ? Duration.zero
             : const Duration(milliseconds: 180),
@@ -64,19 +65,7 @@ extension _TextReaderChromeWidgets on _TextReaderViewState {
                         Icons.arrow_back_ios_new_rounded,
                         _requestExit,
                       ),
-                      Expanded(
-                        child: Text(
-                          _topBarTitle,
-                          key: const ValueKey('reader-top-title'),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 16,
-                            color: _palette.text,
-                          ),
-                        ),
-                      ),
+                      Expanded(child: _buildBookTitle()),
                       _topAction(
                         'reader-toolbar-bookmark',
                         bookmarked
@@ -117,6 +106,51 @@ extension _TextReaderChromeWidgets on _TextReaderViewState {
                 sourceUrlRegionKey: const ValueKey('reader-source-url-region'),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBookTitle() {
+    void showDetails() => _showLibrarySheet(initialIndex: 0);
+    // InkWell remains focusable in directional mode even with
+    // canRequestFocus disabled. Preserve back → bookmark on TV.
+    return ExcludeFocus(
+      excluding:
+          MediaQuery.navigationModeOf(context) == NavigationMode.directional,
+      child: ReaderAccessibleTooltip(
+        label: '$_topBarTitle，${ReaderStrings.bookDetails}',
+        tooltipMessage: ReaderStrings.bookDetails,
+        onTap: showDetails,
+        child: InkWell(
+          key: const ValueKey('reader-open-details'),
+          borderRadius: BorderRadius.circular(8),
+          onTap: showDetails,
+          child: SizedBox(
+            height: 48,
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    _topBarTitle,
+                    key: const ValueKey('reader-top-title'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 16,
+                      color: _palette.text,
+                    ),
+                  ),
+                ),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 18,
+                  color: _palette.secondaryText,
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -273,7 +307,32 @@ extension _TextReaderChromeWidgets on _TextReaderViewState {
                 _chapterAction(-1, compact),
                 Expanded(
                   child: _sliderPreview == null
-                      ? FittedBox(fit: BoxFit.scaleDown, child: chapter)
+                      ? InkWell(
+                          key: const ValueKey('reader-find-chapter'),
+                          borderRadius: BorderRadius.circular(12),
+                          onTap: () => _showLibrarySheet(search: true),
+                          child: SizedBox(
+                            height: 48,
+                            child: Center(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    chapter,
+                                    const SizedBox(width: 4),
+                                    Icon(
+                                      Icons.search_rounded,
+                                      size: 17,
+                                      semanticLabel: '查找章节',
+                                      color: palette.secondaryText,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        )
                       : chapter,
                 ),
                 _chapterAction(1, compact),
@@ -301,7 +360,7 @@ extension _TextReaderChromeWidgets on _TextReaderViewState {
                     ),
                   ),
                   child: SizedBox(
-                    height: 40,
+                    height: 34,
                     child: MotionSlider(
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                       label: _bookProgressLabel(progress),
@@ -368,7 +427,7 @@ extension _TextReaderChromeWidgets on _TextReaderViewState {
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
           child: LayoutBuilder(
             builder: (context, constraints) {
               // In landscape keep the chapter controls and tools side by side,
@@ -387,7 +446,7 @@ extension _TextReaderChromeWidgets on _TextReaderViewState {
                 children: [
                   navigation,
                   Divider(
-                    height: 8,
+                    height: 4,
                     indent: 10,
                     endIndent: 10,
                     color: palette.divider,
@@ -455,7 +514,7 @@ extension _TextReaderChromeWidgets on _TextReaderViewState {
           borderRadius: BorderRadius.circular(12),
           onTap: action,
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
+            padding: const EdgeInsets.symmetric(vertical: 5),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -545,15 +604,11 @@ extension _TextReaderChromeWidgets on _TextReaderViewState {
     );
     final TextReaderStateStore store = widget.stateStore;
     final String bookId = widget.bookId;
-    final int session = _sessionGeneration;
     try {
       if (existing >= 0) {
         final ReaderBookmark bookmark = _bookmarks[existing];
         await store.removeBookmark(bookId, bookmark.id);
-        if (!mounted ||
-            session != _sessionGeneration ||
-            bookId != widget.bookId ||
-            !identical(store, widget.stateStore)) {
+        if (!_isRouteSessionCurrent(session, bookId, store: store)) {
           return;
         }
         setState(() {
@@ -579,10 +634,7 @@ extension _TextReaderChromeWidgets on _TextReaderViewState {
           createdAt: DateTime.now(),
         );
         await store.addBookmark(bookmark);
-        if (!mounted ||
-            session != _sessionGeneration ||
-            bookId != widget.bookId ||
-            !identical(store, widget.stateStore)) {
+        if (!_isRouteSessionCurrent(session, bookId, store: store)) {
           return;
         }
         setState(
@@ -592,6 +644,7 @@ extension _TextReaderChromeWidgets on _TextReaderViewState {
           ]),
         );
       }
+      _catalogRevision.value++;
     } catch (error) {
       if (_isSessionCurrent(session)) {
         await _reportFailure(_asFailure(error, ReaderFailureKind.persistence));

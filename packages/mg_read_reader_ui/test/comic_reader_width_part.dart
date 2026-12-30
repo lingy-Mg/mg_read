@@ -145,7 +145,6 @@ void _registerComicWidthTests() {
       final anchorRect = tester.getRect(anchoredImage);
       final anchorFraction = (306 - anchorRect.top) / anchorRect.height;
       expect(find.text('漫画宽度'), findsOneWidget);
-      expect(find.text('100%（不限制）'), findsOneWidget);
       final slider = find.byKey(
         const ValueKey<String>('comic-reader-content-width'),
       );
@@ -153,6 +152,7 @@ void _registerComicWidthTests() {
       await tester.pumpAndSettle();
       final fraction = store.preferences!.contentWidthFraction;
       expect(fraction, closeTo(.55, .01));
+      expect(find.text('55%'), findsOneWidget);
       final rect = tester.getRect(image());
       expect(rect.width, closeTo(1200 * fraction, .1));
       expect(rect.center.dx, closeTo(600, .1));

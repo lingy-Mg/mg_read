@@ -55,6 +55,7 @@ part 'comic_reader_catalog.dart';
 part 'comic_reader_chrome.dart';
 part 'comic_reader_page_turning.dart';
 part 'comic_reader_sheets.dart';
+part 'comic_reader_settings.dart';
 part 'comic_reader_precise_progress.dart';
 
 const Color _comicReaderChromeColor = Color(0xFF17191B);

@@ -182,6 +182,8 @@ extension _ComicReaderSheets on _ComicReaderViewState {
       return;
     }
     _setControlsVisible(false);
+    var showTurns = false;
+    var done = false;
     final Future<void> sheet = showModalBottomSheet<void>(
       enableDrag: !motionDisabled(context),
       context: context,
@@ -189,6 +191,8 @@ extension _ComicReaderSheets on _ComicReaderViewState {
           ? AnimationStyle.noAnimation
           : null,
       isScrollControlled: true,
+      // The real page above the small sheet is the brightness and width preview.
+      barrierColor: const Color(0x14000000),
       backgroundColor: _comicReaderChromeColor,
       constraints: const BoxConstraints(maxWidth: 560),
       shape: const RoundedRectangleBorder(
@@ -248,10 +252,17 @@ extension _ComicReaderSheets on _ComicReaderViewState {
 
                 return _darkSheet(
                   _ComicSettingsPanel(
-                    preferences: _preferences,
+                    readPreferences: () => _preferences,
                     capabilities: _platformCapabilities,
                     update: update,
                     commit: commit,
+                    showTurns: showTurns,
+                    onPageChanged: (value) =>
+                        sheetSetState(() => showTurns = value),
+                    onDone: () {
+                      done = true;
+                      Navigator.of(context).pop();
+                    },
                   ),
                 );
               },
@@ -261,6 +272,13 @@ extension _ComicReaderSheets on _ComicReaderViewState {
     unawaited(
       sheet.whenComplete(() {
         _finishSheet(sheetGeneration);
+        if (!done &&
+            mounted &&
+            isCurrent() &&
+            sheetGeneration == _sheetGeneration &&
+            (ModalRoute.of(context)?.isCurrent ?? true)) {
+          _setControlsVisible(true);
+        }
         if (_settingsVisible) unawaited(_setSettingsVisible(false));
         if (isCurrent()) {
           _preferencesDirty = false;
@@ -320,309 +338,4 @@ extension _ComicReaderSheets on _ComicReaderViewState {
       ),
     );
   }
-}
-
-/// The sheet is a projection of the active session. Slider changes preview
-/// immediately and only commit through the session's existing write queue.
-class _ComicSettingsPanel extends StatelessWidget {
-  const _ComicSettingsPanel({
-    required this.preferences,
-    required this.capabilities,
-    required this.update,
-    required this.commit,
-  });
-
-  final ComicReaderPreferences preferences;
-  final ReaderPlatformCapabilities capabilities;
-  final void Function(ComicReaderPreferences, {bool persist}) update;
-  final VoidCallback commit;
-
-  static const _label = TextStyle(
-    color: Color(0xFFE8ECF0),
-    fontFamily: readerPackageFontFamily,
-    fontSize: 14,
-    fontWeight: FontWeight.w500,
-  );
-  static const _control = Color(0xFF32373C);
-
-  @override
-  Widget build(BuildContext context) {
-    final accent = ReaderPalette.fromPreset(ReaderThemePreset.deepNight).accent;
-    return SafeArea(
-      top: false,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * .8,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 6, 10, 4),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Semantics(
-                      header: true,
-                      child: Text(
-                        '漫画设置',
-                        style: _label.copyWith(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                  MotionIconButtonSurface(
-                    child: IconButton(
-                      tooltip: ReaderStrings.close,
-                      onPressed: () => Navigator.of(context).pop(),
-                      icon: const CircleAvatar(
-                        radius: 16,
-                        backgroundColor: _control,
-                        child: Icon(
-                          Icons.close_rounded,
-                          size: 19,
-                          color: Colors.white,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(14, 2, 14, 16),
-                child: Column(
-                  children: [
-                    _group([
-                      const SizedBox(height: 8),
-                      _slider(
-                        key: const ValueKey('comic-reader-content-width'),
-                        label: ComicReaderStrings.contentWidth,
-                        value: preferences.contentWidthFraction,
-                        min: .1,
-                        divisions: 90,
-                        suffix: preferences.contentWidthFraction == 1
-                            ? '（不限制）'
-                            : '',
-                        accent: accent,
-                        onChanged: (value) => update(
-                          preferences.copyWith(contentWidthFraction: value),
-                          persist: false,
-                        ),
-                      ),
-                      _slider(
-                        key: const ValueKey('comic-reader-brightness'),
-                        label: ComicReaderStrings.brightness,
-                        value: preferences.brightness,
-                        min: .25,
-                        accent: accent,
-                        onChanged: (value) => update(
-                          preferences.copyWith(brightness: value),
-                          persist: false,
-                        ),
-                      ),
-                      if (capabilities.keepScreenOn)
-                        _toggle(
-                          ComicReaderStrings.keepAwake,
-                          preferences.keepScreenOn,
-                          (value) =>
-                              update(preferences.copyWith(keepScreenOn: value)),
-                        ),
-                      if (capabilities.immersiveMode)
-                        _toggle(
-                          ComicReaderStrings.immersive,
-                          preferences.immersiveMode,
-                          (value) => update(
-                            preferences.copyWith(immersiveMode: value),
-                          ),
-                        ),
-                    ]),
-                    const SizedBox(height: 12),
-                    _group([
-                      _toggle(
-                        ComicReaderStrings.pageTurnShortcuts,
-                        preferences.pageTurnShortcuts,
-                        (value) => update(
-                          preferences.copyWith(pageTurnShortcuts: value),
-                        ),
-                      ),
-                      _choice<double>(
-                        context,
-                        key: const ValueKey('comic-reader-page-turn-fraction'),
-                        label: ComicReaderStrings.pageTurnFraction,
-                        value: preferences.pageTurnFraction,
-                        choices: {
-                          for (final ratio
-                              in ComicReaderPreferences.pageTurnFractions)
-                            ratio: _percent(ratio),
-                        },
-                        onChanged: (value) => update(
-                          preferences.copyWith(pageTurnFraction: value),
-                        ),
-                      ),
-                      _choice<ComicPageTurnLayout>(
-                        context,
-                        key: const ValueKey('comic-reader-page-turn-layout'),
-                        label: ComicReaderStrings.pageTurnLayout,
-                        value: preferences.pageTurnLayout,
-                        choices: const {
-                          ComicPageTurnLayout.vertical:
-                              ComicReaderStrings.pageTurnVertical,
-                          ComicPageTurnLayout.horizontal:
-                              ComicReaderStrings.pageTurnHorizontal,
-                        },
-                        onChanged: (value) =>
-                            update(preferences.copyWith(pageTurnLayout: value)),
-                      ),
-                      _toggle(
-                        ComicReaderStrings.singleHandMode,
-                        preferences.singleHandMode,
-                        (value) =>
-                            update(preferences.copyWith(singleHandMode: value)),
-                      ),
-                    ]),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  static String _percent(double value) => '${(value * 100).round()}%';
-
-  Widget _group(List<Widget> children) => MotionMaterial(
-    color: const Color(0xFF222528),
-    borderRadius: BorderRadius.circular(16),
-    clipBehavior: Clip.antiAlias,
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: children,
-      ),
-    ),
-  );
-
-  Widget _slider({
-    required Key key,
-    required String label,
-    required double value,
-    required double min,
-    required Color accent,
-    required ValueChanged<double> onChanged,
-    int? divisions,
-    String suffix = '',
-  }) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      ExcludeSemantics(
-        child: Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          spacing: 10,
-          children: [
-            Text(label, style: _label),
-            Text(
-              '${_percent(value)}$suffix',
-              style: _label.copyWith(
-                color: accent,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ],
-        ),
-      ),
-      Semantics(
-        label: label,
-        child: SliderTheme(
-          data: SliderThemeData(
-            trackHeight: 4,
-            activeTrackColor: accent,
-            inactiveTrackColor: const Color(0xFF42484E),
-            thumbColor: accent,
-            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
-            tickMarkShape: SliderTickMarkShape.noTickMark,
-          ),
-          child: SizedBox(
-            height: 48,
-            child: MotionSlider(
-              key: key,
-              padding: const EdgeInsets.symmetric(horizontal: 9),
-              value: value,
-              min: min,
-              max: 1,
-              divisions: divisions,
-              semanticFormatterCallback: _percent,
-              onChanged: onChanged,
-              onChangeEnd: (_) => commit(),
-            ),
-          ),
-        ),
-      ),
-    ],
-  );
-
-  Widget _toggle(String label, bool value, ValueChanged<bool> onChanged) =>
-      MotionSwitchListTile.adaptive(
-        contentPadding: EdgeInsets.zero,
-        minTileHeight: 48,
-        title: Text(label, style: _label),
-        value: value,
-        onChanged: onChanged,
-      );
-
-  Widget _choice<T>(
-    BuildContext context, {
-    required Key key,
-    required String label,
-    required T value,
-    required Map<T, String> choices,
-    required ValueChanged<T> onChanged,
-  }) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: 3),
-    child: Wrap(
-      alignment: WrapAlignment.spaceBetween,
-      crossAxisAlignment: WrapCrossAlignment.center,
-      spacing: 8,
-      runSpacing: 4,
-      children: [
-        ExcludeSemantics(child: Text(label, style: _label)),
-        Semantics(
-          label: label,
-          child: Container(
-            width: MediaQuery.textScalerOf(context).scale(14) * 4 + 60,
-            padding: const EdgeInsets.only(left: 12, right: 8),
-            decoration: BoxDecoration(
-              color: _control,
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: DropdownButtonHideUnderline(
-              child: MotionDropdownButton<T>(
-                key: key,
-                value: value,
-                isExpanded: true,
-                style: _label,
-                dropdownColor: _control,
-                items: [
-                  for (final choice in choices.entries)
-                    DropdownMenuItem<T>(
-                      value: choice.key,
-                      child: Text(choice.value),
-                    ),
-                ],
-                onChanged: (next) {
-                  if (next != null) onChanged(next);
-                },
-              ),
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
 }

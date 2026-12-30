@@ -79,6 +79,7 @@ extension _TextReaderSession on _TextReaderViewState {
     _restoringHorizontalRawIndex = null;
     _horizontalPageScrollActive = false;
     _controlsVisible = false;
+    _readerLibraryVisible = false;
     _sliderPreview = null;
     _noticeMessage = null;
     _wheelDelta = 0;
@@ -297,13 +298,17 @@ extension _TextReaderSession on _TextReaderViewState {
   Future<void> _finishDeferredFirstFrameWork(int generation) async {
     if (!_isSessionCurrent(generation)) return;
     unawaited(_primeSeedCatalog(generation));
-    final List<ReaderBookmark> bookmarks = await _safeLoadBookmarks(
-      generation,
-      _observer,
-    );
+    // Both the toolbar and the sheet accept changes from the first visible
+    // frame. Serialize the initial snapshot with those writes so it cannot
+    // overwrite a new bookmark when storage responds late.
+    await _queueBookmarkMutation(() async {
+      if (!_isSessionCurrent(generation)) return;
+      final bookmarks = await _safeLoadBookmarks(generation, _observer);
+      if (!_isSessionCurrent(generation)) return;
+      setState(() => _bookmarks = bookmarks);
+      _catalogRevision.value++;
+    });
     if (!_isSessionCurrent(generation)) return;
-    _bookmarks = bookmarks;
-    if (mounted) setState(() {});
     // Enrich the already-visible catalog after the first real frame. This
     // includes read/download state only; it is never part of reader startup.
     unawaited(_refreshLoadedChapterStates());

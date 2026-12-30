@@ -55,6 +55,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('自动阅读速度'), findsOneWidget);
 
+    expect(find.text('排版调试模式'), findsNothing);
+    await tester.tap(find.text('高级选项'));
+    await tester.pumpAndSettle();
     final Finder layoutDebugMode = find.ancestor(of: find.text('排版调试模式'), matching: find.byType(SwitchListTile));
     expect(layoutDebugMode, findsOneWidget);
     await tester.tap(find.descendant(of: layoutDebugMode, matching: find.byType(Switch)));
@@ -65,8 +68,12 @@ void main() {
     final double subpageTop = tester.getTopLeft(settingsSheet).dy;
     await tester.tapAt(Offset(20, subpageTop - 8));
     await tester.pumpAndSettle();
-    expect(settingsSheet, findsNothing);
     expect(find.text('自动阅读速度'), findsNothing);
+    expect(find.text('亮度'), findsOneWidget);
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    expect(settingsSheet, findsNothing);
+    expect(settings.hitTestable(), findsNothing);
   });
 
   testWidgets('single-hand mode keeps the centre tap available for controls', (WidgetTester tester) async {
@@ -99,6 +106,9 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
 
+    expect(find.text('亮度'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
     final Finder readerSurface = find.byKey(const ValueKey<String>('reader-content-surface'));
     final Finder controlsGate = find.ancestor(of: settings, matching: find.byType(IgnorePointer));
     await tester.tapAt(tester.getCenter(readerSurface));
@@ -154,36 +164,25 @@ void main() {
         expect(sheetTop, closeTo(expectedSheetTop, 0.01), reason: 'sheet cycle $cycle');
         expect(brightnessOffset, closeTo(expectedBrightnessOffset, 0.01), reason: 'main page cycle $cycle');
 
-        final Finder bottomNavigation = find.byWidgetPredicate(
-          (Widget widget) => widget.runtimeType.toString() == 'ReaderSettingsBottomNavigation',
-        );
         final double viewHeight = tester.view.physicalSize.height / tester.view.devicePixelRatio;
-        expect(tester.getBottomRight(bottomNavigation).dy, closeTo(viewHeight - 20, 0.01));
-
+        // The quick sheet should leave most of the current page visible, even
+        // when the host reserves a bottom system bar.
+        expect(viewHeight - sheetTop, lessThanOrEqualTo(290));
+        final done = find.byKey(const ValueKey('reader-settings-done'));
+        expect(tester.getBottomRight(done).dy, lessThanOrEqualTo(viewHeight - 20));
+        expect(done.hitTestable(), findsOneWidget);
         if (cycle == 0) {
           await tester.tap(find.text('更多'));
           await tester.pumpAndSettle();
           expect(find.text('自动阅读速度'), findsOneWidget);
-          final Finder subpageHeader = find.byWidgetPredicate(
-            (Widget widget) => widget.runtimeType.toString() == 'ReaderSettingsSubpageHeader',
-          );
-          final Finder autoReadingTile = find.ancestor(of: find.text('自动阅读'), matching: find.byType(SwitchListTile));
-          final Offset moreTitle = tester.getTopLeft(find.text('更多').last);
-          final Offset autoTitle = tester.getTopLeft(find.text('自动阅读速度'));
-          final Rect headerRect = tester.getRect(subpageHeader);
-          final Rect autoReadingRect = tester.getRect(autoReadingTile);
-          // Keep the subpage anchored to the sheet while preserving the full
-          // 48dp switch touch target and placing the following row directly
-          // after it. This detects real route drift without assuming the old
-          // compressed SwitchListTile geometry.
+          expect(find.text('亮度'), findsNothing);
+          final singleHand = find.ancestor(of: find.text('单手模式'), matching: find.byType(SwitchListTile));
+          final title = tester.getRect(find.text('更多设置'));
+          expect(tester.getSize(singleHand).height, greaterThanOrEqualTo(48));
+          expect(title.top - tester.getTopLeft(settingsSheet).dy, lessThan(48));
+          expect(tester.getTopLeft(singleHand).dy, greaterThan(title.bottom));
+          expect(done.hitTestable(), findsOneWidget);
           expect(settingsSheet, findsOneWidget);
-          expect(moreTitle.dy - sheetTop, lessThan(72));
-          expect(headerRect.top - sheetTop, closeTo(6, 0.01));
-          expect(autoReadingRect.top - headerRect.bottom, closeTo(4, 0.01));
-          expect(autoReadingRect.height, closeTo(48, 0.01));
-          expect(autoTitle.dy, greaterThanOrEqualTo(autoReadingRect.bottom));
-          expect(autoTitle.dy - autoReadingRect.bottom, lessThan(48));
-          expect(find.text('单手模式'), findsOneWidget);
           expect(tester.takeException(), isNull);
           await tester.binding.handlePopRoute();
           await tester.pumpAndSettle();

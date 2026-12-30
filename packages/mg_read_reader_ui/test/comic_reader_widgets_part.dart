@@ -251,13 +251,16 @@ void _registerComicWidgetTests() {
   });
 
   testWidgets(
-    'comic settings expose shared page-turn layout and ratio controls',
+    'comic turn controls support direct choices, nested back and returning to the toolbar',
     (WidgetTester tester) async {
       final store = _MemoryComicStateStore();
+      final controller = ComicReaderController();
+      addTearDown(controller.dispose);
       await tester.pumpWidget(
         MaterialApp(
           home: ComicReaderView(
             bookId: 'book',
+            controller: controller,
             dataSource: _FakeComicSource(),
             stateStore: store,
           ),
@@ -273,54 +276,51 @@ void _registerComicWidgetTests() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('跳转比例'), findsOneWidget);
-      expect(find.text('90%'), findsOneWidget);
-      expect(find.text('点击翻页方向'), findsOneWidget);
-      expect(find.text('上下区域'), findsOneWidget);
-
-      await tester.tap(
-        find.byKey(const ValueKey<String>('comic-reader-page-turn-fraction')),
-      );
+      expect(find.text('单手模式'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('comic-settings-turns')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('50%').last);
+      expect(find.text('90%'), findsOneWidget);
+      await tester.tap(find.text('50%'));
       await tester.pumpAndSettle();
       expect(store.preferences?.pageTurnFraction, .5);
-
-      final layoutControl = find.byKey(
-        const ValueKey<String>('comic-reader-page-turn-layout'),
-      );
-      await tester.ensureVisible(layoutControl);
-      await tester.pumpAndSettle();
-      await tester.tap(layoutControl);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('左右区域').last);
+      await tester.tap(find.text('左右区域'));
       await tester.pumpAndSettle();
       expect(store.preferences?.pageTurnLayout, ComicPageTurnLayout.horizontal);
-
-      await tester.scrollUntilVisible(
-        find.text('单手模式'),
-        100,
-        scrollable: find
-            .descendant(
-              of: find.byType(BottomSheet),
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
       await tester.tap(find.text('单手模式'));
-      await tester.pump();
+      await tester.tap(find.text('80%'));
+      await tester.pumpAndSettle();
       expect(store.preferences?.singleHandMode, isTrue);
+      expect(store.preferences?.pageTurnFraction, .8);
+      await tester.tap(find.text('上下区域'));
+      await tester.pumpAndSettle();
+      expect(store.preferences?.singleHandMode, isFalse);
+      expect(store.preferences?.pageTurnLayout, ComicPageTurnLayout.vertical);
+      await tester.tap(find.text('点击与按键翻页'));
+      await tester.pumpAndSettle();
+      expect(store.preferences?.pageTurnShortcuts, isFalse);
+      expect(find.text('单手模式'), findsNothing);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('漫画宽度'), findsOneWidget);
+      expect(controller.snapshot.controlsVisible, isFalse);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(controller.snapshot.controlsVisible, isTrue);
     },
   );
 
   testWidgets(
-    'narrow comic settings keep large labels, live brightness and close accessible',
+    'large text supports live brightness, page turn navigation and done on a narrow screen',
     (tester) async {
       tester.view
         ..physicalSize = const Size(320, 568)
         ..devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       final store = _MemoryComicStateStore();
+      final controller = ComicReaderController();
+      addTearDown(controller.dispose);
       await tester.pumpWidget(
         MaterialApp(
           builder: (context, child) => MediaQuery(
@@ -332,6 +332,7 @@ void _registerComicWidgetTests() {
           ),
           home: ComicReaderView(
             bookId: 'book',
+            controller: controller,
             dataSource: _FakeComicSource(),
             stateStore: store,
           ),
@@ -350,11 +351,20 @@ void _registerComicWidgetTests() {
       final value = store.preferences!.brightness;
       expect(value, closeTo(.625, .01));
       expect(find.text('${(value * 100).round()}%'), findsOneWidget);
-      await tester.ensureVisible(find.text('单手模式'));
+      await tester.tap(find.byKey(const ValueKey('comic-settings-turns')));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('关闭'));
+      await tester.ensureVisible(find.text('80%'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('80%'));
+      await tester.pumpAndSettle();
+      expect(store.preferences?.pageTurnFraction, .8);
+      await tester.tap(find.byTooltip('返回').last);
+      await tester.pumpAndSettle();
+      expect(find.text('漫画宽度'), findsOneWidget);
+      await tester.tap(find.text('完成'));
       await tester.pumpAndSettle();
       expect(find.byType(BottomSheet), findsNothing);
+      expect(controller.snapshot.controlsVisible, isFalse);
       expect(store.preferences?.brightness, value);
     },
   );

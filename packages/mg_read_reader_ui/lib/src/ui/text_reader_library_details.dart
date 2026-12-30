@@ -25,7 +25,7 @@ extension _TextReaderLibraryDetails on _TextReaderViewState {
     final String chapter = _content?.title.trim() ?? '';
     final ReaderProgress? progress = _progress;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(20, 24, 20, 28),
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 28),
       children: <Widget>[
         Center(
           child: ConstrainedBox(
@@ -34,6 +34,10 @@ extension _TextReaderLibraryDetails on _TextReaderViewState {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 _buildDetailHero(book),
+                if (_buildBookshelfAction() case final add?) ...[
+                  const SizedBox(height: 10),
+                  add,
+                ],
                 if (progress != null &&
                     !progress.isBookPreview &&
                     progress.chapterId == _content?.chapterId &&
@@ -276,7 +280,7 @@ extension _TextReaderLibraryDetails on _TextReaderViewState {
       excludeSemantics: true,
       child: Column(
         children: <Widget>[
-          const SizedBox(height: 24),
+          const SizedBox(height: 10),
           Row(
             children: <Widget>[
               Icon(Icons.auto_stories_outlined, size: 17, color: _detailAccent),

@@ -279,6 +279,7 @@ class _TextReaderViewState extends State<TextReaderView>
   bool _bookRefreshLoading = false;
   bool _layoutDebugMode = false;
   bool _readerSettingsVisible = false;
+  bool _readerLibraryVisible = false;
   bool _readerOverflowMenuExpanded = false;
   bool _foreground = true;
   ReaderLifecycleState _lifecycleState = ReaderLifecycleState.foreground;
@@ -710,7 +711,6 @@ class _TextReaderViewState extends State<TextReaderView>
         palette: _palette,
         platformCapabilities: _platformCapabilities,
         commentsAvailable: widget.extensions.commentFeed != null,
-        autoReading: _autoReadingCoordinator.isRunning,
         autoReadingPace: _autoReadingPace,
         layoutDebugMode: _layoutDebugMode,
         fontRepository: widget.extensions.fontRepository,
@@ -731,16 +731,11 @@ class _TextReaderViewState extends State<TextReaderView>
           if (!routeIsCurrent()) return;
           unawaited(_updatePreferences(preferences));
         },
-        onAutoReadingChanged: (bool enabled) {
+        onStartAutoReading: () {
           if (!routeIsCurrent()) return;
-          if (enabled) {
-            Navigator.of(context).pop();
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (routeIsCurrent()) unawaited(_startAutoReading());
-            });
-          } else {
-            _stopAutoReading();
-          }
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (routeIsCurrent()) unawaited(_startAutoReading());
+          });
         },
         onAutoReadingPaceChanged: (ReaderAutoReadingPace pace) {
           if (!routeIsCurrent()) return;
@@ -753,15 +748,8 @@ class _TextReaderViewState extends State<TextReaderView>
           if (!routeIsCurrent() || _layoutDebugMode == enabled) return;
           setState(() => _layoutDebugMode = enabled);
         },
-        onCatalogPressed: () {
-          if (!routeIsCurrent()) return;
-          Navigator.of(context).pop();
-          _showLibrarySheet(initialIndex: 1);
-        },
-        onBookmarksPressed: () {
-          if (!routeIsCurrent()) return;
-          Navigator.of(context).pop();
-          _showLibrarySheet(initialIndex: 2);
+        onFinish: () {
+          if (routeIsCurrent()) _setControlsVisible(false);
         },
         onDismissed: () {
           unawaited(_setReaderSettingsVisible(false));

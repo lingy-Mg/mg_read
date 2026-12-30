@@ -6,6 +6,58 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:novel_reader_ui/novel_reader_ui.dart';
 
 void main() {
+  testWidgets('open details from title, save and resume in place', (
+    tester,
+  ) async {
+    final controller = TextReaderController();
+    addTearDown(controller.dispose);
+    final saved = <String>[];
+    await tester.binding.setSurfaceSize(const Size(320, 568));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TextReaderView(
+            bookId: 'detail-book',
+            controller: controller,
+            dataSource: const _DetailDataSource(),
+            stateStore: const _DetailStateStore(),
+            extensions: ReaderExtensions(
+              onAddToBookshelf: (id) async {
+                saved.add(id);
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final chapter = controller.snapshot.chapter?.id;
+    await controller.showControls();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('reader-open-details')));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: find.byType(TabBarView), matching: find.text('加入书架')),
+    );
+    await tester.pumpAndSettle();
+    expect(saved, ['detail-book']);
+    expect(
+      find.descendant(
+        of: find.byType(TabBarView),
+        matching: find.text('已加入书架'),
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(find.byKey(const ValueKey('reader-library-done')));
+    await tester.pumpAndSettle();
+    expect(controller.snapshot.controlsVisible, isFalse);
+    expect(controller.snapshot.chapter?.id, chapter);
+    await controller.showControls();
+    await tester.pumpAndSettle();
+    expect(find.text('已加入书架'), findsOneWidget);
+  });
+
   testWidgets('reader source row and book details expose source metadata', (
     WidgetTester tester,
   ) async {
@@ -35,7 +87,7 @@ void main() {
     expect(find.text('演示数据源'), findsOneWidget);
     expect(
       find.bySemanticsLabel(
-        '在外部浏览器打开来源链接: https://source.example/books/detail-book',
+        '演示数据源 在外部浏览器打开来源链接: https://source.example/books/detail-book',
       ),
       findsOneWidget,
     );

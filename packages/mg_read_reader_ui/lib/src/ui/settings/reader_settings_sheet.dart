@@ -2,7 +2,7 @@
 ///
 /// 职责：
 /// - 维护设置面板的页面切换、预览与提交状态。
-/// - 将字体、自动阅读、目录和书签动作回调给阅读器会话。
+/// - 将字体、自动阅读与返回正文动作回调给阅读器会话。
 ///
 /// 注意：
 /// - 不在 build() 中加载字体、访问宿主数据或写持久化。
@@ -32,6 +32,7 @@ part 'reader_settings_entry.dart';
 part 'reader_settings_main_sections.dart';
 part 'reader_settings_layout_preview.dart';
 part 'reader_settings_subpage_sections.dart';
+part 'reader_settings_typography.dart';
 
 const double _fontSizeMin = 16;
 const double _fontSizeMax = 32;

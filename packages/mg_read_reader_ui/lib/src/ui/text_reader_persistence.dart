@@ -164,7 +164,33 @@ extension _TextReaderPersistence on _TextReaderViewState {
     if (_disposed) return;
     final ReaderProgress? anchor = _progress;
     final TextReaderPreferences normalized = value.normalized();
-    _cancelAdjacentPreparation();
+    final previous = _preferences;
+    if (normalized == previous) {
+      // A released slider commits the last preview without another layout
+      // pass or a second round trip through the platform brightness bridge.
+      if (persist) _commitPreferencePreview();
+      return;
+    }
+    // Re-aligning a scroll position for a paint-only change would snap the
+    // visible paragraph to its start on every brightness or paper adjustment.
+    final reflow =
+        previous.navigationMode != normalized.navigationMode ||
+        previous.font != normalized.font ||
+        previous.customFontId != normalized.customFontId ||
+        previous.fontSize != normalized.fontSize ||
+        previous.fontWeight != normalized.fontWeight ||
+        previous.letterSpacing != normalized.letterSpacing ||
+        previous.lineHeight != normalized.lineHeight ||
+        previous.paragraphSpacing != normalized.paragraphSpacing ||
+        previous.firstLineIndent != normalized.firstLineIndent ||
+        previous.horizontalPadding != normalized.horizontalPadding ||
+        previous.topPadding != normalized.topPadding ||
+        previous.bottomPadding != normalized.bottomPadding ||
+        previous.showParagraphComments != normalized.showParagraphComments ||
+        previous.showChapterComments != normalized.showChapterComments;
+    if (reflow || previous.pageAnimation != normalized.pageAnimation) {
+      _cancelAdjacentPreparation();
+    }
     final bool commentsChanged =
         normalized.showBookComments != _preferences.showBookComments ||
         normalized.showChapterComments != _preferences.showChapterComments ||
@@ -178,9 +204,17 @@ extension _TextReaderPersistence on _TextReaderViewState {
       _preferences = normalized;
     });
     _preferencesPreviewDirty = !persist;
-    final Future<void> awakeUpdate = _syncAwake();
-    unawaited(_syncApplicationBrightness());
-    if (normalized.navigationMode == ReaderNavigationMode.verticalScroll) {
+    if (previous.keepScreenOn != normalized.keepScreenOn ||
+        previous.immersiveMode != normalized.immersiveMode ||
+        previous.pageTurnShortcuts != normalized.pageTurnShortcuts) {
+      unawaited(_syncAwake());
+    }
+    if (previous.brightness != normalized.brightness ||
+        previous.brightnessMode != normalized.brightnessMode) {
+      unawaited(_syncApplicationBrightness());
+    }
+    if (reflow &&
+        normalized.navigationMode == ReaderNavigationMode.verticalScroll) {
       _scheduleVerticalRestore(paragraphId: anchor?.paragraphId);
     }
     if (persist) {
@@ -189,7 +223,6 @@ extension _TextReaderPersistence on _TextReaderViewState {
         preferences: normalized,
       );
     }
-    await awakeUpdate;
     if (normalized.customFontId != null &&
         normalized.customFontId != _runtimeFontDescriptor?.id) {
       unawaited(_loadPersistedCustomFont());

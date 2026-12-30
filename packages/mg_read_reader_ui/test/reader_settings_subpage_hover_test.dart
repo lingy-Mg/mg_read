@@ -36,7 +36,8 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      await open(ReaderStrings.spacingSettings);
+      await open('排版');
+      await open('页边距');
       final back = find.byTooltip(ReaderStrings.back);
       final initialBackPosition = tester.getCenter(back);
       final bottomMargin = find.text('64').last;
@@ -70,9 +71,15 @@ void main() {
         _host(onCommit: (preferences) => saved = preferences),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text(ReaderStrings.moreSettings));
+      await tester.tap(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Semantics &&
+              widget.properties.label == ReaderStrings.night,
+        ),
+      );
       await tester.pumpAndSettle();
-      await tester.tap(find.text(ReaderStrings.night));
+      await tester.tap(find.text(ReaderStrings.moreSettings));
       await tester.pumpAndSettle();
       final currentPalette = ReaderPalette.fromPreset(saved!.theme);
       expect(currentPalette.systemBrightness, Brightness.dark);
@@ -98,8 +105,8 @@ void main() {
       await tester.tap(find.text(ReaderStrings.moreSettings));
       await tester.pump();
       expect(find.byType(MotionSwitchListTile), findsWidgets);
-      for (final animated in tester.widgetList<AnimatedSwitcher>(
-        find.byType(AnimatedSwitcher),
+      for (final animated in tester.widgetList<AnimatedSize>(
+        find.byType(AnimatedSize),
       )) {
         expect(animated.duration, Duration.zero);
       }
@@ -145,10 +152,10 @@ Widget _host({
     ),
     home: ReaderSettingsSheet(
       preferences: preferences,
-      palette: ReaderPalette.fromPreset(preferences.theme),
+
       platformCapabilities: const ReaderPlatformCapabilities(),
       commentsAvailable: false,
-      autoReading: false,
+
       autoReadingPace: ReaderAutoReadingPace.normal,
       layoutDebugMode: false,
       fontRepository: null,
@@ -156,11 +163,11 @@ Widget _host({
       onFontError: (_) {},
       onPreferencesPreview: (_) {},
       onPreferencesCommit: onCommit ?? (_) {},
-      onAutoReadingChanged: (_) {},
+
+      onStartAutoReading: () {},
       onAutoReadingPaceChanged: (_) {},
       onLayoutDebugModeChanged: (_) {},
-      onCatalogPressed: () {},
-      onBookmarksPressed: () {},
+      onFinish: () {},
     ),
   );
 }

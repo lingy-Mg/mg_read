@@ -6,7 +6,6 @@ Future<void> showReaderSettingsSheet({
   required ReaderPalette palette,
   required ReaderPlatformCapabilities platformCapabilities,
   required bool commentsAvailable,
-  required bool autoReading,
   required ReaderAutoReadingPace autoReadingPace,
   required bool layoutDebugMode,
   required ReaderFontRepository? fontRepository,
@@ -18,11 +17,10 @@ Future<void> showReaderSettingsSheet({
   required ValueChanged<Object> onFontError,
   required ValueChanged<TextReaderPreferences> onPreferencesPreview,
   required ValueChanged<TextReaderPreferences> onPreferencesCommit,
-  required ValueChanged<bool> onAutoReadingChanged,
+  required VoidCallback onStartAutoReading,
   required ValueChanged<ReaderAutoReadingPace> onAutoReadingPaceChanged,
   required ValueChanged<bool> onLayoutDebugModeChanged,
-  required VoidCallback onCatalogPressed,
-  required VoidCallback onBookmarksPressed,
+  required VoidCallback onFinish,
   VoidCallback? onDismissed,
 }) {
   TextReaderPreferences latestPreferences = preferences.normalized();
@@ -34,58 +32,38 @@ Future<void> showReaderSettingsSheet({
         : null,
     isScrollControlled: true,
     isDismissible: true,
-    // Dismiss via Close, the barrier or Back. Vertical drags scroll the
-    // settings without moving the book or dismissing the sheet.
+    // Keep vertical gestures inside the settings page. Back or the barrier
+    // steps out one level; Done exits directly to the book.
     enableDrag: false,
     useSafeArea: false,
     backgroundColor: Colors.transparent,
     barrierColor: ReaderSettingsTokens.sheetBarrier(palette),
     builder: motionOverlayBuilder(context, (BuildContext context) {
-      final size = MediaQuery.sizeOf(context);
-      final height =
-          (size.height *
-                  (size.height < 400
-                      ? .90
-                      : ReaderSettingsTokens.sheetHeightFactor))
-              .clamp(
-                0.0,
-                ReaderSettingsTokens.maxDesktopSheetHeight +
-                    MediaQuery.paddingOf(context).bottom,
-              )
-              .toDouble();
-      // Keep the route child limited to the visible sheet. A full-height Align
-      // would cover the modal barrier with a transparent BottomSheet surface,
-      // preventing outside taps from dismissing the sheet.
-      return SizedBox(
-        width: double.infinity,
-        height: height,
-        child: ReaderSettingsSheet(
-          preferences: preferences,
-          palette: palette,
-          platformCapabilities: platformCapabilities,
-          commentsAvailable: commentsAvailable,
-          autoReading: autoReading,
-          autoReadingPace: autoReadingPace,
-          layoutDebugMode: layoutDebugMode,
-          fontRepository: fontRepository,
-          onCustomFontSelected: onCustomFontSelected,
-          onFontError: onFontError,
-          onPreferencesPreview: (TextReaderPreferences value) {
-            latestPreferences = value.normalized();
-            hasPendingPreview = true;
-            onPreferencesPreview(latestPreferences);
-          },
-          onPreferencesCommit: (TextReaderPreferences value) {
-            latestPreferences = value.normalized();
-            hasPendingPreview = false;
-            onPreferencesCommit(latestPreferences);
-          },
-          onAutoReadingChanged: onAutoReadingChanged,
-          onAutoReadingPaceChanged: onAutoReadingPaceChanged,
-          onLayoutDebugModeChanged: onLayoutDebugModeChanged,
-          onCatalogPressed: onCatalogPressed,
-          onBookmarksPressed: onBookmarksPressed,
-        ),
+      // The modal must follow the visible page's height; a transparent
+      // full-height wrapper would intercept taps on the reading surface.
+      return ReaderSettingsSheet(
+        preferences: preferences,
+        platformCapabilities: platformCapabilities,
+        commentsAvailable: commentsAvailable,
+        autoReadingPace: autoReadingPace,
+        layoutDebugMode: layoutDebugMode,
+        fontRepository: fontRepository,
+        onCustomFontSelected: onCustomFontSelected,
+        onFontError: onFontError,
+        onPreferencesPreview: (TextReaderPreferences value) {
+          latestPreferences = value.normalized();
+          hasPendingPreview = true;
+          onPreferencesPreview(latestPreferences);
+        },
+        onPreferencesCommit: (TextReaderPreferences value) {
+          latestPreferences = value.normalized();
+          hasPendingPreview = false;
+          onPreferencesCommit(latestPreferences);
+        },
+        onStartAutoReading: onStartAutoReading,
+        onAutoReadingPaceChanged: onAutoReadingPaceChanged,
+        onLayoutDebugModeChanged: onLayoutDebugModeChanged,
+        onFinish: onFinish,
       );
     }),
   ).whenComplete(() {
@@ -101,10 +79,8 @@ class ReaderSettingsSheet extends StatefulWidget {
   const ReaderSettingsSheet({
     super.key,
     required this.preferences,
-    required this.palette,
     required this.platformCapabilities,
     required this.commentsAvailable,
-    required this.autoReading,
     required this.autoReadingPace,
     required this.layoutDebugMode,
     required this.fontRepository,
@@ -112,18 +88,15 @@ class ReaderSettingsSheet extends StatefulWidget {
     required this.onFontError,
     required this.onPreferencesPreview,
     required this.onPreferencesCommit,
-    required this.onAutoReadingChanged,
+    required this.onStartAutoReading,
     required this.onAutoReadingPaceChanged,
     required this.onLayoutDebugModeChanged,
-    required this.onCatalogPressed,
-    required this.onBookmarksPressed,
+    required this.onFinish,
   });
 
   final TextReaderPreferences preferences;
-  final ReaderPalette palette;
   final ReaderPlatformCapabilities platformCapabilities;
   final bool commentsAvailable;
-  final bool autoReading;
   final ReaderAutoReadingPace autoReadingPace;
   final bool layoutDebugMode;
   final ReaderFontRepository? fontRepository;
@@ -135,16 +108,15 @@ class ReaderSettingsSheet extends StatefulWidget {
   final ValueChanged<Object> onFontError;
   final ValueChanged<TextReaderPreferences> onPreferencesPreview;
   final ValueChanged<TextReaderPreferences> onPreferencesCommit;
-  final ValueChanged<bool> onAutoReadingChanged;
+  final VoidCallback onStartAutoReading;
   final ValueChanged<ReaderAutoReadingPace> onAutoReadingPaceChanged;
   final ValueChanged<bool> onLayoutDebugModeChanged;
-  final VoidCallback onCatalogPressed;
-  final VoidCallback onBookmarksPressed;
+  final VoidCallback onFinish;
 
   @override
   State<ReaderSettingsSheet> createState() => _ReaderSettingsSheetState();
 }
 
-enum _SettingsPage { main, font, spacing, comments, more }
+enum _SettingsPage { main, font, catalog, spacing, paper, more, comments }
 
 enum _PagingChoice { pageCurl, cover, slide, vertical, none }

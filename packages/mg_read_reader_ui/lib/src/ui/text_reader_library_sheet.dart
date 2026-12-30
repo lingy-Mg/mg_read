@@ -7,147 +7,135 @@ part of 'text_reader_view.dart';
 // ignore_for_file: invalid_use_of_protected_member
 
 extension _TextReaderLibrarySheet on _TextReaderViewState {
-  void _showLibrarySheet({int initialIndex = 1}) {
+  Future<void> _showLibrarySheet({
+    int initialIndex = 1,
+    bool search = false,
+  }) async {
+    if (_readerLibraryVisible) return;
     _stopAutoReading();
-    final int routeSession = _sessionGeneration;
-    final String routeBookId = widget.bookId;
-    final TextReaderStateStore routeStore = widget.stateStore;
-    // Keep the last catalog location when the sheet is reopened or when the
-    // user switches between its tabs. A new reader session resets this in
-    // _restart, while a chapter change still recenters on the new chapter.
+    final routeSession = _sessionGeneration;
+    final routeBookId = widget.bookId;
+    final routeStore = widget.stateStore;
+    bool current() =>
+        _isRouteSessionCurrent(routeSession, routeBookId, store: routeStore);
     _catalogCenterRetryCount = 0;
-    bool sheetRefreshStarted = false;
-    final ThemeData readerTheme = readerThemeData(
-      _palette,
-      font: _preferences.font,
-    );
-    showModalBottomSheet<void>(
-      context: context,
-      sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
-          ? AnimationStyle.noAnimation
-          : null,
-      isScrollControlled: true,
-      isDismissible: true,
-      enableDrag: !motionDisabled(context),
-      backgroundColor: Colors.transparent,
-      barrierColor: ReaderSettingsTokens.sheetBarrier(_palette),
-      builder: motionOverlayBuilder(context, (BuildContext sheetContext) {
-        return MotionTheme(
-          data: readerTheme,
-          child: StatefulBuilder(
-            builder: (BuildContext context, StateSetter setSheetState) {
-              if (!sheetRefreshStarted) {
-                sheetRefreshStarted = true;
-                WidgetsBinding.instance.addPostFrameCallback((_) async {
-                  if (!_isRouteSessionCurrent(
-                    routeSession,
-                    routeBookId,
-                    store: routeStore,
-                  )) {
-                    return;
-                  }
-                  await _refreshCommentSummaries();
-                  if (sheetContext.mounted &&
-                      _isRouteSessionCurrent(
-                        routeSession,
-                        routeBookId,
-                        store: routeStore,
-                      )) {
-                    setSheetState(() {});
-                  }
-                });
-              }
-              final MediaQueryData mediaQuery = MediaQuery.of(context);
-              final double sheetHeight = (mediaQuery.size.height * 0.74)
-                  .clamp(0, 640)
-                  .toDouble();
-              return MediaQuery(
-                data: mediaQuery.copyWith(
-                  textScaler: mediaQuery.textScaler.clamp(maxScaleFactor: 1.3),
-                ),
-                // Limit the route child to the visible panel so the uncovered
-                // reader area remains the tappable modal barrier.
-                child: SizedBox(
-                  width: double.infinity,
-                  height: sheetHeight,
-                  child: Align(
-                    alignment: Alignment.bottomCenter,
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 680),
-                      child: SizedBox(
-                        height: sheetHeight,
-                        child: ClipRRect(
-                          borderRadius: const BorderRadius.vertical(
-                            top: Radius.circular(20),
-                          ),
-                          child: MotionMaterial(
-                            color: _palette.panel,
-                            child: SafeArea(
-                              top: false,
-                              child: DefaultTabController(
-                                length: 3,
-                                animationDuration:
-                                    MediaQuery.disableAnimationsOf(context)
-                                    ? Duration.zero
-                                    : null,
-                                initialIndex: initialIndex,
-                                child: Column(
-                                  children: <Widget>[
-                                    const SizedBox(height: 8),
-                                    Container(
-                                      width: 34,
-                                      height: 4,
-                                      decoration: BoxDecoration(
-                                        color: _palette.divider,
-                                        borderRadius: BorderRadius.circular(2),
+    // A sheet keeps its own transient search and undo state. Neither belongs
+    // to the next book or to the persisted last full-catalog scroll offset.
+    final catalog = _CatalogView(search);
+    final bookmarks = _BookmarkActions();
+    final theme = readerThemeData(_palette, font: _preferences.font);
+    bool refreshStarted = false;
+    setState(() => _readerLibraryVisible = true);
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        sheetAnimationStyle: motionDisabled(context)
+            ? AnimationStyle.noAnimation
+            : null,
+        isScrollControlled: true,
+        enableDrag: !motionDisabled(context),
+        backgroundColor: Colors.transparent,
+        constraints: const BoxConstraints(maxWidth: 640),
+        barrierColor: ReaderSettingsTokens.sheetBarrier(_palette),
+        builder: motionOverlayBuilder(context, (sheetContext) {
+          return MotionTheme(
+            data: theme,
+            child: StatefulBuilder(
+              builder: (context, setSheetState) {
+                if (!refreshStarted) {
+                  refreshStarted = true;
+                  WidgetsBinding.instance.addPostFrameCallback((_) async {
+                    if (!context.mounted || !current()) return;
+                    await _refreshCommentSummaries();
+                    if (context.mounted && current()) setSheetState(() {});
+                  });
+                }
+                final media = MediaQuery.of(context);
+                final screen = media.size.height;
+                final keyboard = min(
+                  media.viewInsets.bottom,
+                  max(0.0, screen - 168),
+                );
+                final height = min(
+                  screen - keyboard,
+                  min(600.0, screen * (screen < 440 ? .9 : .72)),
+                );
+                void changeSearch(String? value) =>
+                    setSheetState(() => catalog.query = value);
+                return MediaQuery(
+                  data: media.copyWith(
+                    textScaler: media.textScaler.clamp(maxScaleFactor: 1.3),
+                  ),
+                  child: Padding(
+                    padding: EdgeInsets.only(bottom: keyboard),
+                    child: SizedBox(
+                      height: height,
+                      child: MotionMaterial(
+                        color: _palette.panel,
+                        clipBehavior: Clip.antiAlias,
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(20),
+                        ),
+                        child: SafeArea(
+                          top: false,
+                          child: DefaultTabController(
+                            length: 3,
+                            animationDuration: Duration.zero,
+                            initialIndex: initialIndex,
+                            child: PopScope(
+                              canPop: catalog.query == null,
+                              onPopInvokedWithResult: (didPop, _) {
+                                if (!didPop && context.mounted && current()) {
+                                  changeSearch(null);
+                                }
+                              },
+                              child: Column(
+                                children: [
+                                  _libraryHeader(
+                                    context,
+                                    onDone: () {
+                                      if (!current()) return;
+                                      Navigator.of(sheetContext).pop();
+                                      _setControlsVisible(false);
+                                    },
+                                    onTab: (index) {
+                                      if (index != 1 && catalog.query != null) {
+                                        changeSearch(null);
+                                      }
+                                    },
+                                  ),
+                                  Divider(color: _palette.divider, height: 1),
+                                  Expanded(
+                                    child: PageStorage(
+                                      bucket: _catalogPageStorageBucket,
+                                      child: TabBarView(
+                                        physics:
+                                            const NeverScrollableScrollPhysics(),
+                                        children: [
+                                          _buildBookDetailTab(
+                                            routeSession,
+                                            routeBookId,
+                                          ),
+                                          _buildCatalogList(
+                                            sheetContext,
+                                            routeSession,
+                                            routeBookId,
+                                            routeStore,
+                                            catalog,
+                                            changeSearch,
+                                          ),
+                                          _buildBookmarkList(
+                                            sheetContext,
+                                            routeSession,
+                                            routeBookId,
+                                            routeStore,
+                                            bookmarks,
+                                          ),
+                                        ],
                                       ),
                                     ),
-                                    const SizedBox(height: 4),
-                                    const TabBar(
-                                      dividerHeight: 1,
-                                      labelStyle: TextStyle(
-                                        fontSize: 14,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                      tabs: <Widget>[
-                                        Tab(text: ReaderStrings.bookDetails),
-                                        Tab(text: ReaderStrings.catalog),
-                                        Tab(text: ReaderStrings.bookmarks),
-                                      ],
-                                    ),
-                                    Expanded(
-                                      child: PageStorage(
-                                        bucket: _catalogPageStorageBucket,
-                                        child: TabBarView(
-                                          physics:
-                                              MediaQuery.disableAnimationsOf(
-                                                context,
-                                              )
-                                              ? const NeverScrollableScrollPhysics()
-                                              : null,
-                                          children: <Widget>[
-                                            _buildBookDetailTab(
-                                              routeSession,
-                                              routeBookId,
-                                            ),
-                                            _buildCatalogList(
-                                              sheetContext,
-                                              routeSession,
-                                              routeBookId,
-                                              routeStore,
-                                            ),
-                                            _buildBookmarkList(
-                                              sheetContext,
-                                              routeSession,
-                                              routeBookId,
-                                              routeStore,
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
@@ -155,12 +143,63 @@ extension _TextReaderLibrarySheet on _TextReaderViewState {
                       ),
                     ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
+          );
+        }),
+      );
+    } finally {
+      if (current()) setState(() => _readerLibraryVisible = false);
+    }
+  }
+
+  Widget _libraryHeader(
+    BuildContext context, {
+    required VoidCallback onDone,
+    required ValueChanged<int> onTab,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 4, 6, 4),
+      child: Row(
+        children: [
+          Expanded(
+            child: TabBar(
+              onTap: onTab,
+              dividerHeight: 0,
+              indicatorSize: TabBarIndicatorSize.tab,
+              indicator: BoxDecoration(
+                color: _palette.accent.withValues(alpha: .12),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              labelPadding: const EdgeInsets.symmetric(horizontal: 2),
+              labelColor: _detailAccent,
+              unselectedLabelColor: _palette.secondaryText,
+              labelStyle: Theme.of(
+                context,
+              ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w600),
+              tabs: [
+                for (final label in [
+                  ReaderStrings.bookDetails,
+                  ReaderStrings.catalog,
+                  ReaderStrings.bookmarks,
+                ])
+                  Tab(height: 40, text: label),
+              ],
+            ),
           ),
-        );
-      }),
+          TextButton(
+            key: const ValueKey('reader-library-done'),
+            style: TextButton.styleFrom(
+              foregroundColor: _detailAccent,
+              minimumSize: const Size(54, 44),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+            ),
+            onPressed: onDone,
+            child: const Text('完成'),
+          ),
+        ],
+      ),
     );
   }
 }

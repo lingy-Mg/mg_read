@@ -1,151 +1,127 @@
-/// 设置主页。常用调整与纸张预览共用当前偏好，页面切换不重建阅读会话。
+/// One compact layer for adjustments to the page currently being read.
+/// Sliders never require a preliminary mode change or a second save action.
 part of 'reader_settings_sheet.dart';
 
 extension _ReaderSettingsMainSections on _ReaderSettingsSheetState {
-  Widget _buildMainPage(ReaderPalette palette, {required bool compact}) {
-    const inset = ReaderSettingsTokens.contentHorizontalPadding;
-    return Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(
-          maxWidth: ReaderSettingsTokens.maxContentWidth + 2 * inset,
-        ),
-        child: Column(
-          children: [
-            Padding(
-              padding: EdgeInsets.fromLTRB(
-                inset,
-                compact ? 0 : 6,
-                inset - 8,
-                0,
+  Widget _buildMainPage(ReaderPalette palette) {
+    final first = [_brightness(palette), _fontSize(palette)];
+    final second = [_backgrounds(palette), _paging(palette)];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final horizontal =
+            constraints.maxWidth >= 544 && constraints.maxHeight < 380;
+        return SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (horizontal)
+                Row(
+                  children: [
+                    Expanded(child: Column(children: first)),
+                    const SizedBox(width: 16),
+                    Expanded(child: Column(children: second)),
+                  ],
+                )
+              else ...[
+                ...first,
+                ...second,
+              ],
+              Divider(height: 8, color: palette.divider),
+              Row(
+                children: [
+                  _shortcut(
+                    icon: Icons.play_arrow_rounded,
+                    label: ReaderStrings.autoReading,
+                    color: ReaderSettingsTokens.accentText(palette),
+                    flex: 4,
+                    onTap: () => _finish(autoRead: true),
+                  ),
+                  _shortcut(
+                    icon: Icons.format_line_spacing_rounded,
+                    label: '排版',
+                    onTap: () => _openPage(_SettingsPage.spacing),
+                  ),
+                  _shortcut(
+                    icon: Icons.tune_rounded,
+                    label: ReaderStrings.moreSettings,
+                    onTap: () => _openPage(_SettingsPage.more),
+                  ),
+                  const SizedBox(width: 6),
+                  _doneButton(palette),
+                ],
               ),
-              child: _buildSettingsHeader(palette),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _shortcut({
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+    Color? color,
+    int flex = 3,
+  }) => Expanded(
+    flex: flex,
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: SizedBox(
+        height: ReaderSettingsTokens.touchTarget,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              children: [
+                Icon(icon, size: 18, color: color),
+                const SizedBox(width: 4),
+                Text(
+                  label,
+                  style: TextStyle(
+                    color: color,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
             ),
-            Divider(
-              height: compact ? 1 : 4,
-              thickness: 1,
-              color: palette.divider,
-            ),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final controls = [
-                    _buildBrightnessRow(palette),
-                    _buildFontSizeRow(palette),
-                    _buildPagingRow(palette),
-                  ];
-                  final paper = [
-                    _buildThemeRow(palette),
-                    _buildBackgroundRow(palette),
-                  ];
-                  return MotionScrollbar(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.symmetric(horizontal: inset),
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minHeight: constraints.maxHeight,
-                        ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                          children: [
-                            if (compact)
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(child: Column(children: controls)),
-                                  const SizedBox(width: 20),
-                                  Expanded(child: Column(children: paper)),
-                                ],
-                              )
-                            else ...[
-                              ...controls,
-                              Divider(height: 10, color: palette.divider),
-                              ...paper,
-                            ],
-                            _buildShortcuts(palette),
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
+          ),
         ),
       ),
-    );
-  }
+    ),
+  );
 
-  Widget _buildSettingsHeader(ReaderPalette palette) {
-    final accent = ReaderSettingsTokens.accentText(palette);
-    return Row(
-      children: [
-        Expanded(
-          child: Semantics(
-            header: true,
-            child: const FittedBox(
-              alignment: Alignment.centerLeft,
-              fit: BoxFit.scaleDown,
-              child: Text(
-                ReaderStrings.readerSettings,
-                style: TextStyle(
-                  fontSize: ReaderSettingsTokens.subpageTitleFontSize,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 6),
-        TextButton.icon(
-          style: TextButton.styleFrom(
-            foregroundColor: accent,
-            backgroundColor: palette.accent.withValues(alpha: .12),
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            minimumSize: const Size(0, 34),
-          ),
-          onPressed: _toggleAutoReading,
-          icon: Icon(
-            _autoReading ? Icons.pause_rounded : Icons.play_arrow_rounded,
-            size: 18,
-          ),
-          label: Text(
-            _autoReading
-                ? ReaderStrings.stopAutoReading
-                : ReaderStrings.startAutoReading,
-            style: const TextStyle(
-              fontSize: ReaderSettingsTokens.controlTextSize,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-        const SizedBox(width: 4),
-        ReaderSettingsCloseButton(palette: palette),
-      ],
-    );
-  }
-
-  Widget _buildBrightnessRow(ReaderPalette palette) {
-    final manual = _preferences.brightnessMode == ReaderBrightnessMode.manual;
+  Widget _brightness(ReaderPalette palette) {
+    final system = _preferences.brightnessMode == ReaderBrightnessMode.system;
     String percentage(double value) => '${(value * 100).round()}%';
+    TextReaderPreferences manual(double value) => _preferences.copyWith(
+      brightnessMode: ReaderBrightnessMode.manual,
+      brightness: value,
+    );
+    final active = system ? palette.secondaryText : palette.accent;
+    void followSystem() => _commit(
+      _preferences.copyWith(
+        brightnessMode: system
+            ? ReaderBrightnessMode.manual
+            : ReaderBrightnessMode.system,
+      ),
+    );
     return ReaderSettingsSectionRow(
       label: ReaderStrings.brightness,
-      value: manual ? percentage(_preferences.brightness) : null,
+      value: system ? null : percentage(_preferences.brightness),
       child: Row(
         children: [
           Expanded(
             child: SliderTheme(
               data: SliderThemeData(
                 trackHeight: 4,
-                activeTrackColor: palette.accent,
+                activeTrackColor: system ? palette.divider : active,
                 inactiveTrackColor: palette.divider,
-                disabledActiveTrackColor: palette.divider,
-                disabledInactiveTrackColor: palette.divider,
-                disabledThumbColor: palette.secondaryText.withValues(
-                  alpha: .55,
-                ),
-                thumbColor: palette.accent,
+                thumbColor: active,
                 thumbShape: const RoundSliderThumbShape(
                   enabledThumbRadius: 8,
                   elevation: 0,
@@ -153,49 +129,50 @@ extension _ReaderSettingsMainSections on _ReaderSettingsSheetState {
                 tickMarkShape: SliderTickMarkShape.noTickMark,
                 overlayShape: const RoundSliderOverlayShape(overlayRadius: 18),
               ),
-              child: MotionSlider(
-                key: const ValueKey<String>(
-                  'reader-settings-brightness-slider',
+              child: SizedBox(
+                height: ReaderSettingsTokens.touchTarget,
+                child: MotionSlider(
+                  key: const ValueKey('reader-settings-brightness-slider'),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  value: _preferences.brightness,
+                  min: .05,
+                  max: 1,
+                  divisions: 38,
+                  label: percentage(_preferences.brightness),
+                  semanticFormatterCallback: (value) =>
+                      system ? '亮度跟随系统，拖动可手动调整' : '亮度 ${percentage(value)}',
+                  onChanged: (value) => _preview(manual(value)),
+                  onChangeEnd: (value) => _commit(manual(value)),
                 ),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                value: _preferences.brightness,
-                min: .05,
-                max: 1,
-                divisions: 38,
-                label: manual
-                    ? percentage(_preferences.brightness)
-                    : ReaderStrings.systemBrightness,
-                semanticFormatterCallback: (value) => manual
-                    ? '${ReaderStrings.brightness} ${percentage(value)}'
-                    : ReaderStrings.systemBrightness,
-                onChanged: manual
-                    ? (value) =>
-                          _preview(_preferences.copyWith(brightness: value))
-                    : null,
-                onChangeEnd: manual
-                    ? (value) =>
-                          _commit(_preferences.copyWith(brightness: value))
-                    : null,
               ),
             ),
           ),
-          const SizedBox(width: 12),
-          SizedBox(
-            width: ReaderSettingsTokens.brightnessModeControlWidth,
-            child: ReaderSettingsSegmentedControl<ReaderBrightnessMode>(
-              key: const ValueKey<String>('reader-settings-brightness-mode'),
-              values: const [
-                ReaderBrightnessMode.manual,
-                ReaderBrightnessMode.system,
-              ],
-              selected: _preferences.brightnessMode,
-              labelFor: (mode) => switch (mode) {
-                ReaderBrightnessMode.manual => ReaderStrings.manualBrightness,
-                ReaderBrightnessMode.system => ReaderStrings.systemBrightness,
-              },
-              onSelected: (mode) =>
-                  _commit(_preferences.copyWith(brightnessMode: mode)),
-              palette: palette,
+          const SizedBox(width: 10),
+          Semantics(
+            key: const ValueKey('reader-settings-brightness-mode'),
+            checked: system,
+            label: '亮度跟随系统',
+            onTap: followSystem,
+            excludeSemantics: true,
+            child: InkWell(
+              onTap: followSystem,
+              borderRadius: BorderRadius.circular(12),
+              child: SizedBox(
+                height: ReaderSettingsTokens.touchTarget,
+                child: Row(
+                  children: [
+                    Icon(
+                      system
+                          ? Icons.check_circle_rounded
+                          : Icons.radio_button_unchecked_rounded,
+                      color: system ? palette.accent : palette.secondaryText,
+                      size: 18,
+                    ),
+                    const SizedBox(width: 5),
+                    const Text('跟随系统', style: TextStyle(fontSize: 13)),
+                  ],
+                ),
+              ),
             ),
           ),
         ],
@@ -203,171 +180,111 @@ extension _ReaderSettingsMainSections on _ReaderSettingsSheetState {
     );
   }
 
-  Widget _buildFontSizeRow(ReaderPalette palette) {
-    final String fontLabel = _preferences.customFontId != null
+  Widget _fontSize(ReaderPalette palette) {
+    final name = _preferences.customFontId != null
         ? ReaderStrings.externalFonts
         : switch (_preferences.font) {
             ReaderFontPreset.system => ReaderStrings.miSans,
             ReaderFontPreset.sansSerif => ReaderStrings.sansSerif,
             ReaderFontPreset.serif => ReaderStrings.serif,
           };
-    final Widget sizeControl = _buildFontSizeControl(
-      palette,
-      showProgress: false,
-      showLabel: false,
-    );
-    final Widget fontControl = ReaderSettingsCapsule(
-      palette: palette,
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      onTap: () => _openPage(_SettingsPage.font),
-      semanticLabel: ReaderStrings.selectFont,
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(fontLabel, maxLines: 1),
-            ),
-          ),
-          const Icon(Icons.chevron_right_rounded, size: 18),
-        ],
-      ),
-    );
     return ReaderSettingsSectionRow(
       label: ReaderStrings.fontSize,
       child: Row(
-        children: <Widget>[
-          Expanded(child: sizeControl),
-          const SizedBox(width: 8),
-          Expanded(child: fontControl),
+        children: [
+          Expanded(
+            flex: 6,
+            child: ReaderSettingsFontSizeControl(
+              value: _preferences.fontSize,
+              min: _fontSizeMin,
+              max: _fontSizeMax,
+              palette: palette,
+              onDecrease: () => _adjustFontSize(-1),
+              onIncrease: () => _adjustFontSize(1),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            flex: 5,
+            child: ReaderSettingsCapsule(
+              palette: palette,
+              onTap: () => _openPage(_SettingsPage.font),
+              semanticLabel: '字体，$name',
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: FittedBox(fit: BoxFit.scaleDown, child: Text(name)),
+                  ),
+                  const Icon(Icons.chevron_right_rounded, size: 18),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildThemeRow(ReaderPalette palette) {
-    return Column(
-      children: [
-        Row(
-          children: [
-            const Text(
-              ReaderStrings.color,
-              style: ReaderSettingsTokens.labelStyle,
-            ),
-            const SizedBox(width: 10),
-            Text(
-              _themeLabel(_preferences.theme),
-              style: TextStyle(
-                color: palette.secondaryText,
-                fontSize: ReaderSettingsTokens.controlTextSize,
-              ),
-            ),
-          ],
-        ),
-        SizedBox(
-          height: ReaderSettingsTokens.touchTarget,
-          child: ReaderSettingsHorizontalList(
-            selectedIndex: _themeOrder.indexOf(_preferences.theme),
-            paged: true,
-            itemCount: _themeOrder.length,
-            itemBuilder: (context, index) {
-              final preset = _themeOrder[index];
-              return ReaderThemeSwatch(
-                preset: preset,
-                selected: preset == _preferences.theme,
-                label: _themeLabel(preset),
-                onTap: () => _commit(_preferences.copyWith(theme: preset)),
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildBackgroundRow(ReaderPalette palette) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Text(
-          ReaderStrings.background,
-          style: ReaderSettingsTokens.labelStyle,
-        ),
-        Row(
-          spacing: 4,
-          children: [
-            for (final preset in ReaderBackgroundPreset.values)
-              Expanded(
-                child: ReaderBackgroundChoice(
-                  preset: preset,
-                  palette: palette,
-                  selected: preset == _preferences.background,
-                  label: _backgroundLabel(preset),
-                  onTap: () =>
-                      _commit(_preferences.copyWith(background: preset)),
+  Widget _backgrounds(ReaderPalette palette) {
+    const fixed = [
+      ReaderThemePreset.day,
+      ReaderThemePreset.parchment,
+      ReaderThemePreset.eyeCare,
+    ];
+    // Keep a less common choice available after returning from the full
+    // palette. The last swatch always restores the reader's preferred night.
+    final day = _preferences.lastNonNightTheme;
+    final choices = [
+      ...fixed,
+      fixed.contains(day) ? ReaderThemePreset.mistBlue : day,
+      _preferences.lastNightTheme,
+    ];
+    return ReaderSettingsSectionRow(
+      label: '背景',
+      child: Row(
+        children: [
+          for (final theme in choices) Expanded(child: _swatch(theme)),
+          Expanded(
+            child: MotionIconButtonSurface(
+              child: IconButton(
+                key: const ValueKey('reader-settings-paper'),
+                tooltip: '全部配色和纹理',
+                padding: EdgeInsets.zero,
+                onPressed: () => _openPage(_SettingsPage.paper),
+                icon: DecoratedBox(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: ReaderSettingsTokens.mutedControl(palette),
+                  ),
+                  child: const Padding(
+                    padding: EdgeInsets.all(6),
+                    child: Icon(Icons.more_horiz_rounded, size: 20),
+                  ),
                 ),
               ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _buildPagingRow(ReaderPalette palette) {
-    return ReaderSettingsSectionRow(
-      label: ReaderStrings.paging,
-      child: ReaderSettingsSegmentedControl<_PagingChoice>(
-        values: _PagingChoice.values,
-        selected: _selectedPagingChoice,
-        labelFor: _pagingLabel,
-        onSelected: _updatePaging,
-        palette: palette,
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _buildShortcuts(ReaderPalette palette) {
-    Widget shortcut(String label, IconData icon, _SettingsPage page) {
-      return Expanded(
-        child: ReaderSettingsCapsule(
-          palette: palette,
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          onTap: () => _openPage(page),
-          semanticLabel: label,
-          child: FittedBox(
-            fit: BoxFit.scaleDown,
-            child: Row(
-              children: [
-                Icon(icon, size: 18, color: palette.secondaryText),
-                const SizedBox(width: 6),
-                Text(label),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
+  Widget _swatch(ReaderThemePreset theme) => ReaderThemeSwatch(
+    preset: theme,
+    selected: theme == _preferences.theme,
+    label: _themeLabel(theme),
+    onTap: () => _commit(_preferences.copyWith(theme: theme)),
+  );
 
-    return Row(
-      spacing: 8,
-      children: [
-        shortcut(
-          ReaderStrings.spacingSettings,
-          Icons.format_line_spacing_rounded,
-          _SettingsPage.spacing,
-        ),
-        if (widget.commentsAvailable)
-          shortcut(
-            ReaderStrings.commentSettings,
-            Icons.chat_bubble_outline_rounded,
-            _SettingsPage.comments,
-          ),
-        shortcut(
-          ReaderStrings.moreSettings,
-          Icons.more_horiz_rounded,
-          _SettingsPage.more,
-        ),
-      ],
-    );
-  }
+  Widget _paging(ReaderPalette palette) => ReaderSettingsSectionRow(
+    label: ReaderStrings.paging,
+    child: ReaderSettingsSegmentedControl<_PagingChoice>(
+      values: _PagingChoice.values,
+      selected: _selectedPagingChoice,
+      labelFor: _pagingLabel,
+      onSelected: _updatePaging,
+      palette: palette,
+    ),
+  );
 }

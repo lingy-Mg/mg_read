@@ -6,8 +6,8 @@ part of 'reader_settings_sheet.dart';
 class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
   late TextReaderPreferences _preferences;
   late ReaderAutoReadingPace _autoReadingPace;
-  late bool _autoReading;
   late bool _layoutDebugMode;
+  bool _advanced = false;
   _SettingsPage _page = _SettingsPage.main;
 
   ReaderPalette get _palette => ReaderPalette.fromPreset(_preferences.theme);
@@ -16,7 +16,6 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
   void initState() {
     super.initState();
     _preferences = widget.preferences.normalized();
-    _autoReading = widget.autoReading;
     _autoReadingPace = widget.autoReadingPace;
     _layoutDebugMode = widget.layoutDebugMode;
   }
@@ -26,9 +25,6 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
     super.didUpdateWidget(oldWidget);
     if (widget.preferences != oldWidget.preferences) {
       _preferences = widget.preferences.normalized();
-    }
-    if (widget.autoReading != oldWidget.autoReading) {
-      _autoReading = widget.autoReading;
     }
     if (widget.autoReadingPace != oldWidget.autoReadingPace) {
       _autoReadingPace = widget.autoReadingPace;
@@ -57,49 +53,94 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
     _commit(_preferences.copyWith(fontSize: _preferences.fontSize + delta));
   }
 
-  void _openPage(_SettingsPage page) => setState(() => _page = page);
+  void _toggleAdvanced(BuildContext group) {
+    setState(() => _advanced = !_advanced);
+    if (!_advanced) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!group.mounted || !_advanced) return;
+      unawaited(
+        Scrollable.ensureVisible(
+          group,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          duration: ReaderSettingsTokens.effectiveDuration(group),
+        ),
+      );
+    });
+  }
 
-  void _updateState(VoidCallback update) => setState(update);
+  void _setPace(ReaderAutoReadingPace pace) {
+    setState(() => _autoReadingPace = pace);
+    widget.onAutoReadingPaceChanged(pace);
+  }
+
+  void _setDebugMode(bool value) {
+    setState(() => _layoutDebugMode = value);
+    widget.onLayoutDebugModeChanged(value);
+  }
+
+  // Secondary pages have a single parent, including the nested catalog
+  // and comments. Platform back and the visible back button share this path.
+  _SettingsPage get _parent => switch (_page) {
+    _SettingsPage.catalog => _SettingsPage.font,
+    _SettingsPage.comments => _SettingsPage.more,
+    _ => _SettingsPage.main,
+  };
+
+  void _openPage(_SettingsPage page) => setState(() => _page = page);
+  void _goBack() => _openPage(_parent);
+
+  void _finish({bool autoRead = false}) {
+    if (ModalRoute.of(context)?.isCurrent == false) return;
+    widget.onFinish();
+    Navigator.of(context).pop();
+    if (autoRead) widget.onStartAutoReading();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final ReaderPalette palette = _palette;
-    final MediaQueryData mediaQuery = MediaQuery.of(context);
-    final ThemeData theme = readerThemeData(palette, font: _preferences.font);
-    return MediaQuery(
-      data: mediaQuery.copyWith(
-        textScaler: mediaQuery.textScaler.clamp(maxScaleFactor: 1.3),
-      ),
-      child: MotionTheme(
-        data: theme,
-        child: Align(
-          alignment: Alignment.bottomCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              maxWidth: ReaderSettingsTokens.maxSheetWidth,
-            ),
-            child: SizedBox(
-              width: double.infinity,
-              height: double.infinity,
-              child: ClipRRect(
+    final palette = _palette;
+    final media = MediaQuery.of(context);
+    final page = KeyedSubtree(key: ValueKey(_page), child: _buildPage(palette));
+    return PopScope<void>(
+      canPop: _page == _SettingsPage.main,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _page != _SettingsPage.main) _goBack();
+      },
+      child: MediaQuery(
+        data: media.copyWith(
+          textScaler: media.textScaler.clamp(maxScaleFactor: 1.3),
+        ),
+        child: MotionTheme(
+          data: readerThemeData(palette, font: _preferences.font),
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            heightFactor: 1,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth:
+                    ReaderSettingsTokens.maxContentWidth +
+                    2 * ReaderSettingsTokens.contentHorizontalPadding,
+                maxHeight:
+                    media.size.height * (media.size.height < 400 ? .9 : .78),
+              ),
+              child: MotionMaterial(
+                clipBehavior: Clip.antiAlias,
                 borderRadius: const BorderRadius.vertical(
                   top: Radius.circular(ReaderSettingsTokens.sheetRadius),
                 ),
-                child: MotionMaterial(
-                  color: palette.panel,
-                  child: SafeArea(
-                    top: false,
-                    child: LayoutBuilder(
-                      builder: (context, constraints) => _buildSettingsBody(
-                        palette,
-                        // A second bottom bar would leave just two rows in
-                        // landscape. Use a rail only when both panes fit.
-                        sideNavigation:
-                            constraints.maxWidth >= 564 &&
-                            constraints.maxHeight < 350,
-                      ),
-                    ),
-                  ),
+                color: palette.panel,
+                child: SafeArea(
+                  top: false,
+                  // A zero-duration AnimatedSize can notify layout listeners
+                  // during layout. Static mode needs no size controller.
+                  child: media.disableAnimations
+                      ? page
+                      : AnimatedSize(
+                          alignment: Alignment.bottomCenter,
+                          curve: Curves.easeOutCubic,
+                          duration: ReaderSettingsTokens.transitionDuration,
+                          child: page,
+                        ),
                 ),
               ),
             ),
@@ -109,59 +150,77 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
     );
   }
 
-  Widget _buildSettingsBody(
-    ReaderPalette palette, {
-    required bool sideNavigation,
-  }) {
-    return Flex(
-      direction: sideNavigation ? Axis.horizontal : Axis.vertical,
-      children: [
-        Expanded(
-          child: AnimatedSwitcher(
-            duration: ReaderSettingsTokens.effectiveDuration(context),
-            layoutBuilder: (currentChild, previousChildren) => Stack(
-              alignment: Alignment.topCenter,
-              children: [...previousChildren, ?currentChild],
-            ),
-            child: KeyedSubtree(
-              key: ValueKey<_SettingsPage>(_page),
-              child: switch (_page) {
-                _SettingsPage.main => _buildMainPage(
-                  palette,
-                  compact: sideNavigation,
+  Widget _buildPage(ReaderPalette palette) {
+    if (_page == _SettingsPage.main) return _buildMainPage(palette);
+    final (title, body) = switch (_page) {
+      _SettingsPage.font => (ReaderStrings.typography, _buildFontPage(palette)),
+      _SettingsPage.catalog => (
+        ReaderStrings.externalFonts,
+        _buildFontCatalogPage(palette),
+      ),
+      _SettingsPage.spacing => ('排版', _buildSpacingPage(palette)),
+      _SettingsPage.paper => ('阅读背景', _buildPaperPage(palette)),
+      _SettingsPage.more => ('更多设置', _buildMorePage(palette)),
+      _SettingsPage.comments => (
+        ReaderStrings.commentSettings,
+        _buildCommentsPage(palette),
+      ),
+      _SettingsPage.main => throw StateError('The quick panel has no header'),
+    };
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 386),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 4, 14, 0),
+            child: Row(
+              children: [
+                MotionIconButtonSurface(
+                  child: IconButton(
+                    tooltip: ReaderStrings.back,
+                    onPressed: _goBack,
+                    icon: const Icon(Icons.chevron_left_rounded),
+                  ),
                 ),
-                _SettingsPage.font => _buildFontPage(palette),
-                _SettingsPage.spacing => _buildSpacingPage(palette),
-                _SettingsPage.comments => _buildCommentsPage(palette),
-                _SettingsPage.more => _buildMorePage(palette),
-              },
+                Expanded(
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+                _doneButton(palette),
+              ],
             ),
           ),
-        ),
-        ReaderSettingsBottomNavigation(
-          vertical: sideNavigation,
-          palette: palette,
-          nightSelected: _isNightTheme(_preferences.theme),
-          onCatalogPressed: widget.onCatalogPressed,
-          onNightPressed: _toggleNight,
-          onSettingsPressed: () => _openPage(_SettingsPage.main),
-          onBookmarksPressed: widget.onBookmarksPressed,
-        ),
-      ],
+          Divider(height: 1, color: palette.divider),
+          Flexible(child: body),
+        ],
+      ),
     );
   }
 
-  void _toggleNight() {
-    final ReaderThemePreset next = _isNightTheme(_preferences.theme)
-        ? _preferences.lastNonNightTheme
-        : _preferences.lastNightTheme;
-    _commit(_preferences.copyWith(theme: next));
-  }
-
-  void _toggleAutoReading() {
-    setState(() => _autoReading = !_autoReading);
-    widget.onAutoReadingChanged(_autoReading);
-  }
+  Widget _doneButton(ReaderPalette palette) => TextButton(
+    key: const ValueKey('reader-settings-done'),
+    onPressed: _finish,
+    style: TextButton.styleFrom(
+      foregroundColor: ReaderSettingsTokens.accentText(palette),
+      backgroundColor: palette.accent.withValues(alpha: .12),
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      minimumSize: const Size(0, 32),
+    ),
+    child: const Text(
+      '完成',
+      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+    ),
+  );
 
   _PagingChoice get _selectedPagingChoice {
     if (_preferences.navigationMode == ReaderNavigationMode.verticalScroll) {

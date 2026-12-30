@@ -8,7 +8,6 @@ import 'package:novel_reader_ui/src/api/models.dart';
 import 'package:novel_reader_ui/src/core/auto_reading_coordinator.dart';
 import 'package:novel_reader_ui/src/platform/reader_platform.dart';
 import 'package:novel_reader_ui/src/ui/reader_strings.dart';
-import 'package:novel_reader_ui/src/ui/reader_theme.dart';
 import 'package:novel_reader_ui/src/ui/settings/reader_settings_controls.dart';
 import 'package:novel_reader_ui/src/ui/settings/reader_settings_font_size_control.dart';
 import 'package:novel_reader_ui/src/ui/settings/reader_settings_sheet.dart';
@@ -23,7 +22,6 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(320, 500));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       TextReaderPreferences? saved;
-      final autoReading = <bool>[];
       await tester.pumpWidget(
         _host(
           scale: 1.6,
@@ -33,7 +31,6 @@ void main() {
             brightness: .5,
           ),
           onCommit: (preferences) => saved = preferences,
-          onAutoReadingChanged: autoReading.add,
         ),
       );
       await tester.pumpAndSettle();
@@ -51,30 +48,36 @@ void main() {
       }
 
       expect(swatch(ReaderThemePreset.oled), findsOneWidget);
-      await tester.tap(find.byTooltip('返回首组配色'));
+      expect(find.text(ReaderStrings.commentSettings), findsNothing);
+      expect(find.text(ReaderStrings.layoutDebugMode), findsNothing);
+      await tester.tap(swatch(ReaderThemePreset.day));
       await tester.pumpAndSettle();
-      expect(swatch(ReaderThemePreset.day), findsOneWidget);
-      await tester.tap(find.byTooltip('查看更多配色'));
+      await tester.tap(swatch(ReaderThemePreset.oled));
       await tester.pumpAndSettle();
-      expect(swatch(ReaderThemePreset.day), findsNothing);
-      expect(swatch(ReaderThemePreset.night), findsOneWidget);
-      await tap(ReaderStrings.day);
-      expect(swatch(ReaderThemePreset.day), findsOneWidget);
-      await tap(ReaderStrings.night);
-      expect(swatch(ReaderThemePreset.oled), findsOneWidget);
-      await tap(ReaderStrings.manualBrightness);
+      await tap('跟随系统');
       expect(find.text('50%'), findsOneWidget);
       await tap(ReaderStrings.noAnimation);
+      await tester.tap(find.byKey(const ValueKey('reader-settings-paper')));
+      await tester.pumpAndSettle();
+      expect(find.text(ReaderStrings.color), findsOneWidget);
+      expect(find.text(ReaderStrings.background), findsOneWidget);
+      await tester.ensureVisible(
+        find.text(ReaderStrings.distantLandscapeBackground),
+      );
+      await tester.pumpAndSettle();
       await tap(ReaderStrings.distantLandscapeBackground);
       expect(saved!.theme, ReaderThemePreset.oled);
       expect(saved!.brightnessMode, ReaderBrightnessMode.manual);
       expect(saved!.pageAnimation, ReaderPageAnimation.none);
       expect(saved!.background, ReaderBackgroundPreset.distantLandscape);
-      await tap(ReaderStrings.startAutoReading);
-      await tap(ReaderStrings.stopAutoReading);
-      expect(autoReading, [true, false]);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tap(ReaderStrings.moreSettings);
       await tap(ReaderStrings.commentSettings);
       expect(find.text(ReaderStrings.displayParagraphComments), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text(ReaderStrings.singleHandMode), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -104,13 +107,13 @@ void main() {
 
     final Rect cover = tester.getRect(labeledButton(ReaderStrings.cover));
     final Rect slide = tester.getRect(labeledButton(ReaderStrings.slide));
-    final Rect more = tester.getRect(
+    final Rect font = tester.getRect(
       find.ancestor(
-        of: find.text(ReaderStrings.moreSettings),
+        of: find.text(ReaderStrings.miSans),
         matching: find.byType(ReaderSettingsCapsule),
       ),
     );
-    expect(more.height, ReaderSettingsTokens.touchTarget);
+    expect(font.height, ReaderSettingsTokens.touchTarget);
     final double capsuleEdge = ReaderSettingsTokens.controlHeight / 2;
     final capsulePixels = await _pixels(tester, [
       for (final dy in [
@@ -119,7 +122,7 @@ void main() {
         capsuleEdge - 1,
         capsuleEdge + 1,
       ])
-        more.center.translate(0, dy),
+        font.center.translate(0, dy),
     ]);
     expect(capsulePixels[0], capsulePixels[3]);
     expect(capsulePixels[1], capsulePixels[2]);
@@ -131,13 +134,6 @@ void main() {
             widget.preset == ReaderThemePreset.day,
       ),
     );
-    final Rect texture = tester.getRect(
-      find.byWidgetPredicate(
-        (Widget widget) =>
-            widget is ReaderBackgroundChoice &&
-            widget.preset == ReaderBackgroundPreset.plain,
-      ),
-    );
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     await mouse.addPointer();
     addTearDown(mouse.removePointer);
@@ -145,9 +141,8 @@ void main() {
     for (final (Rect target, Offset filled, Offset outside) in [
       (cover, const Offset(0, -11), const Offset(0, -21)),
       (slide, const Offset(0, -11), const Offset(0, -21)),
-      (more, const Offset(0, -11), const Offset(0, -21)),
+      (font, const Offset(0, -11), const Offset(0, -21)),
       (swatch, const Offset(0, -10), const Offset(12, -12)),
-      (texture, const Offset(0, -10), const Offset(0, -21)),
     ]) {
       final points = [target.center + filled, target.center + outside];
       final before = await _pixels(tester, points);
@@ -179,42 +174,40 @@ void main() {
     );
   });
 
-  testWidgets(
-    'layout preview resets typography while retaining reading preferences',
-    (tester) async {
-      await tester.binding.setSurfaceSize(const Size(390, 820));
-      addTearDown(() => tester.binding.setSurfaceSize(null));
-      TextReaderPreferences? committed;
-      final initial = TextReaderPreferences.defaults.copyWith(
-        fontSize: 28,
-        lineHeight: 2.1,
-        theme: ReaderThemePreset.parchment,
-        brightness: .4,
-        background: ReaderBackgroundPreset.ricePaper,
-      );
-      await tester.pumpWidget(
-        _host(preferences: initial, onCommit: (value) => committed = value),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('纸张颜色'), findsOneWidget);
-      expect(find.text('纸张纹理'), findsOneWidget);
-      await tester.ensureVisible(find.text(ReaderStrings.spacingSettings));
-      await tester.tap(find.text(ReaderStrings.spacingSettings));
-      await tester.pumpAndSettle();
-      expect(
-        find.byKey(const ValueKey('reader-layout-preview')),
-        findsOneWidget,
-      );
-      await tester.tap(find.byKey(const ValueKey('reader-reset-layout')));
-      await tester.pumpAndSettle();
-      expect(committed!.fontSize, TextReaderPreferences.defaults.fontSize);
-      expect(committed!.lineHeight, TextReaderPreferences.defaults.lineHeight);
-      expect(committed!.theme, initial.theme);
-      expect(committed!.background, initial.background);
-      expect(committed!.brightness, initial.brightness);
-      expect(tester.takeException(), isNull);
-    },
-  );
+  testWidgets('layout presets and reset preserve font and color settings', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 820));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    TextReaderPreferences? committed;
+    final initial = TextReaderPreferences.defaults.copyWith(
+      fontSize: 28,
+      lineHeight: 2.1,
+      theme: ReaderThemePreset.parchment,
+      brightness: .4,
+      background: ReaderBackgroundPreset.ricePaper,
+    );
+    await tester.pumpWidget(
+      _host(preferences: initial, onCommit: (value) => committed = value),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('纸张纹理'), findsNothing);
+    await tester.tap(find.text('排版'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reader-layout-preview')), findsOneWidget);
+    await tester.tap(find.text('紧凑'));
+    await tester.pumpAndSettle();
+    expect(committed!.lineHeight, 1.5);
+    expect(committed!.paragraphSpacing, 8);
+    await tester.tap(find.byKey(const ValueKey('reader-reset-layout')));
+    await tester.pumpAndSettle();
+    expect(committed!.fontSize, initial.fontSize);
+    expect(committed!.lineHeight, TextReaderPreferences.defaults.lineHeight);
+    expect(committed!.theme, initial.theme);
+    expect(committed!.background, initial.background);
+    expect(committed!.brightness, initial.brightness);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('font controls share one adaptive row with a section label', (
     WidgetTester tester,
@@ -235,7 +228,7 @@ void main() {
     expect(find.text(ReaderStrings.fontSize), findsOneWidget);
     expect(sizeRect.top, fontRect.top);
     expect(sizeRect.height, fontRect.height);
-    expect(sizeRect.width, closeTo(fontRect.width, 1));
+    expect(sizeRect.right, lessThan(fontRect.left));
     expect(fontRect.right, lessThanOrEqualTo(360));
 
     await tester.binding.setSurfaceSize(const Size(600, 500));
@@ -282,7 +275,6 @@ Future<List<int>> _pixels(WidgetTester tester, List<Offset> points) async {
 Widget _host({
   double scale = 1,
   bool commentsAvailable = false,
-  ValueChanged<bool>? onAutoReadingChanged,
   TextReaderPreferences preferences = TextReaderPreferences.defaults,
   ValueChanged<TextReaderPreferences>? onCommit,
 }) {
@@ -297,10 +289,10 @@ Widget _host({
       key: _settingsCapture,
       child: ReaderSettingsSheet(
         preferences: preferences,
-        palette: ReaderPalette.fromPreset(ReaderThemePreset.day),
+
         platformCapabilities: const ReaderPlatformCapabilities(),
         commentsAvailable: commentsAvailable,
-        autoReading: false,
+
         autoReadingPace: ReaderAutoReadingPace.normal,
         layoutDebugMode: false,
         fontRepository: null,
@@ -308,11 +300,11 @@ Widget _host({
         onFontError: (_) {},
         onPreferencesPreview: (_) {},
         onPreferencesCommit: onCommit ?? (_) {},
-        onAutoReadingChanged: onAutoReadingChanged ?? (_) {},
+
+        onStartAutoReading: () {},
         onAutoReadingPaceChanged: (_) {},
         onLayoutDebugModeChanged: (_) {},
-        onCatalogPressed: () {},
-        onBookmarksPressed: () {},
+        onFinish: () {},
       ),
     ),
   );

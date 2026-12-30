@@ -81,7 +81,59 @@ void main() {
     );
   });
 
-  testWidgets('landscape settings replace the toolbar and close back to it', (
+  testWidgets(
+    'changing brightness and paper preserves the exact scroll offset',
+    (tester) async {
+      final controller = TextReaderController();
+      final store = _MemoryStore(
+        const TextReaderPreferences(
+          navigationMode: ReaderNavigationMode.verticalScroll,
+        ),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TextReaderView(
+            bookId: 'vertical-preview',
+            controller: controller,
+            dataSource: const _ThemeDataSource(paragraphCount: 70),
+            stateStore: store,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final body = find.byKey(const ValueKey('reader-content-surface'));
+      final scroll = find.descendant(
+        of: body,
+        matching: find.byType(Scrollable),
+      );
+      final position = tester.state<ScrollableState>(scroll).position;
+      position.jumpTo(413);
+      await tester.pumpAndSettle();
+      await controller.showControls();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('reader-toolbar-settings')));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('reader-settings-brightness-slider')),
+      );
+      await tester.pumpAndSettle();
+      expect(store.preferences.brightnessMode, ReaderBrightnessMode.manual);
+      expect(position.pixels, closeTo(413, .1));
+      await tester.tap(find.byKey(const ValueKey('reader-settings-paper')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('流云'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('完成'));
+      await tester.pumpAndSettle();
+      expect(store.preferences.background, ReaderBackgroundPreset.clouds);
+      expect(
+        tester.state<ScrollableState>(scroll).position.pixels,
+        closeTo(413, .1),
+      );
+    },
+  );
+
+  testWidgets('landscape uses a small panel and Done returns to the book', (
     tester,
   ) async {
     await tester.binding.setSurfaceSize(const Size(640, 300));
@@ -97,13 +149,24 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(settings, findsNothing);
-    expect(find.text('开启自动阅读').hitTestable(), findsOneWidget);
+    expect(find.text('自动阅读').hitTestable(), findsOneWidget);
+    expect(tester.getTopLeft(find.text('亮度')).dy, greaterThan(120));
+    await tester.tap(find.byKey(const ValueKey('reader-settings-paper')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('远景'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('远景'));
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     await tester.tap(find.text('更多'));
     await tester.pumpAndSettle();
     expect(find.text('自动阅读速度'), findsOneWidget);
-    await tester.tap(find.byTooltip('关闭'));
+    await tester.tap(find.text('完成'));
+    await tester.pumpAndSettle();
+    expect(settings.hitTestable(), findsNothing);
+    expect(find.text('亮度'), findsNothing);
+    await controller.showControls();
     await tester.pumpAndSettle();
     expect(settings.hitTestable(), findsOneWidget);
     expect(
@@ -111,6 +174,29 @@ void main() {
       ReaderBackgroundPreset.distantLandscape,
     );
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('one tap starts auto-reading without leaving menus on screen', (
+    tester,
+  ) async {
+    final controller = TextReaderController();
+    await tester.pumpWidget(
+      _reader(_MemoryStore(TextReaderPreferences.defaults), controller),
+    );
+    await tester.pumpAndSettle();
+    await controller.showControls();
+    await tester.pumpAndSettle();
+    final settings = find.byKey(const Key('reader-toolbar-settings'));
+    await tester.tap(settings);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('自动阅读'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(controller.snapshot.isAutoReading, isTrue);
+    expect(settings.hitTestable(), findsNothing);
+    expect(find.text('亮度'), findsNothing);
+    await controller.stopAutoReading();
+    await tester.pumpAndSettle();
   });
 
   testWidgets('labels the bottom margin and page footer debug regions', (
@@ -133,6 +219,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('更多'));
     await tester.pumpAndSettle();
+    expect(find.text('排版调试模式'), findsNothing);
+    await tester.tap(find.text('高级选项'));
+    await tester.pumpAndSettle();
 
     final Finder debugMode = find.ancestor(
       of: find.text('排版调试模式'),
@@ -142,7 +231,7 @@ void main() {
       find.descendant(of: debugMode, matching: find.byType(Switch)),
     );
     await tester.pumpAndSettle();
-    await tester.binding.handlePopRoute();
+    await tester.tap(find.text('完成'));
     await tester.pumpAndSettle();
 
     expect(find.text('底部边距 40 px'), findsOneWidget);
@@ -420,7 +509,8 @@ final class _RecordingReaderPlatform extends ReaderPlatform {
 }
 
 final class _ThemeDataSource implements TextReaderDataSource {
-  const _ThemeDataSource();
+  const _ThemeDataSource({this.paragraphCount = 1});
+  final int paragraphCount;
 
   static const _chapter = ReaderChapterInfo(
     id: 'chapter-1',
@@ -456,6 +546,9 @@ final class _ThemeDataSource implements TextReaderDataSource {
   ) async => TextChapterContent(
     chapterId: 'chapter-1',
     title: '第一章',
-    paragraphs: <TextParagraph>[TextParagraph(id: 'paragraph-1', text: '正文')],
+    paragraphs: <TextParagraph>[
+      for (var i = 1; i <= paragraphCount; i++)
+        TextParagraph(id: 'paragraph-$i', text: '正文'),
+    ],
   );
 }

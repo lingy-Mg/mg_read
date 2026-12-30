@@ -6,6 +6,141 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:novel_reader_ui/novel_reader_ui.dart';
 
 void main() {
+  Future<TextReaderController> showControls(
+    WidgetTester tester, {
+    TextReaderStateStore store = const _ContinuationCatalogStateStore(),
+  }) async {
+    final controller = TextReaderController();
+    addTearDown(controller.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TextReaderView(
+            bookId: 'continuation-book',
+            controller: controller,
+            dataSource: _ContinuationCatalogDataSource(),
+            stateStore: store,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await controller.showControls();
+    await tester.pumpAndSettle();
+    return controller;
+  }
+
+  testWidgets(
+    'jump by chapter number uses logical order and returns to reading',
+    (tester) async {
+      final controller = await showControls(tester);
+      await tester.tap(find.byKey(const ValueKey('reader-find-chapter')));
+      await tester.pumpAndSettle();
+      final input = find.byKey(const ValueKey('reader-catalog-search'));
+      await tester.enterText(input, '内部续段');
+      await tester.pumpAndSettle();
+      expect(find.text('没有匹配的章节'), findsOneWidget);
+      await tester.enterText(input, '17');
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('reader-catalog-chapter-logical-16')),
+        findsOneWidget,
+      );
+      await tester.testTextInput.receiveAction(TextInputAction.search);
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.chapter?.id, 'logical-16');
+      expect(controller.snapshot.controlsVisible, isFalse);
+    },
+  );
+
+  testWidgets(
+    'search back restores catalog position and locate centers reading',
+    (tester) async {
+      final controller = await showControls(tester);
+      await tester.tap(find.text('目录'));
+      await tester.pumpAndSettle();
+      final list = find.byKey(
+        const PageStorageKey<String>('reader-catalog-scroll-continuation-book'),
+      );
+      final position = tester
+          .state<ScrollableState>(
+            find.descendant(of: list, matching: find.byType(Scrollable)),
+          )
+          .position;
+      final start = position.pixels;
+      position.jumpTo(0);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('reader-catalog-search-open')),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('reader-catalog-search')),
+        '第25章',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('reader-catalog-chapter-logical-24')),
+        findsOneWidget,
+      );
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      final restored = tester
+          .state<ScrollableState>(
+            find.descendant(of: list, matching: find.byType(Scrollable)),
+          )
+          .position;
+      expect(restored.pixels, 0);
+      await tester.tap(find.byKey(const ValueKey('reader-catalog-locate')));
+      await tester.pumpAndSettle();
+      expect(restored.pixels, closeTo(start, 1));
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(list, findsNothing);
+      expect(controller.snapshot.controlsVisible, isTrue);
+    },
+  );
+
+  testWidgets('a delayed initial read preserves a newly added bookmark', (
+    tester,
+  ) async {
+    final store = _DelayedBookmarks();
+    await showControls(tester, store: store);
+    await tester.tap(find.text('书签'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('reader-bookmark-add-current')));
+    await tester.pumpAndSettle();
+    store.pending.complete(const <ReaderBookmark>[]);
+    await tester.pumpAndSettle();
+    expect(store.additions, 1);
+    expect(find.text('此处已标记'), findsOneWidget);
+  });
+
+  testWidgets('add, remove and undo a bookmark without leaving the list', (
+    tester,
+  ) async {
+    final controller = await showControls(tester);
+    await tester.tap(find.text('书签'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('reader-bookmark-add-current')));
+    await tester.pumpAndSettle();
+    expect(find.text('此处已标记'), findsOneWidget);
+    final delete = find.byIcon(Icons.delete_outline_rounded);
+    await tester.tap(delete);
+    await tester.pumpAndSettle();
+    expect(delete, findsNothing);
+    await tester.tap(find.byKey(const ValueKey('reader-bookmark-undo')));
+    await tester.pumpAndSettle();
+    expect(find.text('此处已标记'), findsOneWidget);
+    expect(delete, findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('reader-library-done')));
+    await tester.pumpAndSettle();
+    expect(controller.snapshot.controlsVisible, isFalse);
+    await controller.showControls();
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.bookmark_rounded), findsOneWidget);
+  });
+
   testWidgets(
     'TV novel catalog starts at the reading chapter and skips continuations',
     (tester) async {
@@ -256,6 +391,19 @@ final class _ContinuationCatalogStateStore implements TextReaderStateStore {
 
   @override
   Future<void> saveProgress(String bookId, ReaderProgress progress) async {}
+}
+
+final class _DelayedBookmarks extends _ContinuationCatalogStateStore {
+  final pending = Completer<List<ReaderBookmark>>();
+  int additions = 0;
+
+  @override
+  Future<List<ReaderBookmark>> loadBookmarks(String bookId) => pending.future;
+
+  @override
+  Future<void> addBookmark(ReaderBookmark bookmark) async {
+    additions++;
+  }
 }
 
 final class _DelayedCatalogChapterDataSource implements TextReaderDataSource {
