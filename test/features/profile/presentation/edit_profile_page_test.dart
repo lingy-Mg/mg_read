@@ -11,6 +11,82 @@ import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import '../../../core/settings/settings_testkit.dart';
 
 void main() {
+  testWidgets('failed persistence reveals the error and leaves the draft available to retry', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 360);
+    addTearDown(tester.view.reset);
+    final store = FakeSettingsStore();
+    final settings = AppSettingsManager(store: store, registry: AppSettingKeys.registry);
+    await settings.initialize();
+    addTearDown(settings.close);
+    var saves = 0;
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [appSettingsProvider.overrideWithValue(settings)],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: EditProfilePage(onBackRequested: () => saves++),
+        ),
+      ),
+    );
+    await tester.enterText(find.byKey(const Key('edit-profile-display-name')), '新昵称');
+    store.failWrites = 4;
+    final save = find.byKey(const Key('edit-profile-save'));
+    await tester.tap(save);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    await tester.pump();
+    expect(find.text('资料保存失败，请稍后重试。').hitTestable(), findsOneWidget);
+    expect(saves, 0);
+    store.failWrites = 0;
+    await tester.tap(save);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(saves, 1);
+    expect(ProfileIdentity.fromSettingValue(settings.get(AppSettingKeys.profileIdentity)).displayName, '新昵称');
+  });
+
+  testWidgets('opens a saved profile directly and keeps the draft across a short keyboard viewport', (tester) async {
+    final settings = AppSettingsManager(store: FakeSettingsStore(), registry: AppSettingKeys.registry);
+    await settings.initialize();
+    addTearDown(settings.close);
+    const identity = ProfileIdentity(displayName: '纸间旅人', motto: '写在下一页');
+    await settings.set(AppSettingKeys.profileIdentity, identity.toSettingValue());
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(600, 320);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [appSettingsProvider.overrideWithValue(settings)],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.6)),
+            child: child!,
+          ),
+          home: EditProfilePage(onBackRequested: () {}),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    EditableText editor(String key) =>
+        tester.widget<EditableText>(find.descendant(of: find.byKey(Key(key)), matching: find.byType(EditableText)));
+    expect(editor('edit-profile-display-name').controller.text, identity.displayName);
+    expect(editor('edit-profile-motto').controller.text, identity.motto);
+    final name = find.byKey(const Key('edit-profile-display-name'));
+    await tester.enterText(name, ' ');
+    await tester.enterText(find.byKey(const Key('edit-profile-motto')), '草稿');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 216);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.byKey(const Key('edit-profile-save')));
+    await tester.pumpAndSettle();
+    expect(editor('edit-profile-display-name').focusNode.hasFocus, isTrue);
+    expect(editor('edit-profile-motto').controller.text, '草稿');
+    expect(find.text('昵称不能为空'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('TV keyboard save waits for the IME to finish and preserves form validation', (tester) async {
     final settings = AppSettingsManager(store: FakeSettingsStore(), registry: AppSettingKeys.registry);
     await settings.initialize();

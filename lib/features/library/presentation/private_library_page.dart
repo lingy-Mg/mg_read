@@ -145,7 +145,7 @@ class _PrivateLibraryBody extends ConsumerStatefulWidget {
 }
 
 class _PrivateLibraryBodyState extends ConsumerState<_PrivateLibraryBody> {
-  String? _feedback;
+  ({String message, String? bookTitle})? _feedback;
 
   @override
   Widget build(BuildContext context) {
@@ -183,9 +183,14 @@ class _PrivateLibraryBodyState extends ConsumerState<_PrivateLibraryBody> {
                     child: Padding(
                       padding: const EdgeInsets.only(bottom: AppSpacing.compact),
                       child: Column(
+                        spacing: AppSpacing.compact,
                         children: <Widget>[
-                          if (_feedback != null)
-                            _PrivateLibraryFeedback(message: _feedback!, onDismiss: () => setState(() => _feedback = null)),
+                          if (_feedback case final feedback?)
+                            _PrivateLibraryFeedback(
+                              message: feedback.message,
+                              bookTitle: feedback.bookTitle,
+                              onDismiss: () => setState(() => _feedback = null),
+                            ),
                           if (state.hasFailure && state.hasRetainedData)
                             _PrivateLibraryFeedback(message: '刷新失败，仍显示上次加载的内容。', onRetry: () => unawaited(widget.controller.refresh())),
                         ],
@@ -251,11 +256,11 @@ class _PrivateLibraryBodyState extends ConsumerState<_PrivateLibraryBody> {
       controller.commitRemoval(book.id);
       unawaited(normalController.refresh());
       if (!mounted) return;
-      setState(() => _feedback = '已取消《${book.title}》的隐私设置');
+      setState(() => _feedback = (message: '已移回普通书架', bookTitle: book.title));
     } on Object {
       controller.rollbackRemoval(book.id);
       if (!mounted) return;
-      setState(() => _feedback = '取消隐私未能完成，请稍后刷新。');
+      setState(() => _feedback = (message: '取消隐私未能完成，请稍后刷新。', bookTitle: null));
     }
   }
 
@@ -267,11 +272,11 @@ class _PrivateLibraryBodyState extends ConsumerState<_PrivateLibraryBody> {
       await remover.removeBook(book.id);
       widget.controller.commitRemoval(book.id);
       if (!mounted) return;
-      setState(() => _feedback = '已从书架删除《${book.title}》');
+      setState(() => _feedback = (message: '已从书架删除', bookTitle: book.title));
     } on Object {
       widget.controller.rollbackRemoval(book.id);
       if (!mounted) return;
-      setState(() => _feedback = '删除操作未能完成，请稍后刷新。');
+      setState(() => _feedback = (message: '删除操作未能完成，请稍后刷新。', bookTitle: null));
     }
   }
 }
@@ -295,23 +300,21 @@ class _PrivateLibraryFailure extends StatelessWidget {
 }
 
 class _PrivateLibraryFeedback extends StatelessWidget {
-  const _PrivateLibraryFeedback({required this.message, this.onDismiss, this.onRetry});
+  const _PrivateLibraryFeedback({required this.message, this.bookTitle, this.onDismiss, this.onRetry});
 
   final String message;
+  final String? bookTitle;
   final VoidCallback? onDismiss;
   final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
     final tokens = AppThemeTokens.of(context);
+    final theme = Theme.of(context);
     return Semantics(
       liveRegion: true,
       child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: tokens.accentSoft,
-          borderRadius: AppRadii.control,
-          border: Border.all(color: tokens.accent),
-        ),
+        decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.control),
         child: Padding(
           padding: const EdgeInsets.only(
             left: AppSpacing.regular,
@@ -321,9 +324,32 @@ class _PrivateLibraryFeedback extends StatelessWidget {
           ),
           child: Row(
             children: <Widget>[
-              Icon(Icons.info_outline_rounded, color: tokens.accent),
+              if (bookTitle != null)
+                Icon(Icons.check_circle_outline_rounded, color: tokens.accent, size: 20)
+              else
+                Icon(Icons.error_outline_rounded, color: theme.colorScheme.error, size: 20),
               const SizedBox(width: AppSpacing.compact),
-              Expanded(child: Text(message)),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(message, style: theme.textTheme.bodyMedium),
+                    if (bookTitle case final title?) ...[
+                      const SizedBox(height: AppSpacing.unit),
+                      MotionTooltip(
+                        message: title,
+                        excludeFromSemantics: true,
+                        child: Text(
+                          title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
               if (onRetry != null)
                 MotionIconButtonSurface(
                   child: IconButton(tooltip: '重试刷新', onPressed: onRetry, icon: const Icon(Icons.refresh_rounded)),

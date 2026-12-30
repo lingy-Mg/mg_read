@@ -31,6 +31,34 @@ void main() {
   }
 
   testWidgets(
+    'wide search keeps the match above the keyboard at double text size',
+    (tester) async {
+      tester.view
+        ..physicalSize = const Size(568, 300)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final controller = await showControls(tester);
+      await tester.tap(find.text('目录'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('reader-catalog-search-open')));
+      await tester.pumpAndSettle();
+      final search = find.byKey(const Key('reader-catalog-search'));
+      await tester.enterText(search, '17');
+      tester.view.viewInsets = const FakeViewPadding(bottom: 146);
+      await tester.pumpAndSettle();
+      final match = find.byKey(const Key('reader-catalog-chapter-logical-16'));
+      expect(MediaQuery.textScalerOf(tester.element(match)).scale(14), 28);
+      expect(tester.getBottomLeft(match).dy, lessThanOrEqualTo(300 - 146));
+      await tester.tap(match);
+      await tester.pumpAndSettle();
+      expect(controller.snapshot.chapter?.id, 'logical-16');
+      expect(controller.snapshot.controlsVisible, isFalse);
+    },
+  );
+
+  testWidgets(
     'jump by chapter number uses logical order and returns to reading',
     (tester) async {
       final controller = await showControls(tester);
@@ -142,6 +170,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byIcon(Icons.bookmark_rounded), findsOneWidget);
   });
+
+  testWidgets(
+    'narrow enlarged bookmark actions remain reachable after deletion',
+    (tester) async {
+      tester.view
+        ..physicalSize = const Size(320, 568)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.8;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await showControls(tester);
+      await tester.tap(find.text('书签'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('reader-bookmark-add-current')));
+      await tester.pumpAndSettle();
+      final remove = find.byIcon(Icons.delete_outline_rounded);
+      await tester.tap(remove);
+      await tester.pumpAndSettle();
+      expect(remove, findsNothing);
+      await tester.tap(find.byKey(const Key('reader-bookmark-undo')));
+      await tester.pumpAndSettle();
+      expect(remove.hitTestable(), findsOneWidget);
+      await tester.tap(find.byKey(const Key('reader-library-done')));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+    },
+  );
 
   testWidgets(
     'TV novel catalog starts at the reading chapter and skips continuations',

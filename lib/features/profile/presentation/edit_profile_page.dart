@@ -21,7 +21,6 @@ import 'package:mg_read/shared/presentation/widgets/tv_text_input_navigation.dar
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
-import 'package:mg_read/features/profile/presentation/widgets/profile_detail_list.dart';
 import 'package:mg_read/features/profile/application/profile_identity_store.dart';
 import 'package:mg_read/features/profile/domain/profile_identity.dart';
 import 'package:mg_read/shared/presentation/widgets/app_secondary_page_chrome.dart';
@@ -37,20 +36,22 @@ final class EditProfilePage extends ConsumerStatefulWidget {
 
 final class _EditProfilePageState extends ConsumerState<EditProfilePage> {
   final _formKey = GlobalKey<FormState>();
+  final _saveErrorKey = GlobalKey();
   final _displayNameFocus = FocusNode();
   final _mottoFocus = FocusNode();
   final _saveFocus = FocusNode();
   late final TextEditingController _displayNameController;
   late final TextEditingController _mottoController;
-  bool _initialized = false;
   bool _saving = false;
   String? _saveError;
 
   @override
   void initState() {
     super.initState();
-    _displayNameController = TextEditingController();
-    _mottoController = TextEditingController();
+    // 编辑页只取一次已加载的本机快照。等待资料流首帧会先填入默认值，后续通知也不能覆盖草稿。
+    final identity = ref.read(profileIdentityStoreProvider).read();
+    _displayNameController = TextEditingController(text: identity.displayName);
+    _mottoController = TextEditingController(text: identity.motto);
   }
 
   @override
@@ -65,12 +66,9 @@ final class _EditProfilePageState extends ConsumerState<EditProfilePage> {
 
   @override
   Widget build(BuildContext context) {
-    final identity = ref.watch(profileIdentityProvider).asData?.value ?? ProfileIdentity.defaults;
-    if (!_initialized) {
-      _initialized = true;
-      _displayNameController.text = identity.displayName;
-      _mottoController.text = identity.motto;
-    }
+    final tv = TvModeScope.isEnabled(context);
+    final availableHeight = MediaQuery.sizeOf(context).height - MediaQuery.paddingOf(context).top - MediaQuery.viewInsetsOf(context).bottom;
+    final saveInHeader = !tv && availableHeight < 260;
     final page = MotionScaffold(
       resizeToAvoidBottomInset: true,
       body: SafeArea(
@@ -78,11 +76,24 @@ final class _EditProfilePageState extends ConsumerState<EditProfilePage> {
         child: AppSecondaryPageContent(
           child: Column(
             children: <Widget>[
-              AppSecondaryPageTopBar(title: '编辑资料', onBack: widget.onBackRequested),
+              AppSecondaryPageTopBar(
+                title: '编辑资料',
+                onBack: widget.onBackRequested,
+                actions: [
+                  if (saveInHeader)
+                    AppSecondaryPageIconButton(
+                      key: const Key('edit-profile-save'),
+                      label: _saving ? '正在保存' : '保存资料',
+                      icon: _saving ? Icons.hourglass_top_rounded : Icons.check_rounded,
+                      onPressed: _save,
+                    ),
+                ],
+              ),
               Expanded(
                 child: Form(
                   key: _formKey,
-                  child: ProfileDetailList(
+                  // 只有两个输入框，保持挂载以便短屏上也能校验并定位到屏幕外的字段。
+                  child: SingleChildScrollView(
                     key: const Key('edit-profile-content'),
                     keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: const EdgeInsets.fromLTRB(
@@ -91,48 +102,53 @@ final class _EditProfilePageState extends ConsumerState<EditProfilePage> {
                       AppDetailMetrics.horizontalPadding,
                       AppSpacing.section,
                     ),
-                    children: <Widget>[
-                      ProfilePanel(
-                        key: const Key('edit-profile-local-header'),
-                        child: ListenableBuilder(
-                          listenable: Listenable.merge([_displayNameController, _mottoController]),
-                          builder: (context, _) => ProfileIdentityHeader(
-                            displayName: _displayNameController.text.trim().isEmpty ? '昵称' : _displayNameController.text.trim(),
-                            motto: _mottoController.text.trim().isEmpty ? '个性签名' : _mottoController.text.trim(),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        ProfilePanel(
+                          key: const Key('edit-profile-local-header'),
+                          child: ListenableBuilder(
+                            listenable: Listenable.merge([_displayNameController, _mottoController]),
+                            builder: (context, _) => ProfileIdentityHeader(
+                              displayName: _displayNameController.text.trim().isEmpty ? '昵称' : _displayNameController.text.trim(),
+                              motto: _mottoController.text.trim().isEmpty ? '个性签名' : _mottoController.text.trim(),
+                            ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: AppSpacing.comfortable),
-                      _ProfileFieldsCard(
-                        displayNameController: _displayNameController,
-                        mottoController: _mottoController,
-                        displayNameFocus: _displayNameFocus,
-                        mottoFocus: _mottoFocus,
-                        saveFocus: _saveFocus,
-                        enabled: !_saving,
-                      ),
-                      if (_saveError != null) ...<Widget>[
-                        const SizedBox(height: AppSpacing.regular),
-                        ProfileNotice(
-                          key: const Key('edit-profile-save-error'),
-                          icon: Icons.error_outline_rounded,
-                          message: _saveError!,
-                          warning: true,
+                        const SizedBox(height: AppSpacing.comfortable),
+                        _ProfileFieldsCard(
+                          displayNameController: _displayNameController,
+                          mottoController: _mottoController,
+                          displayNameFocus: _displayNameFocus,
+                          mottoFocus: _mottoFocus,
+                          saveFocus: _saveFocus,
+                          enabled: !_saving,
                         ),
+                        if (_saveError != null)
+                          Padding(
+                            key: _saveErrorKey,
+                            padding: const EdgeInsets.only(top: AppSpacing.regular),
+                            child: ProfileNotice(
+                              key: const Key('edit-profile-save-error'),
+                              icon: Icons.error_outline_rounded,
+                              message: _saveError!,
+                              warning: true,
+                            ),
+                          ),
+                        const SizedBox(height: AppSpacing.regular),
+                        const ProfileNotice(icon: Icons.lock_outline_rounded, message: '资料仅当前设备可见，不会上传或同步。'),
                       ],
-                      const SizedBox(height: AppSpacing.regular),
-                      const ProfileNotice(icon: Icons.lock_outline_rounded, message: '资料仅当前设备可见，不会上传或同步。'),
-                    ],
+                    ),
                   ),
                 ),
               ),
-              _ProfileSaveBar(focusNode: _saveFocus, saving: _saving, onPressed: _save),
+              if (!saveInHeader) _ProfileSaveBar(focusNode: _saveFocus, saving: _saving, onPressed: _save),
             ],
           ),
         ),
       ),
     );
-    if (!TvModeScope.isEnabled(context)) return page;
+    if (!tv) return page;
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyS, control: true, includeRepeats: false): _saveFromKeyboard,
@@ -151,20 +167,23 @@ final class _EditProfilePageState extends ConsumerState<EditProfilePage> {
   Future<void> _save() async {
     final form = _formKey.currentState;
     if (_saving || form == null) return;
-    if (TvModeScope.isEnabled(context)) {
-      // Keep remote input on the first invalid field, even when it was above the viewport.
-      final invalid = form.validateGranularly();
-      if (invalid.isNotEmpty) {
-        final field = invalid.first.widget;
-        if (field is MotionTextFormField && field.focusNode != null) {
+    final tv = TvModeScope.isEnabled(context);
+    final invalid = form.validateGranularly();
+    if (invalid.isNotEmpty) {
+      final field = invalid.first.widget;
+      if (field is MotionTextFormField && field.focusNode != null) {
+        if (tv) {
           requestTvFocus(field.focusNode!, alignment: .5, alignmentPolicy: ScrollPositionAlignmentPolicy.explicit);
+        } else {
+          field.focusNode!.requestFocus();
         }
-        return;
       }
+      return;
+    }
+    if (tv) {
       _saveFocus.requestFocus();
     } else {
       FocusScope.of(context).unfocus();
-      if (!form.validate()) return;
     }
     setState(() {
       _saving = true;
@@ -179,6 +198,10 @@ final class _EditProfilePageState extends ConsumerState<EditProfilePage> {
       setState(() {
         _saving = false;
         _saveError = '资料保存失败，请稍后重试。';
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final target = _saveErrorKey.currentContext;
+        if (target != null) Scrollable.ensureVisible(target, alignment: 0);
       });
     }
   }

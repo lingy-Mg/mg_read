@@ -69,7 +69,7 @@ extension _TextReaderLibrarySheet on _TextReaderViewState {
                 final screen = media.size.height;
                 final keyboard = min(
                   media.viewInsets.bottom,
-                  max(0.0, screen - 168),
+                  max(0.0, screen - 116),
                 );
                 final height = min(
                   screen - keyboard,
@@ -77,37 +77,38 @@ extension _TextReaderLibrarySheet on _TextReaderViewState {
                 );
                 void changeSearch(String? value) =>
                     setSheetState(() => catalog.query = value);
-                return MediaQuery(
-                  data: media.copyWith(
-                    textScaler: media.textScaler.clamp(maxScaleFactor: 1.3),
-                  ),
-                  child: Padding(
-                    padding: EdgeInsets.only(bottom: keyboard),
-                    child: SizedBox(
-                      height: height,
-                      child: MotionMaterial(
-                        color: _palette.panel,
-                        clipBehavior: Clip.antiAlias,
-                        borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(
-                            ReaderSettingsTokens.sheetRadius,
-                          ),
-                        ),
-                        child: SafeArea(
-                          top: false,
-                          child: DefaultTabController(
-                            length: 3,
-                            animationDuration: Duration.zero,
-                            initialIndex: initialIndex,
-                            child: PopScope(
-                              canPop: catalog.query == null,
-                              onPopInvokedWithResult: (didPop, _) {
-                                if (!didPop && context.mounted && current()) {
-                                  changeSearch(null);
-                                }
-                              },
-                              child: Column(
-                                children: [
+                // With very little room above the keyboard, keep the input,
+                // cancel action and results visible. Cancel restores the tabs.
+                final searchOnly =
+                    catalog.query != null &&
+                    keyboard > 0 &&
+                    height < 132 + media.textScaler.scale(15) * 3;
+                return Padding(
+                  padding: EdgeInsets.only(bottom: keyboard),
+                  child: SizedBox(
+                    height: height,
+                    child: MotionMaterial(
+                      color: _palette.panel,
+                      clipBehavior: Clip.antiAlias,
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(ReaderSettingsTokens.sheetRadius),
+                      ),
+                      child: SafeArea(
+                        top: false,
+                        child: DefaultTabController(
+                          length: 3,
+                          animationDuration: Duration.zero,
+                          initialIndex: initialIndex,
+                          child: PopScope(
+                            canPop: catalog.query == null,
+                            onPopInvokedWithResult: (didPop, _) {
+                              if (!didPop && context.mounted && current()) {
+                                changeSearch(null);
+                              }
+                            },
+                            child: Column(
+                              children: [
+                                if (!searchOnly) ...[
                                   _libraryHeader(
                                     context,
                                     onDone: () {
@@ -133,38 +134,38 @@ extension _TextReaderLibrarySheet on _TextReaderViewState {
                                     height: 1,
                                     thickness: .5,
                                   ),
-                                  Expanded(
-                                    child: PageStorage(
-                                      bucket: _catalogPageStorageBucket,
-                                      child: TabBarView(
-                                        physics:
-                                            const NeverScrollableScrollPhysics(),
-                                        children: [
-                                          _buildBookDetailTab(
-                                            routeSession,
-                                            routeBookId,
-                                          ),
-                                          _buildCatalogList(
-                                            sheetContext,
-                                            routeSession,
-                                            routeBookId,
-                                            routeStore,
-                                            catalog,
-                                            changeSearch,
-                                          ),
-                                          _buildBookmarkList(
-                                            sheetContext,
-                                            routeSession,
-                                            routeBookId,
-                                            routeStore,
-                                            bookmarks,
-                                          ),
-                                        ],
-                                      ),
+                                ],
+                                Expanded(
+                                  child: PageStorage(
+                                    bucket: _catalogPageStorageBucket,
+                                    child: TabBarView(
+                                      physics:
+                                          const NeverScrollableScrollPhysics(),
+                                      children: [
+                                        _buildBookDetailTab(
+                                          routeSession,
+                                          routeBookId,
+                                        ),
+                                        _buildCatalogList(
+                                          sheetContext,
+                                          routeSession,
+                                          routeBookId,
+                                          routeStore,
+                                          catalog,
+                                          changeSearch,
+                                        ),
+                                        _buildBookmarkList(
+                                          sheetContext,
+                                          routeSession,
+                                          routeBookId,
+                                          routeStore,
+                                          bookmarks,
+                                        ),
+                                      ],
                                     ),
                                   ),
-                                ],
-                              ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -187,6 +188,8 @@ extension _TextReaderLibrarySheet on _TextReaderViewState {
     required VoidCallback onDone,
     required ValueChanged<int> onTab,
   }) {
+    final labelSize = MediaQuery.textScalerOf(context).scale(15);
+    final compact = MediaQuery.sizeOf(context).width < labelSize * 12 + 76;
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 4, 6, 4),
       child: Row(
@@ -210,11 +213,11 @@ extension _TextReaderLibrarySheet on _TextReaderViewState {
               ),
               tabs: [
                 for (final label in [
-                  ReaderStrings.bookDetails,
+                  compact ? '详情' : ReaderStrings.bookDetails,
                   ReaderStrings.catalog,
                   ReaderStrings.bookmarks,
                 ])
-                  Tab(height: 40, text: label),
+                  Tab(height: max(44, labelSize * 1.5 + 4), text: label),
               ],
             ),
           ),
@@ -226,7 +229,9 @@ extension _TextReaderLibrarySheet on _TextReaderViewState {
               padding: const EdgeInsets.symmetric(horizontal: 8),
             ),
             onPressed: onDone,
-            child: const Text('完成'),
+            child: compact
+                ? const Icon(Icons.close_rounded, semanticLabel: '完成', size: 22)
+                : const Text('完成'),
           ),
         ],
       ),

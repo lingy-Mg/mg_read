@@ -78,21 +78,32 @@ extension _ReaderSettingsMainSections on _ReaderSettingsSheetState {
           ),
         ),
         const SizedBox(width: 8),
-        TextButton.icon(
-          style: TextButton.styleFrom(
-            foregroundColor: ReaderSettingsTokens.accentText(palette),
-            padding: const EdgeInsets.symmetric(horizontal: 8),
-          ),
-          icon: const Icon(Icons.play_circle_outline_rounded, size: 18),
-          label: const Text(
-            ReaderStrings.autoReading,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: ReaderSettingsTokens.regular,
+        if (MediaQuery.textScalerOf(context).scale(17) * 8 + 120 >
+            MediaQuery.sizeOf(context).width)
+          MotionIconButtonSurface(
+            child: IconButton(
+              tooltip: ReaderStrings.autoReading,
+              color: ReaderSettingsTokens.accentText(palette),
+              onPressed: () => _finish(autoRead: true),
+              icon: const Icon(Icons.play_circle_outline_rounded),
             ),
+          )
+        else
+          TextButton.icon(
+            style: TextButton.styleFrom(
+              foregroundColor: ReaderSettingsTokens.accentText(palette),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+            ),
+            icon: const Icon(Icons.play_circle_outline_rounded, size: 18),
+            label: const Text(
+              ReaderStrings.autoReading,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: ReaderSettingsTokens.regular,
+              ),
+            ),
+            onPressed: () => _finish(autoRead: true),
           ),
-          onPressed: () => _finish(autoRead: true),
-        ),
         MotionIconButtonSurface(
           child: IconButton(
             key: const ValueKey('reader-settings-done'),
@@ -322,12 +333,25 @@ extension _ReaderSettingsMainSections on _ReaderSettingsSheetState {
   Widget _paging(ReaderPalette palette) => ReaderSettingsSectionRow(
     icon: Icons.auto_stories_outlined,
     label: ReaderStrings.paging,
-    child: ReaderSettingsSegmentedControl<_PagingChoice>(
-      values: _PagingChoice.values,
-      selected: _selectedPagingChoice,
-      labelFor: _pagingLabel,
-      onSelected: _updatePaging,
-      palette: palette,
+    child: LayoutBuilder(
+      builder: (context, constraints) =>
+          ReaderSettingsSegmentedControl<_PagingChoice>(
+            values: _PagingChoice.values,
+            // Distribute the available space per glyph instead of shrinking only
+            // the three-character mode when enlarged labels no longer fit.
+            proportionalLabels:
+                (MediaQuery.textScalerOf(
+                              context,
+                            ).scale(ReaderSettingsTokens.controlTextSize) *
+                            ReaderStrings.noAnimation.length +
+                        6) *
+                    _PagingChoice.values.length >
+                constraints.maxWidth,
+            selected: _selectedPagingChoice,
+            labelFor: _pagingLabel,
+            onSelected: _updatePaging,
+            palette: palette,
+          ),
     ),
   );
 }

@@ -131,6 +131,7 @@ class ReaderSettingsSegmentedControl<T> extends StatelessWidget {
     required this.labelFor,
     required this.onSelected,
     required this.palette,
+    this.proportionalLabels = false,
   });
 
   final List<T> values;
@@ -138,6 +139,7 @@ class ReaderSettingsSegmentedControl<T> extends StatelessWidget {
   final String Function(T) labelFor;
   final ValueChanged<T> onSelected;
   final ReaderPalette palette;
+  final bool proportionalLabels;
 
   @override
   Widget build(BuildContext context) {
@@ -165,7 +167,10 @@ class ReaderSettingsSegmentedControl<T> extends StatelessWidget {
             child: Row(
               children: [
                 for (final value in values)
-                  Expanded(child: _segment(context, value, segmentShape)),
+                  Expanded(
+                    flex: proportionalLabels ? labelFor(value).length : 1,
+                    child: _segment(context, value, segmentShape),
+                  ),
               ],
             ),
           ),
@@ -206,7 +211,9 @@ class ReaderSettingsSegmentedControl<T> extends StatelessWidget {
         ),
         child: Center(
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 2),
+            padding: EdgeInsets.symmetric(
+              horizontal: proportionalLabels ? 2.0 * label.length : 2,
+            ),
             child: FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(

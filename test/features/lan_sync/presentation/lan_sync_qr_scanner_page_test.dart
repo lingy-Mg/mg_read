@@ -11,6 +11,47 @@ import 'package:mg_read/features/lan_sync/domain/lan_sync_qr_payload.dart';
 import 'package:mg_read/features/lan_sync/presentation/lan_sync_qr_scanner_page.dart';
 
 void main() {
+  late _ScannerPlatform camera;
+  setUp(() {
+    final previous = MobileScannerPlatform.instance;
+    camera = _ScannerPlatform();
+    MobileScannerPlatform.instance = camera;
+    addTearDown(() => MobileScannerPlatform.instance = previous);
+  });
+
+  testWidgets('an unavailable camera replaces the guide and retries in the same route', (tester) async {
+    camera.unavailable = true;
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(540, 272);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.8)),
+          child: child!,
+        ),
+        home: const LanSyncQrScannerPage(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text(LanSyncQrScannerPurpose.auto.scanHint), findsNothing);
+    expect(find.textContaining('相机权限'), findsOneWidget);
+    expect(find.byKey(const Key('lan-sync-scanner-close')).hitTestable(), findsOneWidget);
+    camera.unavailable = false;
+    final retry = find.text('重新打开相机');
+    await tester.ensureVisible(retry);
+    await tester.pumpAndSettle();
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(camera.starts, 2);
+    expect(find.textContaining('相机权限'), findsNothing);
+    final hint = find.text(LanSyncQrScannerPurpose.auto.scanHint);
+    final frame = tester.getRect(find.byKey(const Key('lan-sync-scan-frame')));
+    expect(frame.width, closeTo(frame.height, 0.01));
+    expect(frame.bottom, lessThanOrEqualTo(tester.getTopLeft(hint).dy));
+    expect(tester.takeException(), isNull);
+  });
+
   test('scanner purpose accepts the intended MgRead QR payloads', () {
     final syncPayload = _syncPayload();
     final pairingPayload = _pairingPayload();
@@ -77,6 +118,32 @@ void main() {
 String _syncPayload() => LanSyncQrPayload.encode(
   LanSyncConnectionOffer(sessionId: 'sync_session_123456', port: 49151, addresses: const <String>['192.168.1.20']),
 );
+
+class _ScannerPlatform extends MobileScannerPlatform {
+  bool unavailable = false;
+  int starts = 0;
+
+  @override
+  Stream<BarcodeCapture?> get barcodesStream => const Stream.empty();
+  @override
+  Stream<TorchState> get torchStateStream => const Stream.empty();
+  @override
+  Stream<double> get zoomScaleStateStream => const Stream.empty();
+
+  @override
+  Future<MobileScannerViewAttributes> start(StartOptions startOptions) async {
+    starts++;
+    if (unavailable) throw const MobileScannerException(errorCode: MobileScannerErrorCode.permissionDenied);
+    return const MobileScannerViewAttributes(cameraDirection: CameraFacing.back, currentTorchMode: TorchState.off, size: Size(640, 480));
+  }
+
+  @override
+  Widget buildCameraView() => const ColoredBox(color: Color(0xff344144));
+  @override
+  Future<void> stop() async {}
+  @override
+  Future<void> dispose() async {}
+}
 
 String _pairingPayload() => LanPairingQrPayload.encode(
   LanPairingOffer(

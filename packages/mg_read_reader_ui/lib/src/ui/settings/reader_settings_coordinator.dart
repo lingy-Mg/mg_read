@@ -138,44 +138,39 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && _page != _SettingsPage.main) _goBack();
       },
-      child: MediaQuery(
-        data: media.copyWith(
-          textScaler: media.textScaler.clamp(maxScaleFactor: 1.3),
-        ),
-        child: MotionTheme(
-          data: readerThemeData(
-            palette,
-          ).copyWith(iconTheme: IconThemeData(color: palette.secondaryText)),
-          child: Align(
-            alignment: Alignment.bottomCenter,
-            heightFactor: 1,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth:
-                    ReaderSettingsTokens.maxContentWidth +
-                    2 * ReaderSettingsTokens.contentHorizontalPadding,
-                maxHeight:
-                    media.size.height * (media.size.height < 400 ? .9 : .78),
+      child: MotionTheme(
+        data: readerThemeData(
+          palette,
+        ).copyWith(iconTheme: IconThemeData(color: palette.secondaryText)),
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth:
+                  ReaderSettingsTokens.maxContentWidth +
+                  2 * ReaderSettingsTokens.contentHorizontalPadding,
+              maxHeight:
+                  media.size.height * (media.size.height < 400 ? .9 : .78),
+            ),
+            child: MotionMaterial(
+              clipBehavior: Clip.antiAlias,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(ReaderSettingsTokens.sheetRadius),
               ),
-              child: MotionMaterial(
-                clipBehavior: Clip.antiAlias,
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(ReaderSettingsTokens.sheetRadius),
-                ),
-                color: palette.panel,
-                child: SafeArea(
-                  top: false,
-                  // A zero-duration AnimatedSize can notify layout listeners
-                  // during layout. Static mode needs no size controller.
-                  child: media.disableAnimations
-                      ? page
-                      : AnimatedSize(
-                          alignment: Alignment.bottomCenter,
-                          curve: Curves.easeOutCubic,
-                          duration: ReaderSettingsTokens.transitionDuration,
-                          child: page,
-                        ),
-                ),
+              color: palette.panel,
+              child: SafeArea(
+                top: false,
+                // A zero-duration AnimatedSize can notify layout listeners
+                // during layout. Static mode needs no size controller.
+                child: media.disableAnimations
+                    ? page
+                    : AnimatedSize(
+                        alignment: Alignment.bottomCenter,
+                        curve: Curves.easeOutCubic,
+                        duration: ReaderSettingsTokens.transitionDuration,
+                        child: page,
+                      ),
               ),
             ),
           ),

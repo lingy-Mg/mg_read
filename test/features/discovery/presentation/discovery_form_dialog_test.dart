@@ -5,9 +5,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:mg_read/features/discovery/presentation/widgets/discovery_form_dialog.dart';
 
-Widget _app(InvokeSourceDialog invoke, VoidCallback onDone) => ProviderScope(
+Widget _app(InvokeSourceDialog invoke, VoidCallback onDone, {double scale = 1}) => ProviderScope(
   overrides: [sourceDialogInvokeProvider.overrideWithValue(invoke)],
   child: MaterialApp(
+    builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+      child: child!,
+    ),
     home: Scaffold(
       body: DiscoveryFormDialog(
         pluginId: 'org.example.login',
@@ -30,6 +34,46 @@ Widget _app(InvokeSourceDialog invoke, VoidCallback onDone) => ProviderScope(
 );
 
 void main() {
+  testWidgets('短信登录的下一项跳过发码按钮，键盘弹起时仍可看到错误和重试入口', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 570);
+    addTearDown(tester.view.reset);
+    final submitted = <PluginDialogAction>[];
+    await tester.pumpWidget(
+      _app(
+        (request, _) async {
+          submitted.add(request.action);
+          return const PluginDialogReply(PluginDialogState.error, '验证码已过期，请重新获取。', 0);
+        },
+        () => fail('不应刷新'),
+        scale: 1.85,
+      ),
+    );
+    await tester.tap(find.text('会员登录'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('提交'));
+    await tester.pumpAndSettle();
+    expect(find.text('请输入手机号'), findsOneWidget);
+    await tester.enterText(find.byKey(const ValueKey('phone')), '123456');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 244);
+    await tester.pumpAndSettle();
+    expect(find.text('请输入手机号'), findsNothing);
+    await tester.testTextInput.receiveAction(TextInputAction.next);
+    await tester.pumpAndSettle();
+    final otp = find.byKey(const ValueKey('otp'));
+    expect(tester.widget<TextField>(otp).focusNode!.hasFocus, isTrue);
+    expect(submitted, isEmpty);
+    await tester.enterText(otp, '1234');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(submitted, [PluginDialogAction.submit]);
+    expect(find.textContaining('验证码已过期').hitTestable(), findsOneWidget);
+    expect(find.text('提交').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.byType(TextField), findsNothing);
+  });
+
   testWidgets('只发送首字段，倒计时保留输入，错误后重试成功刷新一次', (tester) async {
     final sent = <SourceDialogInvocation>[];
     var refreshed = 0;

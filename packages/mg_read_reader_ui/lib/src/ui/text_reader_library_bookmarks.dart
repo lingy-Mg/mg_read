@@ -75,6 +75,9 @@ extension _TextReaderLibraryBookmarks on _TextReaderViewState {
         if (!current()) return const SizedBox.shrink();
         final removed = actions.removed;
         final marked = _isCurrentBookmarked;
+        final compact =
+            MediaQuery.sizeOf(context).width <
+            MediaQuery.textScalerOf(context).scale(14) * 10 + 112;
         final items = _bookmarks.toList()
           ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
         return Column(
@@ -88,7 +91,9 @@ extension _TextReaderLibraryBookmarks on _TextReaderViewState {
                       alignment: Alignment.centerLeft,
                       child: removed == null
                           ? Text(
-                              '共 ${items.length} 个书签',
+                              compact
+                                  ? '${items.length} 个'
+                                  : '共 ${items.length} 个书签',
                               style: TextStyle(
                                 color: _palette.secondaryText,
                                 fontSize: 13,
@@ -105,7 +110,9 @@ extension _TextReaderLibraryBookmarks on _TextReaderViewState {
                                 foregroundColor: _detailAccent,
                               ),
                               icon: const Icon(Icons.undo_rounded, size: 18),
-                              label: const Text('撤销删除'),
+                              label: compact
+                                  ? const Text('撤销', semanticsLabel: '撤销删除')
+                                  : const Text('撤销删除'),
                             ),
                     ),
                   ),
@@ -130,7 +137,7 @@ extension _TextReaderLibraryBookmarks on _TextReaderViewState {
                           : Icons.bookmark_add_outlined,
                       size: 18,
                     ),
-                    label: Text(marked ? '此处已标记' : '标记此处'),
+                    label: Text(marked ? (compact ? '已标记' : '此处已标记') : '标记此处'),
                   ),
                 ],
               ),
@@ -164,12 +171,8 @@ extension _TextReaderLibraryBookmarks on _TextReaderViewState {
                             0,
                             6,
                           ),
-                          tileColor: ReaderSettingsTokens.mutedControl(
-                            _palette,
-                          ),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(14),
-                            side: BorderSide(color: _palette.divider),
                           ),
                           minLeadingWidth: 18,
                           horizontalTitleGap: 8,

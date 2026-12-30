@@ -42,7 +42,15 @@ extension _TextReaderLibraryDetails on _TextReaderViewState {
                     !progress.isBookPreview &&
                     progress.chapterId == _content?.chapterId &&
                     chapter.isNotEmpty)
-                  _buildDetailProgress(chapter, progress.bookFraction),
+                  LayoutBuilder(
+                    builder: (context, constraints) => _buildDetailProgress(
+                      chapter,
+                      progress.bookFraction,
+                      compact:
+                          constraints.maxWidth <
+                          MediaQuery.textScalerOf(context).scale(13) * 13,
+                    ),
+                  ),
                 if (description.isNotEmpty)
                   _BookSynopsis(
                     key: ValueKey(description),
@@ -252,7 +260,11 @@ extension _TextReaderLibraryDetails on _TextReaderViewState {
     ),
   );
 
-  Widget _buildDetailProgress(String chapter, double fraction) {
+  Widget _buildDetailProgress(
+    String chapter,
+    double fraction, {
+    required bool compact,
+  }) {
     final String percent = '${(fraction * 100).toStringAsFixed(1)}%';
     return Semantics(
       label: '正在读，$chapter，全书进度 $percent',
@@ -264,15 +276,17 @@ extension _TextReaderLibraryDetails on _TextReaderViewState {
             children: <Widget>[
               Icon(Icons.auto_stories_outlined, size: 17, color: _detailAccent),
               const SizedBox(width: 7),
-              Text(
-                '正在读',
-                style: TextStyle(
-                  color: _detailAccent,
-                  fontSize: 13,
-                  fontWeight: ReaderSettingsTokens.medium,
+              if (!compact) ...[
+                Text(
+                  '正在读',
+                  style: TextStyle(
+                    color: _detailAccent,
+                    fontSize: 13,
+                    fontWeight: ReaderSettingsTokens.medium,
+                  ),
                 ),
-              ),
-              const SizedBox(width: 10),
+                const SizedBox(width: 10),
+              ],
               Expanded(
                 child: Text(
                   chapter,
@@ -355,7 +369,11 @@ extension _TextReaderLibraryDetails on _TextReaderViewState {
                 if (canRefresh)
                   _buildDetailRefreshButton(
                     refresh,
-                    compact: source.isNotEmpty && constraints.maxWidth < 310,
+                    compact:
+                        source.isNotEmpty &&
+                        constraints.maxWidth <
+                            130 +
+                                MediaQuery.textScalerOf(context).scale(13) * 14,
                   ),
               ],
             ),
@@ -383,21 +401,30 @@ extension _TextReaderLibraryDetails on _TextReaderViewState {
           children: <Widget>[
             Icon(icon, size: 18, color: _palette.secondaryText),
             const SizedBox(width: 8),
-            Text(
-              title,
-              style: TextStyle(fontSize: 13, color: _palette.secondaryText),
-            ),
-            const SizedBox(width: 12),
             Flexible(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 14,
-                  fontWeight: ReaderSettingsTokens.medium,
-                  color: open == null ? _palette.text : _detailAccent,
-                ),
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 2,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: _palette.secondaryText,
+                    ),
+                  ),
+                  Text(
+                    label,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: ReaderSettingsTokens.medium,
+                      color: open == null ? _palette.text : _detailAccent,
+                    ),
+                  ),
+                ],
               ),
             ),
             if (open != null)

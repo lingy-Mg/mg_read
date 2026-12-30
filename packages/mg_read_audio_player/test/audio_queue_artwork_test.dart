@@ -7,6 +7,26 @@ import 'package:mg_read_audio_player/mg_read_audio_player.dart';
 import 'package:mg_read_audio_player/src/ui/audio_player_sheets.dart';
 
 void main() {
+  testWidgets('short enlarged queue opens on the current chapter', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(568, 300)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.9;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final controller = _controller(leadingCount: 11);
+    addTearDown(controller.dispose);
+    await _openQueue(tester, controller);
+
+    final current = find.byKey(const Key('audio-queue-track-current'));
+    expect(current.hitTestable(), findsOneWidget);
+    await tester.tap(current);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('audio-queue-list')), findsNothing);
+  });
+
   testWidgets('queue renders host artwork', (tester) async {
     final controller = _controller();
     addTearDown(controller.dispose);
@@ -40,7 +60,7 @@ void main() {
   });
 }
 
-AudioPlayerController _controller() {
+AudioPlayerController _controller({int leadingCount = 0}) {
   final controller = AudioPlayerController();
   final owner = Object();
   controller.bind(
@@ -71,9 +91,11 @@ AudioPlayerController _controller() {
           resource: Uri.parse('https://example.test/current.mp3'),
         ),
       ],
-      queueEntries: const <AudioQueueEntry>[
-        AudioQueueEntry(id: 'current', title: '当前章节'),
-        AudioQueueEntry(id: 'fallback', title: '无封面章节'),
+      queueEntries: <AudioQueueEntry>[
+        for (var i = 0; i < leadingCount; i++)
+          AudioQueueEntry(id: 'track-$i', title: '第${i + 1}集'),
+        const AudioQueueEntry(id: 'current', title: '当前章节'),
+        const AudioQueueEntry(id: 'fallback', title: '无封面章节'),
       ],
     ),
     owner: owner,

@@ -10,7 +10,17 @@ part of 'comic_reader_view.dart';
 
 // ignore_for_file: invalid_use_of_protected_member
 
-const double _comicCatalogItemExtent = 64;
+// A fixed extent keeps jumps cheap even for paginated catalogs. Both the
+// visible list and the current-chapter offset use the scaled text geometry.
+({double extent, int lines}) _comicCatalogLayout(BuildContext context) {
+  final scaler = MediaQuery.textScalerOf(context);
+  final lines = MediaQuery.sizeOf(context).width < scaler.scale(12) * 17
+      ? 2
+      : 1;
+  final textHeight = scaler.scale(14) * 1.4 + scaler.scale(12) * 1.4 * lines;
+  return (extent: math.max(64, textHeight + 14), lines: lines);
+}
+
 const double _comicCatalogTopPadding = 8;
 const double _comicCatalogScrollbarThickness = 16;
 
@@ -61,73 +71,68 @@ extension _ComicReaderCatalog on _ComicReaderViewState {
             final double sheetHeight = (mediaQuery.size.height * .76)
                 .clamp(0, 640)
                 .toDouble();
-            return MediaQuery(
-              data: mediaQuery.copyWith(
-                textScaler: mediaQuery.textScaler.clamp(maxScaleFactor: 1.3),
-              ),
-              child: SizedBox(
-                width: double.infinity,
-                height: sheetHeight,
-                child: Align(
-                  alignment: Alignment.bottomCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 680),
-                    child: SizedBox(
-                      height: sheetHeight,
-                      child: ClipRRect(
-                        key: const ValueKey<String>(
-                          'comic-reader-catalog-sheet',
-                        ),
-                        borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(
-                            ReaderSettingsTokens.sheetRadius,
-                          ),
-                        ),
-                        child: MotionMaterial(
-                          color: palette.panel,
-                          child: _darkSheet(
-                            SafeArea(
-                              top: false,
-                              child: ValueListenableBuilder<int>(
-                                valueListenable: catalogRevision,
-                                builder:
-                                    (
-                                      BuildContext context,
-                                      int revision,
-                                      Widget? child,
-                                    ) {
-                                      return Column(
-                                        children: <Widget>[
-                                          const SizedBox(height: 9),
-                                          Container(
-                                            width: 36,
-                                            height: 4,
-                                            decoration: BoxDecoration(
-                                              color: palette.divider,
-                                              borderRadius:
-                                                  BorderRadius.circular(2),
-                                            ),
-                                          ),
-                                          _comicCatalogHeader(palette),
-                                          Divider(
-                                            height: 1,
+            return SizedBox(
+              width: double.infinity,
+              height: sheetHeight,
+              child: Align(
+                alignment: Alignment.bottomCenter,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 680),
+                  child: SizedBox(
+                    height: sheetHeight,
+                    child: ClipRRect(
+                      key: const ValueKey<String>('comic-reader-catalog-sheet'),
+                      borderRadius: const BorderRadius.vertical(
+                        top: Radius.circular(ReaderSettingsTokens.sheetRadius),
+                      ),
+                      child: MotionMaterial(
+                        color: palette.panel,
+                        child: _darkSheet(
+                          SafeArea(
+                            top: false,
+                            child: ValueListenableBuilder<int>(
+                              valueListenable: catalogRevision,
+                              builder:
+                                  (
+                                    BuildContext context,
+                                    int revision,
+                                    Widget? child,
+                                  ) {
+                                    return Column(
+                                      children: <Widget>[
+                                        const SizedBox(height: 9),
+                                        Container(
+                                          width: 36,
+                                          height: 4,
+                                          decoration: BoxDecoration(
                                             color: palette.divider,
-                                          ),
-                                          Expanded(
-                                            child: _buildComicCatalogList(
-                                              sheetContext: sheetContext,
-                                              palette: palette,
-                                              isCurrent: isCurrent,
-                                              catalogRevision: catalogRevision,
-                                              sheetGeneration: sheetGeneration,
-                                              catalogScrollController:
-                                                  catalogScrollController,
+                                            borderRadius: BorderRadius.circular(
+                                              2,
                                             ),
                                           ),
-                                        ],
-                                      );
-                                    },
-                              ),
+                                        ),
+                                        _comicCatalogHeader(
+                                          palette,
+                                          sheetContext,
+                                        ),
+                                        Divider(
+                                          height: 1,
+                                          color: palette.divider,
+                                        ),
+                                        Expanded(
+                                          child: _buildComicCatalogList(
+                                            sheetContext: sheetContext,
+                                            palette: palette,
+                                            isCurrent: isCurrent,
+                                            catalogRevision: catalogRevision,
+                                            sheetGeneration: sheetGeneration,
+                                            catalogScrollController:
+                                                catalogScrollController,
+                                          ),
+                                        ),
+                                      ],
+                                    );
+                                  },
                             ),
                           ),
                         ),
@@ -153,26 +158,40 @@ extension _ComicReaderCatalog on _ComicReaderViewState {
     );
   }
 
-  Widget _comicCatalogHeader(ReaderPalette palette) {
+  Widget _comicCatalogHeader(ReaderPalette palette, BuildContext sheetContext) {
     final int total = _catalogTotal > 0 ? _catalogTotal : _catalog.length;
     final String? bookTitle = _book?.title.trim();
-    return SizedBox(
-      height: 70,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 70),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+        padding: const EdgeInsets.fromLTRB(20, 8, 8, 8),
         child: Row(
           children: <Widget>[
             Expanded(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Semantics(
-                    header: true,
-                    child: const Text(
-                      ComicReaderStrings.catalog,
-                      style: ReaderSettingsTokens.titleStyle,
-                    ),
+                  Wrap(
+                    spacing: 12,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Semantics(
+                        header: true,
+                        child: const Text(
+                          ComicReaderStrings.catalog,
+                          style: ReaderSettingsTokens.titleStyle,
+                        ),
+                      ),
+                      Text(
+                        ComicReaderStrings.chapterCount(total),
+                        style: TextStyle(
+                          color: palette.secondaryText,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
                   ),
                   if (bookTitle != null && bookTitle.isNotEmpty)
                     Text(
@@ -187,11 +206,6 @@ extension _ComicReaderCatalog on _ComicReaderViewState {
                     ),
                 ],
               ),
-            ),
-            const SizedBox(width: 12),
-            Text(
-              ComicReaderStrings.chapterCount(total),
-              style: TextStyle(color: palette.secondaryText, fontSize: 12),
             ),
             if (widget.bookRefreshCapability != null)
               MotionIconButtonSurface(
@@ -211,6 +225,13 @@ extension _ComicReaderCatalog on _ComicReaderViewState {
                       : const Icon(Icons.sync_rounded),
                 ),
               ),
+            MotionIconButtonSurface(
+              child: IconButton(
+                tooltip: '关闭目录',
+                onPressed: () => _closeSheet(sheetContext),
+                icon: const Icon(Icons.close_rounded, size: 20),
+              ),
+            ),
           ],
         ),
       ),
@@ -227,6 +248,7 @@ extension _ComicReaderCatalog on _ComicReaderViewState {
   }) {
     final directional =
         MediaQuery.navigationModeOf(context) == NavigationMode.directional;
+    final layout = _comicCatalogLayout(sheetContext);
     if (_catalog.isEmpty && !_catalogHasMore && !_catalogLoading) {
       return Center(
         child: SingleChildScrollView(
@@ -266,7 +288,7 @@ extension _ComicReaderCatalog on _ComicReaderViewState {
           ),
           controller: catalogScrollController,
           padding: const EdgeInsets.fromLTRB(12, 8, 32, 20),
-          itemExtent: _comicCatalogItemExtent,
+          itemExtent: layout.extent,
           itemCount:
               _catalog.length + (_catalogHasMore || _catalogLoading ? 1 : 0),
           itemBuilder: (BuildContext context, int index) {
@@ -348,28 +370,37 @@ extension _ComicReaderCatalog on _ComicReaderViewState {
                     current: isCurrentChapter,
                     palette: palette,
                   ),
-                  title: Text(
-                    chapter.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: textColor,
-                      fontSize: 14,
-                      fontWeight: isCurrentChapter
-                          ? ReaderSettingsTokens.medium
-                          : ReaderSettingsTokens.regular,
-                    ),
+                  title: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        chapter.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: textColor,
+                          fontSize: 14,
+                          height: 1.4,
+                          fontWeight: isCurrentChapter
+                              ? ReaderSettingsTokens.medium
+                              : ReaderSettingsTokens.regular,
+                        ),
+                      ),
+                      Text(
+                        _chapterStatus(chapter, splitCache: layout.lines > 1),
+                        maxLines: layout.lines,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: palette.secondaryText,
+                          fontSize: 12,
+                          height: 1.4,
+                          fontWeight: ReaderSettingsTokens.regular,
+                        ),
+                      ),
+                    ],
                   ),
-                  subtitle: Text(
-                    _chapterStatus(chapter),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: palette.secondaryText,
-                      fontSize: 12,
-                      fontWeight: ReaderSettingsTokens.regular,
-                    ),
-                  ),
+                  minTileHeight: layout.extent - 4,
                   trailing: isCurrentChapter
                       ? Icon(
                           Icons.play_arrow_rounded,
@@ -449,9 +480,10 @@ extension _ComicReaderCatalog on _ComicReaderViewState {
       );
       if (chapterIndex < 0 || !catalogScrollController.hasClients) return;
       final ScrollPosition position = catalogScrollController.position;
+      final extent = _comicCatalogLayout(sheetContext).extent;
       final double minimumVisibleOffset =
           (_comicCatalogTopPadding +
-                  (chapterIndex + 1) * _comicCatalogItemExtent -
+                  (chapterIndex + 1) * extent -
                   position.viewportDimension)
               .clamp(0, double.infinity);
       if (position.maxScrollExtent + 1 < minimumVisibleOffset) {
@@ -468,8 +500,8 @@ extension _ComicReaderCatalog on _ComicReaderViewState {
       }
       final double centeredOffset =
           _comicCatalogTopPadding +
-          chapterIndex * _comicCatalogItemExtent -
-          (position.viewportDimension - _comicCatalogItemExtent) / 2;
+          chapterIndex * extent -
+          (position.viewportDimension - extent) / 2;
       catalogScrollController.jumpTo(
         centeredOffset.clamp(0, position.maxScrollExtent),
       );
@@ -477,7 +509,7 @@ extension _ComicReaderCatalog on _ComicReaderViewState {
     WidgetsBinding.instance.scheduleFrame();
   }
 
-  String _chapterStatus(ComicChapterInfo chapter) {
+  String _chapterStatus(ComicChapterInfo chapter, {required bool splitCache}) {
     final String count = chapter.imageCount == null
         ? ''
         : ComicReaderStrings.imageCount(chapter.imageCount!);
@@ -510,11 +542,14 @@ extension _ComicReaderCatalog on _ComicReaderViewState {
     final String failures = chapter.failedImageCount > 0
         ? ComicReaderStrings.failedImageCount(chapter.failedImageCount)
         : '';
-    return <String>[
-      count,
-      read,
+    final reading = [if (count.isNotEmpty) count, read].join(' · ');
+    final cache = [
       availability,
       failures,
     ].where((value) => value.isNotEmpty).join(' · ');
+    return [
+      reading,
+      if (cache.isNotEmpty) cache,
+    ].join(splitCache ? '\n' : ' · ');
   }
 }

@@ -135,24 +135,43 @@ extension _ReaderSettingsSubpageSections on _ReaderSettingsSheetState {
               _commit(_preferences.copyWith(immersiveMode: value)),
         ),
       Divider(height: 12, thickness: .5, color: palette.divider),
-      Row(
-        children: [
-          _fieldLabel(ReaderStrings.autoReadingSpeed, palette),
-          const SizedBox(width: 12),
-          Expanded(
-            child: ReaderSettingsSegmentedControl<ReaderAutoReadingPace>(
-              selected: _autoReadingPace,
-              values: ReaderAutoReadingPace.values,
-              labelFor: (pace) => switch (pace) {
-                ReaderAutoReadingPace.slow => ReaderStrings.slow,
-                ReaderAutoReadingPace.normal => ReaderStrings.standard,
-                ReaderAutoReadingPace.fast => ReaderStrings.fast,
-              },
-              onSelected: _setPace,
-              palette: palette,
-            ),
-          ),
-        ],
+      LayoutBuilder(
+        builder: (context, constraints) {
+          final label = _fieldLabel(ReaderStrings.autoReadingSpeed, palette);
+          final control = ReaderSettingsSegmentedControl<ReaderAutoReadingPace>(
+            selected: _autoReadingPace,
+            values: ReaderAutoReadingPace.values,
+            labelFor: (pace) => switch (pace) {
+              ReaderAutoReadingPace.slow => ReaderStrings.slow,
+              ReaderAutoReadingPace.normal => ReaderStrings.standard,
+              ReaderAutoReadingPace.fast => ReaderStrings.fast,
+            },
+            onSelected: _setPace,
+            palette: palette,
+          );
+          final scaler = MediaQuery.textScalerOf(context);
+          // Keep the longest pace option at the same size as its neighbors.
+          final labelWidth =
+              scaler.scale(14) * ReaderStrings.autoReadingSpeed.length;
+          final choiceWidth =
+              scaler.scale(ReaderSettingsTokens.controlTextSize) * 2 + 10;
+          if (constraints.maxWidth <
+              labelWidth +
+                  12 +
+                  choiceWidth * ReaderAutoReadingPace.values.length) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [label, control],
+            );
+          }
+          return Row(
+            children: [
+              label,
+              const SizedBox(width: 12),
+              Expanded(child: control),
+            ],
+          );
+        },
       ),
       if (widget.commentsAvailable)
         _link(
@@ -193,8 +212,10 @@ extension _ReaderSettingsSubpageSections on _ReaderSettingsSheetState {
     child: InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(10),
-      child: SizedBox(
-        height: ReaderSettingsTokens.touchTarget,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          minHeight: ReaderSettingsTokens.touchTarget,
+        ),
         child: Row(
           children: [
             Icon(icon, size: 19, color: _palette.secondaryText),

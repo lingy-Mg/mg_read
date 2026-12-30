@@ -12,6 +12,48 @@ import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
 import 'package:mg_read/shared/presentation/widgets/app_bottom_navigation.dart';
 
 void main() {
+  testWidgets('long subpage headings leave actions clear, and the source selector accepts taps across the toolbar', (tester) async {
+    await _setViewport(tester, const Size(320, 570));
+    var picked = 0;
+    var refreshes = 0;
+    const title = '我的书架与最近阅读记录中的长标题';
+    Widget host({required bool nested}) => MaterialApp(
+      theme: AppTheme.light(),
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.85)),
+        child: child!,
+      ),
+      home: Scaffold(
+        body: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: DiscoveryTopBar(
+            title: nested ? title : '发现',
+            sourceName: '一个名称很长的数据源',
+            onSourcePressed: () => picked++,
+            onSearchPressed: () {},
+            onRefreshPressed: () => refreshes++,
+            onToggleTheme: () {},
+            showSourceSelector: !nested,
+            showThemeToggle: false,
+            onBackPressed: nested ? () {} : null,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(host(nested: true));
+    final refresh = find.byKey(const Key('discovery-refresh-action'));
+    expect(tester.getRect(find.text(title)).right, lessThanOrEqualTo(tester.getRect(refresh).left));
+    await tester.tap(refresh);
+    expect(refreshes, 1);
+    await tester.pumpWidget(host(nested: false));
+    final bar = tester.getRect(find.byType(DiscoveryTopBar));
+    final picker = tester.getRect(find.byKey(const Key('discovery-source-selector')));
+    expect(picker.right, lessThanOrEqualTo(tester.getRect(refresh).left));
+    await tester.tapAt(bar.topCenter + const Offset(0, 2));
+    expect(picked, 1);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('renders the 390 wide discovery hierarchy and reference geometry', (WidgetTester tester) async {
     await _setViewport(tester, const Size(390, 900));
     await tester.pumpWidget(_host());

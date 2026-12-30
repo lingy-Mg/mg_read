@@ -5,9 +5,61 @@ import 'package:mg_read/core/content_library/content_library.dart';
 import 'package:mg_read/features/local_import/application/local_import_controller.dart';
 import 'package:mg_read/features/local_import/data/local_import_ingress.dart';
 import 'package:mg_read/features/local_import/presentation/local_import_page.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('narrow TXT import keeps the draft and options across keyboard navigation, menu selection and dismissal', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    addTearDown(tester.view.reset);
+    const id = '带有很长文件名的长篇小说第一部（全本珍藏版）';
+    final controller = _QueueController()..stage(id, format: LocalDocumentFormat.txt);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [localImportControllerProvider.overrideWith((_) => controller)],
+        child: MaterialApp(
+          theme: AppTheme.dark(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(textScaler: const TextScaler.linear(1.85)),
+            child: child!,
+          ),
+          home: const LocalImportPage(),
+        ),
+      ),
+    );
+    await tester.drag(find.byType(ListView).first, const Offset(0, -560));
+    await tester.pumpAndSettle();
+    final fields = find.byType(EditableText);
+    await tester.enterText(fields.first, '书名草稿');
+    await tester.testTextInput.receiveAction(TextInputAction.next);
+    await tester.pumpAndSettle();
+    expect(tester.widget<EditableText>(fields.last).focusNode.hasFocus, isTrue);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    Future<void> tap(String label) async {
+      final entry = find.text(label);
+      await tester.ensureVisible(entry);
+      await tester.pumpAndSettle();
+      await tester.tap(entry);
+      await tester.pumpAndSettle();
+    }
+
+    await tap('TXT 编码');
+    await tap('GB18030 / GBK');
+    expect(controller.options[id]?.encoding, 'gb18030');
+    await tap('章节识别');
+    await tap('中文章节');
+    expect(controller.options[id]?.chapterRule, 'chinese');
+    expect(controller.options[id]?.encoding, 'gb18030');
+    await tap('TXT 编码');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(controller.options[id]?.encoding, 'gb18030');
+    expect(controller.metadataFor(id)?.title, '书名草稿');
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('an unpreviewed pending import offers an explicit preview without discarding edits', (tester) async {
     tester.view.devicePixelRatio = 1;
@@ -105,10 +157,25 @@ class _QueueController extends LocalImportController {
     ?requested: ['样本'],
   };
 
-  void stage(String name) {
+  @override
+  final options = <String, LocalDocumentParseOptions>{};
+
+  @override
+  Future<void> setOptions(String id, LocalDocumentParseOptions value) async {
+    options[id] = value;
+    notifyListeners();
+  }
+
+  void stage(String name, {LocalDocumentFormat? format}) {
     jobs.insert(
       0,
-      LocalImportSnapshot(id: name, fileName: '$name.txt', status: LocalImportStatus.awaitingConfirmation, updatedAt: DateTime.utc(2026)),
+      LocalImportSnapshot(
+        id: name,
+        fileName: '$name.txt',
+        format: format,
+        status: LocalImportStatus.awaitingConfirmation,
+        updatedAt: DateTime.utc(2026),
+      ),
     );
     notifyListeners();
   }

@@ -282,6 +282,7 @@ class _ImportJobCardState extends State<_ImportJobCard> {
     final controller = widget.controller;
     final preview = controller.previews[job.id];
     final cover = controller.covers[job.id];
+    final options = controller.options[job.id] ?? job.options;
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final secondary = theme.textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant);
@@ -311,19 +312,22 @@ class _ImportJobCardState extends State<_ImportJobCard> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: Text(job.fileName, style: theme.textTheme.titleMedium, maxLines: 2, overflow: TextOverflow.ellipsis),
-                ),
-                const SizedBox(width: AppSpacing.compact),
+            Tooltip(
+              message: job.fileName,
+              child: Text(job.fileName, style: theme.textTheme.titleMedium, maxLines: 2, overflow: TextOverflow.ellipsis),
+            ),
+            const SizedBox(height: AppSpacing.unit),
+            Wrap(
+              spacing: AppSpacing.regular,
+              children: [
                 Text(status, style: secondary?.copyWith(color: statusColor)),
+                if (job.totalBytes case final total?)
+                  Text(
+                    job.completedBytes == total ? _formatBytes(total) : '${_formatBytes(job.completedBytes)} / ${_formatBytes(total)}',
+                    style: secondary,
+                  ),
               ],
             ),
-            if (job.totalBytes != null) ...[
-              const SizedBox(height: AppSpacing.unit),
-              Text('${_formatBytes(job.completedBytes)} / ${_formatBytes(job.totalBytes!)}', style: secondary),
-            ],
             if (job.workTotal case final int total when total > 0) ...<Widget>[
               const SizedBox(height: 8),
               MotionLinearProgressIndicator(value: ((job.workCompleted ?? 0) / total).clamp(0.0, 1.0).toDouble()),
@@ -334,6 +338,7 @@ class _ImportJobCardState extends State<_ImportJobCard> {
               const SizedBox(height: AppSpacing.comfortable),
               MotionTextField(
                 controller: _title,
+                textInputAction: TextInputAction.next,
                 decoration: const InputDecoration(labelText: '书名', isDense: true),
                 onChanged: (value) =>
                     controller.updateMetadata(job.id, title: value, author: _author.text.trim().isEmpty ? null : _author.text.trim()),
@@ -350,20 +355,18 @@ class _ImportJobCardState extends State<_ImportJobCard> {
                 (job.status == LocalImportStatus.awaitingConfirmation ||
                     ((job.status == LocalImportStatus.needsAction || job.status == LocalImportStatus.failed) &&
                         const {'encoding_required', 'unsupported_encoding', 'malformed_text'}.contains(job.errorCode)))) ...<Widget>[
-              const SizedBox(height: AppSpacing.comfortable),
-              MotionDropdownButtonFormField<String>(
-                isExpanded: true,
-                initialValue: (controller.options[job.id] ?? job.options).encoding ?? 'auto',
-                decoration: const InputDecoration(labelText: 'TXT 编码', isDense: true),
-                items: const <DropdownMenuItem<String>>[
-                  DropdownMenuItem(value: 'auto', child: Text('自动识别')),
-                  DropdownMenuItem(value: 'utf-8', child: Text('UTF-8')),
-                  DropdownMenuItem(value: 'gb18030', child: Text('GB18030 / GBK')),
-                  DropdownMenuItem(value: 'utf-16le', child: Text('UTF-16 LE')),
-                  DropdownMenuItem(value: 'utf-16be', child: Text('UTF-16 BE')),
-                ],
+              const SizedBox(height: AppSpacing.compact),
+              _ParseOptionMenu(
+                label: 'TXT 编码',
+                value: options.encoding ?? 'auto',
+                choices: const {
+                  'auto': '自动识别',
+                  'utf-8': 'UTF-8',
+                  'gb18030': 'GB18030 / GBK',
+                  'utf-16le': 'UTF-16 LE',
+                  'utf-16be': 'UTF-16 BE',
+                },
                 onChanged: (value) {
-                  if (value == null) return;
                   final old = controller.options[job.id] ?? job.options;
                   controller.setOptions(
                     job.id,
@@ -375,19 +378,11 @@ class _ImportJobCardState extends State<_ImportJobCard> {
                   );
                 },
               ),
-              const SizedBox(height: AppSpacing.comfortable),
-              MotionDropdownButtonFormField<String>(
-                isExpanded: true,
-                initialValue: (controller.options[job.id] ?? job.options).chapterRule,
-                decoration: const InputDecoration(labelText: '章节识别', isDense: true),
-                items: const <DropdownMenuItem<String>>[
-                  DropdownMenuItem(value: 'auto', child: Text('自动识别')),
-                  DropdownMenuItem(value: 'chinese', child: Text('中文章节')),
-                  DropdownMenuItem(value: 'english', child: Text('英文章节')),
-                  DropdownMenuItem(value: 'none', child: Text('整书一章')),
-                ],
+              _ParseOptionMenu(
+                label: '章节识别',
+                value: options.chapterRule,
+                choices: const {'auto': '自动识别', 'chinese': '中文章节', 'english': '英文章节', 'none': '整书一章'},
                 onChanged: (value) {
-                  if (value == null) return;
                   final old = controller.options[job.id] ?? job.options;
                   controller.setOptions(
                     job.id,
@@ -402,9 +397,9 @@ class _ImportJobCardState extends State<_ImportJobCard> {
                     job.status == LocalImportStatus.needsAction))
               MotionCheckboxListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('用替换字符读取损坏的文本字节'),
-                subtitle: Text('仅在无法修正编码时启用，并重新检查正文预览。', style: secondary),
-                value: (controller.options[job.id] ?? job.options).allowMalformed,
+                title: Text('替换损坏字符', style: theme.textTheme.bodyLarge),
+                subtitle: Text('仅在更换编码无效时启用，启用后请检查预览。', style: secondary),
+                value: options.allowMalformed,
                 onChanged: (value) {
                   if (value == null) return;
                   final old = controller.options[job.id] ?? job.options;
@@ -468,6 +463,68 @@ class _ImportJobCardState extends State<_ImportJobCard> {
               ),
             if (job.warnings.isNotEmpty) Text('提示：${job.warnings.join('、')}', style: secondary),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ParseOptionMenu extends StatelessWidget {
+  const _ParseOptionMenu({required this.label, required this.value, required this.choices, required this.onChanged});
+  final String label;
+  final String value;
+  final Map<String, String> choices;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    return MotionPopupMenuSurface(
+      child: PopupMenuButton<String>(
+        tooltip: label,
+        popUpAnimationStyle: AppMotion.overlayStyle(context),
+        onSelected: (selected) {
+          if (selected != value) onChanged(selected);
+        },
+        itemBuilder: (_) => [
+          for (final option in choices.entries)
+            PopupMenuItem(
+              value: option.key,
+              child: Semantics(
+                selected: option.key == value,
+                child: Row(
+                  children: [
+                    Expanded(child: Text(option.value)),
+                    if (option.key == value) Icon(Icons.check_rounded, color: theme.colorScheme.primary, size: 20),
+                  ],
+                ),
+              ),
+            ),
+        ],
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: AppSpacing.minimumTouchTarget),
+          child: Row(
+            children: [
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: AppSpacing.compact),
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: AppSpacing.regular,
+                    runSpacing: AppSpacing.unit,
+                    children: [
+                      Text(label, style: theme.textTheme.bodyLarge),
+                      Text(choices[value] ?? value, style: theme.textTheme.bodyMedium?.copyWith(color: muted)),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.compact),
+              Icon(Icons.expand_more_rounded, color: muted, size: 20),
+            ],
+          ),
         ),
       ),
     );

@@ -504,6 +504,8 @@ void _registerComicWidgetTests() {
       ..physicalSize = const Size(400, 700)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.8;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     final source = _PagedComicCatalogSource();
     final controller = ComicReaderController();
     addTearDown(controller.dispose);
@@ -566,8 +568,16 @@ void _registerComicWidgetTests() {
       findsOneWidget,
     );
     final Rect chapterRect = tester.getRect(currentChapter);
+    expect(
+      MediaQuery.textScalerOf(tester.element(currentChapter)).scale(14),
+      closeTo(25.2, .01),
+    );
     expect(chapterRect.top, greaterThan(100));
     expect(chapterRect.bottom, lessThan(700));
+    await tester.tap(find.byTooltip('关闭目录'));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(controller.snapshot.chapter?.id, 'chapter-76');
   });
 
   testWidgets('opens an explicit chapter beyond the first catalog page', (

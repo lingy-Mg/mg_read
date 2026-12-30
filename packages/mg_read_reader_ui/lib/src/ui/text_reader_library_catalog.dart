@@ -6,7 +6,15 @@ part of 'text_reader_view.dart';
 
 // ignore_for_file: invalid_use_of_protected_member
 
-const double _catalogChapterItemExtent = 54;
+// The virtual list and the jump-to-current action must agree on row geometry.
+({bool stacked, double extent}) _catalogLayout(BuildContext context) {
+  final scaler = MediaQuery.textScalerOf(context);
+  final title = scaler.scale(14.5);
+  final stacked = MediaQuery.sizeOf(context).width < title * 15;
+  final metadata = stacked ? max(32.0, scaler.scale(11.5) * 1.5) : 0.0;
+  return (stacked: stacked, extent: max(54.0, title * 1.5 + metadata + 12));
+}
+
 const double _catalogListTopPadding = 8;
 const double _catalogScrollbarThickness = 18;
 const double _catalogScrollbarMinThumbLength = 52;
@@ -109,8 +117,10 @@ extension _TextReaderLibraryCatalog on _TextReaderViewState {
           });
         }
         final searchActive = view.query != null;
+        final layout = _catalogLayout(context);
         final incomplete = _catalogHasMore || _catalogLoading;
         final toolbar = _catalogToolbar(
+          compact: layout.stacked,
           searching: searchActive,
           changeSearch: changeSearch,
           locate: locate,
@@ -190,7 +200,7 @@ extension _TextReaderLibraryCatalog on _TextReaderViewState {
               _catalogScrollbarSafetyPadding,
               20,
             ),
-            itemExtent: _catalogChapterItemExtent,
+            itemExtent: layout.extent,
             itemCount: results.length + (incomplete ? 1 : 0),
             itemBuilder: (context, index) {
               if (index == results.length) {
@@ -236,6 +246,52 @@ extension _TextReaderLibraryCatalog on _TextReaderViewState {
                   : hasBeenRead
                   ? _palette.secondaryText
                   : _palette.text;
+              final title = Text(
+                chapter.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: isCurrentChapter ? 14.5 : 14,
+                  fontWeight: isCurrentChapter
+                      ? ReaderSettingsTokens.titleStyle.fontWeight
+                      : ReaderSettingsTokens.regular,
+                  color: chapterTextColor,
+                  height: 1.4,
+                ),
+              );
+              final badge = ReaderChapterStateBadge(
+                availability: availability,
+                wordCount: wordCount,
+                hasBeenRead: hasBeenRead,
+                loading: stateLoading && refreshedState == null,
+                palette: _palette,
+                onRetry: availability == ReaderChapterAvailability.failed
+                    ? () => unawaited(
+                        _refreshLoadedChapterStates(
+                          chapterId: chapter.id,
+                          force: true,
+                        ),
+                      )
+                    : null,
+              );
+              final count = wordCount == null || wordCount < 0
+                  ? null
+                  : Text(
+                      ReaderChapterStateStrings.wordCount(wordCount),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                        color: isCurrentChapter
+                            ? chapterTextColor
+                            : _palette.secondaryText,
+                        fontSize: 11.5,
+                        height: 1.4,
+                        fontWeight: isCurrentChapter
+                            ? ReaderSettingsTokens.medium
+                            : ReaderSettingsTokens.regular,
+                      ),
+                    );
               return MotionMaterial(
                 type: MaterialType.transparency,
                 borderRadius: const BorderRadius.all(Radius.circular(14)),
@@ -248,7 +304,7 @@ extension _TextReaderLibraryCatalog on _TextReaderViewState {
                       : null,
                   dense: true,
                   visualDensity: const VisualDensity(vertical: -2),
-                  minTileHeight: _catalogChapterItemExtent,
+                  minTileHeight: layout.extent,
                   minLeadingWidth: 32,
                   horizontalTitleGap: 9,
                   minVerticalPadding: 0,
@@ -272,64 +328,41 @@ extension _TextReaderLibraryCatalog on _TextReaderViewState {
                     current: isCurrentChapter,
                     palette: _palette,
                   ),
-                  title: Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: Text(
-                          chapter.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: isCurrentChapter ? 14.5 : 14,
-                            fontWeight: isCurrentChapter
-                                ? ReaderSettingsTokens.titleStyle.fontWeight
-                                : ReaderSettingsTokens.regular,
-                            color: chapterTextColor,
-                          ),
+                  title: layout.stacked
+                      ? Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            title,
+                            Row(
+                              children: [
+                                badge,
+                                if (count != null) ...[
+                                  const SizedBox(width: 10),
+                                  Flexible(child: count),
+                                ],
+                              ],
+                            ),
+                          ],
+                        )
+                      : Row(
+                          children: [
+                            Expanded(child: title),
+                            const SizedBox(width: 8),
+                            badge,
+                          ],
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      ReaderChapterStateBadge(
-                        availability: availability,
-                        wordCount: wordCount,
-                        hasBeenRead: hasBeenRead,
-                        loading: stateLoading && refreshedState == null,
-                        palette: _palette,
-                        onRetry:
-                            availability == ReaderChapterAvailability.failed
-                            ? () => unawaited(
-                                _refreshLoadedChapterStates(
-                                  chapterId: chapter.id,
-                                  force: true,
-                                ),
-                              )
-                            : null,
-                      ),
-                    ],
-                  ),
-                  // Keep word counts aligned independently of title length.
-                  trailing: wordCount == null || wordCount < 0
+                  trailing: layout.stacked || count == null
                       ? null
                       : SizedBox(
-                          width: 54,
+                          width: max(
+                            54,
+                            MediaQuery.textScalerOf(context).scale(11.5) * 4,
+                          ),
                           child: FittedBox(
                             fit: BoxFit.scaleDown,
                             alignment: Alignment.centerRight,
-                            child: Text(
-                              ReaderChapterStateStrings.wordCount(wordCount),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.right,
-                              style: TextStyle(
-                                color: isCurrentChapter
-                                    ? chapterTextColor
-                                    : _palette.secondaryText,
-                                fontSize: 11.5,
-                                fontWeight: isCurrentChapter
-                                    ? ReaderSettingsTokens.medium
-                                    : ReaderSettingsTokens.regular,
-                              ),
-                            ),
+                            child: count,
                           ),
                         ),
                   onTap: () => open(chapter),
@@ -375,6 +408,7 @@ extension _TextReaderLibraryCatalog on _TextReaderViewState {
   }
 
   Widget _catalogToolbar({
+    required bool compact,
     required bool searching,
     required ValueChanged<String?> changeSearch,
     required VoidCallback locate,
@@ -420,7 +454,6 @@ extension _TextReaderLibraryCatalog on _TextReaderViewState {
                       ),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
-                        side: BorderSide(color: _palette.divider),
                       ),
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                     ),
@@ -436,16 +469,24 @@ extension _TextReaderLibraryCatalog on _TextReaderViewState {
               child: const Text('取消'),
             )
           else ...[
-            TextButton.icon(
-              key: const ValueKey('reader-catalog-locate'),
-              icon: const Icon(Icons.my_location_rounded, size: 17),
-              label: const Text('当前章'),
-              onPressed: locate,
-              style: TextButton.styleFrom(
-                foregroundColor: _detailAccent,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+            if (compact)
+              _topAction(
+                'reader-catalog-locate',
+                '当前章',
+                Icons.my_location_rounded,
+                locate,
+              )
+            else
+              TextButton.icon(
+                key: const ValueKey('reader-catalog-locate'),
+                icon: const Icon(Icons.my_location_rounded, size: 17),
+                label: const Text('当前章'),
+                onPressed: locate,
+                style: TextButton.styleFrom(
+                  foregroundColor: _detailAccent,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
               ),
-            ),
             if (widget.extensions.bookRefreshCapability != null)
               if (_bookRefreshLoading)
                 const SizedBox.square(
@@ -495,9 +536,10 @@ extension _TextReaderLibraryCatalog on _TextReaderViewState {
       return;
     }
     final ScrollPosition position = _catalogScrollController.position;
+    final extent = _catalogLayout(sheetContext).extent;
     final double minimumVisibleOffset =
         (_catalogListTopPadding +
-                (chapterIndex + 1) * _catalogChapterItemExtent -
+                (chapterIndex + 1) * extent -
                 position.viewportDimension)
             .clamp(0, double.infinity);
     if (position.maxScrollExtent + 1 < minimumVisibleOffset) {
@@ -518,8 +560,8 @@ extension _TextReaderLibraryCatalog on _TextReaderViewState {
     _catalogCenterRetryCount = 0;
     final double centeredOffset =
         _catalogListTopPadding +
-        chapterIndex * _catalogChapterItemExtent -
-        (position.viewportDimension - _catalogChapterItemExtent) / 2;
+        chapterIndex * extent -
+        (position.viewportDimension - extent) / 2;
     _catalogScrollController.jumpTo(
       centeredOffset.clamp(0, position.maxScrollExtent),
     );

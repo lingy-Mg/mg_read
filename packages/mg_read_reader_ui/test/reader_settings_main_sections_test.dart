@@ -16,6 +16,38 @@ import 'package:novel_reader_ui/src/ui/settings/reader_settings_tokens.dart';
 const _settingsCapture = ValueKey('settings-capture');
 
 void main() {
+  testWidgets('double text size keeps quick settings and comments reachable', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(320, 500)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_host(scale: 2, commentsAvailable: true));
+    await tester.pumpAndSettle();
+    expect(
+      MediaQuery.textScalerOf(
+        tester.element(find.text(ReaderStrings.readerSettings)),
+      ).scale(14),
+      28,
+    );
+    expect(
+      find.byIcon(Icons.play_circle_outline_rounded).hitTestable(),
+      findsOneWidget,
+    );
+    for (final name in [
+      ReaderStrings.moreSettings,
+      ReaderStrings.commentSettings,
+    ]) {
+      final target = find.text(name);
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+    expect(find.text(ReaderStrings.displayParagraphComments), findsOneWidget);
+  });
+
   testWidgets(
     'narrow settings reveal the restored color and keep all choices reachable',
     (tester) async {

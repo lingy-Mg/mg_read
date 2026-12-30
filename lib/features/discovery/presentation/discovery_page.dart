@@ -12,6 +12,7 @@
 library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
+
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -293,76 +294,97 @@ class DiscoveryTopBar extends StatelessWidget {
         ],
       );
     }
-    return SizedBox(
-      key: barKey,
-      height: AppSpacing.discoveryHeaderHeight,
-      child: Stack(
-        alignment: Alignment.center,
-        children: <Widget>[
-          Positioned(
-            left: onBackPressed == null ? AppSpacing.discoveryHeaderInset : AppSpacing.topBarActionSize + AppSpacing.discoveryHeaderInset,
-            top: 0,
-            bottom: 0,
-            child: Center(
-              child: AppPageTitle(key: titleKey, title: title),
-            ),
+    final actions = Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        ...trailingActions,
+        if (AppTheme.darkModeEnabled && showThemeToggle) ...<Widget>[
+          DiscoveryTopAction(
+            key: const Key('theme-mode-toggle'),
+            tooltip: theme.brightness == Brightness.dark ? '切换至浅色模式' : '切换至深色模式',
+            icon: theme.brightness == Brightness.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
+            onPressed: onToggleTheme,
           ),
-          if (onBackPressed != null)
-            Positioned(
-              left: 0,
-              top: 0,
-              bottom: 0,
-              child: DiscoveryTopAction(key: backButtonKey, tooltip: '返回上一级', icon: Icons.arrow_back_rounded, onPressed: onBackPressed!),
-            ),
-          if (showSourceSelector)
-            Align(
-              alignment: Alignment.center,
-              child: Padding(
-                // 中央入口为右侧刷新与搜索保留触控区，长名称在入口内部截断。
-                padding: sourceIcon == null
-                    ? EdgeInsets.zero
-                    : const EdgeInsets.symmetric(horizontal: AppSpacing.topBarActionSize * 2 + AppSpacing.compact),
-                child: DiscoverySourceSelector(sourceName: sourceName, onPressed: onSourcePressed, sourceIcon: sourceIcon),
+          const SizedBox(width: AppSpacing.unit),
+        ],
+        if (onRefreshPressed != null) ...<Widget>[
+          DiscoveryTopAction(
+            key: const Key('discovery-refresh-action'),
+            tooltip: '刷新发现内容',
+            icon: Icons.refresh_rounded,
+            onPressed: onRefreshPressed!,
+          ),
+          const SizedBox(width: AppSpacing.unit),
+        ],
+        if (showSearchAction && onSearchPressed != null)
+          DiscoveryTopAction(
+            key: const Key('discovery-search-action'),
+            tooltip: '搜索',
+            icon: Icons.search_rounded,
+            onPressed: onSearchPressed!,
+          ),
+      ],
+    );
+    final heading = Row(
+      children: [
+        if (onBackPressed != null)
+          DiscoveryTopAction(key: backButtonKey, tooltip: '返回上一级', icon: Icons.arrow_back_rounded, onPressed: onBackPressed!),
+        const SizedBox(width: AppSpacing.discoveryHeaderInset),
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: MotionTooltip(
+              message: title,
+              excludeFromSemantics: true,
+              child: DefaultTextStyle.merge(
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                child: AppPageTitle(key: titleKey, title: title),
               ),
             ),
-          Positioned(
-            right: 0,
-            top: 0,
-            bottom: 0,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                ...trailingActions,
-                if (AppTheme.darkModeEnabled && showThemeToggle) ...<Widget>[
-                  DiscoveryTopAction(
-                    key: const Key('theme-mode-toggle'),
-                    tooltip: theme.brightness == Brightness.dark ? '切换至浅色模式' : '切换至深色模式',
-                    icon: theme.brightness == Brightness.dark ? Icons.light_mode_outlined : Icons.dark_mode_outlined,
-                    onPressed: onToggleTheme,
-                  ),
-                  const SizedBox(width: AppSpacing.unit),
-                ],
-                if (onRefreshPressed != null) ...<Widget>[
-                  DiscoveryTopAction(
-                    key: const Key('discovery-refresh-action'),
-                    tooltip: '刷新发现内容',
-                    icon: Icons.refresh_rounded,
-                    onPressed: onRefreshPressed!,
-                  ),
-                  const SizedBox(width: AppSpacing.unit),
-                ],
-                if (showSearchAction && onSearchPressed != null)
-                  DiscoveryTopAction(
-                    key: const Key('discovery-search-action'),
-                    tooltip: '搜索',
-                    icon: Icons.search_rounded,
-                    onPressed: onSearchPressed!,
-                  ),
-              ],
-            ),
           ),
-        ],
-      ),
+        ),
+      ],
+    );
+    final scaler = MediaQuery.textScalerOf(context);
+    final titleSize = scaler.scale(AppTypography.pageTitle);
+    final height = math.max(AppSpacing.discoveryHeaderHeight, titleSize * 1.25);
+    return LayoutBuilder(
+      key: barKey,
+      builder: (context, constraints) {
+        final simpleBar = SizedBox(
+          height: height,
+          child: Row(
+            children: [
+              Expanded(child: heading),
+              actions,
+            ],
+          ),
+        );
+        if (!showSourceSelector) return simpleBar;
+        // 发现标题与右侧刷新、搜索各有独立空间。放大后不足以显示来源时单独换行。
+        final flank = math.max(AppSpacing.topBarActionSize * 2 + AppSpacing.compact, titleSize * 2 + AppSpacing.compact);
+        final available = constraints.maxWidth - flank * 2;
+        final selector = DiscoverySourceSelector(sourceName: sourceName, onPressed: onSourcePressed, sourceIcon: sourceIcon);
+        if (available < scaler.scale(AppTypography.secondary) * 2 + (sourceIcon == null ? 37 : 60)) {
+          return Column(mainAxisSize: MainAxisSize.min, children: [simpleBar, selector]);
+        }
+        return SizedBox(
+          height: height,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: heading),
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: available),
+                child: selector,
+              ),
+              Expanded(child: actions),
+            ],
+          ),
+        );
+      },
     );
   }
 }
@@ -418,33 +440,39 @@ class DiscoverySourceSelector extends StatelessWidget {
             key: selectorKey ?? const Key('discovery-source-selector'),
             onTap: onPressed,
             borderRadius: AppRadii.pill,
-            child: Container(
-              width: sourceIcon == null ? 104 : null,
-              constraints: const BoxConstraints(maxWidth: 140),
-              height: 28,
-              padding: sourceIcon == null ? const EdgeInsets.only(left: 9, right: 7) : const EdgeInsets.symmetric(horizontal: 5),
-              decoration: BoxDecoration(color: tokens.accentSoft, borderRadius: AppRadii.pill),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: <Widget>[
-                  if (sourceIcon != null) ...[sourceIcon!, const SizedBox(width: 5)],
-                  Flexible(
-                    child: Text(
-                      sourceName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: tokens.accent,
-                        fontWeight: AppTypography.medium,
-                        height: 1.1,
-                        letterSpacing: 0,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: AppSpacing.minimumTouchTarget),
+              child: Center(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: Container(
+                  width: sourceIcon == null ? 104 : null,
+                  constraints: const BoxConstraints(maxWidth: 140, minHeight: 28),
+                  padding: sourceIcon == null ? const EdgeInsets.only(left: 9, right: 7) : const EdgeInsets.symmetric(horizontal: 5),
+                  decoration: BoxDecoration(color: tokens.accentSoft, borderRadius: AppRadii.pill),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: <Widget>[
+                      if (sourceIcon != null) ...[sourceIcon!, const SizedBox(width: 5)],
+                      Flexible(
+                        child: Text(
+                          sourceName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: tokens.accent,
+                            fontWeight: AppTypography.medium,
+                            height: 1.1,
+                            letterSpacing: 0,
+                          ),
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 5),
+                      Icon(Icons.expand_more_rounded, size: 16, color: tokens.accent),
+                    ],
                   ),
-                  const SizedBox(width: 5),
-                  Icon(Icons.expand_more_rounded, size: 16, color: tokens.accent),
-                ],
+                ),
               ),
             ),
           ),

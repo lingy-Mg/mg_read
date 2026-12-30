@@ -350,6 +350,8 @@ class _FormSheet extends StatefulWidget {
 class _FormSheetState extends State<_FormSheet> {
   late final _inputs = {for (final field in widget.component.fields) field.id: TextEditingController()};
   late final _focus = {for (final field in widget.component.fields) field.id: FocusNode()};
+  final _feedbackKey = GlobalKey();
+  String? _missingField;
   Timer? _timer;
   int _remaining = 0;
   PluginDialogAction? _busy;
@@ -378,6 +380,16 @@ class _FormSheetState extends State<_FormSheet> {
     });
   }
 
+  // A short viewport can hide the result below the keyboard or the last field.
+  void _revealFeedback() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final feedback = _feedbackKey.currentContext;
+      if (feedback != null && ModalRoute.isCurrentOf(feedback) == true) {
+        Scrollable.ensureVisible(feedback, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+      }
+    });
+  }
+
   Future<void> _send(PluginDialogAction action) async {
     if (_busy != null || widget.cancel.isCancelled) return;
     final request = action == PluginDialogAction.request;
@@ -389,8 +401,8 @@ class _FormSheetState extends State<_FormSheet> {
       if (value.isEmpty) {
         _focus[field.id]!.requestFocus();
         setState(() {
-          _message = '请输入${field.label}';
-          _error = true;
+          _missingField = field.id;
+          _message = null;
         });
         return;
       }
@@ -398,6 +410,7 @@ class _FormSheetState extends State<_FormSheet> {
     }
     setState(() {
       _busy = action;
+      _missingField = null;
       _message = null;
     });
     try {
@@ -424,6 +437,8 @@ class _FormSheetState extends State<_FormSheet> {
       if (request && !_error) {
         final code = fields.where((field) => field.kind == PluginDialogFieldKind.code).firstOrNull;
         if (code != null) _focus[code.id]!.requestFocus();
+      } else {
+        _revealFeedback();
       }
     } on Object {
       if (mounted && !widget.cancel.isCancelled) {
@@ -432,6 +447,7 @@ class _FormSheetState extends State<_FormSheet> {
           _error = true;
           _message = '操作未完成，请重试。';
         });
+        _revealFeedback();
       }
     }
   }
@@ -457,7 +473,7 @@ class _FormSheetState extends State<_FormSheet> {
                 padding: const EdgeInsets.only(top: AppSpacing.regular),
                 child: Text(description, style: theme.textTheme.bodyLarge),
               ),
-            for (final field in component.fields) ...[
+            for (final (index, field) in component.fields.indexed) ...[
               const SizedBox(height: 16),
               TextField(
                 key: ValueKey(field.id),
@@ -476,10 +492,16 @@ class _FormSheetState extends State<_FormSheet> {
                   _ => TextInputType.text,
                 },
                 textInputAction: field == component.fields.last ? TextInputAction.done : TextInputAction.next,
+                // The code request button is a Tab stop, but not a text input.
+                onEditingComplete: field == component.fields.last ? null : () => _focus[component.fields[index + 1].id]!.requestFocus(),
                 onSubmitted: field == component.fields.last ? (_) => _send(PluginDialogAction.submit) : null,
+                onChanged: (value) {
+                  if (_missingField == field.id && value.isNotEmpty) setState(() => _missingField = null);
+                },
                 decoration: InputDecoration(
                   labelText: field.label,
                   counterText: '',
+                  error: _missingField == field.id ? Text('请输入${field.label}') : null,
                   border: const OutlineInputBorder(borderRadius: AppRadii.surface),
                 ),
               ),
@@ -495,10 +517,14 @@ class _FormSheetState extends State<_FormSheet> {
             if (_busy != null) const Padding(padding: EdgeInsets.only(top: 14), child: MotionLinearProgressIndicator()),
             if (_message case final message?)
               Padding(
+                key: _feedbackKey,
                 padding: const EdgeInsets.only(top: 12),
                 child: Semantics(
                   liveRegion: true,
-                  child: Text(message, style: TextStyle(color: _error ? theme.colorScheme.error : theme.colorScheme.primary)),
+                  child: Text(
+                    message,
+                    style: theme.textTheme.bodyMedium?.copyWith(color: _error ? theme.colorScheme.error : theme.colorScheme.primary),
+                  ),
                 ),
               ),
           ],
