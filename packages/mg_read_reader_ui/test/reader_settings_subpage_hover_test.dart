@@ -10,6 +10,87 @@ import 'package:novel_reader_ui/src/ui/settings/reader_settings_sheet.dart';
 
 void main() {
   testWidgets(
+    'large text keeps spacing and font actions reachable on a narrow screen',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 420));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      TextReaderPreferences? saved;
+      await tester.pumpWidget(
+        _host(
+          scale: 1.5,
+          preferences: TextReaderPreferences.defaults.copyWith(
+            theme: ReaderThemePreset.deepNight,
+            fontSize: 32,
+            lineHeight: 2.1,
+            horizontalPadding: 40,
+          ),
+          onCommit: (preferences) => saved = preferences,
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<void> open(String label) async {
+        final entry = find.text(label);
+        await tester.ensureVisible(entry);
+        await tester.pumpAndSettle();
+        await tester.tap(entry);
+        await tester.pumpAndSettle();
+      }
+
+      await open(ReaderStrings.spacingSettings);
+      final back = find.byTooltip(ReaderStrings.back);
+      final initialBackPosition = tester.getCenter(back);
+      final bottomMargin = find.text('64').last;
+      await tester.ensureVisible(bottomMargin);
+      await tester.pumpAndSettle();
+      await tester.tap(bottomMargin);
+      await tester.pumpAndSettle();
+      expect(saved!.bottomPadding, 64);
+      expect(tester.getCenter(back), initialBackPosition);
+      await tester.tap(back);
+      await tester.pumpAndSettle();
+
+      await open(ReaderStrings.miSans);
+      expect(find.text(ReaderStrings.typography), findsOneWidget);
+      final decrease = find.byTooltip(ReaderStrings.decreaseFontSize);
+      await tester.ensureVisible(decrease);
+      await tester.pumpAndSettle();
+      await tester.tap(decrease);
+      await tester.pumpAndSettle();
+      expect(saved!.fontSize, 31);
+      expect(saved!.bottomPadding, 64);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'more settings follow the active night palette without reopening',
+    (tester) async {
+      TextReaderPreferences? saved;
+      await tester.pumpWidget(
+        _host(onCommit: (preferences) => saved = preferences),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(ReaderStrings.moreSettings));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(ReaderStrings.night));
+      await tester.pumpAndSettle();
+      final currentPalette = ReaderPalette.fromPreset(saved!.theme);
+      expect(currentPalette.systemBrightness, Brightness.dark);
+      expect(
+        tester
+            .widget<SwitchListTile>(find.byType(SwitchListTile).first)
+            .activeTrackColor,
+        currentPalette.accent,
+      );
+      final before = saved!.singleHandMode;
+      await tester.tap(find.text(ReaderStrings.singleHandMode));
+      await tester.pumpAndSettle();
+      expect(saved!.singleHandMode, !before);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'reduced motion switches settings pages and controls immediately',
     (tester) async {
       await tester.pumpWidget(_host(disableAnimations: true));
@@ -48,17 +129,23 @@ void main() {
   });
 }
 
-Widget _host({bool disableAnimations = false}) {
+Widget _host({
+  bool disableAnimations = false,
+  double scale = 1,
+  TextReaderPreferences preferences = TextReaderPreferences.defaults,
+  ValueChanged<TextReaderPreferences>? onCommit,
+}) {
   return MaterialApp(
     builder: (context, child) => MediaQuery(
-      data: MediaQuery.of(
-        context,
-      ).copyWith(disableAnimations: disableAnimations),
+      data: MediaQuery.of(context).copyWith(
+        disableAnimations: disableAnimations,
+        textScaler: TextScaler.linear(scale),
+      ),
       child: child!,
     ),
     home: ReaderSettingsSheet(
-      preferences: TextReaderPreferences.defaults,
-      palette: ReaderPalette.fromPreset(ReaderThemePreset.day),
+      preferences: preferences,
+      palette: ReaderPalette.fromPreset(preferences.theme),
       platformCapabilities: const ReaderPlatformCapabilities(),
       commentsAvailable: false,
       autoReading: false,
@@ -68,7 +155,7 @@ Widget _host({bool disableAnimations = false}) {
       onCustomFontSelected: (ReaderFontDescriptor _, String _) async {},
       onFontError: (_) {},
       onPreferencesPreview: (_) {},
-      onPreferencesCommit: (_) {},
+      onPreferencesCommit: onCommit ?? (_) {},
       onAutoReadingChanged: (_) {},
       onAutoReadingPaceChanged: (_) {},
       onLayoutDebugModeChanged: (_) {},

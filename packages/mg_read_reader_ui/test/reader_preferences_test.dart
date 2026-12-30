@@ -81,6 +81,38 @@ void main() {
     );
   });
 
+  testWidgets('landscape settings replace the toolbar and close back to it', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(640, 300));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final controller = TextReaderController();
+    final store = _MemoryStore(TextReaderPreferences.defaults);
+    await tester.pumpWidget(_reader(store, controller));
+    await tester.pumpAndSettle();
+    await controller.showControls();
+    await tester.pumpAndSettle();
+    final settings = find.byKey(const Key('reader-toolbar-settings'));
+    await tester.tap(settings);
+    await tester.pumpAndSettle();
+
+    expect(settings, findsNothing);
+    expect(find.text('开启自动阅读').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('远景'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('更多'));
+    await tester.pumpAndSettle();
+    expect(find.text('自动阅读速度'), findsOneWidget);
+    await tester.tap(find.byTooltip('关闭'));
+    await tester.pumpAndSettle();
+    expect(settings.hitTestable(), findsOneWidget);
+    expect(
+      store.preferences.background,
+      ReaderBackgroundPreset.distantLandscape,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('labels the bottom margin and page footer debug regions', (
     WidgetTester tester,
   ) async {

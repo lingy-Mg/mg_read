@@ -17,14 +17,18 @@ import 'reader_settings_tokens.dart';
 class ReaderSettingsHorizontalList extends StatefulWidget {
   const ReaderSettingsHorizontalList({
     super.key,
+    this.selectedIndex,
+    this.paged = false,
     required this.itemCount,
     required this.itemBuilder,
-    required this.separatorBuilder,
-  });
+    this.separatorBuilder,
+  }) : assert(!paged || separatorBuilder == null);
 
+  final int? selectedIndex;
+  final bool paged;
   final int itemCount;
   final IndexedWidgetBuilder itemBuilder;
-  final IndexedWidgetBuilder separatorBuilder;
+  final IndexedWidgetBuilder? separatorBuilder;
 
   @override
   State<ReaderSettingsHorizontalList> createState() =>
@@ -33,12 +37,36 @@ class ReaderSettingsHorizontalList extends StatefulWidget {
 
 class _ReaderSettingsHorizontalListState
     extends State<ReaderSettingsHorizontalList> {
-  late final ScrollController _controller;
+  final GlobalKey _selection = GlobalKey();
+  final ScrollController _controller = ScrollController();
 
   @override
   void initState() {
     super.initState();
-    _controller = ScrollController();
+    _revealSelection();
+  }
+
+  @override
+  void didUpdateWidget(ReaderSettingsHorizontalList oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.selectedIndex != oldWidget.selectedIndex) _revealSelection();
+  }
+
+  void _revealSelection() {
+    if (widget.selectedIndex == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_controller.hasClients) return;
+      final target = _selection.currentContext?.findRenderObject();
+      if (target == null) return;
+      // Reveal a restored theme or a night-mode change without moving the
+      // enclosing vertical settings page or recentering a visible swatch.
+      for (final policy in [
+        ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+        ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      ]) {
+        _controller.position.ensureVisible(target, alignmentPolicy: policy);
+      }
+    });
   }
 
   @override
@@ -64,6 +92,66 @@ class _ReaderSettingsHorizontalListState
 
   @override
   Widget build(BuildContext context) {
+    if (!widget.paged) return _buildRail(context);
+    return Row(
+      children: [
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              // Fit whole swatches even on small screens. A page turn advances
+              // by exactly the width of the visible group.
+              final count = (constraints.maxWidth ~/ 40).clamp(
+                1,
+                widget.itemCount,
+              );
+              return _buildRail(
+                context,
+                itemWidth: constraints.maxWidth / count,
+              );
+            },
+          ),
+        ),
+        ListenableBuilder(
+          listenable: _controller,
+          builder: (context, _) {
+            final atEnd =
+                _controller.hasClients &&
+                _controller.position.hasContentDimensions &&
+                _controller.position.extentAfter < 1;
+            return MotionIconButtonSurface(
+              child: IconButton(
+                tooltip: atEnd ? '返回首组配色' : '查看更多配色',
+                icon: Icon(
+                  atEnd
+                      ? Icons.first_page_rounded
+                      : Icons.chevron_right_rounded,
+                ),
+                onPressed: _turnPage,
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  void _turnPage() {
+    if (!_controller.hasClients) return;
+    final position = _controller.position;
+    final target = position.extentAfter < 1
+        ? 0.0
+        : (position.pixels + position.viewportDimension)
+              .clamp(0.0, position.maxScrollExtent)
+              .toDouble();
+    final duration = ReaderSettingsTokens.effectiveDuration(context);
+    if (duration == Duration.zero) {
+      _controller.jumpTo(target);
+    } else {
+      _controller.animateTo(target, duration: duration, curve: Curves.easeOut);
+    }
+  }
+
+  Widget _buildRail(BuildContext context, {double? itemWidth}) {
     final ScrollBehavior inheritedBehavior = ScrollConfiguration.of(context);
     return ScrollConfiguration(
       behavior: inheritedBehavior.copyWith(
@@ -75,12 +163,22 @@ class _ReaderSettingsHorizontalListState
       child: Listener(
         behavior: HitTestBehavior.opaque,
         onPointerSignal: _handlePointerSignal,
-        child: ListView.separated(
+        child: SingleChildScrollView(
           controller: _controller,
           scrollDirection: Axis.horizontal,
-          itemCount: widget.itemCount,
-          separatorBuilder: widget.separatorBuilder,
-          itemBuilder: widget.itemBuilder,
+          child: Row(
+            children: [
+              for (int i = 0; i < widget.itemCount; i++) ...[
+                if (i > 0 && widget.separatorBuilder != null)
+                  widget.separatorBuilder!(context, i - 1),
+                SizedBox(
+                  key: i == widget.selectedIndex ? _selection : null,
+                  width: itemWidth,
+                  child: widget.itemBuilder(context, i),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );
@@ -92,12 +190,12 @@ class ReaderSettingsSectionRow extends StatelessWidget {
     super.key,
     required this.label,
     required this.child,
-    this.alignTop = false,
+    this.value,
   });
 
   final String label;
   final Widget child;
-  final bool alignTop;
+  final String? value;
 
   @override
   Widget build(BuildContext context) {
@@ -106,21 +204,25 @@ class ReaderSettingsSectionRow extends StatelessWidget {
         minHeight: ReaderSettingsTokens.rowMinHeight,
       ),
       child: Row(
-        crossAxisAlignment: alignTop
-            ? CrossAxisAlignment.start
-            : CrossAxisAlignment.center,
-        children: <Widget>[
+        children: [
           SizedBox(
             width: ReaderSettingsTokens.labelWidth,
-            child: Padding(
-              padding: EdgeInsets.only(top: alignTop ? 9 : 0),
-              child: Text(
-                label,
-                style: const TextStyle(
-                  fontSize: ReaderSettingsTokens.sectionLabelFontSize,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label, style: ReaderSettingsTokens.labelStyle),
+                if (value != null)
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      value!,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
           Expanded(child: child),
@@ -175,6 +277,7 @@ class ReaderSettingsCapsule extends StatelessWidget {
             child: DefaultTextStyle.merge(
               style: const TextStyle(
                 fontSize: ReaderSettingsTokens.controlTextSize,
+                fontWeight: FontWeight.w500,
               ),
               child: child,
             ),
@@ -206,7 +309,7 @@ class ReaderSettingsSegmentedControl<T> extends StatelessWidget {
   });
 
   final List<T> values;
-  final T selected;
+  final T? selected;
   final String Function(T) labelFor;
   final ValueChanged<T> onSelected;
   final ReaderPalette palette;
@@ -218,99 +321,84 @@ class ReaderSettingsSegmentedControl<T> extends StatelessWidget {
         Radius.circular(ReaderSettingsTokens.controlRadius - 2),
       ),
     );
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints constraints) {
-        final double itemWidth = ((constraints.maxWidth - 6) / values.length)
-            .clamp(48, 132)
-            .toDouble();
-        return SizedBox(
-          height: ReaderSettingsTokens.touchTarget,
-          child: Stack(
-            children: <Widget>[
-              Positioned(
-                top:
-                    (ReaderSettingsTokens.touchTarget -
-                        ReaderSettingsTokens.controlHeight) /
-                    2,
-                left: 0,
-                right: 0,
-                height: ReaderSettingsTokens.controlHeight,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: ReaderSettingsTokens.mutedControl(palette),
-                    borderRadius: BorderRadius.circular(
-                      ReaderSettingsTokens.controlRadius,
-                    ),
-                  ),
-                ),
+    return SizedBox(
+      height: ReaderSettingsTokens.touchTarget,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Container(
+            height: ReaderSettingsTokens.controlHeight,
+            decoration: BoxDecoration(
+              color: ReaderSettingsTokens.mutedControl(palette),
+              borderRadius: BorderRadius.circular(
+                ReaderSettingsTokens.controlRadius,
               ),
-              Positioned.fill(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(minWidth: constraints.maxWidth),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 3),
-                      child: Row(
-                        children: values
-                            .map((T value) {
-                              final bool isSelected = value == selected;
-                              return SizedBox(
-                                width: itemWidth,
-                                height: ReaderSettingsTokens.touchTarget,
-                                child: Semantics(
-                                  button: true,
-                                  selected: isSelected,
-                                  label: labelFor(value),
-                                  onTap: () => onSelected(value),
-                                  excludeSemantics: true,
-                                  child: ReaderControlInk(
-                                    visualHeight:
-                                        ReaderSettingsTokens.controlHeight - 4,
-                                    shape: segmentShape,
-                                    onTap: () => onSelected(value),
-                                    background: AnimatedContainer(
-                                      duration:
-                                          ReaderSettingsTokens.effectiveDuration(
-                                            context,
-                                          ),
-                                      decoration: ShapeDecoration(
-                                        color: isSelected
-                                            ? palette.panel
-                                            : Colors.transparent,
-                                        shape: segmentShape,
-                                      ),
-                                    ),
-                                    child: Center(
-                                      child: Text(
-                                        labelFor(value),
-                                        maxLines: 1,
-                                        style: TextStyle(
-                                          fontSize: ReaderSettingsTokens
-                                              .controlTextSize,
-                                          fontWeight: isSelected
-                                              ? FontWeight.w700
-                                              : FontWeight.w500,
-                                          color: isSelected
-                                              ? palette.text
-                                              : palette.secondaryText,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              );
-                            })
-                            .toList(growable: false),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
+            ),
           ),
-        );
-      },
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 3),
+            child: Row(
+              children: [
+                for (final value in values)
+                  Expanded(child: _segment(context, value, segmentShape)),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _segment(BuildContext context, T value, ShapeBorder shape) {
+    final isSelected = value == selected;
+    final label = labelFor(value);
+    void select() => onSelected(value);
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: label,
+      onTap: select,
+      excludeSemantics: true,
+      child: ReaderControlInk(
+        visualHeight: ReaderSettingsTokens.controlHeight - 6,
+        shape: shape,
+        onTap: select,
+        background: AnimatedContainer(
+          duration: ReaderSettingsTokens.effectiveDuration(context),
+          decoration: ShapeDecoration(
+            color: isSelected ? palette.panel : Colors.transparent,
+            shape: shape,
+            shadows: isSelected
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: .09),
+                      blurRadius: 3,
+                      offset: const Offset(0, 1),
+                    ),
+                  ]
+                : null,
+          ),
+        ),
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                label,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: ReaderSettingsTokens.controlTextSize,
+                  fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
+                  color: isSelected
+                      ? ReaderSettingsTokens.accentText(palette)
+                      : palette.secondaryText,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -392,6 +480,10 @@ class ReaderBackgroundChoice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final accent = ReaderSettingsTokens.accentText(palette);
+    const radius = BorderRadius.all(
+      Radius.circular(ReaderSettingsTokens.smallRadius),
+    );
     return Semantics(
       button: true,
       selected: selected,
@@ -399,57 +491,70 @@ class ReaderBackgroundChoice extends StatelessWidget {
       onTap: onTap,
       excludeSemantics: true,
       child: SizedBox(
-        width: ReaderSettingsTokens.backgroundPreviewWidth + 4,
         height: ReaderSettingsTokens.touchTarget,
         child: ReaderControlInk(
-          visualWidth: ReaderSettingsTokens.backgroundPreviewWidth,
           visualHeight: ReaderSettingsTokens.backgroundPreviewHeight,
-          shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.all(
-              Radius.circular(ReaderSettingsTokens.smallRadius),
-            ),
-          ),
+          shape: const RoundedRectangleBorder(borderRadius: radius),
           onTap: onTap,
           background: AnimatedContainer(
             duration: ReaderSettingsTokens.effectiveDuration(context),
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(
-                ReaderSettingsTokens.smallRadius,
-              ),
+              borderRadius: radius,
               border: Border.all(
                 width: selected ? ReaderSettingsTokens.selectedBorderWidth : 1,
-                color: selected ? palette.text : palette.divider,
+                color: selected ? accent : palette.divider,
               ),
             ),
             child: ClipRRect(
               borderRadius: BorderRadius.circular(
                 ReaderSettingsTokens.smallRadius - 1,
               ),
-              child: ReaderBackgroundSurface(
-                preset: preset,
-                palette: palette,
-                child: selected
-                    ? Align(
-                        alignment: Alignment.topRight,
-                        child: Container(
-                          margin: const EdgeInsets.all(3),
-                          decoration: BoxDecoration(
-                            color: palette.panel.withValues(alpha: .9),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            Icons.check_rounded,
-                            size: 14,
-                            color: palette.text,
-                          ),
-                        ),
-                      )
-                    : null,
+              child: ReaderBackgroundSurface(preset: preset, palette: palette),
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Center(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: ReaderSettingsTokens.controlTextSize,
+                    color: selected ? accent : palette.text,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
               ),
             ),
           ),
-          child: const SizedBox.expand(),
+        ),
+      ),
+    );
+  }
+}
+
+class ReaderSettingsCloseButton extends StatelessWidget {
+  const ReaderSettingsCloseButton({super.key, required this.palette});
+
+  final ReaderPalette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    return MotionIconButtonSurface(
+      child: IconButton(
+        tooltip: ReaderStrings.close,
+        onPressed: () => Navigator.maybePop(context),
+        icon: DecoratedBox(
+          decoration: BoxDecoration(
+            color: ReaderSettingsTokens.mutedControl(palette),
+            shape: BoxShape.circle,
+          ),
+          child: const Padding(
+            padding: EdgeInsets.all(6),
+            child: Icon(Icons.close_rounded, size: 20),
+          ),
         ),
       ),
     );
@@ -478,8 +583,8 @@ class ReaderSettingsSubpageHeader extends StatelessWidget {
           child: IconButton(
             tooltip: ReaderStrings.back,
             onPressed: onBack,
-            iconSize: 18,
-            icon: const Icon(Icons.arrow_back_ios_new_rounded),
+            iconSize: 24,
+            icon: const Icon(Icons.chevron_left_rounded),
           ),
         ),
         const SizedBox(width: 2),
@@ -502,6 +607,7 @@ class ReaderSettingsSubpageHeader extends StatelessWidget {
             ],
           ),
         ),
+        ReaderSettingsCloseButton(palette: palette),
       ],
     );
   }
@@ -510,6 +616,7 @@ class ReaderSettingsSubpageHeader extends StatelessWidget {
 class ReaderSettingsBottomNavigation extends StatelessWidget {
   const ReaderSettingsBottomNavigation({
     super.key,
+    required this.vertical,
     required this.palette,
     required this.nightSelected,
     required this.onCatalogPressed,
@@ -519,6 +626,7 @@ class ReaderSettingsBottomNavigation extends StatelessWidget {
   });
 
   final ReaderPalette palette;
+  final bool vertical;
   final bool nightSelected;
   final VoidCallback onCatalogPressed;
   final VoidCallback onNightPressed;
@@ -528,26 +636,30 @@ class ReaderSettingsBottomNavigation extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: ReaderSettingsTokens.navHeight,
+      height: vertical ? null : ReaderSettingsTokens.navHeight,
+      width: vertical ? ReaderSettingsTokens.navHeight : null,
+      padding: EdgeInsets.symmetric(horizontal: vertical ? 0 : 10),
       decoration: BoxDecoration(
         color: palette.panel,
-        border: Border(top: BorderSide(color: palette.divider)),
+        border: vertical
+            ? Border(left: BorderSide(color: palette.divider))
+            : Border(top: BorderSide(color: palette.divider)),
       ),
-      child: Row(
+      child: Flex(
+        direction: vertical ? Axis.vertical : Axis.horizontal,
         children: <Widget>[
           _NavigationItem(
-            icon: Icons.menu_book_outlined,
+            icon: Icons.format_list_bulleted_rounded,
             label: ReaderStrings.catalog,
             onTap: onCatalogPressed,
             palette: palette,
           ),
           _NavigationItem(
             icon: nightSelected
-                ? Icons.light_mode_rounded
-                : Icons.nightlight_outlined,
+                ? Icons.light_mode_outlined
+                : Icons.dark_mode_outlined,
             label: nightSelected ? ReaderStrings.day : ReaderStrings.night,
             onTap: onNightPressed,
-            selected: nightSelected,
             palette: palette,
           ),
           _NavigationItem(
@@ -586,7 +698,9 @@ class _NavigationItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Color color = selected ? palette.text : palette.secondaryText;
+    final color = selected
+        ? ReaderSettingsTokens.accentText(palette)
+        : palette.text;
     return Expanded(
       child: Semantics(
         button: true,
@@ -596,17 +710,18 @@ class _NavigationItem extends StatelessWidget {
         excludeSemantics: true,
         child: InkWell(
           onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
           child: Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                Icon(icon, size: 20, color: color),
-                const SizedBox(height: 1),
+                Icon(icon, size: 23, color: color),
+                const SizedBox(height: 4),
                 Text(
                   label,
                   style: TextStyle(
                     color: color,
-                    fontSize: 10,
+                    fontSize: 12,
                     fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
                   ),
                 ),

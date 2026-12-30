@@ -17,6 +17,68 @@ import 'package:novel_reader_ui/src/ui/settings/reader_settings_tokens.dart';
 const _settingsCapture = ValueKey('settings-capture');
 
 void main() {
+  testWidgets(
+    'narrow settings reveal the restored color and keep all choices reachable',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 500));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      TextReaderPreferences? saved;
+      final autoReading = <bool>[];
+      await tester.pumpWidget(
+        _host(
+          scale: 1.6,
+          commentsAvailable: true,
+          preferences: const TextReaderPreferences(
+            theme: ReaderThemePreset.oled,
+            brightness: .5,
+          ),
+          onCommit: (preferences) => saved = preferences,
+          onAutoReadingChanged: autoReading.add,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      Finder swatch(ReaderThemePreset preset) => find
+          .byWidgetPredicate(
+            (widget) => widget is ReaderThemeSwatch && widget.preset == preset,
+          )
+          .hitTestable();
+      Future<void> tap(String text) async {
+        final target = find.text(text).hitTestable();
+        expect(target, findsOneWidget, reason: text);
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      expect(swatch(ReaderThemePreset.oled), findsOneWidget);
+      await tester.tap(find.byTooltip('返回首组配色'));
+      await tester.pumpAndSettle();
+      expect(swatch(ReaderThemePreset.day), findsOneWidget);
+      await tester.tap(find.byTooltip('查看更多配色'));
+      await tester.pumpAndSettle();
+      expect(swatch(ReaderThemePreset.day), findsNothing);
+      expect(swatch(ReaderThemePreset.night), findsOneWidget);
+      await tap(ReaderStrings.day);
+      expect(swatch(ReaderThemePreset.day), findsOneWidget);
+      await tap(ReaderStrings.night);
+      expect(swatch(ReaderThemePreset.oled), findsOneWidget);
+      await tap(ReaderStrings.manualBrightness);
+      expect(find.text('50%'), findsOneWidget);
+      await tap(ReaderStrings.noAnimation);
+      await tap(ReaderStrings.distantLandscapeBackground);
+      expect(saved!.theme, ReaderThemePreset.oled);
+      expect(saved!.brightnessMode, ReaderBrightnessMode.manual);
+      expect(saved!.pageAnimation, ReaderPageAnimation.none);
+      expect(saved!.background, ReaderBackgroundPreset.distantLandscape);
+      await tap(ReaderStrings.startAutoReading);
+      await tap(ReaderStrings.stopAutoReading);
+      expect(autoReading, [true, false]);
+      await tap(ReaderStrings.commentSettings);
+      expect(find.text(ReaderStrings.displayParagraphComments), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets('mouse hover stays inside the visible settings controls', (
     WidgetTester tester,
   ) async {
@@ -218,17 +280,26 @@ Future<List<int>> _pixels(WidgetTester tester, List<Offset> points) async {
 }
 
 Widget _host({
+  double scale = 1,
+  bool commentsAvailable = false,
+  ValueChanged<bool>? onAutoReadingChanged,
   TextReaderPreferences preferences = TextReaderPreferences.defaults,
   ValueChanged<TextReaderPreferences>? onCommit,
 }) {
   return MaterialApp(
+    builder: (context, child) => MediaQuery(
+      data: MediaQuery.of(
+        context,
+      ).copyWith(textScaler: TextScaler.linear(scale)),
+      child: child!,
+    ),
     home: RepaintBoundary(
       key: _settingsCapture,
       child: ReaderSettingsSheet(
         preferences: preferences,
         palette: ReaderPalette.fromPreset(ReaderThemePreset.day),
         platformCapabilities: const ReaderPlatformCapabilities(),
-        commentsAvailable: false,
+        commentsAvailable: commentsAvailable,
         autoReading: false,
         autoReadingPace: ReaderAutoReadingPace.normal,
         layoutDebugMode: false,
@@ -237,7 +308,7 @@ Widget _host({
         onFontError: (_) {},
         onPreferencesPreview: (_) {},
         onPreferencesCommit: onCommit ?? (_) {},
-        onAutoReadingChanged: (_) {},
+        onAutoReadingChanged: onAutoReadingChanged ?? (_) {},
         onAutoReadingPaceChanged: (_) {},
         onLayoutDebugModeChanged: (_) {},
         onCatalogPressed: () {},

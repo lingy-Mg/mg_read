@@ -34,18 +34,24 @@ Future<void> showReaderSettingsSheet({
         : null,
     isScrollControlled: true,
     isDismissible: true,
-    // Settings are dismissed by tapping the modal barrier or using the
-    // platform back action. Do not let a vertical drag move the reader or
-    // dismiss the settings surface accidentally.
+    // Dismiss via Close, the barrier or Back. Vertical drags scroll the
+    // settings without moving the book or dismissing the sheet.
     enableDrag: false,
     useSafeArea: false,
     backgroundColor: Colors.transparent,
     barrierColor: ReaderSettingsTokens.sheetBarrier(palette),
     builder: motionOverlayBuilder(context, (BuildContext context) {
-      final double height =
-          (MediaQuery.sizeOf(context).height *
-                  ReaderSettingsTokens.sheetHeightFactor)
-              .clamp(0, ReaderSettingsTokens.maxDesktopSheetHeight)
+      final size = MediaQuery.sizeOf(context);
+      final height =
+          (size.height *
+                  (size.height < 400
+                      ? .90
+                      : ReaderSettingsTokens.sheetHeightFactor))
+              .clamp(
+                0.0,
+                ReaderSettingsTokens.maxDesktopSheetHeight +
+                    MediaQuery.paddingOf(context).bottom,
+              )
               .toDouble();
       // Keep the route child limited to the visible sheet. A full-height Align
       // would cover the modal barrier with a transparent BottomSheet surface,

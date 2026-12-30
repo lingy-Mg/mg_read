@@ -89,50 +89,15 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
                   color: palette.panel,
                   child: SafeArea(
                     top: false,
-                    child: Column(
-                      children: <Widget>[
-                        Expanded(
-                          child: AnimatedSwitcher(
-                            duration: ReaderSettingsTokens.effectiveDuration(
-                              context,
-                            ),
-                            layoutBuilder:
-                                (
-                                  Widget? currentChild,
-                                  List<Widget> previousChildren,
-                                ) => Stack(
-                                  alignment: Alignment.topCenter,
-                                  children: <Widget>[
-                                    ...previousChildren,
-                                    ?currentChild,
-                                  ],
-                                ),
-                            child: KeyedSubtree(
-                              key: ValueKey<_SettingsPage>(_page),
-                              child: switch (_page) {
-                                _SettingsPage.main => _buildMainPage(palette),
-                                _SettingsPage.font => _buildFontPage(palette),
-                                _SettingsPage.spacing => _buildSpacingPage(
-                                  palette,
-                                ),
-                                _SettingsPage.comments => _buildCommentsPage(
-                                  palette,
-                                ),
-                                _SettingsPage.more => _buildMorePage(palette),
-                              },
-                            ),
-                          ),
-                        ),
-                        ReaderSettingsBottomNavigation(
-                          palette: palette,
-                          nightSelected: _isNightTheme(_preferences.theme),
-                          onCatalogPressed: widget.onCatalogPressed,
-                          onNightPressed: _toggleNight,
-                          onSettingsPressed: () =>
-                              _openPage(_SettingsPage.main),
-                          onBookmarksPressed: widget.onBookmarksPressed,
-                        ),
-                      ],
+                    child: LayoutBuilder(
+                      builder: (context, constraints) => _buildSettingsBody(
+                        palette,
+                        // A second bottom bar would leave just two rows in
+                        // landscape. Use a rail only when both panes fit.
+                        sideNavigation:
+                            constraints.maxWidth >= 564 &&
+                            constraints.maxHeight < 350,
+                      ),
                     ),
                   ),
                 ),
@@ -141,6 +106,48 @@ class _ReaderSettingsSheetState extends State<ReaderSettingsSheet> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildSettingsBody(
+    ReaderPalette palette, {
+    required bool sideNavigation,
+  }) {
+    return Flex(
+      direction: sideNavigation ? Axis.horizontal : Axis.vertical,
+      children: [
+        Expanded(
+          child: AnimatedSwitcher(
+            duration: ReaderSettingsTokens.effectiveDuration(context),
+            layoutBuilder: (currentChild, previousChildren) => Stack(
+              alignment: Alignment.topCenter,
+              children: [...previousChildren, ?currentChild],
+            ),
+            child: KeyedSubtree(
+              key: ValueKey<_SettingsPage>(_page),
+              child: switch (_page) {
+                _SettingsPage.main => _buildMainPage(
+                  palette,
+                  compact: sideNavigation,
+                ),
+                _SettingsPage.font => _buildFontPage(palette),
+                _SettingsPage.spacing => _buildSpacingPage(palette),
+                _SettingsPage.comments => _buildCommentsPage(palette),
+                _SettingsPage.more => _buildMorePage(palette),
+              },
+            ),
+          ),
+        ),
+        ReaderSettingsBottomNavigation(
+          vertical: sideNavigation,
+          palette: palette,
+          nightSelected: _isNightTheme(_preferences.theme),
+          onCatalogPressed: widget.onCatalogPressed,
+          onNightPressed: _toggleNight,
+          onSettingsPressed: () => _openPage(_SettingsPage.main),
+          onBookmarksPressed: widget.onBookmarksPressed,
+        ),
+      ],
     );
   }
 

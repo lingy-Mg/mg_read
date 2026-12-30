@@ -9,21 +9,28 @@ extension _ReaderSettingsSubpageSections on _ReaderSettingsSheetState {
         onBack: () => _openPage(_SettingsPage.main),
         palette: palette,
       ),
+      // The catalog owns external font samples. The sheet's theme can
+      // preview built-in fonts without invoking the font repository.
+      preview: _preferences.customFontId == null
+          ? _buildTypePreview(palette)
+          : null,
       children: <Widget>[
-        _labeledChoice<ReaderFontPreset>(
-          ReaderStrings.typography,
-          ReaderFontPreset.values,
-          _preferences.font,
-          (ReaderFontPreset value) => switch (value) {
+        ReaderSettingsSegmentedControl<ReaderFontPreset>(
+          values: ReaderFontPreset.values,
+          selected: _preferences.customFontId == null
+              ? _preferences.font
+              : null,
+          labelFor: (ReaderFontPreset value) => switch (value) {
             ReaderFontPreset.system => ReaderStrings.miSans,
             ReaderFontPreset.sansSerif => ReaderStrings.sansSerif,
             ReaderFontPreset.serif => ReaderStrings.serif,
           },
-          (ReaderFontPreset value) => _commit(
+          onSelected: (ReaderFontPreset value) => _commit(
             _preferences.copyWith(font: value, clearCustomFontId: true),
           ),
-          palette,
+          palette: palette,
         ),
+        _subpageDivider(palette),
         _buildFontSizeControl(palette, showProgress: true),
         _labeledChoice<int>(
           ReaderStrings.fontWeight,
@@ -51,16 +58,10 @@ extension _ReaderSettingsSubpageSections on _ReaderSettingsSheetState {
           palette,
         ),
         if (widget.fontRepository != null) ...<Widget>[
+          _subpageDivider(palette),
           Padding(
-            padding: const EdgeInsets.fromLTRB(6, 2, 6, 4),
-            child: Text(
-              ReaderStrings.externalFonts,
-              style: TextStyle(
-                color: palette.secondaryText,
-                fontSize: ReaderSettingsTokens.subpageLabelFontSize,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
+            padding: const EdgeInsets.only(bottom: 8),
+            child: _fieldLabel(ReaderStrings.externalFonts, palette),
           ),
           SizedBox(
             height: 248,
@@ -93,8 +94,8 @@ extension _ReaderSettingsSubpageSections on _ReaderSettingsSheetState {
         onBack: () => _openPage(_SettingsPage.main),
         palette: palette,
       ),
+      preview: _buildLayoutPreview(palette),
       children: <Widget>[
-        _buildLayoutPreview(palette),
         _labeledChoice<double>(
           ReaderStrings.lineHeight,
           const <double>[1.5, 1.8, 2.1],
@@ -125,6 +126,7 @@ extension _ReaderSettingsSubpageSections on _ReaderSettingsSheetState {
           (int value) => _commit(_preferences.copyWith(firstLineIndent: value)),
           palette,
         ),
+        _subpageDivider(palette),
         _labeledChoice<double>(
           ReaderStrings.pageMargin,
           const <double>[0, 16, 24, 40],
@@ -169,7 +171,7 @@ extension _ReaderSettingsSubpageSections on _ReaderSettingsSheetState {
         title: ReaderStrings.commentSettings,
         subtitle: widget.commentsAvailable
             ? ReaderStrings.readOnlyCommentsHint
-            : ReaderStrings.commentsUnavailable,
+            : null,
         onBack: () => _openPage(_SettingsPage.main),
         palette: palette,
       ),
@@ -177,18 +179,21 @@ extension _ReaderSettingsSubpageSections on _ReaderSettingsSheetState {
           ? <Widget>[
               _settingsSwitch(
                 title: ReaderStrings.displayBookComments,
+                icon: Icons.menu_book_rounded,
                 value: _preferences.showBookComments,
                 onChanged: (bool value) =>
                     _commit(_preferences.copyWith(showBookComments: value)),
               ),
               _settingsSwitch(
                 title: ReaderStrings.displayChapterComments,
+                icon: Icons.format_list_bulleted_rounded,
                 value: _preferences.showChapterComments,
                 onChanged: (bool value) =>
                     _commit(_preferences.copyWith(showChapterComments: value)),
               ),
               _settingsSwitch(
                 title: ReaderStrings.displayParagraphComments,
+                icon: Icons.chat_bubble_outline_rounded,
                 value: _preferences.showParagraphComments,
                 onChanged: (bool value) => _commit(
                   _preferences.copyWith(showParagraphComments: value),
@@ -217,35 +222,39 @@ extension _ReaderSettingsSubpageSections on _ReaderSettingsSheetState {
       children: <Widget>[
         _settingsSwitch(
           title: ReaderStrings.autoReading,
+          icon: Icons.play_circle_outline_rounded,
           value: _autoReading,
           onChanged: (bool value) {
             _updateState(() => _autoReading = value);
             widget.onAutoReadingChanged(value);
           },
         ),
-        _settingsChoice<ReaderAutoReadingPace>(
-          title: ReaderStrings.autoReadingSpeed,
-          values: ReaderAutoReadingPace.values,
-          selected: _autoReadingPace,
-          labelFor: (ReaderAutoReadingPace value) => switch (value) {
+        _labeledChoice<ReaderAutoReadingPace>(
+          ReaderStrings.autoReadingSpeed,
+          ReaderAutoReadingPace.values,
+          _autoReadingPace,
+          (ReaderAutoReadingPace value) => switch (value) {
             ReaderAutoReadingPace.slow => ReaderStrings.slow,
             ReaderAutoReadingPace.normal => ReaderStrings.standard,
             ReaderAutoReadingPace.fast => ReaderStrings.fast,
           },
-          onSelected: (ReaderAutoReadingPace value) {
+          (ReaderAutoReadingPace value) {
             _updateState(() => _autoReadingPace = value);
             widget.onAutoReadingPaceChanged(value);
           },
-          palette: palette,
+          palette,
         ),
+        _subpageDivider(palette),
         _settingsSwitch(
           title: ReaderStrings.singleHandMode,
+          icon: Icons.touch_app_outlined,
           value: _preferences.singleHandMode,
           onChanged: (bool value) =>
               _commit(_preferences.copyWith(singleHandMode: value)),
         ),
         _settingsSwitch(
           title: ReaderStrings.pageTurnShortcuts,
+          icon: Icons.keyboard_outlined,
           value: _preferences.pageTurnShortcuts,
           onChanged: (bool value) =>
               _commit(_preferences.copyWith(pageTurnShortcuts: value)),
@@ -253,6 +262,7 @@ extension _ReaderSettingsSubpageSections on _ReaderSettingsSheetState {
         if (widget.platformCapabilities.keepScreenOn)
           _settingsSwitch(
             title: ReaderStrings.keepScreenOn,
+            icon: Icons.light_mode_outlined,
             value: _preferences.keepScreenOn,
             onChanged: (bool value) =>
                 _commit(_preferences.copyWith(keepScreenOn: value)),
@@ -260,12 +270,15 @@ extension _ReaderSettingsSubpageSections on _ReaderSettingsSheetState {
         if (widget.platformCapabilities.immersiveMode)
           _settingsSwitch(
             title: ReaderStrings.immersiveReading,
+            icon: Icons.fullscreen_rounded,
             value: _preferences.immersiveMode,
             onChanged: (bool value) =>
                 _commit(_preferences.copyWith(immersiveMode: value)),
           ),
+        _subpageDivider(palette),
         _settingsSwitch(
           title: ReaderStrings.layoutDebugMode,
+          icon: Icons.grid_view_rounded,
           value: _layoutDebugMode,
           onChanged: (bool value) {
             _updateState(() => _layoutDebugMode = value);
@@ -276,29 +289,109 @@ extension _ReaderSettingsSubpageSections on _ReaderSettingsSheetState {
     );
   }
 
-  Widget _subpage({required Widget header, required List<Widget> children}) {
-    return MotionScrollbar(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              maxWidth: ReaderSettingsTokens.maxContentWidth,
+  Widget _subpage({
+    required ReaderSettingsSubpageHeader header,
+    Widget? preview,
+    required List<Widget> children,
+  }) {
+    // Keep Back available even when the sample or font catalog needs scrolling.
+    const inset = ReaderSettingsTokens.contentHorizontalPadding;
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(
+          maxWidth: ReaderSettingsTokens.maxContentWidth + 2 * inset,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(inset - 10, 6, inset - 8, 0),
+              child: header,
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                header,
-                const SizedBox(height: 4),
-                ...children,
-              ],
+            Divider(height: 4, thickness: 1, color: header.palette.divider),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final fields = Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: children,
+                  );
+                  final wide =
+                      constraints.maxWidth >= 500 &&
+                      constraints.maxHeight < 310;
+                  return MotionScrollbar(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(inset, 0, inset, 16),
+                      child: preview == null
+                          ? fields
+                          : wide
+                          ? Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(flex: 4, child: preview),
+                                const SizedBox(width: 18),
+                                Expanded(flex: 6, child: fields),
+                              ],
+                            )
+                          : Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [preview, fields],
+                            ),
+                    ),
+                  );
+                },
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );
   }
+
+  Widget _subpageDivider(ReaderPalette palette) =>
+      Divider(height: 16, thickness: 1, color: palette.divider);
+
+  Widget _fieldLabel(String title, ReaderPalette palette) => Text(
+    title,
+    style: TextStyle(
+      color: palette.text,
+      fontSize: ReaderSettingsTokens.subpageLabelFontSize,
+      fontWeight: FontWeight.w500,
+    ),
+  );
+
+  Widget _subpageField({
+    required String title,
+    required ReaderPalette palette,
+    required double minControlWidth,
+    required Widget control,
+  }) => LayoutBuilder(
+    builder: (context, constraints) {
+      final label = _fieldLabel(title, palette);
+      final em = MediaQuery.textScalerOf(
+        context,
+      ).scale(ReaderSettingsTokens.subpageLabelFontSize);
+      final labelWidth = (title.length < 4 ? 4 : title.length) * em + 14;
+      // Keep the entire control reachable when the label and choices cannot
+      // share a line (notably the six bottom-margin presets on smaller phones).
+      if (constraints.maxWidth < labelWidth + minControlWidth) {
+        return Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [label, const SizedBox(height: 2), control],
+          ),
+        );
+      }
+      return Row(
+        children: [
+          SizedBox(width: labelWidth, child: label),
+          Expanded(child: control),
+        ],
+      );
+    },
+  );
 
   Widget _labeledChoice<T>(
     String title,
@@ -307,104 +400,91 @@ extension _ReaderSettingsSubpageSections on _ReaderSettingsSheetState {
     String Function(T) labelFor,
     ValueChanged<T> onSelected,
     ReaderPalette palette,
-  ) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(6, 0, 6, 4),
-            child: Text(
-              title,
-              style: TextStyle(
-                color: palette.secondaryText,
-                fontSize: ReaderSettingsTokens.controlTextSize,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-          ReaderSettingsSegmentedControl<T>(
-            values: values,
-            selected: selected,
-            labelFor: labelFor,
-            onSelected: onSelected,
-            palette: palette,
-          ),
-        ],
-      ),
-    );
-  }
+  ) => _subpageField(
+    title: title,
+    palette: palette,
+    // Use the same alignment for the top and bottom margin presets.
+    minControlWidth: values.length >= 5
+        ? 258
+        : values.length * ReaderSettingsTokens.touchTarget + 6,
+    control: ReaderSettingsSegmentedControl<T>(
+      values: values,
+      selected: selected,
+      labelFor: labelFor,
+      onSelected: onSelected,
+      palette: palette,
+    ),
+  );
 
   Widget _buildFontSizeControl(
     ReaderPalette palette, {
     required bool showProgress,
     bool showLabel = true,
   }) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: showLabel ? 6 : 0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          if (showLabel)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(6, 0, 6, 4),
-              child: Text(
-                ReaderStrings.fontSize,
-                style: TextStyle(
-                  color: palette.secondaryText,
-                  fontSize: ReaderSettingsTokens.controlTextSize,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ReaderSettingsFontSizeControl(
-            value: _preferences.fontSize,
-            min: _fontSizeMin,
-            max: _fontSizeMax,
-            palette: palette,
-            showProgress: showProgress,
-            onDecrease: () => _adjustFontSize(-1),
-            onIncrease: () => _adjustFontSize(1),
-            onProgressChanged: showProgress
-                ? (double value) =>
-                      _preview(_preferences.copyWith(fontSize: value))
-                : null,
-            onProgressChangeEnd: showProgress
-                ? (double value) =>
-                      _commit(_preferences.copyWith(fontSize: value))
-                : null,
+    final control = ReaderSettingsFontSizeControl(
+      value: _preferences.fontSize,
+      min: _fontSizeMin,
+      max: _fontSizeMax,
+      palette: palette,
+      showProgress: showProgress,
+      onDecrease: () => _adjustFontSize(-1),
+      onIncrease: () => _adjustFontSize(1),
+      onProgressChanged: showProgress
+          ? (double value) => _preview(_preferences.copyWith(fontSize: value))
+          : null,
+      onProgressChangeEnd: showProgress
+          ? (double value) => _commit(_preferences.copyWith(fontSize: value))
+          : null,
+    );
+    if (!showLabel) return control;
+    return _subpageField(
+      title: ReaderStrings.fontSize,
+      palette: palette,
+      minControlWidth: 194,
+      control: SliderTheme(
+        data: SliderThemeData(
+          trackHeight: 4,
+          activeTrackColor: palette.accent,
+          inactiveTrackColor: palette.divider,
+          thumbColor: palette.accent,
+          thumbShape: const RoundSliderThumbShape(
+            enabledThumbRadius: 8,
+            elevation: 0,
           ),
-        ],
+          overlayShape: const RoundSliderOverlayShape(overlayRadius: 18),
+        ),
+        child: control,
       ),
     );
   }
 
   Widget _settingsSwitch({
     required String title,
+    required IconData icon,
     required bool value,
     required ValueChanged<bool> onChanged,
   }) {
-    final ReaderPalette palette = widget.palette;
+    final palette = _palette;
     return MotionMaterial(
       type: MaterialType.transparency,
       borderRadius: BorderRadius.circular(ReaderSettingsTokens.smallRadius),
       clipBehavior: Clip.antiAlias,
       child: MotionSwitchListTile(
-        // Keep the switch rows on the same 48dp rhythm as the segmented
-        // controls above. The previous dense tile compressed the rows while the
-        // control itself kept its full size, which made the right edge feel
-        // uneven and left the off state to the app's default grey styling.
         dense: false,
         minTileHeight: ReaderSettingsTokens.touchTarget,
         visualDensity: VisualDensity.standard,
         materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-        title: Text(
-          title,
-          style: const TextStyle(
-            fontSize: ReaderSettingsTokens.subpageLabelFontSize,
-          ),
+        contentPadding: EdgeInsets.zero,
+        title: Row(
+          children: [
+            Icon(
+              icon,
+              size: 19,
+              color: value ? palette.accent : palette.secondaryText,
+            ),
+            const SizedBox(width: 10),
+            Expanded(child: _fieldLabel(title, palette)),
+          ],
         ),
         value: value,
         onChanged: onChanged,
@@ -415,47 +495,6 @@ extension _ReaderSettingsSubpageSections on _ReaderSettingsSheetState {
         trackOutlineColor: WidgetStatePropertyAll<Color?>(palette.divider),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(ReaderSettingsTokens.smallRadius),
-        ),
-      ),
-    );
-  }
-
-  Widget _settingsChoice<T>({
-    required String title,
-    required List<T> values,
-    required T selected,
-    required String Function(T) labelFor,
-    required ValueChanged<T> onSelected,
-    required ReaderPalette palette,
-  }) {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(
-        minHeight: ReaderSettingsTokens.rowMinHeight,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: Row(
-          children: <Widget>[
-            Expanded(
-              child: Text(
-                title,
-                style: const TextStyle(
-                  fontSize: ReaderSettingsTokens.subpageLabelFontSize,
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            SizedBox(
-              width: ReaderSettingsTokens.autoReadingSpeedControlWidth,
-              child: ReaderSettingsSegmentedControl<T>(
-                values: values,
-                selected: selected,
-                labelFor: labelFor,
-                onSelected: onSelected,
-                palette: palette,
-              ),
-            ),
-          ],
         ),
       ),
     );

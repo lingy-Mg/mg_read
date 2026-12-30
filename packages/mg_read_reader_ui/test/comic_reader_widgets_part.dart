@@ -314,6 +314,52 @@ void _registerComicWidgetTests() {
   );
 
   testWidgets(
+    'narrow comic settings keep large labels, live brightness and close accessible',
+    (tester) async {
+      tester.view
+        ..physicalSize = const Size(320, 568)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final store = _MemoryComicStateStore();
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: const TextScaler.linear(1.8),
+              disableAnimations: true,
+            ),
+            child: child!,
+          ),
+          home: ComicReaderView(
+            bookId: 'book',
+            dataSource: _FakeComicSource(),
+            stateStore: store,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('comic-reader-content-surface')),
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey('comic-reader-settings')));
+      await tester.pumpAndSettle();
+      final brightness = find.byKey(const ValueKey('comic-reader-brightness'));
+      await tester.tapAt(tester.getCenter(brightness));
+      await tester.pumpAndSettle();
+      final value = store.preferences!.brightness;
+      expect(value, closeTo(.625, .01));
+      expect(find.text('${(value * 100).round()}%'), findsOneWidget);
+      await tester.ensureVisible(find.text('单手模式'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('关闭'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(store.preferences?.brightness, value);
+    },
+  );
+
+  testWidgets(
     'TV comic catalog gives the current chapter remote focus after paging',
     (tester) async {
       final controller = ComicReaderController();

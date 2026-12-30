@@ -71,8 +71,14 @@ extension _TextReaderRootWidgets on _TextReaderViewState {
                         _buildControlsInteractionLock(),
                       if (_content != null)
                         ExcludeFocus(
-                          excluding: !_controlsVisible,
-                          child: _buildChrome(),
+                          excluding:
+                              !_controlsVisible || _readerSettingsVisible,
+                          // Keep in-flight toolbar actions alive, but leave the
+                          // page unobstructed for the live settings preview.
+                          child: Offstage(
+                            offstage: _readerSettingsVisible,
+                            child: _buildChrome(),
+                          ),
                         ),
                       if (_readerSettingsVisible)
                         _buildSettingsInteractionLock(),
