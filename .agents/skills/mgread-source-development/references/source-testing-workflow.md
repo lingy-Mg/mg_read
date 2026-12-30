@@ -24,8 +24,9 @@ mock 或单独 build 替代主程序 EXE CLI。两层都可访问真站，“快
 2. `discover.target.*`：有界遍历根页暴露的 tab/category target，不得在找到第一个非空列表后就假定其他子列表正常。
 3. `discover.append.*`：对响应真实暴露 continuation 的代表列表至少验证一次追加，核对 target/cursor/collectionId
    和稳定 ID；没有下一页链接/cursor 的落地页不得因条目数达到 pageSize 而合成追加请求。
-4. `search`：从当前发现标题生成少量有界查询，搜索结果必须找回同一稳定 ID，不能无条件取首项。
-5. `detail`：使用上述稳定 ID，校验标题、`contentKind`、访问性和关键元数据。
+4. `search`：有发现条目时用标题生成少量查询，核对是否找回同一稳定 ID。主程序选取搜索首项，需另核对身份。
+   仅有输入入口时按[输入式发现](discovery-composition.md#输入式发现)从实际搜索结果取样。
+5. `detail`：用选定条目的稳定 ID 校验标题、`contentKind`、访问性和关键元数据。
 6. `chapters`：读取完整目录，校验非空 ID、唯一性、顺序、锁定语义；音频/视频还要校验 `groups[]` 与扁平 items 对应。
 7. `content.first|middle|last`：从可读项抽取去重的首/中/末样本，核对 chapterId、`contentKind` 和真实正文/页图/媒体描述。
 8. 资源组：封面、漫画页图、音频、视频/HLS 分组验证，只读格式识别所需前缀并立即取消。
@@ -34,7 +35,7 @@ mock 或单独 build 替代主程序 EXE CLI。两层都可访问真站，“快
 `discover.target`、`search` 和 `detail` 的封面候选数、已登记数、探测数和结果。某个发现子列表封面全部失效时，
 不能因详情封面可达而通过。
 
-严格通过需要内容链路和全部适用资源子组均为 `passed`。适用子组为 `notRegistered`、`notTested`、
+混合源按实际内容类型分别记样本和结论，缺少可读样本的类型标为未验。严格通过需要内容链路和全部适用资源子组均为 `passed`。适用子组为 `notRegistered`、`notTested`、
 `unverified` 或当前工具只做了聚合探测时，整个来源最多只能记为 `partial`。详细类型标准读取
 [content-validation-matrix.md](content-validation-matrix.md)。
 
@@ -46,7 +47,8 @@ mock 或单独 build 替代主程序 EXE CLI。两层都可访问真站，“快
 packages\mg_read_node_runtime\tools\node-v26.10.0-win-x64\node.exe --use-env-proxy packages\mg_read_source_testkit\bin\mgread-source-test.mjs --source aisishuwu --report artifacts\source-tests\quick-aisishuwu.json
 ```
 
-直接开发的单文件可通过 `--source-file` 指定。示例的发现页只有输入框，可用已知的公开链接或者关键词作为搜索后备。
+`--source-file` 只接收 `@mgread-source-v1` 源码。工程构建出的同后缀产物和压缩包按[文件形态](source-plugin-contract.md#识别文件与激活版本)另验。
+`--search-query` 只配 `--source-file`，和 `--source` 或 `--all` 组合会被拒绝。
 
 ```text
 packages\mg_read_node_runtime\tools\node-v26.10.0-win-x64\node.exe --use-env-proxy packages\mg_read_source_testkit\bin\mgread-source-test.mjs --source-file plugins\examples\bilibili-audio.mgplugin.js --search-query 关键词 --report artifacts\source-tests\quick-single-file.json
@@ -58,17 +60,20 @@ packages\mg_read_node_runtime\tools\node-v26.10.0-win-x64\node.exe --use-env-pro
 packages\mg_read_node_runtime\tools\node-v26.10.0-win-x64\node.exe --use-env-proxy packages\mg_read_source_testkit\bin\mgread-source-test.mjs --all --report artifacts\source-tests\quick-all.json
 ```
 
-`--source` 接受来源目录名、package 名或 pluginId。工程来源默认先执行声明的 build，然后从 `dist` 装载。
+`--source` 在 `plugins/sources` 直接子项中匹配来源目录名、package 名或 pluginId，不能传任意工程路径。
+工程来源默认先执行声明的 build，然后从 `dist` 装载。
 `--all` 枚举 `plugins/sources` 下的 Node 工程和直接开发的 `.mgplugin.js` 文件，单文件沿用原代码加载。
 原生 DLL/SO 来源按[原生公开契约](../../../../packages/mg_read_source_api/native-source-contract.md)单独验收。
 `--skip-build` 只用于已证明 dist 与源码一致的重复诊断。`test/acceptance.json.searchQuery` 只是无法从当前发现/建议
 派生查询时的后备，不得固定 `contentId` 绕过发现与搜索。
 
-CLI 退出码：`0` 所有来源严格通过、`1` 已完成但存在 `failed/partial`、`2` 参数或启动失败。全源必须
+CLI 退出码 `0` 表示本次工具所选样本通过，仍要核对类型覆盖。码 `1` 表示存在 `failed/partial`，`2` 为参数或启动失败。全源必须
 遇错继续到最后一个来源。源码项目缺 `node_modules` 导致的 build `127` 先按 lock 恢复开发依赖，
 不记为来源代码失败。安装或同步时不得恢复依赖，执行入口始终是自包含的单文件 JS。
 
-testkit 自身变化时运行固定 Node 的离线直接测试：
+## 测试库离线回归
+
+testkit 自身变化时运行固定 Node 的离线直接测试。
 
 ```text
 packages\mg_read_node_runtime\tools\node-v26.10.0-win-x64\node.exe --test packages\mg_read_source_testkit\test\*.test.mjs
@@ -119,6 +124,7 @@ MediaKit 静音打开样本；只有取得首帧、进入 playing 且 position �
 先看 `status/totals`，再按 `pluginId -> stages -> resource groups/surfaces` 定位首错：
 
 - 快速/实际同阶段失败：优先检查来源解析、网络或公开返回值。
+- 仅输入、私人目录或交互登录缺少前置条件时，分别标明所需输入、配置或权限。匿名结果不证明私人链路。
 - 快速过、实际为 `invalid_format`：检查 Runtime/Facade 公开校验。
 - 快速过、实际在资源失败：检查 proxy 描述、headers 与 Runtime 数据面。
 - Node 临时宿主无法执行任意脚本、CDP、动态等待或可见交互时，来源结果记为 `partial`，并在

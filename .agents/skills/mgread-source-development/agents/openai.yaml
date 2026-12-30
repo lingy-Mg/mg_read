@@ -1,4 +1,4 @@
 interface:
   display_name: "MgRead 数据源开发"
-  short_description: "开发、修复、迁移与验证 MgRead 数据源，涵盖账号、媒体和 WebView"
-  default_prompt: "请用 $mgread-source-development 处理 [来源名称、网址或路径] 的 [目标或故障现象]。按任务选择参考，核对插件类型和公开契约。验证受影响的内容和资源链路，分列快速检查、实际检查、设备测试的结果及未验证项。"
+  short_description: "按插件形式和内容类型制作数据源，定位首个故障并分层验证"
+  default_prompt: "请用 $mgread-source-development 处理 [来源路径或公开网址] 的 [制作目标或故障]，按任务选择资料，只验证相关链路并说明未验证项。"
