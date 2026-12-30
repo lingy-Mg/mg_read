@@ -56,10 +56,10 @@ class SourceRatingBadge extends StatelessWidget {
     final color = AppThemeTokens.of(context).notification;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-      decoration: BoxDecoration(color: color.withValues(alpha: .14), borderRadius: BorderRadius.circular(5)),
+      decoration: BoxDecoration(color: color.withValues(alpha: .08), borderRadius: BorderRadius.circular(5)),
       child: Text(
         'R18',
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(color: color, fontWeight: FontWeight.w700, height: 1.1),
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(color: color, fontWeight: AppTypography.heading, height: 1.1),
       ),
     );
   }
@@ -166,7 +166,7 @@ class _FallbackSourceIcon extends StatelessWidget {
         child: Center(
           child: Text(
             glyph,
-            style: TextStyle(color: theme.colorScheme.onPrimary, fontSize: size * 0.42, fontWeight: FontWeight.w700),
+            style: TextStyle(color: theme.colorScheme.onPrimary, fontSize: size * 0.42, fontWeight: AppTypography.heading),
           ),
         ),
       ),

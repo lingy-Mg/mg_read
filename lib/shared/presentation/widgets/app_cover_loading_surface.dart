@@ -164,7 +164,7 @@ class _CoverFailureMark extends StatelessWidget {
             '加载失败',
             textAlign: TextAlign.right,
             maxLines: 1,
-            style: TextStyle(color: Colors.white, fontSize: 10, height: 1.2, fontWeight: FontWeight.w400),
+            style: TextStyle(color: Colors.white, fontSize: 10, height: 1.2, fontWeight: AppTypography.medium),
           ),
         ),
       );

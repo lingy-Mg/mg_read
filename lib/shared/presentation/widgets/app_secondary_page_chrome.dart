@@ -76,12 +76,7 @@ class AppSecondaryPageTopBar extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    color: theme.colorScheme.onSurface,
-                    fontWeight: FontWeight.w600,
-                    height: 1.2,
-                    letterSpacing: 0,
-                  ),
+                  style: theme.textTheme.titleLarge?.copyWith(color: theme.colorScheme.onSurface, height: 1.2, letterSpacing: 0),
                 ),
               ),
             ),

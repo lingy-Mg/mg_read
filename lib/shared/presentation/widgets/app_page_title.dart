@@ -14,15 +14,7 @@ class AppPageTitle extends StatelessWidget {
     final ThemeData theme = Theme.of(context);
     return Semantics(
       header: true,
-      child: Text(
-        title,
-        style: theme.textTheme.titleLarge?.copyWith(
-          fontSize: AppTypography.pageTitle,
-          fontWeight: FontWeight.w600,
-          height: 1.15,
-          letterSpacing: -0.3,
-        ),
-      ),
+      child: Text(title, style: theme.textTheme.titleLarge?.copyWith(fontSize: AppTypography.pageTitle, height: 1.25, letterSpacing: 0)),
     );
   }
 }

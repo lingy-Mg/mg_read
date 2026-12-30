@@ -13,6 +13,7 @@ library;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 
 /// The four content families supported by MgRead's local fallback artwork.
 enum DefaultCoverKind { novel, manga, audio, video }
@@ -110,7 +111,7 @@ class DefaultContentCoverArtwork extends StatelessWidget {
                     style: Theme.of(context).textTheme.labelSmall?.copyWith(
                       color: Colors.white,
                       fontSize: (shortestSide * 0.09).clamp(9.0, 13.0).toDouble(),
-                      fontWeight: FontWeight.w700,
+                      fontWeight: AppTypography.medium,
                       letterSpacing: 1.2,
                     ),
                   ),
@@ -132,7 +133,7 @@ class DefaultContentCoverArtwork extends StatelessWidget {
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(
                       color: Colors.white,
                       fontSize: (width * 0.105).clamp(15.0, 24.0).toDouble(),
-                      fontWeight: FontWeight.w700,
+                      fontWeight: AppTypography.heading,
                       height: 1.12,
                       letterSpacing: 0.1,
                     ),

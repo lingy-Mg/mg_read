@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
+import 'package:mg_read/shared/presentation/theme/app_tv_theme.dart';
 
 void main() {
   test('uses an OLED cool-black dark palette', () {
@@ -103,6 +104,39 @@ void main() {
     expect(textTheme.bodyMedium?.fontSize, AppTypography.secondary);
     expect(textTheme.bodySmall?.fontSize, AppTypography.caption);
     expect(textTheme.labelLarge?.fontSize, AppTypography.action);
+  });
+
+  test('MiSans hierarchy carries through host controls and TV scaling', () {
+    for (final theme in [AppTheme.light(), AppTheme.dark()]) {
+      final tv = appTvTheme(theme, viewport: const Size(1920, 1080));
+      for (final data in [theme, tv]) {
+        final text = data.textTheme;
+        expect(text.bodyMedium?.fontWeight, AppTypography.regular);
+        expect(text.titleMedium?.fontWeight, AppTypography.medium);
+        expect(text.titleLarge?.fontWeight, AppTypography.heading);
+        expect(data.primaryTextTheme.titleLarge?.fontWeight, AppTypography.heading);
+        expect(data.listTileTheme.titleTextStyle?.fontWeight, AppTypography.regular);
+        expect(data.popupMenuTheme.textStyle?.fontWeight, AppTypography.regular);
+        expect(data.dialogTheme.titleTextStyle?.fontWeight, AppTypography.heading);
+        expect(data.filledButtonTheme.style?.textStyle?.resolve({})?.fontWeight, AppTypography.medium);
+      }
+      expect(tv.textTheme.bodyMedium!.fontSize, greaterThan(theme.textTheme.bodyMedium!.fontSize!));
+    }
+  });
+
+  testWidgets('system bold and larger text still apply to regular host labels', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light(),
+        home: const MediaQuery(
+          data: MediaQueryData(boldText: true, textScaler: TextScaler.linear(1.5)),
+          child: Scaffold(body: Text('阅读偏好')),
+        ),
+      ),
+    );
+    final label = tester.widget<RichText>(find.descendant(of: find.text('阅读偏好'), matching: find.byType(RichText)));
+    expect(label.text.style?.fontWeight?.value, greaterThan(AppTypography.regular.value));
+    expect(label.textScaler.scale(14), 21);
   });
 }
 
