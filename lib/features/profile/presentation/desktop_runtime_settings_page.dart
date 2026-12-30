@@ -5,6 +5,7 @@ library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
+import 'package:mg_read/features/profile/presentation/widgets/profile_panel.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:mg_read/core/lifecycle/app_restart.dart';
@@ -81,11 +82,17 @@ class _DesktopRuntimeSettingsPageState extends ConsumerState<DesktopRuntimeSetti
               AppSecondaryPageTopBar(title: 'JavaScript 运行时', onBack: widget.onBackRequested),
               Expanded(
                 child: ProfileDetailList(
-                  padding: const EdgeInsets.all(AppSpacing.regular),
+                  padding: const EdgeInsets.symmetric(horizontal: AppDetailMetrics.horizontalPadding, vertical: AppSpacing.regular),
                   children: [
-                    Text('当前运行：${_label(settings.active)}', key: const Key('desktop-runtime-active')),
-                    const SizedBox(height: AppSpacing.regular),
-                    const Text('两种运行时共用已安装的数据源和配置，切换后无需重新导入。每次只运行所选的一种；遇到数据源兼容问题时，可切回 Node.js。'),
+                    ProfilePanel(
+                      padding: const EdgeInsets.all(AppSpacing.comfortable),
+                      child: ProfileSectionHeading(
+                        key: const Key('desktop-runtime-active'),
+                        icon: Icons.memory_rounded,
+                        title: '当前运行：${_label(settings.active)}',
+                        description: '两种运行时共用已安装的数据源和配置，切换后无需重新导入。每次只运行所选的一种；遇到数据源兼容问题时，可切回 Node.js。',
+                      ),
+                    ),
                     const SizedBox(height: AppSpacing.regular),
                     for (final backend in DesktopRuntimeBackend.values)
                       RuntimeBackendOption(
@@ -103,12 +110,22 @@ class _DesktopRuntimeSettingsPageState extends ConsumerState<DesktopRuntimeSetti
                       ),
                     if (settings.restartRequired) ...[
                       const SizedBox(height: AppSpacing.regular),
-                      Text('待启用：${_label(settings.selected)}，重启后生效。', key: const Key('desktop-runtime-pending')),
+                      ProfileNotice(
+                        icon: Icons.restart_alt_rounded,
+                        message: '待启用：${_label(settings.selected)}，重启后生效。',
+                        key: const Key('desktop-runtime-pending'),
+                      ),
                       const SizedBox(height: AppSpacing.regular),
                       FilledButton(onPressed: _busy ? null : _restart, child: const Text('立即重启')),
                     ],
                     if (_busy) const MotionLinearProgressIndicator(),
-                    if (_error != null) Text(_error!, key: const Key('desktop-runtime-error')),
+                    if (_error != null)
+                      ProfileNotice(
+                        icon: Icons.error_outline_rounded,
+                        warning: true,
+                        message: _error!,
+                        key: const Key('desktop-runtime-error'),
+                      ),
                   ],
                 ),
               ),

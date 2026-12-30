@@ -3,6 +3,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:mg_read/features/profile/presentation/widgets/profile_panel.dart';
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/profile/presentation/widgets/tv_setting_tile.dart';
@@ -17,7 +18,7 @@ Future<bool?> showRuntimeRestartPrompt(BuildContext context, String message) => 
     final tv = TvModeScope.isEnabled(context);
     return TvFocusRegion(
       child: MotionAlertDialog(
-        scrollable: tv,
+        scrollable: true,
         title: const Text('重启后生效'),
         content: Text(message),
         actions: [
@@ -60,15 +61,25 @@ class RuntimeBackendOption extends StatelessWidget {
         onPressed: supported ? onSelected : null,
       );
     }
-    return MotionCard(
-      child: MotionListTile(
-        key: actionKey,
-        title: Text(title),
-        subtitle: Text(description),
+    final tokens = AppThemeTokens.of(context);
+    final style = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: AppSpacing.compact),
+      child: ProfilePanel(
         selected: selected,
-        trailing: Icon(selected ? Icons.radio_button_checked : Icons.radio_button_unchecked),
-        enabled: !busy && supported,
-        onTap: onSelected,
+        child: MotionListTile(
+          key: actionKey,
+          contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.comfortable, vertical: AppSpacing.unit),
+          title: Text(title, style: style.titleMedium),
+          subtitle: Text(description, style: style.bodyMedium?.copyWith(color: tokens.mutedText)),
+          selected: selected,
+          trailing: Icon(
+            selected ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+            color: selected ? tokens.accent : tokens.mutedText,
+          ),
+          enabled: !busy && supported,
+          onTap: onSelected,
+        ),
       ),
     );
   }

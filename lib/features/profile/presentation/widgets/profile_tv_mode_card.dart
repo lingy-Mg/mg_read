@@ -4,6 +4,7 @@ library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
+import 'package:mg_read/features/profile/presentation/widgets/profile_panel.dart';
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/profile/presentation/widgets/tv_setting_tile.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
@@ -24,19 +25,13 @@ class ProfileTvModeCard extends StatelessWidget {
       );
     }
     final tokens = AppThemeTokens.of(context);
-    return MotionMaterial(
-      color: tokens.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: AppRadii.profileList,
-        side: BorderSide(color: tokens.divider),
-      ),
-      clipBehavior: Clip.antiAlias,
+    return ProfilePanel(
       child: MotionSwitchListTile.adaptive(
         key: const Key('profile-tv-mode'),
         contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.comfortable, vertical: AppSpacing.compact),
-        secondary: Icon(Icons.tv_rounded, color: tokens.accent),
+        secondary: const ProfileIcon(Icons.tv_rounded),
         title: Text('TV 模式', style: Theme.of(context).textTheme.titleMedium),
-        subtitle: const Text('大屏界面 · 遥控器操作'),
+        subtitle: Text('大屏界面 · 遥控器操作', style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.mutedText)),
         value: mode?.enabled ?? false,
         onChanged: mode?.onChanged,
       ),

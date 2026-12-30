@@ -33,7 +33,7 @@ class _AppearanceSettings extends StatelessWidget {
               onChanged: (value) => settings.set(AppSettingKeys.themeMode, value),
             ),
           ),
-          const SizedBox(height: AppSpacing.section),
+          const SizedBox(height: AppSpacing.comfortable),
           _AppearanceSection(
             icon: Icons.animation_outlined,
             title: '动画与过渡',
@@ -42,16 +42,16 @@ class _AppearanceSettings extends StatelessWidget {
               context,
               key: const Key('appearance-no-animations'),
               title: '无动画模式',
-              description: '关闭页面、弹层、内容切换与装饰动效；也会遵循系统减少动态效果设置',
+              description: '关闭页面、弹层和内容切换动效。始终遵循系统的减少动态效果设置。',
               value: settings.get(AppSettingKeys.noAnimations),
               onChanged: (value) => settings.set(AppSettingKeys.noAnimations, value),
             ),
           ),
-          const SizedBox(height: AppSpacing.section),
+          const SizedBox(height: AppSpacing.comfortable),
           const ProfileTvModeCard(),
         ],
         if (settingId == 'theme-colors') ...[
-          _AppearanceSectionHeading(
+          ProfileSectionHeading(
             icon: Icons.palette_outlined,
             title: '日间与夜间配色',
             description: tv ? 'TV 使用夜间配色，日间配色为普通模式保留。' : '两套颜色分别保存，点选即可预览',
@@ -107,7 +107,7 @@ class _AppearanceSettings extends StatelessWidget {
             ),
           ),
         const SizedBox(height: AppSpacing.comfortable),
-        const _InlineNotice(icon: Icons.menu_book_outlined, message: '此处设置应用界面与书架；阅读器内的字体、背景和主题请在阅读时调整。'),
+        const ProfileNotice(icon: Icons.menu_book_outlined, message: '阅读器的字体、背景和主题，请在阅读时打开工具栏调整。'),
       ],
     );
   }
@@ -123,62 +123,16 @@ class _AppearanceSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = AppThemeTokens.of(context);
-    return MotionMaterial(
-      color: tokens.surface,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: AppRadii.detailCard,
-        side: BorderSide(color: tokens.divider),
+    return ProfilePanel(
+      padding: const EdgeInsets.all(AppSpacing.comfortable),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ProfileSectionHeading(icon: icon, title: title, description: description),
+          const SizedBox(height: AppSpacing.comfortable),
+          child,
+        ],
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.comfortable),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _AppearanceSectionHeading(icon: icon, title: title, description: description),
-            const SizedBox(height: AppSpacing.comfortable),
-            child,
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _AppearanceSectionHeading extends StatelessWidget {
-  const _AppearanceSectionHeading({required this.icon, required this.title, required this.description});
-
-  final IconData icon;
-  final String title;
-  final String description;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final tokens = AppThemeTokens.of(context);
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(top: AppSpacing.unit),
-          child: Icon(icon, size: 22, color: tokens.accent),
-        ),
-        const SizedBox(width: AppSpacing.regular),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Semantics(
-                header: true,
-                child: Text(title, style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-              ),
-              const SizedBox(height: AppSpacing.unit),
-              Text(description, style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
-            ],
-          ),
-        ),
-      ],
     );
   }
 }

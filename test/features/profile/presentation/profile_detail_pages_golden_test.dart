@@ -6,6 +6,7 @@ import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/profile/presentation/about_page.dart';
 import 'package:mg_read/features/profile/presentation/feedback_page.dart';
+import 'package:mg_read/features/profile/presentation/edit_profile_page.dart';
 import 'package:mg_read/features/profile/presentation/network_proxy_settings_page.dart';
 
 import '../../../core/settings/settings_testkit.dart';
@@ -25,6 +26,31 @@ void main() {
     await settleProfileGoldenAssets(tester);
 
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/about_compact_light.png'));
+  });
+
+  testWidgets('matches the night about page', (tester) async {
+    await _setViewport(tester);
+    await tester.pumpWidget(_host(themeMode: ThemeMode.dark, child: _aboutPage()));
+    await settleProfileGoldenAssets(tester);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/about_compact_dark.png'));
+  });
+
+  testWidgets('shows the live local profile preview', (tester) async {
+    final settings = AppSettingsManager(store: FakeSettingsStore(), registry: AppSettingKeys.registry);
+    await settings.initialize();
+    addTearDown(settings.close);
+    await _setViewport(tester);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [appSettingsProvider.overrideWithValue(settings)],
+        child: _host(
+          themeMode: ThemeMode.light,
+          child: EditProfilePage(onBackRequested: () {}),
+        ),
+      ),
+    );
+    await settleProfileGoldenAssets(tester);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/edit_profile_compact_light.png'));
   });
 
   testWidgets('matches the compact light feedback reference baseline', (WidgetTester tester) async {

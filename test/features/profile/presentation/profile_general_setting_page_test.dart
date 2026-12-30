@@ -91,6 +91,7 @@ void main() {
     await tester.tap(find.byKey(const Key('secondary-placeholder-back')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('profile-general-setting-reading-settings')), findsOneWidget);
+    expect(find.text('手动检查新章节 · 预加载 2 章'), findsOneWidget);
     await tester.tap(find.byKey(const Key('profile-setting-audio-settings')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('novel-preload-count-increase')), findsNothing);

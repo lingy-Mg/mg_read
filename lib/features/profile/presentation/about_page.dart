@@ -16,6 +16,7 @@ import 'dart:io';
 
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
+import 'package:mg_read/features/profile/presentation/widgets/profile_panel.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
@@ -186,7 +187,7 @@ class AboutPage extends StatelessWidget {
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     messenger
       ..hideCurrentSnackBar()
-      ..showMotionSnackBar(context, const SnackBar(content: Text('相关内容尚未接入，当前不会打开网络或外部页面。')));
+      ..showMotionSnackBar(context, const SnackBar(content: Text('此功能暂不可用。')));
   }
 
   Future<void> _openRepository(BuildContext context) async {
@@ -308,7 +309,6 @@ class _AboutSettingsCardState extends State<_AboutSettingsCard> {
 
   @override
   Widget build(BuildContext context) {
-    final AppThemeTokens tokens = AppThemeTokens.of(context);
     final tv = TvModeScope.isEnabled(context);
     final List<_AboutItem> items = <_AboutItem>[
       const _AboutItem(id: 'update', title: '检查更新', icon: Icons.system_update_alt_rounded),
@@ -321,37 +321,26 @@ class _AboutSettingsCardState extends State<_AboutSettingsCard> {
       const _AboutItem(id: 'contact', title: '联系我们', icon: Icons.headset_mic_outlined),
     ];
 
-    return SizedBox(
+    return ProfilePanel(
       key: const Key('about-settings-card'),
-      height: tv ? null : items.length * AppDetailMetrics.aboutRowHeight,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: tokens.surface,
-          borderRadius: AppRadii.detailCard,
-          border: Border.all(color: tokens.mutedText.withValues(alpha: 0.2), width: 0.8),
-        ),
-        child: ClipRRect(
-          borderRadius: AppRadii.detailCard,
-          child: Column(
-            children: List<Widget>.generate(items.length, (int index) {
-              final item = items[index];
-              return _AboutSettingsRow(
-                item: item,
-                showDivider: index < items.length - 1,
-                onPressed: switch (item.id) {
-                  // The guarded handler keeps the remote target mounted during a slow check.
-                  'update' => _checkingForUpdate && !tv ? null : _checkForUpdate,
-                  'app-data' => () => _openDirectory(widget.onOpenAppDataDirectory, '无法打开应用数据目录。'),
-                  'runtime-data' => () => _openDirectory(widget.onOpenRuntimeDataDirectory, '无法打开 Runtime 数据目录。'),
-                  _ => () => widget.onItemPressed(item.id),
-                },
-                trailing: item.id == 'update' && _checkingForUpdate
-                    ? const SizedBox(width: 18, height: 18, child: MotionCircularProgressIndicator(strokeWidth: 2))
-                    : null,
-              );
-            }),
-          ),
-        ),
+      child: Column(
+        children: List<Widget>.generate(items.length, (int index) {
+          final item = items[index];
+          return _AboutSettingsRow(
+            item: item,
+            showDivider: index < items.length - 1,
+            onPressed: switch (item.id) {
+              // The guarded handler keeps the remote target mounted during a slow check.
+              'update' => _checkingForUpdate && !tv ? null : _checkForUpdate,
+              'app-data' => () => _openDirectory(widget.onOpenAppDataDirectory, '无法打开应用数据目录。'),
+              'runtime-data' => () => _openDirectory(widget.onOpenRuntimeDataDirectory, '无法打开 Runtime 数据目录。'),
+              _ => () => widget.onItemPressed(item.id),
+            },
+            trailing: item.id == 'update' && _checkingForUpdate
+                ? const SizedBox(width: 18, height: 18, child: MotionCircularProgressIndicator(strokeWidth: 2))
+                : null,
+          );
+        }),
       ),
     );
   }
@@ -380,51 +369,35 @@ class _AboutSettingsRow extends StatelessWidget {
         ),
       );
     }
-    return SizedBox(
-      height: AppDetailMetrics.aboutRowHeight,
-      child: Stack(
-        children: <Widget>[
-          Positioned.fill(
-            child: MotionMaterial(
-              color: Colors.transparent,
-              child: InkWell(
-                key: ValueKey<String>('about-action-${item.id}'),
-                onTap: onPressed,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  child: Row(
-                    children: <Widget>[
-                      SizedBox(width: 24, child: Icon(item.icon, color: tokens.accent, size: 23)),
-                      const SizedBox(width: 13),
-                      Expanded(
-                        child: Text(
-                          item.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            color: theme.colorScheme.onSurface,
-                            fontWeight: FontWeight.w500,
-                            height: 1.2,
-                            letterSpacing: 0,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 11),
-                      trailing ?? Icon(Icons.arrow_forward_ios_rounded, color: tokens.mutedText, size: 15),
-                    ],
-                  ),
-                ),
+    return InkWell(
+      key: ValueKey<String>('about-action-${item.id}'),
+      onTap: onPressed,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: AppDetailMetrics.aboutRowHeight),
+        child: Stack(
+          alignment: AlignmentDirectional.centerStart,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.comfortable, vertical: AppSpacing.compact),
+              child: Row(
+                children: [
+                  ProfileIcon(item.icon, extent: 32),
+                  const SizedBox(width: AppSpacing.regular),
+                  Expanded(child: Text(item.title, style: theme.textTheme.titleMedium)),
+                  const SizedBox(width: AppSpacing.compact),
+                  trailing ?? Icon(Icons.chevron_right_rounded, color: tokens.mutedText, size: AppSpacing.profileChevronSize),
+                ],
               ),
             ),
-          ),
-          if (showDivider)
-            Positioned(
-              left: 14,
-              right: 14,
-              bottom: 0,
-              child: SizedBox(height: 0.8, child: ColoredBox(color: tokens.mutedText.withValues(alpha: 0.15))),
-            ),
-        ],
+            if (showDivider)
+              Positioned(
+                left: 60,
+                right: AppSpacing.comfortable,
+                bottom: 0,
+                child: Divider(height: 1, thickness: AppSpacing.profileStatsDividerThickness, color: tokens.divider),
+              ),
+          ],
+        ),
       ),
     );
   }

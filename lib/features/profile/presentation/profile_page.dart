@@ -254,7 +254,7 @@ class _ProfilePageState extends State<ProfilePage> {
 
   void _showUnavailableMessage() {
     setState(() {
-      _actionFeedback = '此操作尚未接入真实数据，可由后续功能替换。';
+      _actionFeedback = '此功能暂不可用。';
     });
   }
 
@@ -300,7 +300,6 @@ class ProfileTopBar extends StatelessWidget {
       child: Row(
         children: <Widget>[
           const Expanded(child: AppPageTitle(title: '我的')),
-          if (onToggleTheme == null) const _ProfileTopBarDecoration(),
           if (onToggleTheme != null) ...<Widget>[
             _ProfileTopBarAction(
               key: const Key('theme-mode-toggle'),
@@ -318,25 +317,6 @@ class ProfileTopBar extends StatelessWidget {
             ),
           ?tvRemoteShortcut,
         ],
-      ),
-    );
-  }
-}
-
-/// Keeps the reference header silhouette when no app theme callback is given.
-class _ProfileTopBarDecoration extends StatelessWidget {
-  const _ProfileTopBarDecoration();
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    return ExcludeSemantics(
-      child: SizedBox(
-        width: AppSpacing.topBarActionSize,
-        height: AppSpacing.topBarActionSize,
-        child: Center(
-          child: Icon(Icons.dark_mode_outlined, size: AppSpacing.topBarActionIconSize, color: theme.colorScheme.onSurface),
-        ),
       ),
     );
   }
@@ -363,10 +343,10 @@ class _ProfileTopBarAction extends StatelessWidget {
           child: InkResponse(
             onTap: onPressed,
             excludeFromSemantics: true,
-            radius: AppSpacing.topBarActionSize / 2,
+            radius: AppSpacing.minimumTouchTarget / 2,
             child: SizedBox(
-              width: AppSpacing.topBarActionSize,
-              height: AppSpacing.topBarActionSize,
+              width: AppSpacing.minimumTouchTarget,
+              height: AppSpacing.minimumTouchTarget,
               child: Center(
                 child: Icon(icon, size: AppSpacing.topBarActionIconSize, color: theme.colorScheme.onSurface),
               ),
@@ -386,12 +366,11 @@ class _ProfileSectionTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    final AppThemeTokens tokens = AppThemeTokens.of(context);
     return Semantics(
       header: true,
       child: Text(
         title,
-        style: theme.textTheme.labelLarge?.copyWith(color: tokens.mutedText, fontWeight: FontWeight.w600, height: 1.2),
+        style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurface, fontWeight: FontWeight.w600, height: 1.2),
       ),
     );
   }

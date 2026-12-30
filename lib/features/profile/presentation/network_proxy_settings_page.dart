@@ -9,6 +9,7 @@ import 'package:mg_read_motion/mg_read_motion.dart';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:mg_read/features/profile/presentation/widgets/profile_panel.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_text_input_navigation.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -86,7 +87,7 @@ final class _NetworkProxySettingsPageState extends ConsumerState<NetworkProxySet
                       enabledCount: _enabled.values.where((bool value) => value).length + (_forcePlayerLocalProxy ? 1 : 0),
                     ),
                     const SizedBox(height: AppSpacing.section),
-                    const _ProxySectionHeading(title: '自定义代理', description: '仅供下方已开启的流量覆盖系统代理'),
+                    const ProfileSectionHeading(title: '自定义代理', description: '仅供下方已开启的流量覆盖系统代理'),
                     const SizedBox(height: AppSpacing.regular),
                     _ProxyEndpointCard(
                       protocol: _protocol,
@@ -97,11 +98,11 @@ final class _NetworkProxySettingsPageState extends ConsumerState<NetworkProxySet
                       onEndpointChanged: () => setState(() {}),
                     ),
                     const SizedBox(height: AppSpacing.section),
-                    const _ProxySectionHeading(title: '系统代理', description: '未启用自定义代理的流量自动跟随系统设置'),
+                    const ProfileSectionHeading(title: '系统代理', description: '未启用自定义代理的流量自动跟随系统设置'),
                     const SizedBox(height: AppSpacing.regular),
                     const _SystemProxyCard(),
                     const SizedBox(height: AppSpacing.section),
-                    const _ProxySectionHeading(title: '自定义代理范围', description: '开启后使用上方地址，关闭时继续使用系统代理'),
+                    const ProfileSectionHeading(title: '自定义代理范围', description: '开启后使用上方地址，关闭时继续使用系统代理'),
                     const SizedBox(height: AppSpacing.regular),
                     _ProxyTrafficCard(
                       enabled: _enabled,
@@ -111,7 +112,7 @@ final class _NetworkProxySettingsPageState extends ConsumerState<NetworkProxySet
                       },
                     ),
                     const SizedBox(height: AppSpacing.section),
-                    const _ProxySectionHeading(title: '播放器本地链路', description: '控制播放器访问 Runtime 本地资源地址时是否强制经过代理'),
+                    const ProfileSectionHeading(title: '播放器本地链路', description: '控制播放器访问 Runtime 本地资源地址时是否强制经过代理'),
                     const SizedBox(height: AppSpacing.regular),
                     _PlayerLocalProxyCard(
                       value: _forcePlayerLocalProxy,
@@ -124,10 +125,16 @@ final class _NetworkProxySettingsPageState extends ConsumerState<NetworkProxySet
                     ),
                     if (_error != null) ...<Widget>[
                       const SizedBox(height: AppSpacing.comfortable),
-                      _ProxyNotice(message: _error!, warning: true, noticeKey: const Key('network-proxy-error')),
+                      ProfileNotice(
+                        icon: Icons.error_outline_rounded,
+                        message: _error!,
+                        warning: true,
+                        key: const Key('network-proxy-error'),
+                      ),
                     ],
                     const SizedBox(height: AppSpacing.comfortable),
-                    const _ProxyNotice(
+                    const ProfileNotice(
+                      icon: Icons.lock_outline_rounded,
                       message: 'MgRead 默认跟随系统代理。视频和音频开关控制播放器到 Runtime 本地地址的链路；强制本地代理会从应用进程的 NO_PROXY 中临时移除 loopback，关闭后恢复。',
                     ),
                   ],
@@ -224,7 +231,7 @@ class _ProxySummaryCard extends StatelessWidget {
     return DecoratedBox(
       key: const Key('network-proxy-summary'),
       decoration: BoxDecoration(
-        color: tokens.featureSurface,
+        gradient: LinearGradient(colors: [tokens.accentSoft, tokens.surface]),
         borderRadius: AppRadii.detailCard,
         border: Border.all(color: tokens.accent.withValues(alpha: 0.14)),
       ),
@@ -235,19 +242,21 @@ class _ProxySummaryCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                _ProxyIconBadge(icon: Icons.lan_rounded, background: tokens.accent, foreground: theme.colorScheme.onPrimary, size: 36),
+                Icon(Icons.lan_rounded, color: tokens.accent),
                 const SizedBox(width: AppSpacing.regular),
                 Expanded(child: Text('网络代理', style: theme.textTheme.titleMedium)),
                 const SizedBox(width: AppSpacing.compact),
-                DecoratedBox(
-                  decoration: BoxDecoration(color: tokens.surface, borderRadius: AppRadii.pill),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: AppSpacing.regular, vertical: AppSpacing.compact),
-                    child: Text(
-                      enabledCount == 0 ? '使用系统' : '自定义 $enabledCount 项',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: enabledCount == 0 ? tokens.mutedText : tokens.accent,
-                        fontWeight: FontWeight.w600,
+                Flexible(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(color: tokens.surface, borderRadius: AppRadii.pill),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.regular, vertical: AppSpacing.compact),
+                      child: Text(
+                        enabledCount == 0 ? '使用系统' : '自定义 $enabledCount 项',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: enabledCount == 0 ? tokens.mutedText : tokens.accent,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                   ),
@@ -262,27 +271,6 @@ class _ProxySummaryCard extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _ProxySectionHeading extends StatelessWidget {
-  const _ProxySectionHeading({required this.title, required this.description});
-
-  final String title;
-  final String description;
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final AppThemeTokens tokens = AppThemeTokens.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Text(title, style: theme.textTheme.titleMedium),
-        const SizedBox(height: AppSpacing.unit),
-        Text(description, style: theme.textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
-      ],
     );
   }
 }
@@ -306,11 +294,10 @@ class _ProxyEndpointCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final AppThemeTokens tokens = AppThemeTokens.of(context);
     final tv = TvModeScope.isEnabled(context);
-    return DecoratedBox(
+    final stackFields = tv || MediaQuery.sizeOf(context).width < 360 || MediaQuery.textScalerOf(context).scale(14) > 18;
+    return ProfilePanel(
       key: const Key('network-proxy-endpoint-card'),
-      decoration: _cardDecoration(tokens),
       child: Padding(
         padding: const EdgeInsets.all(AppSpacing.comfortable),
         child: Column(
@@ -345,12 +332,12 @@ class _ProxyEndpointCard extends StatelessWidget {
               ),
             const SizedBox(height: AppSpacing.regular),
             Flex(
-              direction: tv ? Axis.vertical : Axis.horizontal,
+              direction: stackFields ? Axis.vertical : Axis.horizontal,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Flexible(
-                  flex: tv ? 0 : 3,
-                  fit: tv ? FlexFit.loose : FlexFit.tight,
+                  flex: stackFields ? 0 : 3,
+                  fit: stackFields ? FlexFit.loose : FlexFit.tight,
                   child: TvTextInputNavigation(
                     child: MotionTextField(
                       key: const Key('network-proxy-host'),
@@ -363,10 +350,10 @@ class _ProxyEndpointCard extends StatelessWidget {
                     ),
                   ),
                 ),
-                SizedBox(width: tv ? 0 : AppSpacing.regular, height: tv ? AppSpacing.regular : 0),
+                SizedBox(width: stackFields ? 0 : AppSpacing.regular, height: stackFields ? AppSpacing.regular : 0),
                 Flexible(
-                  flex: tv ? 0 : 2,
-                  fit: tv ? FlexFit.loose : FlexFit.tight,
+                  flex: stackFields ? 0 : 2,
+                  fit: stackFields ? FlexFit.loose : FlexFit.tight,
                   child: TvTextInputNavigation(
                     child: MotionTextField(
                       key: const Key('network-proxy-port'),
@@ -398,9 +385,8 @@ class _ProxyTrafficCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppThemeTokens tokens = AppThemeTokens.of(context);
-    return DecoratedBox(
+    return ProfilePanel(
       key: const Key('network-proxy-traffic-card'),
-      decoration: _cardDecoration(tokens),
       child: ClipRRect(
         borderRadius: AppRadii.detailCard,
         child: Column(
@@ -414,7 +400,7 @@ class _ProxyTrafficCard extends StatelessWidget {
               ),
               if (traffic != NetworkProxyTraffic.values.last)
                 Padding(
-                  padding: const EdgeInsets.only(left: 72),
+                  padding: const EdgeInsets.only(left: 64, right: AppSpacing.comfortable),
                   child: Divider(height: 1, color: tokens.divider),
                 ),
             ],
@@ -432,15 +418,14 @@ class _SystemProxyCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final AppThemeTokens tokens = AppThemeTokens.of(context);
-    return DecoratedBox(
+    return ProfilePanel(
       key: const Key('network-proxy-system-card'),
-      decoration: _cardDecoration(tokens),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(AppSpacing.comfortable, AppSpacing.regular, AppSpacing.compact, AppSpacing.regular),
         child: Row(
           children: <Widget>[
-            _ProxyIconBadge(icon: Icons.settings_ethernet_rounded, background: tokens.accentSoft, foreground: tokens.accent, size: 40),
-            const SizedBox(width: AppSpacing.comfortable),
+            ProfileIcon(Icons.settings_ethernet_rounded),
+            const SizedBox(width: AppSpacing.regular),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -485,15 +470,14 @@ class _PlayerLocalProxyCard extends StatelessWidget {
         onPressed: enabled ? () => onChanged(!value) : null,
       );
     }
-    return DecoratedBox(
+    return ProfilePanel(
       key: const Key('network-proxy-player-local-card'),
-      decoration: _cardDecoration(tokens),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(AppSpacing.comfortable, AppSpacing.regular, AppSpacing.compact, AppSpacing.regular),
         child: Row(
           children: <Widget>[
-            _ProxyIconBadge(icon: Icons.route_rounded, background: tokens.accentSoft, foreground: tokens.accent, size: 40),
-            const SizedBox(width: AppSpacing.comfortable),
+            ProfileIcon(Icons.route_rounded),
+            const SizedBox(width: AppSpacing.regular),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -541,68 +525,35 @@ class _ProxyTrafficRow extends StatelessWidget {
         onPressed: enabled ? () => onChanged(!value) : null,
       );
     }
-    return Semantics(
-      container: true,
-      child: Padding(
+    return MergeSemantics(
+      child: InkWell(
         key: Key('network-proxy-${traffic.name}'),
-        padding: const EdgeInsets.fromLTRB(AppSpacing.comfortable, AppSpacing.regular, AppSpacing.compact, AppSpacing.regular),
-        child: Row(
-          children: <Widget>[
-            _ProxyIconBadge(icon: _icon(traffic), background: tokens.accentSoft, foreground: tokens.accent, size: 40),
-            const SizedBox(width: AppSpacing.comfortable),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(_label(traffic), style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 2),
-                  Text(
-                    _description(traffic),
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: enabled ? tokens.mutedText : tokens.mutedText.withValues(alpha: 0.68),
+        onTap: enabled ? () => onChanged(!value) : null,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(AppSpacing.comfortable, AppSpacing.regular, AppSpacing.compact, AppSpacing.regular),
+          child: Row(
+            children: <Widget>[
+              ProfileIcon(_icon(traffic)),
+              const SizedBox(width: AppSpacing.regular),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(_label(traffic), style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
+                    const SizedBox(height: 2),
+                    Text(
+                      _description(traffic),
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: enabled ? tokens.mutedText : tokens.mutedText.withValues(alpha: 0.68),
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            const SizedBox(width: AppSpacing.compact),
-            MotionSwitch(value: value, onChanged: enabled ? onChanged : null),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ProxyNotice extends StatelessWidget {
-  const _ProxyNotice({required this.message, this.warning = false, this.noticeKey});
-
-  final String message;
-  final bool warning;
-  final Key? noticeKey;
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    final AppThemeTokens tokens = AppThemeTokens.of(context);
-    final Color foreground = warning ? tokens.warning : tokens.mutedText;
-    return DecoratedBox(
-      key: noticeKey,
-      decoration: BoxDecoration(
-        color: warning ? tokens.warning.withValues(alpha: 0.08) : tokens.mutedSurface,
-        borderRadius: AppRadii.detailControl,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.regular),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Icon(warning ? Icons.error_outline_rounded : Icons.lock_outline_rounded, size: 18, color: foreground),
-            const SizedBox(width: AppSpacing.compact),
-            Expanded(
-              child: Text(message, style: theme.textTheme.bodySmall?.copyWith(color: foreground)),
-            ),
-          ],
+              const SizedBox(width: AppSpacing.compact),
+              MotionSwitch(value: value, onChanged: enabled ? onChanged : null),
+            ],
+          ),
         ),
       ),
     );
@@ -625,7 +576,6 @@ class _ProxySaveBar extends StatelessWidget {
         decoration: BoxDecoration(
           color: tokens.pageBackground,
           border: Border(top: BorderSide(color: tokens.divider)),
-          boxShadow: <BoxShadow>[BoxShadow(color: tokens.shadow.withValues(alpha: 0.12), blurRadius: 16, offset: const Offset(0, -4))],
         ),
         child: SafeArea(
           top: false,
@@ -635,8 +585,8 @@ class _ProxySaveBar extends StatelessWidget {
             AppDetailMetrics.horizontalPadding,
             AppSpacing.regular,
           ),
-          child: SizedBox(
-            height: AppSpacing.minimumTouchTarget,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: AppSpacing.minimumTouchTarget),
             child: FilledButton.icon(
               key: const Key('network-proxy-save'),
               onPressed: onPressed,
@@ -655,31 +605,6 @@ class _ProxySaveBar extends StatelessWidget {
     );
   }
 }
-
-class _ProxyIconBadge extends StatelessWidget {
-  const _ProxyIconBadge({required this.icon, required this.background, required this.foreground, required this.size});
-
-  final IconData icon;
-  final Color background;
-  final Color foreground;
-  final double size;
-
-  @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: size,
-    child: DecoratedBox(
-      decoration: BoxDecoration(color: background, borderRadius: AppRadii.detailControl),
-      child: Icon(icon, size: size * 0.5, color: foreground),
-    ),
-  );
-}
-
-BoxDecoration _cardDecoration(AppThemeTokens tokens) => BoxDecoration(
-  color: tokens.surface,
-  borderRadius: AppRadii.detailCard,
-  border: Border.all(color: tokens.divider),
-  boxShadow: <BoxShadow>[BoxShadow(color: tokens.shadow.withValues(alpha: 0.08), blurRadius: 14, offset: const Offset(0, 4))],
-);
 
 InputDecoration _fieldDecoration(BuildContext context, {required String label, String? hint, IconData? icon}) {
   final AppThemeTokens tokens = AppThemeTokens.of(context);

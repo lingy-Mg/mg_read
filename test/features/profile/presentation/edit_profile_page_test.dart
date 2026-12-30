@@ -114,9 +114,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.textContaining('仅当前设备可见'), findsOneWidget);
-    expect(find.text('书海行者'), findsOneWidget);
+    final preview = find.byKey(const Key('edit-profile-local-header'));
+    expect(find.descendant(of: preview, matching: find.text('书海行者')), findsOneWidget);
     await tester.enterText(find.byKey(const Key('edit-profile-display-name')), '纸间旅人');
     await tester.enterText(find.byKey(const Key('edit-profile-motto')), '在每一页里遇见新的世界。');
+    await tester.pump();
+    expect(find.descendant(of: preview, matching: find.text('纸间旅人')), findsOneWidget);
+    expect(find.descendant(of: preview, matching: find.text('在每一页里遇见新的世界。')), findsOneWidget);
     await tester.tap(find.byKey(const Key('edit-profile-save')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));

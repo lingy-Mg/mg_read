@@ -53,18 +53,14 @@ class _AudioRememberPositionCardState extends State<_AudioRememberPositionCard> 
         },
       );
     }
-    final tokens = AppThemeTokens.of(context);
-    return MotionMaterial(
-      color: tokens.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: AppRadii.detailCard,
-        side: BorderSide(color: tokens.divider),
-      ),
-      clipBehavior: Clip.antiAlias,
+    return ProfilePanel(
       child: MotionSwitchListTile(
         key: const Key('profile-audio-remember-position'),
-        title: const Text('记住上次播放位置'),
-        subtitle: const Text('书架音频下次从上次章节和时间点继续；关闭后从所选章节开头播放，保留已有记录。'),
+        title: Text('记住上次播放位置', style: Theme.of(context).textTheme.titleMedium),
+        subtitle: Text(
+          '再次打开音频时，从上次的位置继续。关闭后会从所选章节开头播放，并保留已有记录。',
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppThemeTokens.of(context).mutedText),
+        ),
         value: _value,
         onChanged: _saving ? null : _change,
       ),
@@ -130,37 +126,19 @@ class _NovelPreloadChapterCountCardState extends State<_NovelPreloadChapterCount
       );
     }
     final AppThemeTokens tokens = AppThemeTokens.of(context);
-    return DecoratedBox(
+    return ProfilePanel(
       key: const Key('novel-preload-chapter-count'),
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: AppRadii.detailCard,
-        border: Border.all(color: tokens.divider),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.regular),
-        child: LayoutBuilder(
-          builder: (context, space) {
-            final heading = Row(
-              children: [
-                Icon(Icons.auto_stories_outlined, color: tokens.accent),
-                const SizedBox(width: AppSpacing.regular),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text('阅读预加载章节数量', style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
-                      const SizedBox(height: 2),
-                      Text(
-                        _value == 0 ? '已关闭，翻到下一章时再加载' : '小说与漫画提前加载当前章节之后的 $_value 章',
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.mutedText),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            );
-            final stepper = Row(
+      padding: const EdgeInsets.all(AppSpacing.comfortable),
+      child: LayoutBuilder(
+        builder: (context, space) {
+          final heading = ProfileSectionHeading(
+            title: '阅读预加载章节数量',
+            description: _value == 0 ? '已关闭，翻到下一章时再加载' : '小说与漫画提前加载当前章节之后的 $_value 章',
+            icon: Icons.auto_stories_outlined,
+          );
+          final stepper = DecoratedBox(
+            decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.control),
+            child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 MotionIconButtonSurface(
@@ -168,7 +146,8 @@ class _NovelPreloadChapterCountCardState extends State<_NovelPreloadChapterCount
                     key: const Key('novel-preload-count-decrease'),
                     tooltip: '减少预加载章节',
                     onPressed: _value > 0 ? () => _change(_value - 1) : null,
-                    icon: const Icon(Icons.remove_circle_outline_rounded),
+                    color: tokens.accent,
+                    icon: const Icon(Icons.remove_rounded),
                   ),
                 ),
                 Semantics(
@@ -176,7 +155,7 @@ class _NovelPreloadChapterCountCardState extends State<_NovelPreloadChapterCount
                   value: '$_value 章',
                   liveRegion: true,
                   child: SizedBox(
-                    width: 42,
+                    width: MediaQuery.textScalerOf(context).scale(42).clamp(42, 120),
                     child: Text(
                       _value == 0 ? '关闭' : '$_value 章',
                       textAlign: TextAlign.center,
@@ -189,200 +168,104 @@ class _NovelPreloadChapterCountCardState extends State<_NovelPreloadChapterCount
                     key: const Key('novel-preload-count-increase'),
                     tooltip: '增加预加载章节',
                     onPressed: _value < 5 ? () => _change(_value + 1) : null,
-                    icon: const Icon(Icons.add_circle_outline_rounded),
+                    color: tokens.accent,
+                    icon: const Icon(Icons.add_rounded),
                   ),
                 ),
               ],
-            );
-            if (space.maxWidth < 370) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  heading,
-                  const SizedBox(height: AppSpacing.compact),
-                  Align(alignment: Alignment.centerRight, child: stepper),
-                ],
-              );
-            }
-            return Row(
+            ),
+          );
+          if (space.maxWidth < 370 || MediaQuery.textScalerOf(context).scale(14) > 18) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(child: heading),
-                stepper,
+                heading,
+                const SizedBox(height: AppSpacing.compact),
+                Align(alignment: Alignment.centerRight, child: stepper),
               ],
             );
-          },
-        ),
+          }
+          return Row(
+            children: [
+              Expanded(child: heading),
+              stepper,
+            ],
+          );
+        },
       ),
     );
   }
 }
 
-class _AudioExitBehaviorCard extends StatefulWidget {
-  const _AudioExitBehaviorCard({required this.value, required this.onChanged});
-
-  final String value;
+class _AudioChoiceCard extends StatefulWidget {
+  const _AudioChoiceCard({required this.prefix, required this.options, required this.value, required this.onChanged});
+  final String prefix, value;
+  final List<(String, String, String)> options;
   final ValueChanged<String> onChanged;
 
   @override
-  State<_AudioExitBehaviorCard> createState() => _AudioExitBehaviorCardState();
+  State<_AudioChoiceCard> createState() => _AudioChoiceCardState();
 }
 
-class _AudioExitBehaviorCardState extends State<_AudioExitBehaviorCard> {
+class _AudioChoiceCardState extends State<_AudioChoiceCard> {
   late String _value = widget.value;
-
   @override
-  void didUpdateWidget(covariant _AudioExitBehaviorCard oldWidget) {
+  void didUpdateWidget(covariant _AudioChoiceCard oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.value != widget.value) _value = widget.value;
+  }
+
+  void _select(String value) {
+    setState(() => _value = value);
+    widget.onChanged(value);
   }
 
   @override
   Widget build(BuildContext context) {
     final tokens = AppThemeTokens.of(context);
-    const options = <(String, String, String)>[
-      ('ask', '每次询问', '返回时选择继续后台播放或停止'),
-      ('continue', '继续播放', '返回后收起播放器，音频继续播放'),
-      ('stop', '停止播放', '返回后立即停止并释放播放器'),
-    ];
+    final style = Theme.of(context).textTheme;
     if (TvModeScope.isEnabled(context)) {
-      return _audioChoices('audio-exit-behavior', options, _value, (value) {
-        setState(() => _value = value);
-        widget.onChanged(value);
-      });
+      return _audioChoices(widget.prefix, widget.options, _value, _select);
     }
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: AppRadii.detailCard,
-        border: Border.all(color: tokens.divider),
-      ),
-      child: ClipRRect(
-        borderRadius: AppRadii.detailCard,
-        child: Column(
-          children: <Widget>[
-            for (int index = 0; index < options.length; index++) ...<Widget>[
-              Semantics(
-                selected: _value == options[index].$1,
-                button: true,
+    return ProfilePanel(
+      key: Key(widget.prefix),
+      child: Column(
+        children: [
+          for (final (id, title, description) in widget.options)
+            Semantics(
+              selected: _value == id,
+              button: true,
+              child: MotionMaterial(
+                color: _value == id ? tokens.accentSoft : Colors.transparent,
                 child: InkWell(
-                  key: Key('audio-exit-behavior-${options[index].$1}'),
-                  onTap: () {
-                    final value = options[index].$1;
-                    setState(() => _value = value);
-                    widget.onChanged(value);
-                  },
+                  key: Key('${widget.prefix}-$id'),
+                  onTap: () => _select(id),
                   child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.regular),
+                    padding: const EdgeInsets.symmetric(horizontal: AppSpacing.comfortable, vertical: AppSpacing.regular),
                     child: Row(
-                      children: <Widget>[
-                        Icon(
-                          _value == options[index].$1 ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
-                          color: _value == options[index].$1 ? tokens.accent : tokens.mutedText,
-                        ),
-                        const SizedBox(width: AppSpacing.regular),
+                      children: [
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              Text(options[index].$2, style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
+                            children: [
+                              Text(title, style: style.titleMedium),
                               const SizedBox(height: 2),
-                              Text(options[index].$3, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
+                              Text(description, style: style.bodyMedium?.copyWith(color: tokens.mutedText)),
                             ],
                           ),
+                        ),
+                        const SizedBox(width: AppSpacing.regular),
+                        Icon(
+                          _value == id ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+                          color: _value == id ? tokens.accent : tokens.mutedText,
                         ),
                       ],
                     ),
                   ),
                 ),
               ),
-              if (index < options.length - 1) Divider(height: 1, color: tokens.divider),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _AudioMiniPlayerStyleCard extends StatefulWidget {
-  const _AudioMiniPlayerStyleCard({required this.value, required this.onChanged});
-
-  final String value;
-  final ValueChanged<String> onChanged;
-
-  @override
-  State<_AudioMiniPlayerStyleCard> createState() => _AudioMiniPlayerStyleCardState();
-}
-
-class _AudioMiniPlayerStyleCardState extends State<_AudioMiniPlayerStyleCard> {
-  late String _value = widget.value;
-
-  @override
-  void didUpdateWidget(covariant _AudioMiniPlayerStyleCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.value != widget.value) _value = widget.value;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AppThemeTokens.of(context);
-    const options = <(String, String, String)>[('bar', '完整播放条', '显示标题、来源和播放控制，适合快速查看当前音频'), ('square', '方块迷你版', '收起为可拖动的小方块，点按方块可回到播放器')];
-    if (TvModeScope.isEnabled(context)) {
-      return _audioChoices('audio-mini-player-style', options, _value, (value) {
-        setState(() => _value = value);
-        widget.onChanged(value);
-      });
-    }
-    return DecoratedBox(
-      key: const Key('audio-mini-player-style'),
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: AppRadii.detailCard,
-        border: Border.all(color: tokens.divider),
-      ),
-      child: ClipRRect(
-        borderRadius: AppRadii.detailCard,
-        child: Column(
-          children: <Widget>[
-            for (int index = 0; index < options.length; index++) ...<Widget>[
-              Semantics(
-                selected: _value == options[index].$1,
-                button: true,
-                child: InkWell(
-                  key: Key('audio-mini-player-style-${options[index].$1}'),
-                  onTap: () {
-                    final value = options[index].$1;
-                    setState(() => _value = value);
-                    widget.onChanged(value);
-                  },
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.regular),
-                    child: Row(
-                      children: <Widget>[
-                        Icon(
-                          _value == options[index].$1 ? Icons.radio_button_checked_rounded : Icons.radio_button_unchecked_rounded,
-                          color: _value == options[index].$1 ? tokens.accent : tokens.mutedText,
-                        ),
-                        const SizedBox(width: AppSpacing.regular),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              Text(options[index].$2, style: Theme.of(context).textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
-                              const SizedBox(height: 2),
-                              Text(options[index].$3, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              if (index < options.length - 1) Divider(height: 1, color: tokens.divider),
-            ],
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }

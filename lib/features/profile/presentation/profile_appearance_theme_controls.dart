@@ -100,127 +100,119 @@ class _ThemePaletteCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = AppThemeTokens.of(context);
-    return MotionMaterial(
-      color: tokens.surface,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: AppRadii.detailCard,
-        side: BorderSide(color: tokens.divider),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.comfortable),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Icon(icon, color: tokens.mutedText, size: 18),
-                const SizedBox(width: AppSpacing.compact),
-                Expanded(child: _AppearanceFieldLabel(title)),
-                const SizedBox(width: AppSpacing.compact),
-                Flexible(
-                  child: Text(selectedLabel, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
-                ),
-              ],
-            ),
-            const SizedBox(height: AppSpacing.regular),
-            AnimatedTheme(
-              duration: AppMotion.effectiveDuration(context, AppMotion.themeTransition),
-              curve: AppMotion.standardCurve,
-              data: preview,
-              child: _ThemeMiniature(key: Key('$keyPrefix-preview')),
-            ),
-            const SizedBox(height: AppSpacing.regular),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                if (TvModeScope.isEnabled(context)) {
-                  return Wrap(
-                    spacing: AppSpacing.compact,
-                    runSpacing: AppSpacing.compact,
-                    children: [
-                      for (final (id, label, color) in colors)
-                        TvFocusable(
-                          key: Key('$keyPrefix-$id'),
-                          selected: selectedId == id,
-                          onPressed: () => onChanged(id),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              CircleAvatar(
-                                radius: 14,
-                                backgroundColor: color,
-                                child: selectedId == id
-                                    ? Icon(
-                                        Icons.check_rounded,
-                                        size: 20,
-                                        color: ThemeData.estimateBrightnessForColor(color) == Brightness.dark ? Colors.white : Colors.black,
-                                      )
-                                    : null,
-                              ),
-                              const SizedBox(width: AppSpacing.compact),
-                              Text(label, style: Theme.of(context).textTheme.titleMedium),
-                            ],
-                          ),
-                        ),
-                    ],
-                  );
-                }
-
-                final minWidth = MediaQuery.textScalerOf(context).scale(12) * 3 + AppSpacing.unit * 2;
-                final capacity = ((constraints.maxWidth + AppSpacing.unit) / (minWidth + AppSpacing.unit)).floor().clamp(1, colors.length);
-                final count = (colors.length / (colors.length / capacity).ceil()).ceil();
-                final width = (constraints.maxWidth - (count - 1) * AppSpacing.unit) / count;
+    return ProfilePanel(
+      padding: const EdgeInsets.all(AppSpacing.comfortable),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(icon, color: tokens.accent, size: 20),
+              const SizedBox(width: AppSpacing.compact),
+              Expanded(child: Text(title, style: Theme.of(context).textTheme.titleMedium)),
+              const SizedBox(width: AppSpacing.compact),
+              Flexible(
+                child: Text(selectedLabel, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: tokens.mutedText)),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.regular),
+          AnimatedTheme(
+            duration: AppMotion.effectiveDuration(context, AppMotion.themeTransition),
+            curve: AppMotion.standardCurve,
+            data: preview,
+            child: _ThemeMiniature(key: Key('$keyPrefix-preview')),
+          ),
+          const SizedBox(height: AppSpacing.regular),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              if (TvModeScope.isEnabled(context)) {
                 return Wrap(
-                  spacing: AppSpacing.unit,
+                  spacing: AppSpacing.compact,
                   runSpacing: AppSpacing.compact,
                   children: [
                     for (final (id, label, color) in colors)
-                      SizedBox(
-                        width: width,
-                        child: Semantics(
-                          selected: selectedId == id,
-                          child: InkWell(
-                            key: Key('$keyPrefix-$id'),
-                            borderRadius: AppRadii.detailControl,
-                            onTap: () => onChanged(id),
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(vertical: AppSpacing.compact),
-                              child: Column(
-                                children: [
-                                  Container(
-                                    padding: const EdgeInsets.all(AppSpacing.unit),
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      border: Border.all(color: selectedId == id ? tokens.accent : Colors.transparent, width: 2),
-                                    ),
-                                    child: CircleAvatar(
-                                      radius: 12,
-                                      backgroundColor: color,
-                                      child: selectedId == id
-                                          ? Icon(
-                                              Icons.check_rounded,
-                                              size: 16,
-                                              color: ThemeData.estimateBrightnessForColor(color) == Brightness.dark
-                                                  ? Colors.white
-                                                  : Colors.black,
-                                            )
-                                          : null,
-                                    ),
-                                  ),
-                                  const SizedBox(height: AppSpacing.unit),
-                                  Text(label, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall),
-                                ],
-                              ),
+                      TvFocusable(
+                        key: Key('$keyPrefix-$id'),
+                        selected: selectedId == id,
+                        onPressed: () => onChanged(id),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            CircleAvatar(
+                              radius: 14,
+                              backgroundColor: color,
+                              child: selectedId == id
+                                  ? Icon(
+                                      Icons.check_rounded,
+                                      size: 20,
+                                      color: ThemeData.estimateBrightnessForColor(color) == Brightness.dark ? Colors.white : Colors.black,
+                                    )
+                                  : null,
                             ),
-                          ),
+                            const SizedBox(width: AppSpacing.compact),
+                            Text(label, style: Theme.of(context).textTheme.titleMedium),
+                          ],
                         ),
                       ),
                   ],
                 );
-              },
-            ),
-          ],
-        ),
+              }
+
+              final minWidth = MediaQuery.textScalerOf(context).scale(12) * 3 + AppSpacing.unit * 2;
+              final capacity = ((constraints.maxWidth + AppSpacing.unit) / (minWidth + AppSpacing.unit)).floor().clamp(1, colors.length);
+              final count = (colors.length / (colors.length / capacity).ceil()).ceil();
+              final width = (constraints.maxWidth - (count - 1) * AppSpacing.unit) / count;
+              return Wrap(
+                spacing: AppSpacing.unit,
+                runSpacing: AppSpacing.compact,
+                children: [
+                  for (final (id, label, color) in colors)
+                    SizedBox(
+                      width: width,
+                      child: Semantics(
+                        selected: selectedId == id,
+                        child: InkWell(
+                          key: Key('$keyPrefix-$id'),
+                          borderRadius: AppRadii.detailControl,
+                          onTap: () => onChanged(id),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: AppSpacing.compact),
+                            child: Column(
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(AppSpacing.unit),
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    border: Border.all(color: selectedId == id ? tokens.accent : Colors.transparent, width: 2),
+                                  ),
+                                  child: CircleAvatar(
+                                    radius: 12,
+                                    backgroundColor: color,
+                                    child: selectedId == id
+                                        ? Icon(
+                                            Icons.check_rounded,
+                                            size: 16,
+                                            color: ThemeData.estimateBrightnessForColor(color) == Brightness.dark
+                                                ? Colors.white
+                                                : Colors.black,
+                                          )
+                                        : null,
+                                  ),
+                                ),
+                                const SizedBox(height: AppSpacing.unit),
+                                Text(label, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
+        ],
       ),
     );
   }
@@ -235,7 +227,7 @@ class _ThemeMiniature extends StatelessWidget {
     return ExcludeSemantics(
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: tokens.pageBackground,
+          gradient: LinearGradient(colors: [tokens.pageBackground, tokens.accentSoft]),
           borderRadius: AppRadii.detailControl,
           border: Border.all(color: tokens.divider),
         ),

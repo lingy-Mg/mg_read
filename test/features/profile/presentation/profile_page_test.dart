@@ -29,7 +29,8 @@ void main() {
     expect(find.text('我的'), findsAtLeastNWidgets(2));
     expect(find.byType(ProfileOverviewCard), findsOneWidget);
     expect(find.text('书海行者'), findsOneWidget);
-    expect(find.text('VIP'), findsOneWidget);
+    expect(find.text('本地'), findsOneWidget);
+    expect(find.text('VIP'), findsNothing);
     expect(find.text('使用偏好'), findsOneWidget);
     expect(find.text('内容与设备'), findsOneWidget);
     expect(find.text('数据源'), findsOneWidget);
@@ -110,7 +111,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('profile-setting-reading-settings')));
     await tester.pumpAndSettle();
-    expect(find.text('此操作尚未接入真实数据，可由后续功能替换。'), findsOneWidget);
+    expect(find.text('此功能暂不可用。'), findsOneWidget);
   });
 
   testWidgets('delegates the remaining header theme action to the app layer', (WidgetTester tester) async {
@@ -127,7 +128,7 @@ void main() {
     await tester.tap(find.byKey(const Key('theme-mode-toggle')));
 
     expect(themeRequested, isTrue);
-    expect(find.text('此操作尚未接入真实数据，可由后续功能替换。'), findsNothing);
+    expect(find.text('此功能暂不可用。'), findsNothing);
   });
 
   testWidgets('shows LAN sync as an explicit on-demand action', (WidgetTester tester) async {

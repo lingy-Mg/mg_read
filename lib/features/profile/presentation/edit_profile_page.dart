@@ -11,6 +11,8 @@ library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
+import 'package:mg_read/features/profile/presentation/widgets/profile_panel.dart';
+import 'package:mg_read/features/profile/presentation/widgets/profile_overview_card.dart';
 import 'package:flutter/services.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focus_traversal.dart';
@@ -90,8 +92,17 @@ final class _EditProfilePageState extends ConsumerState<EditProfilePage> {
                       AppSpacing.section,
                     ),
                     children: <Widget>[
-                      const _LocalProfileHeader(),
-                      const SizedBox(height: AppSpacing.section),
+                      ProfilePanel(
+                        key: const Key('edit-profile-local-header'),
+                        child: ListenableBuilder(
+                          listenable: Listenable.merge([_displayNameController, _mottoController]),
+                          builder: (context, _) => ProfileIdentityHeader(
+                            displayName: _displayNameController.text.trim().isEmpty ? '昵称' : _displayNameController.text.trim(),
+                            motto: _mottoController.text.trim().isEmpty ? '个性签名' : _mottoController.text.trim(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: AppSpacing.comfortable),
                       _ProfileFieldsCard(
                         displayNameController: _displayNameController,
                         mottoController: _mottoController,
@@ -102,10 +113,15 @@ final class _EditProfilePageState extends ConsumerState<EditProfilePage> {
                       ),
                       if (_saveError != null) ...<Widget>[
                         const SizedBox(height: AppSpacing.regular),
-                        _ProfileSaveNotice(key: const Key('edit-profile-save-error'), message: _saveError!, isError: true),
+                        ProfileNotice(
+                          key: const Key('edit-profile-save-error'),
+                          icon: Icons.error_outline_rounded,
+                          message: _saveError!,
+                          warning: true,
+                        ),
                       ],
                       const SizedBox(height: AppSpacing.regular),
-                      const _ProfileSaveNotice(message: '资料只保存在当前设备，用于“我的”页面本地显示，不会上传或同步。'),
+                      const ProfileNotice(icon: Icons.lock_outline_rounded, message: '资料仅当前设备可见，不会上传或同步。'),
                     ],
                   ),
                 ),
@@ -168,55 +184,6 @@ final class _EditProfilePageState extends ConsumerState<EditProfilePage> {
   }
 }
 
-class _LocalProfileHeader extends StatelessWidget {
-  const _LocalProfileHeader();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final tokens = AppThemeTokens.of(context);
-    return DecoratedBox(
-      key: const Key('edit-profile-local-header'),
-      decoration: BoxDecoration(
-        color: tokens.featureSurface,
-        borderRadius: AppRadii.detailCard,
-        border: Border.all(color: tokens.accent.withValues(alpha: 0.14)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.comfortable),
-        child: Row(
-          children: <Widget>[
-            ClipOval(
-              child: Image.asset(
-                'assets/profile/profile-traveler-avatar.webp',
-                width: 64,
-                height: 64,
-                fit: BoxFit.cover,
-                cacheWidth: 128,
-                cacheHeight: 128,
-                errorBuilder: (context, _, _) =>
-                    ColoredBox(color: AppThemeTokens.of(context).mutedSurface, child: const SizedBox(width: 64, height: 64)),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.regular),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text('本地资料', style: theme.textTheme.titleMedium),
-                  const SizedBox(height: AppSpacing.unit),
-                  Text('内置头像 · 仅当前设备可见', style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText)),
-                ],
-              ),
-            ),
-            Icon(Icons.phone_android_rounded, color: tokens.accent),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 class _ProfileFieldsCard extends StatelessWidget {
   const _ProfileFieldsCard({
     required this.displayNameController,
@@ -234,98 +201,66 @@ class _ProfileFieldsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tokens = AppThemeTokens.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: AppRadii.detailCard,
-        border: Border.all(color: tokens.divider),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.comfortable),
-        child: Column(
-          children: <Widget>[
-            TvTextInputNavigation(
-              child: MotionTextFormField(
-                key: const Key('edit-profile-display-name'),
-                controller: displayNameController,
-                focusNode: displayNameFocus,
-                enabled: enabled,
-                maxLength: ProfileIdentity.displayNameMaxLength,
-                textInputAction: TextInputAction.next,
-                decoration: const InputDecoration(labelText: '昵称', hintText: '请输入昵称', prefixIcon: Icon(Icons.person_outline_rounded)),
-                validator: (String? value) {
-                  final text = value?.trim() ?? '';
-                  if (text.isEmpty) return '昵称不能为空';
-                  if (text.length > ProfileIdentity.displayNameMaxLength) {
-                    return '昵称不能超过 ${ProfileIdentity.displayNameMaxLength} 个字符';
-                  }
-                  return null;
-                },
-              ),
+    return ProfilePanel(
+      padding: const EdgeInsets.all(AppSpacing.comfortable),
+      child: Column(
+        children: <Widget>[
+          TvTextInputNavigation(
+            child: MotionTextFormField(
+              key: const Key('edit-profile-display-name'),
+              controller: displayNameController,
+              focusNode: displayNameFocus,
+              enabled: enabled,
+              maxLength: ProfileIdentity.displayNameMaxLength,
+              textInputAction: TextInputAction.next,
+              decoration: const InputDecoration(labelText: '昵称', hintText: '请输入昵称', prefixIcon: Icon(Icons.person_outline_rounded)),
+              validator: (String? value) {
+                final text = value?.trim() ?? '';
+                if (text.isEmpty) return '昵称不能为空';
+                if (text.length > ProfileIdentity.displayNameMaxLength) {
+                  return '昵称不能超过 ${ProfileIdentity.displayNameMaxLength} 个字符';
+                }
+                return null;
+              },
             ),
-            const SizedBox(height: AppSpacing.compact),
-            TvTextInputNavigation(
-              child: MotionTextFormField(
-                key: const Key('edit-profile-motto'),
-                controller: mottoController,
-                focusNode: mottoFocus,
-                enabled: enabled,
-                maxLength: ProfileIdentity.mottoMaxLength,
-                minLines: 2,
-                maxLines: 3,
-                textInputAction: TextInputAction.done,
-                decoration: const InputDecoration(
-                  labelText: '个性签名',
-                  hintText: '写下一句喜欢的话',
-                  alignLabelWithHint: true,
-                  prefixIcon: Icon(Icons.edit_note_rounded),
-                ),
-                validator: (String? value) {
-                  final text = value?.trim() ?? '';
-                  if (text.isEmpty) return '个性签名不能为空';
-                  if (text.length > ProfileIdentity.mottoMaxLength) {
-                    return '个性签名不能超过 ${ProfileIdentity.mottoMaxLength} 个字符';
-                  }
-                  return null;
-                },
-                onFieldSubmitted: (_) {
-                  if (!enabled) return;
-                  if (TvModeScope.isEnabled(context)) {
-                    saveFocus.requestFocus();
-                  } else {
-                    FocusScope.of(context).unfocus();
-                  }
-                },
+          ),
+          const SizedBox(height: AppSpacing.compact),
+          TvTextInputNavigation(
+            child: MotionTextFormField(
+              key: const Key('edit-profile-motto'),
+              controller: mottoController,
+              focusNode: mottoFocus,
+              enabled: enabled,
+              maxLength: ProfileIdentity.mottoMaxLength,
+              minLines: 2,
+              maxLines: 3,
+              textInputAction: TextInputAction.done,
+              decoration: const InputDecoration(
+                labelText: '个性签名',
+                hintText: '写下一句喜欢的话',
+                alignLabelWithHint: true,
+                prefixIcon: Icon(Icons.edit_note_rounded),
               ),
+              validator: (String? value) {
+                final text = value?.trim() ?? '';
+                if (text.isEmpty) return '个性签名不能为空';
+                if (text.length > ProfileIdentity.mottoMaxLength) {
+                  return '个性签名不能超过 ${ProfileIdentity.mottoMaxLength} 个字符';
+                }
+                return null;
+              },
+              onFieldSubmitted: (_) {
+                if (!enabled) return;
+                if (TvModeScope.isEnabled(context)) {
+                  saveFocus.requestFocus();
+                } else {
+                  FocusScope.of(context).unfocus();
+                }
+              },
             ),
-          ],
-        ),
+          ),
+        ],
       ),
-    );
-  }
-}
-
-class _ProfileSaveNotice extends StatelessWidget {
-  const _ProfileSaveNotice({required this.message, this.isError = false, super.key});
-
-  final String message;
-  final bool isError;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final tokens = AppThemeTokens.of(context);
-    final color = isError ? theme.colorScheme.error : tokens.mutedText;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Icon(isError ? Icons.error_outline_rounded : Icons.lock_outline_rounded, size: 18, color: color),
-        const SizedBox(width: AppSpacing.compact),
-        Expanded(
-          child: Text(message, style: theme.textTheme.bodySmall?.copyWith(color: color, height: 1.45)),
-        ),
-      ],
     );
   }
 }
@@ -362,6 +297,10 @@ class _ProfileSaveBar extends StatelessWidget {
               )
             : FilledButton(
                 key: const Key('edit-profile-save'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size.fromHeight(AppSpacing.minimumTouchTarget),
+                  shape: const RoundedRectangleBorder(borderRadius: AppRadii.control),
+                ),
                 onPressed: saving ? null : onPressed,
                 child: saving
                     ? const SizedBox.square(dimension: 20, child: MotionCircularProgressIndicator(strokeWidth: 2))

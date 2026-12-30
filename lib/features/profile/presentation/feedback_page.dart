@@ -11,6 +11,7 @@ library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
+import 'package:mg_read/features/profile/presentation/widgets/profile_panel.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
@@ -72,70 +73,50 @@ class _GithubFeedbackCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
     final AppThemeTokens tokens = AppThemeTokens.of(context);
-    return DecoratedBox(
+    return ProfilePanel(
       key: const Key('feedback-github-card'),
-      decoration: BoxDecoration(
-        color: tokens.surface,
-        borderRadius: AppRadii.detailCard,
-        border: Border.all(color: tokens.mutedText.withValues(alpha: 0.2), width: 0.8),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(18, 20, 18, 18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Icon(Icons.forum_outlined, color: tokens.accent, size: 28),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Text('当前不提供应用内提交', style: theme.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-                      const SizedBox(height: 8),
-                      Text(
-                        '请在 GitHub Issues 中提交问题、功能建议或插件反馈。反馈内容会直接进入项目公开的讨论区。',
-                        style: theme.textTheme.bodyMedium?.copyWith(color: tokens.mutedText, height: 1.6),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+      padding: const EdgeInsets.all(AppSpacing.comfortable),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const ProfileSectionHeading(
+            icon: Icons.forum_outlined,
+            title: '在 GitHub 上反馈',
+            description: '请在 GitHub Issues 提交问题、功能建议或插件反馈。应用内无法直接提交。',
+          ),
+          const SizedBox(height: AppSpacing.comfortable),
+          const ProfileNotice(icon: Icons.public_rounded, message: '反馈内容会公开显示，请勿填写账号、密码等个人信息。'),
+          const SizedBox(height: AppSpacing.comfortable),
+          Text('反馈地址', style: theme.textTheme.labelLarge?.copyWith(color: tokens.mutedText)),
+          const SizedBox(height: 4),
+          TextButton(
+            key: const Key('feedback-github-link'),
+            onPressed: () => _openGithubIssues(context),
+            style: TextButton.styleFrom(
+              padding: EdgeInsets.zero,
+              alignment: Alignment.centerLeft,
+              minimumSize: const Size(0, AppSpacing.minimumTouchTarget),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
-            const SizedBox(height: 18),
-            Text('反馈地址', style: theme.textTheme.labelLarge?.copyWith(color: tokens.mutedText)),
-            const SizedBox(height: 4),
-            TextButton(
-              key: const Key('feedback-github-link'),
+            child: Text(githubFeedbackUrl, style: theme.textTheme.bodyMedium?.copyWith(color: tokens.accent)),
+          ),
+          const SizedBox(height: AppSpacing.compact),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              key: const Key('feedback-open-github'),
               onPressed: () => _openGithubIssues(context),
-              style: TextButton.styleFrom(
-                padding: EdgeInsets.zero,
-                alignment: Alignment.centerLeft,
-                minimumSize: const Size(0, 32),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              child: const Text(githubFeedbackUrl),
-            ),
-            const SizedBox(height: 16),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                key: const Key('feedback-open-github'),
-                onPressed: () => _openGithubIssues(context),
-                icon: const Icon(Icons.open_in_new_rounded, size: 19),
-                label: const Text('在外部浏览器打开'),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size.fromHeight(46),
-                  backgroundColor: tokens.accent,
-                  foregroundColor: theme.colorScheme.onPrimary,
-                  shape: const RoundedRectangleBorder(borderRadius: AppRadii.detailControl),
-                ),
+              icon: const Icon(Icons.open_in_new_rounded, size: 19),
+              label: const Text('在外部浏览器打开'),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(AppSpacing.minimumTouchTarget),
+                backgroundColor: tokens.accent,
+                foregroundColor: theme.colorScheme.onPrimary,
+                shape: const RoundedRectangleBorder(borderRadius: AppRadii.detailControl),
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }

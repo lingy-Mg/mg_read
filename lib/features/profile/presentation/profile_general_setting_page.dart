@@ -6,12 +6,14 @@ library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
+import 'package:mg_read/features/profile/presentation/widgets/profile_panel.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/features/profile/presentation/widgets/profile_detail_list.dart';
 import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/profile/presentation/profile_settings_catalog.dart';
+import 'package:mg_read/features/profile/presentation/profile_view_data.dart';
 import 'package:mg_read/features/profile/presentation/profile_video_settings.dart';
 import 'package:mg_read/features/profile/presentation/widgets/profile_settings_list.dart';
 import 'package:mg_read/features/profile/presentation/widgets/profile_tv_mode_card.dart';
@@ -52,7 +54,13 @@ class ProfileGeneralSettingPage extends ConsumerWidget {
     final items = ProfileSettingsCatalog.children(settingId);
     final content = items == null
         ? _sections(context, settings)
-        : <Widget>[ProfileSettingsList(items: items, onItemPressed: (item) => _openSetting(context, item.id))];
+        : <Widget>[
+            ProfileSettingsList(
+              expanded: true,
+              items: TvModeScope.isEnabled(context) ? items : [for (final item in items) _summarize(item, settings)],
+              onItemPressed: (item) => _openSetting(context, item.id),
+            ),
+          ];
     final key = Key('profile-general-setting-$settingId');
     const padding = EdgeInsets.fromLTRB(
       AppDetailMetrics.horizontalPadding,
@@ -82,11 +90,55 @@ class ProfileGeneralSettingPage extends ConsumerWidget {
     );
   }
 
+  /// 分类页从已保存的偏好生成摘要。只读模式不在这里推断具体的系统亮度。
+  ProfileSettingsItemViewData _summarize(ProfileSettingsItemViewData item, AppSettingsManager settings) {
+    final description = switch (item.id) {
+      'display-settings' => [
+        switch (settings.get(AppSettingKeys.themeMode)) {
+          'dark' => '夜间',
+          'light' => '日间',
+          _ => '跟随系统',
+        },
+        settings.get(AppSettingKeys.noAnimations) ? '无动画模式' : '动画与过渡',
+        'TV 模式',
+      ].join(' · '),
+      'theme-colors' =>
+        '日间 ${AppThemeColor.fromId(settings.get(AppSettingKeys.themeColor)).label} · 夜间 ${AppDarkThemeColor.fromId(settings.get(AppSettingKeys.darkThemeColor)).label}',
+      'bookshelf-settings' => [
+        settings.get(AppSettingKeys.homeLayoutMode) == 'list' ? '列表布局' : '卡片布局',
+        settings.get(AppSettingKeys.bookshelfUnreadBadgeEnabled) ? '显示未读章节数' : '隐藏未读章节数',
+      ].join(' · '),
+      'novel-settings' => [
+        settings.get(AppSettingKeys.bookshelfCatalogAutoRefreshEnabled) ? '自动检查新章节' : '手动检查新章节',
+        switch (settings.get(AppSettingKeys.novelPreloadChapterCount)) {
+          0 => '不预加载',
+          final count => '预加载 $count 章',
+        },
+      ].join(' · '),
+      'audio-settings' => [
+        settings.get(AppSettingKeys.audioMiniPlayerStyle) == 'bar' ? '完整播放条' : '方块迷你版',
+        settings.get(AppSettingKeys.audioRememberPosition) ? '记住播放位置' : '从章节开头播放',
+      ].join(' · '),
+      'source-updates' => settings.get(AppSettingKeys.sourceAutoUpdateCheckEnabled) ? '自动下载更新，下次启动生效' : '已关闭自动更新',
+      _ => null,
+    };
+    if (description == null) return item;
+    return ProfileSettingsItemViewData(
+      id: item.id,
+      title: item.title,
+      description: description,
+      icon: item.icon,
+      trailingLabel: item.trailingLabel,
+      isAccentTrailingLabel: item.isAccentTrailingLabel,
+    );
+  }
+
   List<Widget> _sections(BuildContext context, AppSettingsManager settings) => switch (settingId) {
     'novel-settings' => [
       _settingSwitch(
         context,
         key: const Key('bookshelf-auto-catalog-refresh'),
+        icon: Icons.update_rounded,
         title: '自动检查新章节',
         description: '打开书架或回到前台时只检查章节目录，不更新封面和书籍信息',
         value: settings.get(AppSettingKeys.bookshelfCatalogAutoRefreshEnabled),
@@ -98,12 +150,14 @@ class ProfileGeneralSettingPage extends ConsumerWidget {
         onChanged: (value) => settings.set(AppSettingKeys.novelPreloadChapterCount, value),
       ),
       const SizedBox(height: AppSpacing.comfortable),
-      const _InlineNotice(icon: Icons.tune_rounded, message: '字体、背景、排版与翻页方式，请在阅读时打开工具栏中的“设置”调整。'),
+      const ProfileNotice(icon: Icons.tune_rounded, message: '字体、背景、排版与翻页方式，请在阅读时打开工具栏中的“设置”调整。'),
     ],
     'audio-settings' => [
       Text('退出播放器时', style: Theme.of(context).textTheme.titleMedium),
       const SizedBox(height: AppSpacing.regular),
-      _AudioExitBehaviorCard(
+      _AudioChoiceCard(
+        prefix: 'audio-exit-behavior',
+        options: const [('ask', '每次询问', '返回时选择继续后台播放或停止'), ('continue', '继续播放', '返回后收起播放器，音频继续播放'), ('stop', '停止播放', '返回后立即停止并释放播放器')],
         value: settings.get(AppSettingKeys.audioExitBehavior),
         onChanged: (value) => settings.set(AppSettingKeys.audioExitBehavior, value),
       ),
@@ -111,10 +165,15 @@ class ProfileGeneralSettingPage extends ConsumerWidget {
       Text('迷你播放条', style: Theme.of(context).textTheme.titleMedium),
       if (!TvModeScope.isEnabled(context)) ...[
         const SizedBox(height: AppSpacing.compact),
-        Text('底栏右侧的封面显示播放进度，点按返回播放器，长按控制播放。没有底栏时使用下方选择的样式。', style: Theme.of(context).textTheme.bodySmall),
+        Text(
+          '点按底栏封面返回播放器，长按控制播放。没有底栏时使用下方样式。',
+          style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppThemeTokens.of(context).mutedText),
+        ),
       ],
       const SizedBox(height: AppSpacing.regular),
-      _AudioMiniPlayerStyleCard(
+      _AudioChoiceCard(
+        prefix: 'audio-mini-player-style',
+        options: const [('bar', '完整播放条', '显示标题、来源和播放控制，适合快速查看当前音频'), ('square', '方块迷你版', '收起为可拖动的小方块，点按方块可回到播放器')],
         value: settings.get(AppSettingKeys.audioMiniPlayerStyle),
         onChanged: (value) => settings.set(AppSettingKeys.audioMiniPlayerStyle, value),
       ),
@@ -127,7 +186,7 @@ class ProfileGeneralSettingPage extends ConsumerWidget {
     'video-settings' => [const ProfileVideoSettings()],
     'display-settings' || 'theme-colors' || 'bookshelf-settings' => [_AppearanceSettings(settings: settings, settingId: settingId)],
     'source-updates' => [const ProfileSourceUpdates()],
-    _ => [const _InlineNotice(icon: Icons.info_outline_rounded, message: '当前页面没有可配置项目。')],
+    _ => [const ProfileNotice(icon: Icons.info_outline_rounded, message: '当前页面没有可配置项目。')],
   };
 }
 
@@ -142,6 +201,7 @@ class ProfileSourceUpdates extends ConsumerWidget {
     return _settingSwitch(
       context,
       key: const Key('source-auto-update-check'),
+      icon: Icons.update_rounded,
       title: '自动更新数据源',
       description: '空闲时静默下载，下次启动生效',
       value: settings.get(AppSettingKeys.sourceAutoUpdateCheckEnabled),
@@ -153,6 +213,7 @@ class ProfileSourceUpdates extends ConsumerWidget {
 Widget _settingSwitch(
   BuildContext context, {
   required Key key,
+  IconData? icon,
   required String title,
   required String description,
   required bool value,
@@ -168,39 +229,16 @@ Widget _settingSwitch(
       onPressed: () => onChanged(!value),
     );
   }
-  return MotionSwitchListTile.adaptive(
+  final control = MotionSwitchListTile.adaptive(
     key: key,
-    contentPadding: EdgeInsets.zero,
-    title: Text(title),
-    subtitle: Text(description),
+    contentPadding: icon == null
+        ? EdgeInsets.zero
+        : const EdgeInsets.symmetric(horizontal: AppSpacing.comfortable, vertical: AppSpacing.compact),
+    secondary: icon == null ? null : ProfileIcon(icon),
+    title: Text(title, style: Theme.of(context).textTheme.titleMedium),
+    subtitle: Text(description, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppThemeTokens.of(context).mutedText)),
     value: value,
     onChanged: onChanged,
   );
-}
-
-class _InlineNotice extends StatelessWidget {
-  const _InlineNotice({required this.icon, required this.message});
-  final IconData icon;
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    final AppThemeTokens tokens = AppThemeTokens.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(color: tokens.mutedSurface, borderRadius: AppRadii.detailControl),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.regular),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Icon(icon, size: 18, color: tokens.mutedText),
-            const SizedBox(width: AppSpacing.compact),
-            Expanded(
-              child: Text(message, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: tokens.mutedText)),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  return icon == null ? control : ProfilePanel(child: control);
 }

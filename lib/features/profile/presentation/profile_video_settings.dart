@@ -10,6 +10,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:mg_read/features/profile/presentation/widgets/profile_panel.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'package:mg_read/core/lifecycle/app_restart.dart';
@@ -267,19 +268,15 @@ class _ProfileVideoSettingsState extends ConsumerState<ProfileVideoSettings> {
     required String? selected,
     required List<(String, String)> options,
     required Future<void> Function(String)? onSelect,
-  }) => MotionCard(
-    margin: EdgeInsets.zero,
+  }) => ProfilePanel(
     child: Padding(
-      padding: const EdgeInsets.all(AppSpacing.regular),
+      padding: EdgeInsets.all(TvModeScope.isEnabled(context) ? AppSpacing.regular : AppSpacing.comfortable),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            title,
-            style: TvModeScope.isEnabled(context) ? Theme.of(context).textTheme.titleMedium : Theme.of(context).textTheme.titleSmall,
-          ),
+          Text(title, style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: AppSpacing.compact),
-          Text(description, style: Theme.of(context).textTheme.bodySmall),
+          Text(description, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: AppThemeTokens.of(context).mutedText)),
           const SizedBox(height: AppSpacing.compact),
           Wrap(
             spacing: AppSpacing.compact,
@@ -298,7 +295,11 @@ class _ProfileVideoSettingsState extends ConsumerState<ProfileVideoSettings> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(selected == option.$1 ? Icons.check_circle : Icons.radio_button_unchecked, size: 20),
+                        Icon(
+                          selected == option.$1 ? Icons.check_circle : Icons.radio_button_unchecked,
+                          color: selected == option.$1 ? AppThemeTokens.of(context).accent : AppThemeTokens.of(context).mutedText,
+                          size: 20,
+                        ),
                         const SizedBox(width: AppSpacing.compact),
                         Flexible(child: Text(option.$2, style: Theme.of(context).textTheme.titleMedium)),
                       ],

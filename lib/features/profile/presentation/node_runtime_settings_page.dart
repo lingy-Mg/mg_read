@@ -4,6 +4,7 @@ library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
 import 'package:flutter/material.dart';
+import 'package:mg_read/features/profile/presentation/widgets/profile_panel.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:mg_read/core/lifecycle/app_restart.dart';
@@ -84,11 +85,17 @@ class _NodeRuntimeSettingsPageState extends ConsumerState<NodeRuntimeSettingsPag
               AppSecondaryPageTopBar(title: 'Node.js 运行时', onBack: widget.onBackRequested),
               Expanded(
                 child: ProfileDetailList(
-                  padding: const EdgeInsets.all(AppSpacing.regular),
+                  padding: const EdgeInsets.symmetric(horizontal: AppDetailMetrics.horizontalPadding, vertical: AppSpacing.regular),
                   children: [
-                    Text('当前运行：${_label(settings.active)}', key: const Key('node-runtime-active')),
-                    const SizedBox(height: AppSpacing.regular),
-                    Text(settings.supportsJavet ? '可选择当前设备支持的运行时。切换将在重启后生效，已安装的数据源保留。' : '当前设备使用 Node.js 独立进程运行数据源。'),
+                    ProfilePanel(
+                      padding: const EdgeInsets.all(AppSpacing.comfortable),
+                      child: ProfileSectionHeading(
+                        key: const Key('node-runtime-active'),
+                        icon: Icons.memory_rounded,
+                        title: '当前运行：${_label(settings.active)}',
+                        description: settings.supportsJavet ? '可选择当前设备支持的运行时。切换将在重启后生效，已安装的数据源保留。' : '当前设备使用 Node.js 独立进程运行数据源。',
+                      ),
+                    ),
                     const SizedBox(height: AppSpacing.regular),
                     for (final backend in AndroidNodeBackend.values)
                       RuntimeBackendOption(
@@ -108,12 +115,22 @@ class _NodeRuntimeSettingsPageState extends ConsumerState<NodeRuntimeSettingsPag
                       ),
                     if (settings.restartRequired) ...[
                       const SizedBox(height: AppSpacing.regular),
-                      Text('待启用：${_label(settings.selected)}，重启后生效。', key: const Key('node-runtime-pending')),
+                      ProfileNotice(
+                        icon: Icons.restart_alt_rounded,
+                        message: '待启用：${_label(settings.selected)}，重启后生效。',
+                        key: const Key('node-runtime-pending'),
+                      ),
                       const SizedBox(height: AppSpacing.regular),
                       FilledButton(onPressed: _busy ? null : _restart, child: const Text('立即重启')),
                     ],
                     if (_busy) const MotionLinearProgressIndicator(),
-                    if (_error != null) Text(_error!, key: const Key('node-runtime-error')),
+                    if (_error != null)
+                      ProfileNotice(
+                        icon: Icons.error_outline_rounded,
+                        warning: true,
+                        message: _error!,
+                        key: const Key('node-runtime-error'),
+                      ),
                   ],
                 ),
               ),

@@ -3,6 +3,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:mg_read/features/profile/presentation/widgets/profile_panel.dart';
 import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 import 'package:mg_read/shared/presentation/theme/app_tv_theme.dart';
 import 'package:mg_read/shared/presentation/widgets/tv_focusable.dart';
@@ -38,7 +39,7 @@ class TvSettingTile extends StatelessWidget {
       padding: EdgeInsets.symmetric(horizontal: AppSpacing.comfortable * layout.insetFactor, vertical: gap),
       child: Row(
         children: [
-          if (icon != null) ...[Icon(icon, color: tokens.accent), SizedBox(width: gap)],
+          if (icon != null) ...[ProfileIcon(icon!, extent: 36 * layout.insetFactor), SizedBox(width: gap)],
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
