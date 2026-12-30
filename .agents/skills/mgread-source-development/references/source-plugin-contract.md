@@ -17,6 +17,9 @@
 
 ## 实现边界
 
+- Node 来源只用公开 `MgReadPluginContext`，不依赖 Runtime 私有端口、wire、PID、主程序数据库、宿主路径或原生对象。
+- 目录、正文、资源描述与缓存容量使用根 `tools/content_limits.json` 生成的本地 `content-limits` 或原生 SDK `limits`。
+  不另设更低的私有上限，站点分页与展示投影仍由来源决定。
 - 接入「我的」、会员或站内书架时，按[当前源账号](source-account.md)选择 `PluginWebsiteAccount` 或
   `PluginFormAccount`，通过 `PluginAccountModule` 提供身份与栏目。升级前核对登录网址、读取范围或自管会话的存储兼容性。
 - Node 来源使用兼容固定后端版本的 ESM。单文件直接开发时以 `@mgread-source-v1` 文件头为元数据；工程开发时以
@@ -33,6 +36,10 @@
 
 ## 内容与资源
 
+公开静态接口已够用时无需页面。浏览器脚本只用于定位、滚动和读取，同页命令只用 `withPage` 回调传入的页面。
+受保护来源使用公开宿主能力，人工验证返回 `interaction_required`。`page.cdp` 按公开声明使用，Android 返回 `unsupported`。
+音视频不进入来源字节回调。
+
 小说返回 `text`，漫画返回有序 `pages`，音频/视频返回资源描述。封面和内容资源先校验协议、origin、路径和
 必要 headers，再交给 `ctx.resource.proxy`；loopback URL 中的描述是可逆编码，不提供加密或认证。图片若需来源
 专用解码或拼接，改读 [source-image-proxy.md](source-image-proxy.md)，通过代理 URL 和可选 `getResource` 在读取时处理。
@@ -45,6 +52,9 @@
 
 ## Artifact 与开发生命周期
 
+- 每个 Node 来源在单文件头或 `package.json.mgread` 提供绝对 HTTP(S) `sourceUrl`，不含凭据、查询或片段。
+  Runtime 规范化主机、默认端口与路径尾斜线。改元数据升插件 patch，工程同步 lock 根版本。
+  工程 `engines.node` 声明 `>=24`，不另设版本白名单，构建和验证用仓库固定 Node/npm。
 - **简单来源**直接创建并维护 `名称.mgplugin.js`，可参考真实实现 `plugins/examples/bilibili-audio.mgplugin.js`。
   首行写 `/* @mgread-source-v1`，随后写 JSON，单独一行 `*/` 结束元数据，下面是标准 ESM 导出。
   元数据填写 `id`、`displayName`、插件 `version`、`pluginApi`（当前为 1）、`sourceUrl` 和 `contentKinds`，
@@ -58,8 +68,9 @@
 - 工程打出的 `.mgplugin.js` 使用 `@mgread-plugin-v2` 可读 JSON 注释头，随后是 ESM 代码，可选 Base64 图标位于
   末尾的 `@mgread-plugin-icon` 注释。Runtime 按文件头选择解析器，仍可读取 v1。格式版本独立于插件版本和 Source API。
   共用布局在 `packages/mg_read_node_runtime/src/plugin-single-file-layout.ts`，不要在来源中复制编码器。
-- 独立原生模式的 C ABI 由 `packages/mg_read_native_runtime/abi` 定义，`engine=native` 归档包含
-  初始化 ABI v3 manifest 与预编译 DLL/SO；来源 SDK 拥有 HTTP 内容/资源调用及断连取消，Rust 宿主拥有安装与共享 worker 生命周期。参考
+- 原生来源直接使用 `packages/mg_read_native_runtime/abi` 定义的 `mgread-native-abi`，不经 JS 或 Node 执行 I/O。
+  `engine=native` 归档包含分目标构建的 Windows DLL 和 Android SO，以及 ABI v3 初始化 manifest。
+  来源 SDK 拥有 HTTP 内容/资源调用及断连取消，Rust 宿主拥有安装与共享 worker 生命周期。参考
   [原生测试来源](../../../../plugins/sources/aisishuwu-native/AGENTS.md)。单 JS 打包要求只适用于 Node 引擎。
 - 开发项目可用 npm 管理构建工具和源码依赖，但构建必须启用 bundle、禁用 splitting，并内联所有使用的
   第三方包；仅 Node.js 内置模块可外置。不得用 external 或 packages: external 绕过打包。
@@ -78,6 +89,8 @@ wire/Facade/Flutter 宿主中真实受影响的边界、直接测试和一个参
 
 ## 完成条件
 
+- Node 来源测试优先复用 `@mgread/source-testkit` 的公共契约、临时宿主、标准阅读链路和有界资源探测。
+  来源目录自定义 fixture、选择器、固定事实与 live 断言，live smoke 验证真实链路。
 - 单文件直接开发用固定 Node 执行 `node --check <名称.mgplugin.js>`，按需运行直接测试，再用同一个文件导入。
   快速检查使用 `mgread-source-test.mjs --source-file <名称.mgplugin.js>`，可加 `--search-query <真实可搜的关键词>`。
 - 完整 Node 项目用固定 Node/npm 运行来源声明的 typecheck、fixture/离线测试和 `verify`，构建 artifact 并验证确定性和包内容。

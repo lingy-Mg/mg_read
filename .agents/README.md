@@ -1,7 +1,7 @@
 # MgRead AI 资料与开发提示词
 
 给 AI 布置任务时，选一段提示词，替换方括号里的内容即可。可以直接说清楚问题、操作步骤和预期结果，
-不用粘贴整套规范。执行任务的唯一入口是根 [`AGENTS.md`](../AGENTS.md)。
+不用粘贴整套规范。执行任务的唯一入口是根 [`AGENTS.md`](../AGENTS.md)。本页供人查找，AI 无需在开工时读取。
 
 ## 选一段提示词
 
@@ -22,6 +22,22 @@
 请沿这条路径列出谁读取、谁保存进度，以及现有测试覆盖到哪一步。附关键文件和函数，不修改或提交。
 ```
 
+## 按任务读取
+
+简单问答只查对应代码。修改阅读器进度时，可直接选「语义位置与进度」。只有问题涉及宿主持久化时，
+再查对应的跨模块约定。验证阶段再选测试和版本说明。链接列出可选资料，无需依次打开。
+
+在仓库根运行[按章节读取工具](../tools/read_ai_section.ps1)。下面三条命令分别演示列出标题、取一个专题、取一段提示词。
+
+```powershell
+./tools/read_ai_section.ps1 packages/mg_read_reader_ui/AI-topics.md
+./tools/read_ai_section.ps1 packages/mg_read_reader_ui/AI-topics.md '语义位置与进度'
+./tools/read_ai_section.ps1 '.agents/prompts/development.md#修复故障'
+```
+
+工具遇到下一个标题就停止，子节单独读取。长节分页，看到续读提示后按需加 `-Page 2`。
+没有 PowerShell 时，可按标题或关键词定位行号，仅读相邻内容。
+
 ## 维护规则和工具
 
 | 要查或更新的内容 | 所在位置 |
@@ -32,9 +48,10 @@
 | Runtime 和平台宿主 | [Flutter Facade](../packages/mgread_plugin_runtime/AGENTS.md) · [Node](../packages/mg_read_node_runtime/AGENTS.md) · [固定工具链与验证](../packages/mg_read_node_runtime/AGENTS.md#固定工具链与验证) · [原生 Runtime](../packages/mg_read_native_runtime/AGENTS.md) |
 | 数据源边界和局部规则 | [Source API](../packages/mg_read_source_api/AGENTS.md) · [测试库](../packages/mg_read_source_testkit/AGENTS.md) · [来源共用规则](../plugins/sources/AGENTS.md) · [各来源的补充说明](#各来源的补充说明) |
 | 数据源开发流程和默认提示词 | [技能与专项参考索引](skills/mgread-source-development/SKILL.md) · [技能名称和默认提示词](skills/mgread-source-development/agents/openai.yaml) |
-| 按需验证和版本更新 | [Flutter 检查](../tools/run_flutter_checks.ps1) · [根版本脚本](../tools/update_flutter_version.ps1) · [Android 测试手册](references/android-testing.md)仅在需要 Android 平台验证时读取 |
+| 界面检查、验证和版本更新 | [界面改动](references/development.md#界面改动) · [Flutter 验证与版本](references/development.md#flutter-验证与版本) · [Android 测试手册](references/android-testing.md)仅在需要 Android 平台验证时读取 |
 
-模板用来描述具体需求。修改通用约束、局部约定或技能流程时，在上表对应位置维护，避免把同一条规则复制到多个模板。
+模板只描述具体需求。通用规则放根入口，模块入口只写适用条件和关键边界。
+已有 `AI-topics.md` 的模块把详细规则放在对应小节，从同目录的 `AGENTS.md` 链接过去。
 
 ## 各来源的补充说明
 
