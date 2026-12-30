@@ -53,7 +53,7 @@ export async function buildPluginArtifact({ versionOverride } = {}) {
 
 export async function buildBundledEntryForProject(root, toolingRoot = root) {
   const packageJson = JSON.parse(await readFile(resolve(root, 'package.json'), 'utf8'));
-  const code = await buildBundledCode(root, toolingRoot, 'src/index.mts');
+  const code = await buildBundledCode(root, toolingRoot, 'src/index.mts', packageJson.overrides?.domutils);
   const entry = resolve(root, packageJson.main);
   assertInside(root, entry);
   const temporary = `${entry}.${randomUUID()}.part`;
@@ -102,7 +102,21 @@ async function buildSingleFile(root, packageJson) {
   return encodePluginSingleFileV2(code, descriptor, icon);
 }
 
-async function buildBundledCode(root, toolingRoot, entry) {
+// css-select 5 and cheerio-select 2 still call DomUtils.isTag. domutils 4
+// removed that re-export; use the same domhandler predicate as Cheerio.
+// Resolve relative to the importing project, including when built by the publisher.
+function setupSelectorAdapter(build) {
+  build.onResolve({ filter: /^domutils$/, namespace: 'file' }, ({ importer, resolveDir }) => {
+    const match = /[\\/]node_modules[\\/](cheerio-select|css-select)[\\/]/u.exec(importer);
+    if (match) return { path: match[1], namespace: 'selector-domutils', pluginData: resolveDir };
+  });
+  build.onLoad({ filter: /.*/, namespace: 'selector-domutils' }, ({ pluginData }) => ({
+    contents: "export * from 'domutils'; export { isTag } from 'domhandler';",
+    resolveDir: pluginData,
+  }));
+}
+
+async function buildBundledCode(root, toolingRoot, entry, domutilsVersion) {
   const { build, stop } = createRequire(resolve(toolingRoot, 'package.json'))('esbuild');
   let result;
   try {
@@ -120,6 +134,7 @@ async function buildBundledCode(root, toolingRoot, entry) {
       logLevel: 'silent',
       mainFields: ['module', 'main'],
       packages: 'bundle',
+      plugins: domutilsVersion?.startsWith('4.') ? [{ name: 'selector-domutils', setup: setupSelectorAdapter }] : [],
       splitting: false,
       minify: false,
       platform: 'node',

@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/quduwx-novel",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "去读书的图书推荐、站内搜索、章节目录与公开正文。",
   "type": "module",
@@ -16,6 +16,11 @@
     "test": "npm run build && node --test test/source.test.mjs",
     "pack:plugin": "node tools/mgread.mjs pack",
     "verify": "npm run typecheck && npm test && npm run pack:plugin"
+  },
+  "overrides": {
+    "css-what": "8.1.0",
+    "domutils": "4.1.2",
+    "parse5": "8.1.1"
   },
   "dependencies": {
     "cheerio": "1.1.0"

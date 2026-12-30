@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/diyibanzhu-me",
-  "version": "2.0.11",
+  "version": "2.0.12",
   "private": true,
   "description": "MgRead conversion of the user-provided 第一版主 source.",
   "type": "module",
@@ -17,6 +17,11 @@
     "test:live": "npm run build && node --use-env-proxy --test test/live-source.test.mjs",
     "pack:plugin": "npm run build && node tools/mgread.mjs pack",
     "verify": "npm run typecheck && npm test && npm run pack:plugin"
+  },
+  "overrides": {
+    "css-what": "8.1.0",
+    "domutils": "4.1.2",
+    "parse5": "8.1.1"
   },
   "dependencies": {
     "@mgread/plugin-cache": "file:../../../packages/mg_read_plugin_cache",

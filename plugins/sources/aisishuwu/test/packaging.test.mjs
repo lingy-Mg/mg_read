@@ -16,7 +16,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -59,6 +59,26 @@ test('single-file artifact is canonical, deterministic, hashed, and self-contain
   const overridden = await tool.buildPluginArtifact({ versionOverride: '9.8.7-devsync.1' });
   assert.equal(overridden.fileName, `${packageJson.mgread.id}-9.8.7-devsync.1.mgplugin.js`);
   assert.equal(splitPluginSingleFileV2(overridden.bytes).header.descriptor.version, '9.8.7-devsync.1');
+});
+
+test('bundled Cheerio supports both parsers, positional, nested and sibling selectors', async (t) => {
+  const fixture = await createFixture(t, {});
+  const manifest = resolve(fixture, 'package.json');
+  const pkg = JSON.parse(await readFile(manifest, 'utf8'));
+  await writeFile(manifest, JSON.stringify({ ...pkg, overrides: packageJson.overrides }));
+  await mkdir(resolve(fixture, 'src'));
+  const modulePath = name => JSON.stringify(fileURLToPath(import.meta.resolve(name)));
+  await writeFile(resolve(fixture, 'src/index.mts'), [
+    `import { load } from ${modulePath('cheerio')};`,
+    `import { load as slim } from ${modulePath('cheerio/slim')};`,
+    'export const results = [load, slim].map(parse => {',
+    '  const $ = parse("<ul><li>one</li><li><b>two</b></li><li>three</li></ul>");',
+    '  return [$("ul > li:has(b) + li").text(), $("li:not(:first)").first().text(), $("li:eq(1) b").text()];',
+    '});',
+  ].join('\n'));
+  await tool.buildBundledEntryForProject(fixture, root);
+  const { results } = await import(pathToFileURL(resolve(fixture, pkg.main)).href);
+  assert.deepEqual(results, [['three', 'two', 'two'], ['three', 'two', 'two']]);
 });
 
 test('packageMode defaults to single-file and archive remains explicit', async (t) => {

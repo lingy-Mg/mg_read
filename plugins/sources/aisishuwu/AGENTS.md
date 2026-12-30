@@ -17,3 +17,7 @@
 - 分类与更新/字数/人气排序经 `filters` 组合 target 联动；先追加站点当前页的剩余作品，再按站点分页信息前进。
 - Windows Debug 工作区直载只证明 development Runtime 行为，不能替代 Node 门禁或 Android
   packaged-plugin 安装验收。
+- 使用 Cheerio 的工程把 css-what、domutils 和 parse5 的安全版本精确锁在 overrides。
+  css-select 5 和 cheerio-select 2 仍从 domutils 读取 isTag。共享打包器从 domhandler 补回这一导出。
+  测试若直接导入未打包的解析模块，需与现有 test 脚本一样预载 tools/selector-test.mjs。
+  上游适配 domutils 4 后一起复查覆盖、打包器适配和测试预载。

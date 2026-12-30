@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/baozimh-com",
-  "version": "1.0.12",
+  "version": "1.0.13",
   "private": true,
   "description": "MgRead conversion of the user-provided 包子漫画 source.",
   "type": "module",
@@ -13,10 +13,15 @@
   "scripts": {
     "build": "tsc -p tsconfig.json && node tools/mgread.mjs build",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run build && node --test test/contract.test.mjs test/source.test.mjs",
+    "test": "npm run build && node --import ../aisishuwu/tools/selector-test.mjs --test test/contract.test.mjs test/source.test.mjs",
     "test:live": "npm run build && node --use-env-proxy --test test/live-source.test.mjs",
     "pack:plugin": "npm run build && node tools/mgread.mjs pack",
     "verify": "npm run typecheck && npm test && npm run pack:plugin"
+  },
+  "overrides": {
+    "css-what": "8.1.0",
+    "domutils": "4.1.2",
+    "parse5": "8.1.1"
   },
   "dependencies": {
     "cheerio": "1.1.0"
