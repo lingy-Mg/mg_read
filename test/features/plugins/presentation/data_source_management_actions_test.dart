@@ -144,6 +144,69 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('live update rows survive collapsing, a broken download and a slow installation on a narrow screen', (tester) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final first = StreamController<List<int>>();
+    final second = StreamController<List<int>>();
+    final gateway = _SourceTransferGateway(action: PluginTransferPlanAction.upgrade, receiverVersion: '1.0.0')
+      ..installation = Completer<void>();
+    final catalog = _CatalogReader(
+      SourceCollection([
+        for (final (index, stream) in [first.stream, second.stream].indexed)
+          SourceCollectionPlugin(
+            id: dataSourceManagementFixture.plugins[index].id,
+            name: dataSourceManagementFixture.plugins[index].displayName,
+            version: '1.1.0',
+            format: 'singleFile',
+            byteLength: 4,
+            checksum: '00000000',
+            openBytes: () => stream,
+          ),
+      ]),
+    );
+    await tester.pumpWidget(_host(_Gateway(), textScale: 1.5, catalog: catalog, sourceTransfers: gateway));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('data-source-update')));
+    await _pumpUntilVisible(tester, find.byKey(const Key('source-updates-confirm-overwrite')));
+    await tester.tap(find.byKey(const Key('source-updates-confirm-overwrite')));
+    await _pumpUntilVisible(tester, find.text('收起'));
+    first.add([1, 2]);
+    second.add([1]);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('下载中 50%'), findsOneWidget);
+    expect(find.text('下载中 25%'), findsOneWidget);
+    expect(gateway.importCalls, 0);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/source_install_progress_narrow.png'));
+    await tester.tap(find.text('收起'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('source-install-dialog')), findsNothing);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('data-source-update'))).onPressed, isNull);
+    await tester.tap(find.text('查看进度'));
+    await tester.pumpAndSettle();
+    second.addError(const SourceCollectionImportException('插件校验失败'));
+    unawaited(second.close());
+    await _pumpUntilVisible(tester, find.text('插件校验失败'));
+    first.add([3, 4]);
+    unawaited(first.close());
+    await _pumpUntilVisible(tester, find.text('安装中'));
+    expect(gateway.importCalls, 1);
+    expect(gateway.importedIds, ['org.mgread.qidian']);
+    expect(find.text('已更新'), findsNothing);
+    gateway.installation!.complete();
+    await _pumpUntilVisible(tester, find.text('数据源更新部分失败'));
+    await tester.pumpAndSettle();
+    expect(find.text('已更新'), findsOneWidget);
+    expect(find.text('插件校验失败'), findsOneWidget);
+    await tester.tap(find.text('知道了'));
+    await tester.pumpAndSettle();
+    expect(find.text('查看结果'), findsNothing);
+    expect(tester.widget<FilledButton>(find.byKey(const Key('data-source-update'))).onPressed, isNotNull);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('manual update check owns the installation lock before catalog loading finishes', (tester) async {
     final catalog = _CatalogReader(_catalog('1.0.0'));
     catalog.pending = Completer<SourceCollection>();
@@ -460,6 +523,8 @@ Future<void> _openTools(WidgetTester tester, {bool settling = true}) async {
 
 Future<void> _pumpUntilVisible(WidgetTester tester, Finder finder) async {
   for (var attempt = 0; attempt < 40; attempt++) {
+    // The catalog and the Runtime fake both deliver bytes on the event queue.
+    if (attempt > 0) await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pump(const Duration(milliseconds: 100));
     if (finder.evaluate().isNotEmpty) return;
   }
@@ -592,14 +657,18 @@ SourceCollection _catalog(String version) => SourceCollection(<SourceCollectionP
 
 class _SourceTransferGateway implements SourcePluginTransferGateway {
   @override
-  Future<void> stageUpdates(List<({PluginTransferArtifact artifact, Stream<List<int>> bytes})> artifacts) async =>
-      fail('Manual updates must use the confirmed import flow.');
+  Future<List<PluginTransferImportResult>?> installUpdates(
+    List<({PluginTransferArtifact artifact, Stream<List<int>> bytes})> artifacts, {
+    required bool Function() canActivate,
+  }) async => fail('Manual updates must use the confirmed import flow.');
   _SourceTransferGateway({required this.action, required this.receiverVersion, this.planFailure});
 
   final PluginTransferPlanAction action;
   final String receiverVersion;
   Object? planFailure;
   int importCalls = 0;
+  Completer<void>? installation;
+  final importedIds = <String>[];
   Set<String> forceUpgradePluginIds = const <String>{};
 
   @override
@@ -618,6 +687,11 @@ class _SourceTransferGateway implements SourcePluginTransferGateway {
   }) async {
     importCalls++;
     this.forceUpgradePluginIds = forceUpgradePluginIds;
+    for (final input in artifacts) {
+      importedIds.add(input.artifact.pluginId);
+      await input.bytes.drain<void>();
+    }
+    await installation?.future;
     return <PluginTransferImportResult>[
       for (final item in artifacts)
         PluginTransferImportResult(

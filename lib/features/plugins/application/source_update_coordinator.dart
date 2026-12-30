@@ -1,24 +1,28 @@
-/// App-owned source checks and silent idle downloads. Runtime owns validated
-/// deferred artifacts and activates them on the next application launch.
-/// Manual checks retain their confirmation flow. Failures back off in settings;
-/// foreground/idle admission is rechecked before each source download.
+/// 首次空闲和定期检查已安装的 Node 来源。下载与安装共用管理锁，
+/// Runtime 在发布前重新确认空闲，已开始阅读或播放时只暂存到下次启动。
+/// 自动检查和安装共用失败退避，手动查询不会把尚未安装的更新记为成功。
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/widgets.dart';
+import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/app_update/application/update_check_result.dart';
 import 'plugin_runtime_connection.dart';
 import 'source_collection_import.dart';
+import 'source_install_progress.dart';
 import 'source_plugin_transfer_gateway.dart';
 
 final sourceUpdateCoordinatorProvider = Provider<SourceUpdateCoordinator>(
   (ref) => SourceUpdateCoordinator(
     settings: ref.read(appSettingsProvider),
     mayStartAutomatic: () =>
-        WidgetsBinding.instance.lifecycleState == null || WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+        ref.mounted &&
+        (WidgetsBinding.instance.lifecycleState == null || WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed),
     catalog: ref.read(onlineSourceCatalogServiceProvider),
     gateway: ref.read(sourcePluginTransferGatewayProvider),
+    progress: ref.read(sourceInstallProgressProvider),
+    withImportLock: (run) => ref.read(pluginRuntimeSourceImportProvider.notifier).importSourceCollection(run, initialMessage: '正在自动更新数据源'),
     installed: () async => (await ref.read(pluginRuntimeConnectionProvider.future)).plugins,
   ),
 );
@@ -29,9 +33,14 @@ final class SourceUpdateCoordinator {
     required this.catalog,
     required this.gateway,
     required this.installed,
+    SourceInstallProgress? progress,
+    this.withImportLock,
     DateTime Function()? clock,
     this.mayStartAutomatic,
-  }) : _clock = clock ?? DateTime.now;
+  }) : progress = progress ?? SourceInstallProgress(),
+       _clock = clock ?? DateTime.now;
+  final SourceInstallProgress progress;
+  final Future<List<PluginTransferImportResult>?> Function(Future<List<PluginTransferImportResult>?> Function() run)? withImportLock;
   final bool Function()? mayStartAutomatic;
   final AppSettingsManager settings;
   final OnlineSourceCatalogReader catalog;
@@ -41,6 +50,7 @@ final class SourceUpdateCoordinator {
   final AutomaticCheckTiming _timing = AutomaticCheckTiming();
   bool _restored = false;
   bool _downloadPending = false;
+  bool _checkedThisLaunch = false;
   Future<UpdateCheckResult<List<SourceCollectionCandidate>>>? _checking;
   Future<void>? _preparing;
   List<SourceCollectionCandidate>? _pending;
@@ -63,29 +73,48 @@ final class SourceUpdateCoordinator {
     }
     _pending = updates;
     _downloadPending = true;
-    // A process exit during download must not suppress retries for 24 hours.
+    // An interrupted transfer should retry even after the catalog request succeeded.
     await _saveTiming();
     try {
       if (!allowed()) return;
-      await gateway.stageUpdates([
-        for (final update in updates) (artifact: update.plugin.artifact, bytes: _openWhenIdle(update.plugin, allowed)),
-      ]);
+      var started = false;
+      Future<List<PluginTransferImportResult>?> run() {
+        started = true;
+        return progress.install(
+          updates,
+          gateway,
+          updating: true,
+          // Let a foreground transfer finish if a reader opens. The Runtime
+          // will then defer activation rather than interrupting the session.
+          mayStart: () => _automaticEnabled && mayStartAutomatic?.call() != false,
+          canActivate: () {
+            // Turning automation off cancels publication, including next-launch staging.
+            if (!_automaticEnabled) throw const SourcePluginDownloadDeferred();
+            return allowed();
+          },
+        );
+      }
+
+      try {
+        final results = await (withImportLock == null ? run() : withImportLock!(run));
+        if (!started) return;
+        progress.finish(installed: results == null ? const [] : await installed());
+      } on Object {
+        if (started) progress.finish(refreshFailed: !progress.paused);
+        rethrow;
+      }
       _pending = null;
       _downloadPending = false;
+      _timing.complete(_clock(), success: progress.failed == 0);
       await _saveTiming();
-    } on _SourceUpdateDeferred {
-      // Navigation only defers work; it is not a network failure.
+    } on SourcePluginDownloadDeferred {
+      // A lifecycle change is not a download failure.
     } on Object {
       _pending = null;
       _downloadPending = false;
       _timing.complete(_clock(), success: false);
       await _saveTiming();
     }
-  }
-
-  Stream<List<int>> _openWhenIdle(SourceCollectionPlugin plugin, bool Function() allowed) async* {
-    if (!allowed()) throw const _SourceUpdateDeferred();
-    yield* plugin.openBytes();
   }
 
   Future<UpdateCheckResult<List<SourceCollectionCandidate>>> check({bool force = false}) async {
@@ -112,24 +141,39 @@ final class SourceUpdateCoordinator {
       }
     }
     final now = _clock();
-    if (!force && (!_downloadPending || _timing.failures > 0) && !_timing.isDue(now, const Duration(hours: 24))) {
+    if (!force && (_timing.failures > 0 || (_checkedThisLaunch && !_downloadPending)) && !_timing.isDue(now, const Duration(hours: 4))) {
       return const UpdateCheckResult(UpdateCheckStatus.skipped);
     }
     try {
       final plugins = await installed();
       if (!force && mayStartAutomatic?.call() == false) return const UpdateCheckResult(UpdateCheckStatus.skipped);
-      if (plugins.isEmpty) return const UpdateCheckResult(UpdateCheckStatus.upToDate);
-      final collection = await catalog.loadCatalog();
+      final node = {
+        for (final plugin in plugins)
+          if (plugin.engine == 'node') plugin.id: plugin,
+      };
+      if (node.isEmpty) return const UpdateCheckResult(UpdateCheckStatus.upToDate, value: []);
+      final catalogPlugins = (await catalog.loadCatalog()).plugins;
+      final collection = SourceCollection([
+        for (final item in catalogPlugins)
+          if (node.containsKey(item.id) && node[item.id]!.pendingVersion != item.version) item,
+      ]);
       if (!force && mayStartAutomatic?.call() == false) return const UpdateCheckResult(UpdateCheckStatus.skipped);
-      final plan = await gateway.plan([for (final item in collection.plugins) item.artifact]);
+      final plan = collection.plugins.isEmpty
+          ? const <PluginTransferPlanItem>[]
+          : await gateway.plan([for (final item in collection.plugins) item.artifact]);
       final updates = sourceCollectionAvailableUpdates(planSourceCollection(collection: collection, plan: plan, installed: plugins));
-      _timing.complete(now, success: true);
+      if (force) {
+        _pending = null;
+      } else {
+        _checkedThisLaunch = true;
+        if (updates.isEmpty) _timing.complete(now, success: true);
+      }
       return UpdateCheckResult(updates.isEmpty ? UpdateCheckStatus.upToDate : UpdateCheckStatus.available, value: updates);
     } on Object catch (error) {
-      _timing.complete(now, success: false);
+      if (!force) _timing.complete(now, success: false);
       return UpdateCheckResult(UpdateCheckStatus.failed, error: error);
     } finally {
-      await _saveTiming();
+      if (!force) await _saveTiming();
     }
   }
 
@@ -141,8 +185,4 @@ final class SourceUpdateCoordinator {
       /* Memory cadence survives IO failure. */
     }
   }
-}
-
-final class _SourceUpdateDeferred implements Exception {
-  const _SourceUpdateDeferred();
 }

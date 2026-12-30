@@ -141,10 +141,13 @@ class _DataSourceContentState extends ConsumerState<_DataSourceContent> {
     final removal = ref.watch(pluginRuntimeSourceRemovalProgressProvider);
     final importing = ref.watch(pluginRuntimeSourceImportProvider);
     final busy = importing.isImporting || pending.isNotEmpty || removal.isRemoving;
+    final showOnline = ref.watch(sourceInstallProgressProvider.select((task) => task.visible && (task.running || !busy)));
     final matchingQuery = sources.where((source) => _matchesSourceQuery(source, _query));
     final visible = matchingQuery.where(_filters.matches).toList(growable: false);
     final VoidCallback? onAdd = busy ? null : _importDataSource;
-    final progress = importing.isImporting
+    final progress = showOnline
+        ? const SourceInstallNotice()
+        : importing.isImporting
         ? _DataSourceImportProgress(state: importing)
         : removal.isRemoving
         ? _DataSourceRemovalProgress(progress: removal)
@@ -279,7 +282,7 @@ class _DataSourceContentState extends ConsumerState<_DataSourceContent> {
             child: _DataSourceNotice(
               progress: progress,
               onRetry: progress == null ? widget.onRetry : null,
-              logs: importing.isImporting ? importing.logs : const [],
+              logs: importing.isImporting && !showOnline ? importing.logs : const [],
             ),
           ),
         Expanded(

@@ -392,7 +392,10 @@ final class _HybridRuntimeSupervisor
       _node.setDevelopmentDirectory(path);
 
   @override
-  Future<void> stagePluginUpdates(List<_PluginArtifactInput> artifacts) async {
+  Future<List<PluginTransferImportResult>?> installPluginUpdates(
+    List<_PluginArtifactInput> artifacts, {
+    bool Function()? canActivate,
+  }) async {
     await _list();
     if (artifacts.any(
       (input) =>
@@ -404,7 +407,12 @@ final class _HybridRuntimeSupervisor
         'Only installed Node sources can be updated silently.',
       );
     }
-    await (_node as _PluginUpdateStager).stagePluginUpdates(artifacts);
+    // Upgrades preserve engine ownership. The Node host confirms each result
+    // against the restarted catalog before it releases the import queue.
+    return (_node as _PluginUpdateStager).installPluginUpdates(
+      artifacts,
+      canActivate: canActivate,
+    );
   }
 
   @override

@@ -12,6 +12,88 @@ import 'test_paths.dart';
 
 void main() {
   test(
+    'idle upgrades activate together and reject stale or missing sources',
+    () async {
+      final original = await _batch(2);
+      final update = await _batch(2, version: '1.1.0');
+      final runtime = original.runtime;
+      await runtime.importPluginArtifacts(original.artifacts);
+      final starts = runtime.debugDesktopProcessStartCount;
+      var checks = 0;
+      final results = await runtime.installPluginUpdates(
+        update.artifacts,
+        canActivate: () {
+          checks++;
+          return true;
+        },
+      );
+      expect(checks, 1);
+      expect(results, hasLength(2));
+      expect(
+        results!.map((item) => (item.version, item.status)),
+        everyElement(('1.1.0', PluginTransferImportStatus.installed)),
+      );
+      expect(runtime.debugDesktopProcessStartCount, starts + 1);
+      final missing = await _batch(3, version: '1.2.0');
+      for (final artifacts in [
+        original.artifacts,
+        update.artifacts,
+        missing.artifacts,
+      ]) {
+        await expectLater(
+          runtime.installPluginUpdates([
+            for (final input in artifacts)
+              (
+                artifact: input.artifact,
+                bytes: const Stream<List<int>>.empty(),
+              ),
+          ], canActivate: () => fail('A rejected plan must never activate')),
+          throwsA(
+            isA<PluginRuntimeException>().having(
+              (e) => e.code,
+              'code',
+              'invalid_request',
+            ),
+          ),
+        );
+      }
+      expect(runtime.debugDesktopProcessStartCount, starts + 1);
+    },
+  );
+
+  test(
+    'losing idle admission during download defers until the next host',
+    () async {
+      final original = await _batch(1);
+      final update = await _batch(1, version: '1.1.0');
+      await original.runtime.importPluginArtifacts(original.artifacts);
+      var idle = true;
+      Stream<List<int>> interrupted() async* {
+        yield* update.artifacts.single.bytes;
+        idle = false;
+      }
+
+      final results = await original.runtime.installPluginUpdates([
+        (artifact: update.artifacts.single.artifact, bytes: interrupted()),
+      ], canActivate: () => idle);
+      expect(results, isNull);
+      expect(original.runtime.debugDesktopProcessStartCount, 2);
+      await original.runtime.debugDispose();
+      final relaunched = PluginRuntime.desktopForTesting(
+        runtimeRepositoryRoot: nodeRuntimeRepositoryRoot,
+        runtimeDataRoot: original.dataRoot,
+      );
+      addTearDown(relaunched.debugDispose);
+      expect(
+        (await relaunched.invoke(
+          const InstalledPluginsInvocation(),
+        )).single.activeVersion,
+        '1.1.0',
+      );
+    },
+  );
+
+  test(
     'silent upgrades survive Core restarts and activate only on a new application host',
     () async {
       final original = await _batch(1);

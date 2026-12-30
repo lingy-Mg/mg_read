@@ -6,6 +6,7 @@
 /// a missing R18 value in legacy catalogs means unclassified, not unrestricted.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -21,6 +22,8 @@ import 'package:mg_read/features/network_proxy/application/flutter_network_proxy
 import 'package:mg_read/features/network_proxy/application/network_proxy_settings.dart';
 
 import 'plugin_runtime_models.dart';
+
+part 'source_plugin_downloads.dart';
 
 const int sourceCollectionMaxArchiveBytes = 512 * 1024 * 1024;
 const int sourceCollectionMaxManifestBytes = 1024 * 1024;
@@ -104,7 +107,7 @@ final class OnlineSourceCatalogService implements OnlineSourceCatalogReader {
         throw const SourceCollectionImportException('GitHub 插件仓库暂时无法访问。');
       }
       final bytes = await _readBoundedResponse(response, sourceCollectionMaxManifestBytes);
-      return _parseOnlineCatalog(bytes, (entry) => _downloadOnlinePlugin(entry));
+      return _parseOnlineCatalog(bytes, httpClientFactory);
     } on SourceCollectionImportException {
       rethrow;
     } on Object {
@@ -113,35 +116,11 @@ final class OnlineSourceCatalogService implements OnlineSourceCatalogReader {
       client.close(force: true);
     }
   }
-
-  Stream<List<int>> _downloadOnlinePlugin(_OnlineCatalogEntry entry) async* {
-    final client = await httpClientFactory();
-    try {
-      final request = await client.getUrl(entry.url).timeout(const Duration(seconds: 30));
-      request.headers.set(HttpHeaders.acceptHeader, 'application/javascript, text/javascript');
-      final response = await request.close().timeout(const Duration(seconds: 30));
-      if (response.statusCode != HttpStatus.ok) {
-        throw const SourceCollectionImportException('GitHub 插件文件下载失败。');
-      }
-      final bytes = await _readBoundedResponse(response, maxPluginTransferBytes);
-      if (bytes.length != entry.bytes ||
-          sha256.convert(bytes).toString() != entry.sha256 ||
-          getCrc32(bytes).toRadixString(16).padLeft(8, '0') != entry.crc32) {
-        throw const SourceCollectionImportException('插件文件与仓库清单中的大小或校验值不匹配。');
-      }
-      yield bytes;
-    } on SourceCollectionImportException {
-      rethrow;
-    } on Object {
-      throw const SourceCollectionImportException('插件文件下载中断，请检查网络后重试。');
-    } finally {
-      client.close(force: true);
-    }
-  }
 }
 
-Future<Uint8List> _readBoundedResponse(HttpClientResponse response, int maxBytes) async {
-  if (response.contentLength > maxBytes) {
+Future<Uint8List> _readBoundedResponse(HttpClientResponse response, int maxBytes, {void Function(int)? onProgress}) async {
+  if (response.contentLength > maxBytes && response.compressionState != HttpClientResponseCompressionState.decompressed) {
+    await response.listen(null).cancel();
     throw const SourceCollectionImportException('GitHub 返回的文件超过允许大小。');
   }
   final builder = BytesBuilder(copy: false);
@@ -150,13 +129,14 @@ Future<Uint8List> _readBoundedResponse(HttpClientResponse response, int maxBytes
       throw const SourceCollectionImportException('GitHub 返回的文件超过允许大小。');
     }
     builder.add(chunk);
+    onProgress?.call(builder.length);
   }
   final bytes = builder.takeBytes();
   if (bytes.isEmpty) throw const SourceCollectionImportException('GitHub 返回了空文件。');
   return bytes;
 }
 
-SourceCollection _parseOnlineCatalog(Uint8List bytes, Stream<List<int>> Function(_OnlineCatalogEntry) openBytes) {
+SourceCollection _parseOnlineCatalog(Uint8List bytes, Future<HttpClient> Function() httpClientFactory) {
   late final Object? decoded;
   try {
     decoded = jsonDecode(utf8.decode(bytes, allowMalformed: false));
@@ -235,31 +215,18 @@ SourceCollection _parseOnlineCatalog(Uint8List bytes, Stream<List<int>> Function
     if (totalBytes > maxPluginTransferBatchBytes) {
       throw const SourceCollectionImportException('GitHub 插件仓库总大小超过 ${maxPluginTransferBatchBytes ~/ _mib} MiB。');
     }
-    final entry = _OnlineCatalogEntry(url: url, bytes: size, crc32: crc32, sha256: sha);
     plugins.add(
-      SourceCollectionPlugin(
+      SourceCollectionPlugin._online(
         id: id,
         name: name.trim(),
         version: version,
-        format: 'singleFile',
-        byteLength: size,
-        checksum: crc32,
-        openBytes: () => openBytes(entry),
+        entry: _OnlineCatalogEntry(url: url, bytes: size, crc32: crc32, digest: sha, httpClientFactory: httpClientFactory),
         contentKinds: contentKinds,
         r18: r18,
       ),
     );
   }
   return SourceCollection(List<SourceCollectionPlugin>.unmodifiable(plugins));
-}
-
-final class _OnlineCatalogEntry {
-  const _OnlineCatalogEntry({required this.url, required this.bytes, required this.crc32, required this.sha256});
-
-  final Uri url;
-  final int bytes;
-  final String crc32;
-  final String sha256;
 }
 
 @immutable
@@ -274,8 +241,22 @@ final class SourceCollectionPlugin {
     required this.openBytes,
     this.contentKinds = const <String>[],
     this.r18,
-  });
+  }) : _onlineEntry = null;
 
+  SourceCollectionPlugin._online({
+    required this.id,
+    required this.name,
+    required this.version,
+    required _OnlineCatalogEntry entry,
+    required this.contentKinds,
+    required this.r18,
+  }) : _onlineEntry = entry,
+       format = 'singleFile',
+       byteLength = entry.bytes,
+       checksum = entry.crc32,
+       openBytes = entry.openBytes;
+
+  final _OnlineCatalogEntry? _onlineEntry;
   final String id;
   final String name;
   final String version;
@@ -598,7 +579,7 @@ SourceCollectionSelection? sourceCollectionSelection(List<SourceCollectionCandid
   return SourceCollectionSelection(
     artifacts: List<({PluginTransferArtifact artifact, Stream<List<int>> bytes})>.unmodifiable(
       <({PluginTransferArtifact artifact, Stream<List<int>> bytes})>[
-        for (final candidate in selected) (artifact: candidate.plugin.artifact, bytes: candidate.plugin.openBytes()),
+        for (final candidate in selected) (artifact: candidate.plugin.artifact, bytes: _openSelectedPlugin(candidate.plugin)),
       ],
     ),
     forceUpgradePluginIds: Set<String>.unmodifiable(<String>{
@@ -606,4 +587,8 @@ SourceCollectionSelection? sourceCollectionSelection(List<SourceCollectionCandid
         if (candidate.requiresOverwriteChoice) candidate.plugin.id,
     }),
   );
+}
+
+Stream<List<int>> _openSelectedPlugin(SourceCollectionPlugin plugin) async* {
+  yield* plugin.openBytes();
 }

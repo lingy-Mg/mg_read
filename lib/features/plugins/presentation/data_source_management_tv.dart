@@ -59,7 +59,7 @@ class _TvDataSourceContent extends StatelessWidget {
   Widget _content(BuildContext context) {
     final theme = Theme.of(context);
     final tokens = AppThemeTokens.of(context);
-    final busy = progress != null;
+    final busy = onAdd == null;
     return LayoutBuilder(
       builder: (context, constraints) {
         final showHint = constraints.maxHeight >= 360;
@@ -120,7 +120,7 @@ class _TvDataSourceContent extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 16),
-              if (busy) ...[
+              if (progress != null) ...[
                 Container(
                   key: const Key('tv-data-source-progress'),
                   padding: const EdgeInsets.all(12),

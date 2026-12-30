@@ -48,6 +48,9 @@
   目录在新宿主首次准备时才转为 Core 可见的 `batch-*`，当前宿主的任意 Core 重启不得提前生效。
   直接回归为 `plugin_batch_import_test.dart`、`android_plugin_batch_test.dart` 与 Kotlin `AndroidPluginArtifactTransferTest`；
   根 `integration_test/android_deferred_source_update_test.dart` 在隔离包中跨两次 App 进程启动验收。
+- `PluginRuntime.installPluginUpdates` 同样只接受已安装 Node 来源的更高版本，整批保留 `updatesOnly`
+  标记。校验通过、发布前同步调用 `canActivate` 复查空闲状态。允许时仅重启一次并按目录返回逐项结果，
+  否则暂存整批到下次启动并返回 `null`。两种路径都不得强制覆盖或自动安装缺失来源。
 - Android 通过 `beginPluginTransferBatch` 一次分配整批私有 `.part` 路径。Dart 直接写文件，Core 统一校验
   manifest 与包内 ID/版本，Kotlin 复核长度/CRC 并一次 rename 批次目录，再刷新 Core/Service。禁止逐块传字节。
   两个 Android 后端共享 `data/import-inbox`；旧 Javet inbox 在宿主创建时迁移。宿主只在创建时回收未发布暂存，

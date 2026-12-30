@@ -302,6 +302,30 @@ void _registerHybridTest(DesktopRuntimeBackend backend) {
     );
     expect(plan.single.action, PluginTransferPlanAction.unavailable);
     await expectLater(
+      hybrid.installPluginUpdates([
+        (
+          artifact: const PluginTransferArtifact(
+            bytes: 1,
+            developmentFingerprint: null,
+            developmentRevision: null,
+            format: PluginArtifactFormat.singleFile,
+            pluginId: 'org.mgread.fixture.native',
+            provenance: PluginArtifactProvenance.installed,
+            checksum: 'aaaaaaaa',
+            version: '1.1.0',
+          ),
+          bytes: const Stream<List<int>>.empty(),
+        ),
+      ], canActivate: () => fail('Native owners cannot receive Node updates')),
+      throwsA(
+        isA<PluginRuntimeException>().having(
+          (error) => error.code,
+          'code',
+          'invalid_request',
+        ),
+      ),
+    );
+    await expectLater(
       hybrid.importPluginArtifacts(
         <({PluginTransferArtifact artifact, Stream<List<int>> bytes})>[
           (

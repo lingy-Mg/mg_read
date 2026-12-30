@@ -128,9 +128,16 @@ void main() {
     await tester.pumpAndSettle();
     final control = find.byKey(const Key('source-auto-update-check'));
     final before = settings.get(AppSettingKeys.sourceAutoUpdateCheckEnabled);
+    await settings.set(AppSettingKeys.sourceUpdateCheckState, {'failures': 1});
+    await tester.pumpAndSettle();
+    expect(find.textContaining('上次自动更新未完成'), findsOneWidget);
+    await settings.set(AppSettingKeys.sourceUpdateCheckState, {'attemptedAt': DateTime(2026, 12, 21, 9, 30).toIso8601String()});
+    await tester.pumpAndSettle();
+    expect(find.textContaining('上次自动检查 12月21日'), findsOneWidget);
     await tester.tap(control);
     await tester.pumpAndSettle();
     expect(settings.get(AppSettingKeys.sourceAutoUpdateCheckEnabled), !before);
+    expect(find.textContaining('上次自动检查'), findsNothing);
     expect(find.byKey(const Key('bookshelf-auto-catalog-refresh')), findsNothing);
   });
 

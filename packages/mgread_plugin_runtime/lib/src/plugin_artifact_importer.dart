@@ -99,31 +99,39 @@ final class _PluginArtifactImporter {
     () => _import(inputs, forceUpgradePluginIds: forceUpgradePluginIds),
   );
 
-  Future<void> stageUpdates(
-    List<_PluginArtifactInput> inputs,
-  ) => exclusive(() async {
+  Future<List<PluginTransferImportResult>?> installUpdates(
+    List<_PluginArtifactInput> inputs, {
+    bool Function()? canActivate,
+  }) => exclusive(() async {
     _validatePluginImportBatch(inputs);
-    final fresh = inputs
-        .where(
+    if (canActivate == null &&
+        inputs.every(
           (input) =>
-              _stagedVersions[input.artifact.pluginId] !=
+              _stagedVersions[input.artifact.pluginId] ==
               input.artifact.version,
-        )
-        .toList();
-    if (fresh.isEmpty) return;
+        )) {
+      return null;
+    }
     // Publish the complete latest selection, preserving its single transaction.
-    await _import(inputs, updatesOnly: true);
+    final results = await _import(
+      inputs,
+      updatesOnly: true,
+      canActivate: canActivate,
+    );
+    if (results.isNotEmpty) return results;
     _stagedVersions.clear();
     _stagedVersions.addAll({
       for (final input in inputs)
         input.artifact.pluginId: input.artifact.version,
     });
+    return null;
   });
 
   Future<List<PluginTransferImportResult>> _import(
     List<_PluginArtifactInput> inputs, {
     Set<String> forceUpgradePluginIds = const {},
     bool updatesOnly = false,
+    bool Function()? canActivate,
   }) async {
     _validatePluginImportBatch(inputs);
     final artifacts = [for (final input in inputs) input.artifact];
@@ -166,7 +174,9 @@ final class _PluginArtifactImporter {
       assertOpen();
       await verify(batch, artifacts);
       assertOpen();
-      if (updatesOnly) {
+      // Navigation or playback can start while bytes are in flight. Make the
+      // restart decision at publication, never before the async verification.
+      if (updatesOnly && canActivate?.call() != true) {
         await publishForNextLaunch(batch);
         return const [];
       }

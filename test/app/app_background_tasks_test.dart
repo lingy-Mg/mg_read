@@ -1,5 +1,5 @@
-/// App-update launch, timer, idle and accepted-download progress regressions
-/// without network or Runtime IO. Manifest streams yield on the event queue.
+/// App and source update admission, progress and late activation decisions.
+/// Real providers run against memory-only catalogs and Runtime ports.
 library;
 
 import 'dart:async';
@@ -22,8 +22,8 @@ import 'package:mg_read/features/media/application/torrent_tracker_service.dart'
 import 'package:mg_read/features/media/application/source_audio_playback_service.dart';
 import 'package:mg_read/features/plugins/application/plugin_runtime_connection.dart';
 import 'package:mg_read/features/plugins/application/source_collection_import.dart';
+import 'package:mg_read/features/plugins/application/source_install_progress.dart';
 import 'package:mg_read/features/plugins/application/source_plugin_transfer_gateway.dart';
-import 'package:mg_read/features/plugins/application/source_update_coordinator.dart';
 import '../core/diagnostics/diagnostics_testkit.dart';
 import '../core/settings/settings_testkit.dart';
 
@@ -44,41 +44,80 @@ void main() {
     expect(app.trackers.checks, 1);
     await tester.pumpWidget(const SizedBox.shrink());
   }, skip: !Platform.isWindows && !Platform.isAndroid);
-  testWidgets('source updates wait for ten idle seconds, download silently and leave active imports alone', (tester) async {
-    final app = await _TestApp.create(tester);
-    await app.settings.set(AppSettingKeys.sourceAutoUpdateCheckEnabled, true);
+  testWidgets('default source automation waits for ten idle seconds and activates while holding its own import lock', (tester) async {
     final gateway = _SilentSourceGateway();
-    app.sourceUpdater = SourceUpdateCoordinator(
-      settings: app.settings,
-      catalog: _SourceCatalog(),
-      gateway: gateway,
-      installed: () async => const [
-        PluginRuntimePlugin(
-          activeVersion: '1.0.0',
-          contentKinds: ['novel'],
-          displayName: 'source',
-          enabled: true,
-          id: 'source',
-          name: 'source',
-          pendingVersion: null,
-          status: 'active',
-        ),
-      ],
-    );
+    final app = await _TestApp.create(tester, sources: gateway);
+    expect(app.settings.get(AppSettingKeys.sourceAutoUpdateCheckEnabled), isTrue);
     await app.start(tester);
+    final container = ProviderScope.containerOf(tester.element(find.byType(AppBackgroundTasks)));
     await app.elapse(tester, const Duration(seconds: 9));
-    expect(gateway.stages, 0);
+    expect(gateway.calls, 0);
     app.router.go('/reader/book');
     await tester.pumpAndSettle();
     await app.elapse(tester, const Duration(minutes: 1));
-    expect(gateway.stages, 0);
+    expect(gateway.calls, 0);
     app.router.go('/');
     await tester.pumpAndSettle();
     await app.elapse(tester, const Duration(seconds: 9));
-    expect(gateway.stages, 0);
+    expect(gateway.calls, 0);
     await app.elapse(tester, const Duration(seconds: 1));
-    expect(gateway.stages, 1);
+    expect(gateway.calls, 1);
+    expect(container.read(pluginRuntimeSourceManagementBusyProvider), isTrue);
+    expect(container.read(sourceInstallProgressProvider).installing, isTrue);
+    gateway.verified.complete();
+    await tester.pumpAndSettle();
+    expect(gateway.activated, isTrue);
+    expect(container.read(pluginRuntimeSourceManagementBusyProvider), isFalse);
+    expect(container.read(pluginRuntimeCatalogChangeProvider).pluginIds, {'source'});
+    expect(container.read(pluginRuntimeConnectionProvider).requireValue.plugins.single.activeVersion, '1.1.0');
+    expect(container.read(sourceInstallProgressProvider).items.single.phase, SourceInstallPhase.installed);
     expect(find.byWidgetPredicate((widget) => widget is AlertDialog), findsNothing);
+    await app.settings.flush();
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  for (final activity in ['reader', 'minimized audio']) {
+    testWidgets('starting $activity during verification defers activation without publishing a catalog change', (tester) async {
+      final gateway = _SilentSourceGateway();
+      final app = await _TestApp.create(tester, sources: gateway);
+      await app.start(tester);
+      final container = ProviderScope.containerOf(tester.element(find.byType(AppBackgroundTasks)));
+      await app.elapse(tester, const Duration(seconds: 10));
+      expect(gateway.calls, 1);
+      if (activity == 'reader') {
+        app.router.go('/reader/book');
+      } else {
+        container.read(_audioProvider.notifier).setActive(true);
+      }
+      await tester.pumpAndSettle();
+      gateway.verified.complete();
+      await tester.pumpAndSettle();
+      expect(gateway.activated, isFalse);
+      expect(container.read(sourceInstallProgressProvider).items.single.phase, SourceInstallPhase.pending);
+      expect(container.read(pluginRuntimeCatalogChangeProvider).revision, 0);
+      expect(container.read(pluginRuntimeSourceManagementBusyProvider), isFalse);
+      expect(app.settings.get(AppSettingKeys.sourceUpdateCheckState)['failures'], 0);
+      await app.settings.flush();
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
+  testWidgets('an existing import postpones the idle update and releasing it reschedules the check', (tester) async {
+    final gateway = _SilentSourceGateway()..verified.complete();
+    final app = await _TestApp.create(tester, sources: gateway);
+    await app.start(tester);
+    final container = ProviderScope.containerOf(tester.element(find.byType(AppBackgroundTasks)));
+    final manual = Completer<List<PluginTransferImportResult>?>();
+    final importing = container.read(pluginRuntimeSourceImportProvider.notifier).importSourceCollection(() => manual.future);
+    await app.elapse(tester, const Duration(seconds: 12));
+    expect(gateway.calls, 0);
+    manual.complete(null);
+    await importing;
+    await tester.pumpAndSettle();
+    await app.elapse(tester, const Duration(seconds: 10));
+    expect(gateway.calls, 1);
+    expect(gateway.activated, isTrue);
+    await app.settings.flush();
     await tester.pumpWidget(const SizedBox.shrink());
   });
   testWidgets('launch with a newer release shows the same update prompt without installing', (tester) async {
@@ -313,11 +352,11 @@ final class _Trackers extends TorrentTrackerService {
 }
 
 final class _TestApp {
-  _TestApp(this.startup, this.settings);
+  _TestApp(this.startup, this.settings, this.sources);
   final AppStartupController startup;
   final AppSettingsManager settings;
   final trackers = _Trackers();
-  SourceUpdateCoordinator? sourceUpdater;
+  final _SilentSourceGateway? sources;
   final navigation = AppNavigationActivity();
   final stalledRuntime = Completer<PluginRuntimeConnection>();
   var now = DateTime.utc(2026, 11, 1);
@@ -348,16 +387,16 @@ final class _TestApp {
     ],
   );
 
-  static Future<_TestApp> create(WidgetTester tester) async {
+  static Future<_TestApp> create(WidgetTester tester, {_SilentSourceGateway? sources}) async {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     final diagnostics = DiagnosticsTestkit();
     final startup = AppStartupController(openResources: () async => const AppStartupResources(), diagnostics: diagnostics.manager);
     await startup.start();
     final settings = AppSettingsManager(store: FakeSettingsStore(), registry: AppSettingKeys.registry);
     await settings.initialize();
-    await settings.set(AppSettingKeys.sourceAutoUpdateCheckEnabled, false);
+    if (sources == null) await settings.set(AppSettingKeys.sourceAutoUpdateCheckEnabled, false);
     await settings.flush();
-    final app = _TestApp(startup, settings);
+    final app = _TestApp(startup, settings, sources);
     addTearDown(() async {
       app.router.dispose();
       app.navigation.close();
@@ -376,10 +415,17 @@ final class _TestApp {
       appRouterProvider.overrideWithValue(router),
       appNavigationActivityProvider.overrideWithValue(navigation),
       githubApkUpdateCoordinatorProvider.overrideWithValue(updater),
-      if (sourceUpdater != null) sourceUpdateCoordinatorProvider.overrideWithValue(sourceUpdater!),
+      if (sources case final gateway?) ...[
+        pluginRuntimeGatewayProvider.overrideWithValue(gateway),
+        sourcePluginTransferGatewayProvider.overrideWithValue(gateway),
+        onlineSourceCatalogServiceProvider.overrideWithValue(_SourceCatalog()),
+      ],
       sourceAudioPlaybackServiceProvider.overrideWithBuild((ref, _) => ref.watch(_audioProvider)),
       libraryCatalogRefreshCoordinatorProvider.overrideWithValue(null),
-      pluginRuntimeConnectionProvider.overrideWith((ref) => stalledRuntime.future),
+      pluginRuntimeConnectionProvider.overrideWith((ref) {
+        ref.watch(pluginRuntimeCatalogChangeProvider);
+        return sources?.connection ?? stalledRuntime.future;
+      }),
     ],
     child: MaterialApp.router(
       routerConfig: router,
@@ -401,7 +447,8 @@ final class _TestApp {
     now = now.add(duration);
     await tester.pump(duration);
     await tester.pumpAndSettle();
-    if (newRelease) {
+    // Manifest and artifact streams yield on the event queue, outside fake time.
+    if (newRelease || sources != null) {
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       await tester.pumpAndSettle();
     }
@@ -423,8 +470,31 @@ final class _SourceCatalog implements OnlineSourceCatalogReader {
   ]);
 }
 
-final class _SilentSourceGateway implements SourcePluginTransferGateway {
-  int stages = 0;
+final class _SilentSourceGateway implements SourcePluginTransferGateway, PluginRuntimeGateway {
+  int calls = 0;
+  bool? activated;
+  final verified = Completer<void>();
+  @override
+  Stream<RuntimeInitializationProgress> get initialization => const Stream.empty();
+
+  PluginRuntimeConnection get connection => PluginRuntimeConnection(
+    isHealthy: true,
+    nodeVersion: '26.10.0',
+    runtimeVersion: '1.0.0',
+    plugins: [
+      PluginRuntimePlugin(
+        activeVersion: activated == true ? '1.1.0' : '1.0.0',
+        contentKinds: const ['novel'],
+        displayName: 'source',
+        enabled: true,
+        id: 'source',
+        name: 'source',
+        pendingVersion: null,
+        status: 'active',
+      ),
+    ],
+  );
+
   @override
   Future<List<PluginTransferPlanItem>> plan(List<PluginTransferArtifact> artifacts) async => [
     for (final artifact in artifacts)
@@ -436,18 +506,29 @@ final class _SilentSourceGateway implements SourcePluginTransferGateway {
       ),
   ];
   @override
-  Future<void> stageUpdates(List<({PluginTransferArtifact artifact, Stream<List<int>> bytes})> artifacts) async {
-    stages++;
+  Future<List<PluginTransferImportResult>?> installUpdates(
+    List<({PluginTransferArtifact artifact, Stream<List<int>> bytes})> artifacts, {
+    required bool Function() canActivate,
+  }) async {
+    calls++;
     for (final input in artifacts) {
       await input.bytes.drain<void>();
     }
+    await verified.future;
+    activated = canActivate();
+    if (activated != true) return null;
+    return [
+      for (final input in artifacts)
+        PluginTransferImportResult(
+          pluginId: input.artifact.pluginId,
+          status: PluginTransferImportStatus.installed,
+          version: input.artifact.version,
+        ),
+    ];
   }
 
   @override
-  Future<List<PluginTransferImportResult>> importArtifacts(
-    List<({PluginTransferArtifact artifact, Stream<List<int>> bytes})> artifacts, {
-    Set<String> forceUpgradePluginIds = const {},
-  }) async => fail('Automatic downloads must not activate sources or prompt.');
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 final _audioProvider = NotifierProvider<_AudioState, SourceAudioPlaybackState>(_AudioState.new);

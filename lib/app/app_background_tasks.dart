@@ -1,8 +1,8 @@
 /// Foreground-triggered maintenance after the first usable local frame. Checks
 /// are independently deduplicated by their owners. App updates bypass persisted
 /// timing once per launch, then run every 30 minutes outside reader/player
-/// sessions and active audio. Source updates download silently after ten idle
-/// seconds and remain deferred until the next launch; no source prompts open.
+/// sessions and active audio. Source updates start silently after ten idle
+/// seconds. Only a still-idle foreground may activate a verified batch.
 /// App update prompts wait for an idle top-level route. The
 /// widget owns and cancels its timer; navigation/audio exit releases due checks.
 /// Update dialogs use the root navigator context because this maintenance
@@ -86,10 +86,10 @@ class _AppBackgroundTasksState extends ConsumerState<AppBackgroundTasks> with Wi
 
   void _onNavigation() {
     if (!mounted) return;
-    _scheduleSourceUpdates();
     if (appRootNavigatorKey.currentState?.canPop() == false) {
       _trigger();
     } else {
+      _scheduleSourceUpdates();
       _triggerAppUpdate();
     }
   }
@@ -128,20 +128,18 @@ class _AppBackgroundTasksState extends ConsumerState<AppBackgroundTasks> with Wi
     }
   }
 
-  bool get _canUpdateSources =>
-      mounted &&
-      _ready &&
-      _foreground &&
-      _idle &&
-      !_navigation.hasContentSession &&
-      !_promptOpen &&
-      !_installing &&
-      !ref.read(pluginRuntimeSourceImportProvider).isImporting;
+  bool get _sourceIdle => mounted && _ready && _foreground && _idle && !_navigation.hasContentSession && !_promptOpen && !_installing;
+
+  // Only check admission before starting. During publication this job owns the import lock.
+  bool get _canUpdateSources => _sourceIdle && !ref.read(pluginRuntimeSourceManagementBusyProvider);
 
   void _scheduleSourceUpdates({Duration delay = const Duration(seconds: 10)}) {
+    // Reading admission can synchronously notify the lock-release listener.
+    // Cancel any timer that it scheduled before publishing our replacement.
+    final canSchedule = !_checkingSources && _canUpdateSources;
     _sourceUpdateTimer?.cancel();
     _sourceUpdateTimer = null;
-    if (!_canUpdateSources || _checkingSources) return;
+    if (!canSchedule) return;
     _sourceUpdateTimer = Timer(delay, () => unawaited(_checkSources()));
   }
 
@@ -152,7 +150,7 @@ class _AppBackgroundTasksState extends ConsumerState<AppBackgroundTasks> with Wi
       if (Platform.isAndroid || Platform.isWindows) {
         unawaited(ref.read(torrentTrackerServiceProvider).refreshIfDue().catchError((Object _) {}));
       }
-      await ref.read(sourceUpdateCoordinatorProvider).prepareAutomaticUpdates(mayContinue: () => _canUpdateSources);
+      await ref.read(sourceUpdateCoordinatorProvider).prepareAutomaticUpdates(mayContinue: () => _sourceIdle);
     } on Object {
       // Maintenance never interrupts the foreground route.
     } finally {
@@ -244,9 +242,12 @@ class _AppBackgroundTasksState extends ConsumerState<AppBackgroundTasks> with Wi
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(sourceAudioPlaybackServiceProvider, (_, next) {
+    ref.listen(pluginRuntimeSourceManagementBusyProvider, (previous, busy) {
+      if (previous == true && !busy && !_checkingSources) _scheduleSourceUpdates();
+    });
+    ref.listen(sourceAudioPlaybackServiceProvider.select((value) => value.isActive), (_, active) {
       _scheduleSourceUpdates();
-      if (!next.isActive) _triggerAppUpdate();
+      if (!active) _triggerAppUpdate();
     });
     return const SizedBox.shrink();
   }

@@ -1,6 +1,7 @@
 /// Source-collection contract tests for ZIP validation and import selection.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -13,6 +14,68 @@ import 'package:mg_read/features/plugins/application/plugin_runtime_models.dart'
 import 'package:mg_read/features/plugins/application/source_collection_import.dart';
 
 void main() {
+  test('selection is lazy, prefetch honors idle admission and closing cancels pending inputs', () async {
+    var idle = false;
+    final streams = <String, StreamController<List<int>>>{};
+    final candidates = [
+      for (final id in ['first', 'next', 'third', 'fourth'])
+        SourceCollectionCandidate(
+          plan: _plan(id, '1.0.0', PluginTransferPlanAction.missing),
+          plugin: _plugin(
+            id,
+            '1.0.0',
+            openBytes: () {
+              final controller = StreamController<List<int>>();
+              streams[id] = controller;
+              return controller.stream;
+            },
+          ),
+        ),
+    ];
+    final selection = sourceCollectionSelection(candidates, {for (final item in candidates) item.plugin.id});
+    expect(selection!.artifacts, hasLength(4));
+    final failures = <String>[];
+    final downloads = SourcePluginDownloads(
+      candidates.map((item) => item.plugin),
+      mayStart: () => idle,
+      onFailure: (id, error) => failures.add(id),
+    );
+    addTearDown(downloads.close);
+    await expectLater(downloads.take('first'), throwsA(isA<SourcePluginDownloadDeferred>()));
+    expect(streams, isEmpty);
+    idle = true;
+    final first = downloads.take('first');
+    expect(streams.keys, ['first', 'next', 'third']);
+    streams['first']!.add([1, 2, 3]);
+    await streams['first']!.close();
+    expect(await first, [1, 2, 3]);
+    idle = false;
+    final next = expectLater(downloads.take('next'), throwsA(isA<SourcePluginDownloadDeferred>()));
+    expect(streams, isNot(contains('fourth')));
+    downloads.close();
+    await next;
+    expect(streams.values.every((controller) => !controller.hasListener), isTrue);
+    for (final controller in streams.values) {
+      await controller.close();
+    }
+    expect(failures, isEmpty, reason: 'Pausing or closing a download is not a failed request.');
+  });
+
+  test('a large file occupies the prefetch window alone and a malformed stream cannot exceed its declaration', () async {
+    final started = <String>[];
+    final downloads = SourcePluginDownloads(
+      [_plugin('large', '1.0.0', byteLength: 9 * 1024 * 1024), _plugin('overflow', '1.0.0', byteLength: 2), _plugin('valid', '1.0.0')],
+      onProgress: (id, received) {
+        if (received == 0) started.add(id);
+      },
+    );
+    addTearDown(downloads.close);
+    await expectLater(downloads.take('large'), throwsA(isA<SourceCollectionImportException>()));
+    expect(started, ['large']);
+    await expectLater(downloads.take('overflow'), throwsA(isA<SourceCollectionImportException>()));
+    expect(await downloads.take('valid'), [1, 2, 3]);
+  });
+
   test('parses single-file and archive Node entries and creates Runtime descriptors', () async {
     final bytes = _collection(<_Entry>[
       _Entry(id: 'org.example.a', version: '1.2.3', name: '来源 A', format: 'singleFile', content: utf8.encode('export default {};')),
@@ -122,16 +185,16 @@ void main() {
   });
 }
 
-SourceCollectionPlugin _plugin(String id, String version) {
+SourceCollectionPlugin _plugin(String id, String version, {Stream<List<int>> Function()? openBytes, int? byteLength}) {
   final bytes = Uint8List.fromList(<int>[1, 2, 3]);
   return SourceCollectionPlugin(
     id: id,
     name: id,
     version: version,
     format: 'singleFile',
-    byteLength: bytes.length,
+    byteLength: byteLength ?? bytes.length,
     checksum: getCrc32(bytes).toRadixString(16).padLeft(8, '0'),
-    openBytes: () => Stream<List<int>>.value(bytes),
+    openBytes: openBytes ?? () => Stream<List<int>>.value(bytes),
   );
 }
 

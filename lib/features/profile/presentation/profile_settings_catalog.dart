@@ -76,7 +76,7 @@ abstract final class ProfileSettingsCatalog {
 
   static const _storage = [
     sourceManagement,
-    ProfileSettingsItemViewData(id: 'source-updates', title: '数据源更新', description: '自动下载更新，下次启动生效', icon: ProfileSettingsIcon.update),
+    ProfileSettingsItemViewData(id: 'source-updates', title: '数据源更新', description: '空闲时自动安装更新', icon: ProfileSettingsIcon.update),
     ProfileSettingsItemViewData(id: 'downloads-cache', title: '缓存管理', description: '查看空间用量，清理数据源和图片缓存', icon: ProfileSettingsIcon.download),
     ProfileSettingsItemViewData(id: 'import-export', title: '导入导出', description: '选择数据源、书架与阅读进度', icon: ProfileSettingsIcon.importExport),
   ];

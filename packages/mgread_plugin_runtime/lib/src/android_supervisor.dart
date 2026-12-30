@@ -529,8 +529,10 @@ final class _AndroidRuntimeSupervisor
       _artifactImporter.exclusive(() => _importLocalPlugin(sourcePath));
 
   @override
-  Future<void> stagePluginUpdates(List<_PluginArtifactInput> artifacts) =>
-      _artifactImporter.stageUpdates(artifacts);
+  Future<List<PluginTransferImportResult>?> installPluginUpdates(
+    List<_PluginArtifactInput> artifacts, {
+    bool Function()? canActivate,
+  }) => _artifactImporter.installUpdates(artifacts, canActivate: canActivate);
 
   Future<void> _importLocalPlugin(String sourcePath) async {
     if (_disposed) {

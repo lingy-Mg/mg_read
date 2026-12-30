@@ -11,6 +11,46 @@ import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  for (final activate in [false, true]) {
+    test(
+      'Android checks idle admission after verification (activate=$activate)',
+      () async {
+        final fixture = await _Fixture.create(quarantineLast: true);
+        fixture.installed.addAll(['org.test.a', 'org.test.b']);
+        final result = await fixture.runtime.installPluginUpdates(
+          [
+            for (final id in fixture.installed)
+              (
+                artifact: _artifact(id, 1, version: '1.1.0'),
+                bytes: Stream.value([1]),
+              ),
+          ],
+          canActivate: () {
+            fixture.events.add('admission');
+            return activate;
+          },
+        );
+        expect(fixture.updatesOnly, isTrue);
+        expect(fixture.events, [
+          'plan',
+          'begin',
+          'verify',
+          'admission',
+          if (activate) ...['finish', 'list'] else 'stage',
+          'cancel',
+        ]);
+        if (activate) {
+          expect(result!.map((item) => item.status), [
+            PluginTransferImportStatus.installed,
+            PluginTransferImportStatus.failed,
+          ]);
+        } else {
+          expect(result, isNull);
+        }
+      },
+    );
+  }
+
   test(
     'Android silent updates verify and publish without a restart or active catalog mutation',
     () async {
@@ -185,6 +225,7 @@ final class _Fixture {
   final events = <String>[];
   final writtenLengths = <int>[];
   final installed = <String>{};
+  bool updatesOnly = false;
   List<Map<Object?, Object?>> artifacts = [];
   List<String> paths = [];
   late Directory directory;
@@ -255,6 +296,7 @@ final class _Fixture {
                   )
                   as Map;
           expect(manifest['artifacts'], hasLength(artifacts.length));
+          updatesOnly = manifest['updatesOnly'] == true;
           expect(
             (args['params'] as Map)['batchId'],
             sequence.toRadixString(16).padLeft(32, '0'),
@@ -281,7 +323,7 @@ final class _Fixture {
                 'iconUrl': null,
                 'activeVersion': quarantineLast && index == artifacts.length - 1
                     ? null
-                    : '1.0.0',
+                    : artifacts[index]['version'],
                 'pendingVersion': null,
                 'enabled': !(quarantineLast && index == artifacts.length - 1),
                 'status': quarantineLast && index == artifacts.length - 1

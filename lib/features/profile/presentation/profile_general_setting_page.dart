@@ -119,7 +119,7 @@ class ProfileGeneralSettingPage extends ConsumerWidget {
         settings.get(AppSettingKeys.audioMiniPlayerStyle) == 'bar' ? '完整播放条' : '方块迷你版',
         settings.get(AppSettingKeys.audioRememberPosition) ? '记住播放位置' : '从章节开头播放',
       ].join(' · '),
-      'source-updates' => settings.get(AppSettingKeys.sourceAutoUpdateCheckEnabled) ? '自动下载更新，下次启动生效' : '已关闭自动更新',
+      'source-updates' => settings.get(AppSettingKeys.sourceAutoUpdateCheckEnabled) ? '空闲时自动安装更新' : '已关闭自动更新',
       _ => null,
     };
     if (description == null) return item;
@@ -194,6 +194,21 @@ class ProfileGeneralSettingPage extends ConsumerWidget {
 class ProfileSourceUpdates extends ConsumerWidget {
   const ProfileSourceUpdates({super.key});
 
+  String _description(BuildContext context, AppSettingsManager settings) {
+    const hint = '空闲时自动安装已添加数据源的新版。阅读或播放时留到下次启动生效。';
+    if (!settings.get(AppSettingKeys.sourceAutoUpdateCheckEnabled) || !settings.supports(AppSettingKeys.sourceUpdateCheckState)) {
+      return hint;
+    }
+    final state = settings.get(AppSettingKeys.sourceUpdateCheckState);
+    final last = DateTime.tryParse('${state['attemptedAt']}')?.toLocal();
+    final failures = state['failures'];
+    if (failures is int && failures > 0) return '$hint\n上次自动更新未完成，空闲时会重试。';
+    if (state['downloadPending'] == true) return '$hint\n有更新待处理，空闲时继续。';
+    if (last == null) return hint;
+    final time = MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(last));
+    return '$hint\n上次自动检查 ${last.month}月${last.day}日 $time';
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.watch(appSettingsStatusProvider);
@@ -203,7 +218,7 @@ class ProfileSourceUpdates extends ConsumerWidget {
       key: const Key('source-auto-update-check'),
       icon: Icons.update_rounded,
       title: '自动更新数据源',
-      description: '空闲时静默下载，下次启动生效',
+      description: _description(context, settings),
       value: settings.get(AppSettingKeys.sourceAutoUpdateCheckEnabled),
       onChanged: (value) => settings.set(AppSettingKeys.sourceAutoUpdateCheckEnabled, value),
     );

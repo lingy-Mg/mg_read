@@ -27,6 +27,7 @@ import 'package:mg_read/shared/presentation/widgets/tv_text_input_navigation.dar
 import 'package:mg_read/shared/presentation/widgets/tv_search_shortcuts.dart';
 import 'package:mg_read/features/plugins/application/plugin_runtime_connection.dart';
 import 'package:mg_read/features/plugins/application/source_collection_import.dart';
+import 'package:mg_read/features/plugins/application/source_install_progress.dart';
 import 'package:mg_read/features/plugins/application/source_plugin_transfer_gateway.dart';
 import 'package:mg_read/shared/presentation/app_navigation_destination.dart';
 import 'package:mg_read/shared/presentation/widgets/app_loading_state.dart';
@@ -38,6 +39,7 @@ import 'plugin_runtime_help_page.dart';
 import 'plugin_import_error_dialog.dart';
 import 'plugin_runtime_source_projection.dart';
 import 'source_collection_import_sheet.dart';
+import 'source_install_dialog.dart';
 import 'source_update_actions.dart';
 
 part 'data_source_management_tv.dart';

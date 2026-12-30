@@ -350,8 +350,10 @@ final class _DesktopRuntimeSupervisor
       _pluginArtifactIo.importLocalArtifact(sourcePath);
 
   @override
-  Future<void> stagePluginUpdates(List<_PluginArtifactInput> artifacts) =>
-      _pluginArtifactIo.stageUpdates(artifacts);
+  Future<List<PluginTransferImportResult>?> installPluginUpdates(
+    List<_PluginArtifactInput> artifacts, {
+    bool Function()? canActivate,
+  }) => _pluginArtifactIo.installUpdates(artifacts, canActivate: canActivate);
 
   @override
   Future<void> setDevelopmentDirectory(String path) async {

@@ -163,8 +163,10 @@ final class _DesktopPluginArtifactIo {
     forceUpgradePluginIds: forceUpgradePluginIds,
   );
 
-  Future<void> stageUpdates(List<_PluginArtifactInput> artifacts) =>
-      _artifactImporter.stageUpdates(artifacts);
+  Future<List<PluginTransferImportResult>?> installUpdates(
+    List<_PluginArtifactInput> artifacts, {
+    bool Function()? canActivate,
+  }) => _artifactImporter.installUpdates(artifacts, canActivate: canActivate);
 
   Future<void> importLocalArtifact(String sourcePath) =>
       _artifactImporter.exclusive(() => _importLocalArtifact(sourcePath));

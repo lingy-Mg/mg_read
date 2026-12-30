@@ -505,8 +505,10 @@ final class _AndroidNodeProcessSupervisor
   }
 
   @override
-  Future<void> stagePluginUpdates(List<_PluginArtifactInput> artifacts) =>
-      _artifactImporter.stageUpdates(artifacts);
+  Future<List<PluginTransferImportResult>?> installPluginUpdates(
+    List<_PluginArtifactInput> artifacts, {
+    bool Function()? canActivate,
+  }) => _artifactImporter.installUpdates(artifacts, canActivate: canActivate);
 
   @override
   Future<void> setDevelopmentDirectory(String path) {

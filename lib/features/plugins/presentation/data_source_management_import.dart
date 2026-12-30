@@ -31,7 +31,7 @@ extension _DataSourceImportFlow on _DataSourceContentState {
       if (choice == DataSourceImportChoice.collection || useOnlineRepository) {
         if (!supportsSourceCollectionImport) return true;
         List<SourceCollectionCandidate>? candidates;
-        final results = await ref.read(pluginRuntimeSourceImportProvider.notifier).importSourceCollection(() async {
+        Future<SourceCollectionSelection?> select() async {
           final collection = useOnlineRepository
               ? await ref.read(onlineSourceCatalogServiceProvider).loadCatalog()
               : await ref.read(sourceCollectionImportServiceProvider).pickCollection();
@@ -39,22 +39,36 @@ extension _DataSourceImportFlow on _DataSourceContentState {
           final plan = await ref.read(sourcePluginTransferGatewayProvider).plan(<PluginTransferArtifact>[
             for (final item in collection.plugins) item.artifact,
           ]);
+          if (!mounted) return null;
           final connection = await ref.read(pluginRuntimeConnectionProvider.future);
           candidates = planSourceCollection(collection: collection, plan: plan, installed: connection.plugins);
           if (!mounted) return null;
-          final selection = await showSourceCollectionImportSheet(context, candidates!, onlineRepository: useOnlineRepository);
+          return showSourceCollectionImportSheet(context, candidates!, onlineRepository: useOnlineRepository);
+        }
+
+        if (useOnlineRepository) {
+          final retry = await runOnlineSourceInstall(
+            context,
+            ref,
+            updating: false,
+            select: () async {
+              final selection = await select();
+              if (selection == null) return null;
+              final ids = selection.artifacts.map((item) => item.artifact.pluginId).toSet();
+              return candidates!.where((item) => ids.contains(item.plugin.id)).toList();
+            },
+          );
+          return !retry;
+        }
+        final results = await ref.read(pluginRuntimeSourceImportProvider.notifier).importSourceCollection(() async {
+          final selection = await select();
           if (selection == null || !mounted) return null;
           return ref
               .read(sourcePluginTransferGatewayProvider)
               .importArtifacts(selection.artifacts, forceUpgradePluginIds: selection.forceUpgradePluginIds);
-        }, initialMessage: useOnlineRepository ? '正在获取在线数据源' : '正在准备数据源合集');
+        });
         if (!mounted || results == null) return true;
-        await showSourceCollectionImportResults(
-          context,
-          results,
-          candidates ?? const <SourceCollectionCandidate>[],
-          onlineRepository: useOnlineRepository,
-        );
+        await showSourceCollectionImportResults(context, results, candidates ?? const <SourceCollectionCandidate>[]);
       } else {
         final imported = await ref
             .read(pluginRuntimeSourceImportProvider.notifier)

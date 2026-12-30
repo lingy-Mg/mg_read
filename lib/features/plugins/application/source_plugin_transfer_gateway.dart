@@ -24,7 +24,11 @@ final sourcePluginTransferGatewayProvider = Provider<SourcePluginTransferGateway
 abstract interface class SourcePluginTransferGateway {
   Future<List<PluginTransferPlanItem>> plan(List<PluginTransferArtifact> artifacts);
 
-  Future<void> stageUpdates(List<({PluginTransferArtifact artifact, Stream<List<int>> bytes})> artifacts);
+  /// Rechecks idle admission after verification. Null means staged for the next launch.
+  Future<List<PluginTransferImportResult>?> installUpdates(
+    List<({PluginTransferArtifact artifact, Stream<List<int>> bytes})> artifacts, {
+    required bool Function() canActivate,
+  });
 
   Future<List<PluginTransferImportResult>> importArtifacts(
     List<({PluginTransferArtifact artifact, Stream<List<int>> bytes})> artifacts, {
@@ -38,8 +42,10 @@ final class MgReadSourcePluginTransferGateway implements SourcePluginTransferGat
   final PluginRuntime _runtime;
 
   @override
-  Future<void> stageUpdates(List<({PluginTransferArtifact artifact, Stream<List<int>> bytes})> artifacts) =>
-      _runtime.stagePluginUpdates(artifacts);
+  Future<List<PluginTransferImportResult>?> installUpdates(
+    List<({PluginTransferArtifact artifact, Stream<List<int>> bytes})> artifacts, {
+    required bool Function() canActivate,
+  }) => _runtime.installPluginUpdates(artifacts, canActivate: canActivate);
 
   @override
   Future<List<PluginTransferPlanItem>> plan(List<PluginTransferArtifact> artifacts) =>

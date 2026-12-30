@@ -57,7 +57,10 @@ abstract interface class _RuntimeSupervisor {
 
 /// Optional Node-only capability; native-only supervisors retain their boundary.
 abstract interface class _PluginUpdateStager {
-  Future<void> stagePluginUpdates(List<_PluginArtifactInput> artifacts);
+  Future<List<PluginTransferImportResult>?> installPluginUpdates(
+    List<_PluginArtifactInput> artifacts, {
+    bool Function()? canActivate,
+  });
 }
 
 final class PluginRuntime {
@@ -357,16 +360,35 @@ final class PluginRuntime {
   Future<void> stagePluginUpdates(
     List<({PluginTransferArtifact artifact, Stream<List<int>> bytes})>
     artifacts,
-  ) {
+  ) =>
+      _updateHost(artifacts).installPluginUpdates(artifacts).then<void>((_) {});
+
+  /// Verifies installed Node upgrades as a single batch. After verification,
+  /// [canActivate] synchronously decides whether to restart Core once and
+  /// return confirmed per-source results. If it returns false, the complete
+  /// batch replaces deferred updates for the next app launch and returns null.
+  Future<List<PluginTransferImportResult>?> installPluginUpdates(
+    List<({PluginTransferArtifact artifact, Stream<List<int>> bytes})>
+    artifacts, {
+    required bool Function() canActivate,
+  }) => _updateHost(
+    artifacts,
+  ).installPluginUpdates(artifacts, canActivate: canActivate);
+
+  _PluginUpdateStager _updateHost(List<_PluginArtifactInput> artifacts) {
     final supervisor = _supervisor;
     if (supervisor is! _PluginUpdateStager ||
-        artifacts.any((input) => input.artifact.engine != PluginEngine.node)) {
+        artifacts.any(
+          (input) =>
+              input.artifact.engine != PluginEngine.node ||
+              input.artifact.provenance != PluginArtifactProvenance.installed,
+        )) {
       throw const PluginRuntimeException(
         'unsupported',
-        'Deferred updates support installed Node sources only.',
+        'Automatic updates support installed Node sources only.',
       );
     }
-    return (supervisor as _PluginUpdateStager).stagePluginUpdates(artifacts);
+    return supervisor as _PluginUpdateStager;
   }
 
   /// Selects a desktop development-source directory.
