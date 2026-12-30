@@ -119,6 +119,8 @@ export {
   type PluginStartupRecoverySummary,
 } from "./plugin-manager-contract.js";
 
+type PreparePluginArtifacts = (isDevelopment: (pluginId: string) => boolean) => Promise<void>;
+
 /** Metadata-first registry with one shared VM/module cache. */
 export class PluginManager {
   readonly #dataRoot: string;
@@ -236,8 +238,8 @@ export class PluginManager {
   }
 
   /** Builds metadata snapshots and validates pending versions exactly once before readiness. */
-  initialize(): Promise<void> {
-    return (this.#initializePromise ??= this.#initialize());
+  initialize(prepareArtifacts?: PreparePluginArtifacts): Promise<void> {
+    return (this.#initializePromise ??= this.#initialize(prepareArtifacts));
   }
 
   /** Returns and clears the safe recovery summary for this Runtime process. */
@@ -337,16 +339,26 @@ export class PluginManager {
   /** Compares sender SemVer against this Runtime's installed versions. */
   async planPluginTransfer(incoming: readonly PluginTransferArtifact[], forceUpgradeIds: ReadonlySet<string> = new Set()): Promise<readonly PluginTransferPlanItem[]> {
     await this.initialize();
-    await this.#development.ensureAllLoaded();
-    const development = [...this.#development.loadedValues()].map((plugin) => ({ fingerprint: plugin.fingerprint, id: plugin.loaded.descriptor.id, syncRevision: plugin.syncRevision }));
+    const development = await this.#developmentForPlan(incoming);
     return this.#pluginTransfer.plan(incoming, this.#combinedSnapshots(), development, forceUpgradeIds);
   }
 
   async planPluginTransferOffers(incoming: readonly PluginTransferOffer[], forceUpgradeIds: ReadonlySet<string> = new Set()): Promise<readonly PluginTransferPlanItem[]> {
     await this.initialize();
-    await this.#development.ensureAllLoaded();
-    const development = [...this.#development.loadedValues()].map((plugin) => ({ fingerprint: plugin.fingerprint, id: plugin.loaded.descriptor.id, syncRevision: plugin.syncRevision }));
+    const development = await this.#developmentForPlan(incoming);
     return this.#pluginTransfer.planOffers(incoming, this.#combinedSnapshots(), development, forceUpgradeIds);
+  }
+
+  /** Catalog updates need ownership only. LAN development offers also compare active fingerprints. */
+  async #developmentForPlan(incoming: readonly PluginTransferOffer[]) {
+    const fingerprints = new Set(incoming.filter(item => item.provenance !== "installed").map(item => item.id));
+    for (const id of fingerprints) {
+      await this.#development.ensureLoaded(id).catch(() => undefined);
+    }
+    return this.#development.snapshots.map(({ id }) => {
+      const loaded = this.#development.getLoaded(id);
+      return loaded === undefined ? { id } : { id, fingerprint: loaded.fingerprint, syncRevision: loaded.syncRevision };
+    });
   }
 
   /** Creates a one-shot Runtime-private resource for bounded artifact streaming. */
@@ -596,7 +608,7 @@ export class PluginManager {
     return this.#content.getContent(pluginId, request, signal, deadlineUnixMs, trace);
   }
 
-  async #initialize(): Promise<void> {
+  async #initialize(prepareArtifacts?: PreparePluginArtifacts): Promise<void> {
     const pluginsRoot = resolve(this.#dataRoot, "plugins");
     await mkdir(pluginsRoot, { recursive: true });
     await rm(resolve(this.#dataRoot, "development-generations"), {
@@ -611,6 +623,9 @@ export class PluginManager {
       performance.now() - developmentStartedAt,
     );
 
+    // A deferred batch may predate the selected development directory. Check
+    // its IDs against this launch's registry before writing any pending marker.
+    await prepareArtifacts?.((id) => this.#development.has(id));
     const installedStartedAt = performance.now();
     let records = await this.#catalog.load();
     let catalogState: "hit" | "rebuilt" = "hit";

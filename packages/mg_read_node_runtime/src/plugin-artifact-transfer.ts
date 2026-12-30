@@ -48,6 +48,13 @@ export interface DevelopmentTransferProject {
   readonly version: string;
 }
 
+/** A discovered project owns its ID even before a generation can be loaded. */
+interface DevelopmentTransferIdentity {
+  readonly id: string;
+  readonly fingerprint?: string;
+  readonly syncRevision?: number;
+}
+
 /** Owns retained/development artifact indexes and one-shot streams. */
 export class PluginArtifactTransferManager {
   readonly #dataRoot: string;
@@ -156,7 +163,7 @@ export class PluginArtifactTransferManager {
   plan(
     incoming: readonly PluginTransferArtifact[],
     installed: readonly { readonly id: string; readonly activeVersion: string | null; readonly pendingVersion: string | null }[],
-    development: readonly { readonly fingerprint: string; readonly id: string; readonly syncRevision: number }[] = [],
+    development: readonly DevelopmentTransferIdentity[] = [],
     forceUpgradeIds: ReadonlySet<string> = new Set(),
   ): readonly PluginTransferPlanItem[] {
     validateArtifactBatch(incoming);
@@ -166,7 +173,7 @@ export class PluginArtifactTransferManager {
   planOffers(
     incoming: readonly PluginTransferOffer[],
     installed: readonly { readonly id: string; readonly activeVersion: string | null; readonly pendingVersion: string | null }[],
-    development: readonly { readonly fingerprint: string; readonly id: string; readonly syncRevision: number }[] = [],
+    development: readonly DevelopmentTransferIdentity[] = [],
     forceUpgradeIds: ReadonlySet<string> = new Set(),
   ): readonly PluginTransferPlanItem[] {
     validateOfferBatch(incoming);
@@ -176,7 +183,7 @@ export class PluginArtifactTransferManager {
   #planVersions(
     incoming: readonly (PluginTransferArtifact | PluginTransferOffer)[],
     installed: readonly { readonly id: string; readonly activeVersion: string | null; readonly pendingVersion: string | null }[],
-    development: readonly { readonly fingerprint: string; readonly id: string; readonly syncRevision: number }[],
+    development: readonly DevelopmentTransferIdentity[],
     forceUpgradeIds: ReadonlySet<string>,
   ): readonly PluginTransferPlanItem[] {
     const receiver = new Map(installed.map((item) => [item.id, item.activeVersion ?? item.pendingVersion]));
@@ -500,7 +507,7 @@ async function hashFile(path: string): Promise<string> {
 }
 function compareSemver(left: string, right: string): number { const a = parseSemver(left)!; const b = parseSemver(right)!; for (const k of ["major", "minor", "patch"] as const) if (a[k] !== b[k]) return a[k] > b[k] ? 1 : -1; if (!a.prerelease.length && b.prerelease.length) return 1; if (a.prerelease.length && !b.prerelease.length) return -1; return a.prerelease.join(".").localeCompare(b.prerelease.join(".")); }
 function developmentVersion(version: string, revision: number, fingerprint: string): string { const v = parseSemver(version); if (v === null || v.patch >= Number.MAX_SAFE_INTEGER || !Number.isSafeInteger(revision) || revision <= 0 || !/^[a-f0-9]{64}$/.test(fingerprint)) throw new PluginArtifactTransferError("invalid_request"); return `${v.major}.${v.minor}.${v.patch + 1}-devsync.${revision}.${fingerprint}`; }
-function parseDevelopmentVersion(version: string): { readonly fingerprint: string; readonly revision: number } | undefined { const match = /^\d+\.\d+\.\d+-devsync\.(\d+)\.([a-f0-9]{64})$/.exec(version); const revision = match === null ? undefined : Number(match[1]); return match === null || !Number.isSafeInteger(revision) || revision! <= 0 ? undefined : { fingerprint: match[2]!, revision: revision! }; }
+export function parseDevelopmentVersion(version: string): { readonly fingerprint: string; readonly revision: number } | undefined { const match = /^\d+\.\d+\.\d+-devsync\.(\d+)\.([a-f0-9]{64})$/.exec(version); const revision = match === null ? undefined : Number(match[1]); return match === null || !Number.isSafeInteger(revision) || revision! <= 0 ? undefined : { fingerprint: match[2]!, revision: revision! }; }
 function developmentMetadataForVersion(version: string): Pick<PluginTransferArtifact, "developmentFingerprint" | "developmentRevision" | "provenance"> { const development = parseDevelopmentVersion(version); return development === undefined ? { developmentFingerprint: null, developmentRevision: null, provenance: "installed" } : { developmentFingerprint: development.fingerprint, developmentRevision: development.revision, provenance: "developmentReplica" }; }
 function key(id: string, version: string): string { return `${id}\u001f${version}`; }
 function isArtifactName(value: string): boolean { return value.endsWith(".mgplugin") || value.endsWith(".mgplugin.js"); }

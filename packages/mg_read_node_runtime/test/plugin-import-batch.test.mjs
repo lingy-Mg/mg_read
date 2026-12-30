@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
 import { createTransferBatch } from "./fixtures/transfer-batch.mjs";
+import { createInitializedPluginManager } from "../dist/desktop-runtime-startup.js";
 import { importBatchDirectory, verifyPluginImportBatch } from "../dist/plugin-import-batch.js";
 import { installPluginArtifactInbox } from "../dist/plugin-artifact-inbox.js";
 import { PluginArtifactTransferManager } from "../dist/plugin-artifact-transfer.js";
@@ -26,19 +27,21 @@ async function fixture(t, count = 2, version = "1.0.0") {
   return {root, data, inbox, id, staging, records, artifacts};
 }
 
-for (const state of ["older", "newer", "pending-newer", "removed", "uninstall-pending"]) {
+for (const state of ["older", "newer", "pending-newer", "removed", "uninstall-pending", "devsync", "pending-devsync"]) {
   test(`automatic batches recheck installed markers before applying: ${state}`, async t => {
     const f = await fixture(t, 1, "1.1.0");
     const installer = new PluginInstaller(f.data);
     const id = f.records[0].artifact.id;
     if (state !== "removed") {
-      const [original] = await createTransferBatch(join(f.root, "original"), 1, "", state === "newer" ? "1.2.0" : "1.0.0");
+      const replica = `1.0.1-devsync.2.${"a".repeat(64)}`;
+      const version = state === "devsync" ? replica : state === "newer" ? "1.2.0" : "1.0.0";
+      const [original] = await createTransferBatch(join(f.root, "original"), 1, "", version);
       await installer.installArtifact(original.path);
       const manager = new PluginManager(f.data);
       await manager.initialize();
       await manager.close();
-      if (state === "pending-newer") {
-        const [next] = await createTransferBatch(join(f.root, "manual"), 1, "", "1.2.0");
+      if (state === "pending-newer" || state === "pending-devsync") {
+        const [next] = await createTransferBatch(join(f.root, "manual"), 1, "", state === "pending-devsync" ? replica : "1.2.0");
         await installer.installArtifact(next.path);
       }
       if (state === "uninstall-pending") await installer.scheduleUninstall(id);
@@ -49,10 +52,60 @@ for (const state of ["older", "newer", "pending-newer", "removed", "uninstall-pe
     assert.equal(result.installedCount, state === "older" ? 1 : 0);
     if (state === "older") assert.equal((await readFile(join(f.data, "plugins", id, "pending"), "utf8")).trim(), "1.1.0");
     if (state === "pending-newer") assert.equal((await readFile(join(f.data, "plugins", id, "pending"), "utf8")).trim(), "1.2.0");
+    if (state === "pending-devsync") assert.match(await readFile(join(f.data, "plugins", id, "pending"), "utf8"), /-devsync\./);
     if (state === "removed") await assert.rejects(readdir(join(f.data, "plugins")), {code: "ENOENT"});
     assert.deepEqual(await readdir(f.inbox), []);
   });
 }
+
+test("a new development directory protects a staged source without blocking unrelated upgrades", async t => {
+  const f = await fixture(t, 2, "1.1.0");
+  const installer = new PluginInstaller(f.data);
+  for (const original of await createTransferBatch(join(f.root, "original"), 2)) {
+    await installer.installArtifact(original.path);
+  }
+  const initial = new PluginManager(f.data);
+  await initial.initialize();
+  await initial.close();
+  await writeFile(join(f.staging, "manifest.json"), JSON.stringify({schemaVersion: 1, updatesOnly: true, artifacts: f.artifacts}));
+  await publish(f);
+
+  const developmentPluginRoot = join(f.root, "development");
+  await createTransferBatch(developmentPluginRoot, 1, 'throw new Error("cannot activate")', "0.1.0");
+  const manager = await createInitializedPluginManager(f.data, {
+    developmentPluginRoot,
+    pluginImportInboxRoot: f.inbox,
+    onProgress: () => {},
+  });
+  t.after(() => manager.close());
+  const [local, regular] = f.records.map(item => item.artifact.id);
+  assert.deepEqual((await manager.listInstalled()).map(item => [item.id, item.status, item.activeVersion]), [
+    [local, "development", "0.1.0"], [regular, "active", "1.1.0"],
+  ]);
+  assert.deepEqual(await readdir(join(f.data, "plugins", local, "versions")), ["1.0.0"]);
+  await assert.rejects(readFile(join(f.data, "plugins", local, "pending")), {code: "ENOENT"});
+  assert.deepEqual(await readdir(f.inbox), []);
+});
+
+test("catalog planning leaves development projects unloaded and protects failed candidates", async t => {
+  const f = await fixture(t);
+  const developmentPluginRoot = join(f.root, "development");
+  await createTransferBatch(developmentPluginRoot, 1, 'throw new Error("cannot activate")', "0.1.0");
+  const events = [];
+  const manager = new PluginManager(f.data, {developmentPluginRoot, events: event => events.push(event)});
+  t.after(() => manager.close());
+  const [local, other] = f.records.map(item => item.artifact);
+  const {bytes, checksum, ...offer} = local;
+  assert.equal((await manager.planPluginTransfer([other]))[0].action, "missing");
+  assert.equal((await manager.planPluginTransfer([local]))[0].action, "developmentConflict");
+  assert.equal((await manager.planPluginTransferOffers([offer]))[0].action, "developmentConflict");
+  assert.equal((await manager.planPluginTransfer([local], new Set([local.id])))[0].action, "upgrade");
+  assert.equal(events.some(event => event.code === "plugin_load_started"), false);
+  await assert.rejects(readdir(join(f.data, "development-generations")), {code: "ENOENT"});
+  await assert.rejects(manager.createPluginTransferResource(local.id, local.version));
+  assert.equal((await manager.planPluginTransfer([local]))[0].action, "developmentConflict");
+  assert.equal(events.filter(event => event.code === "development_plugin_activation_failed").length, 1);
+});
 
 async function publish(f) {
   for (let index = 0; index < f.records.length; index++) await rename(join(f.staging, `${index}.mgplugin.js.part`), join(f.staging, `${index}.mgplugin.js`));

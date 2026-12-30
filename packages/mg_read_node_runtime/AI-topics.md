@@ -88,7 +88,9 @@
   `.batch-<id>.part` 由平台宿主拥有，Core 只消费一次目录 rename 发布的 `batch-<id>`；完整批次保留至安装结束，
   中断后幂等重放，坏批次消费后报错。覆盖同版本时，保留 artifact 必须与最终版本树同步替换。
 - 自动更新批次声明 `updatesOnly=true`，只接受 installed artifact；收件箱消费前复核 current/pending 与
-  uninstall-pending，跳过缺失、已移除、同版本和已有更高版本的来源。Core 不消费宿主尚未发布的 `update-*` 目录。
+  uninstall-pending，跳过缺失、已移除、同版本、已有更高版本和开发同步副本。配置开发目录时先扫描项目元数据，
+  自动批次不覆盖同 ID 开发项目。普通更新计划只看开发目录快照，未加载和加载失败的项目仍受保护，
+  仅开发同步需要按 ID 加载并比较指纹。Core 不消费宿主尚未发布的 `update-*` 目录。
 
 ## 桌面与 Android 打包
 

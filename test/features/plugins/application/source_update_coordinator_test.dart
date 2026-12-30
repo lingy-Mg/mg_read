@@ -3,6 +3,7 @@
 library;
 
 import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:mg_read/core/settings/settings.dart';
@@ -11,6 +12,7 @@ import 'package:mg_read/features/plugins/application/plugin_runtime_connection.d
 import 'package:mg_read/features/plugins/application/source_collection_import.dart';
 import 'package:mg_read/features/plugins/application/source_plugin_transfer_gateway.dart';
 import 'package:mg_read/features/plugins/application/source_update_coordinator.dart';
+
 import '../../../core/settings/settings_testkit.dart';
 
 void main() {
@@ -172,6 +174,86 @@ void main() {
     expect((await coordinator.check()).status, UpdateCheckStatus.upToDate);
     expect((await create().check()).status, UpdateCheckStatus.upToDate);
     expect(catalog.calls, 3);
+  });
+
+  test('local development projects and synced builds never reach release planning, even with a second installed copy', () async {
+    final settings = await _settings();
+    final gateway = _Gateway();
+    final downloads = <String>[];
+    final catalog = _Catalog()
+      ..pending.complete(
+        SourceCollection([
+          for (final id in ['source', 'local', 'replica', 'incoming'])
+            _update(() async* {
+              downloads.add(id);
+              yield [1];
+            }, id: id),
+        ]),
+      );
+    final coordinator = SourceUpdateCoordinator(
+      settings: settings,
+      catalog: catalog,
+      gateway: gateway,
+      installed: () async => [
+        _installed,
+        _development('local'),
+        _development('local', status: 'active'),
+        _development('replica', status: 'disabled', active: '1.0.1-devsync.7.${'a' * 64}'),
+        _development('incoming', status: 'active', pending: '1.0.1-devsync.8.${'b' * 64}'),
+      ],
+    );
+    final manual = await coordinator.check(force: true);
+    expect(manual.value!.map((item) => item.plugin.id), ['source']);
+    await coordinator.prepareAutomaticUpdates(mayContinue: () => true);
+    expect(gateway.planned, ['source', 'source']);
+    expect(downloads, ['source']);
+    expect(gateway.installs, 1);
+  });
+
+  test('development-only machines skip the repository entirely', () async {
+    final settings = await _settings();
+    final catalog = _Catalog()..pending.complete(const SourceCollection([]));
+    final gateway = _Gateway();
+    final coordinator = SourceUpdateCoordinator(
+      settings: settings,
+      catalog: catalog,
+      gateway: gateway,
+      installed: () async => [_development('source')],
+    );
+    await coordinator.prepareAutomaticUpdates(mayContinue: () => true);
+    expect(catalog.calls, 0);
+    expect(gateway.planned, isEmpty);
+    expect(gateway.installs, 0);
+  });
+
+  test('a project taking over an ID while an update waits for idle cancels that download', () async {
+    final settings = await _settings();
+    final gateway = _Gateway();
+    final catalog = _Catalog();
+    var idle = true;
+    var current = _installed;
+    var downloads = 0;
+    final coordinator = SourceUpdateCoordinator(settings: settings, catalog: catalog, gateway: gateway, installed: () async => [current]);
+    final checking = coordinator.prepareAutomaticUpdates(mayContinue: () => idle);
+    await Future<void>.delayed(Duration.zero);
+    idle = false;
+    catalog.pending.complete(
+      SourceCollection([
+        _update(() async* {
+          downloads++;
+          yield [1];
+        }),
+      ]),
+    );
+    await checking;
+    expect(settings.get(AppSettingKeys.sourceUpdateCheckState)['downloadPending'], isTrue);
+    current = _development('source');
+    idle = true;
+    await coordinator.prepareAutomaticUpdates(mayContinue: () => idle);
+    expect(downloads, 0);
+    expect(gateway.installs, 0);
+    expect(settings.get(AppSettingKeys.sourceUpdateCheckState)['downloadPending'], isFalse);
+    expect(settings.get(AppSettingKeys.sourceUpdateCheckState)['failures'], 0);
   });
 
   test('only installed Node sources without a matching pending version reach the update plan', () async {
@@ -358,6 +440,18 @@ Future<AppSettingsManager> _settings() async {
   addTearDown(settings.close);
   return settings;
 }
+
+PluginRuntimePlugin _development(String id, {String status = 'development', String active = '1.0.0', String? pending}) =>
+    PluginRuntimePlugin(
+      activeVersion: active,
+      contentKinds: const ['novel'],
+      displayName: id,
+      enabled: status != 'disabled',
+      id: id,
+      name: id,
+      pendingVersion: pending,
+      status: status,
+    );
 
 const _installed = PluginRuntimePlugin(
   activeVersion: '1.0.0',

@@ -19,7 +19,7 @@ import type { DesktopRuntimeProgressSink } from "./desktop-runtime.js";
 import { InstalledPluginCatalog } from "./plugin-catalog.js";
 import { PluginInstaller } from "./plugin-installer.js";
 import { MAX_PLUGIN_ARTIFACT_BYTES } from "./plugin-single-file.js";
-import { MAX_PLUGIN_ARTIFACT_TRANSFER_BATCH_BYTES, PluginArtifactTransferManager } from "./plugin-artifact-transfer.js";
+import { MAX_PLUGIN_ARTIFACT_TRANSFER_BATCH_BYTES, parseDevelopmentVersion, PluginArtifactTransferManager } from "./plugin-artifact-transfer.js";
 import type { PluginImportBatchEntry } from "./plugin-import-batch.js";
 
 interface BundledPluginArtifact {
@@ -73,6 +73,7 @@ export async function installPluginArtifactInbox(
   inboxRoot: string | undefined,
   onProgress: DesktopRuntimeProgressSink,
   catalog = new InstalledPluginCatalog(dataRoot),
+  isDevelopment?: (pluginId: string) => boolean,
 ): Promise<PluginArtifactInboxSummary> {
   if (inboxRoot === undefined) return Object.freeze({ discoveredCount: 0, installedCount: 0 });
   await mkdir(inboxRoot, { recursive: true });
@@ -115,7 +116,7 @@ export async function installPluginArtifactInbox(
       const entries = await verifyPluginImportBatch(inboxRoot, id, false);
       discoveredCount += entries.length;
       for (const entry of entries) {
-        if (entry.updatesOnly && !await shouldApplyUpdate(dataRoot, entry)) continue;
+        if (entry.updatesOnly && (isDevelopment?.(entry.artifact.id) || !await shouldApplyUpdate(dataRoot, entry))) continue;
         await installer.installArtifact(entry.path, {replaceExistingVersion: true});
         installedCount++;
       }
@@ -134,7 +135,7 @@ async function shouldApplyUpdate(dataRoot: string, entry: PluginImportBatchEntry
   const markers = await readBundledPluginMarkers(resolve(dataRoot, "plugins", artifact.id));
   if (markers.uninstallPending) return false;
   const versions = [markers.currentVersion, markers.pendingVersion].filter((version): version is string => version !== null);
-  if (versions.length === 0) return false;
+  if (versions.length === 0 || versions.some(version => parseDevelopmentVersion(version) !== undefined)) return false;
   const transfer = new PluginArtifactTransferManager(dataRoot);
   return versions.every(version => transfer.plan([artifact], [{ id: artifact.id, activeVersion: version, pendingVersion: null }])[0]?.action === "upgrade");
 }

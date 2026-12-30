@@ -31,13 +31,14 @@ async function initializePluginArtifactSources(options: {
   readonly dataRoot: string;
   readonly onProgress: DesktopRuntimeProgressSink;
   readonly pluginImportInboxRoot?: string | undefined;
-}): Promise<void> {
+}, isDevelopment?: (pluginId: string) => boolean): Promise<void> {
   const startedAt = performance.now();
   const inbox = await installPluginArtifactInbox(
     options.dataRoot,
     options.pluginImportInboxRoot,
     options.onProgress,
     options.catalog,
+    isDevelopment,
   );
   const bundled = await seedBundledPluginArtifacts(
     options.dataRoot,
@@ -85,14 +86,19 @@ export async function createInitializedPluginManager(
   const catalog = new InstalledPluginCatalog(dataRoot);
   const manager = new PluginManager(dataRoot, { ...managerOptions, catalog });
   try {
-    await initializePluginArtifactSources({
+    const prepare = (isDevelopment?: (id: string) => boolean) => initializePluginArtifactSources({
       bundledPluginRoot,
       catalog,
       dataRoot,
       onProgress,
       pluginImportInboxRoot,
-    });
-    await manager.initialize();
+    }, isDevelopment);
+    if (managerOptions.developmentPluginRoot === undefined) {
+      await prepare();
+      await manager.initialize();
+    } else {
+      await manager.initialize(prepare);
+    }
     return manager;
   } catch (error) {
     await manager.close().catch(() => {});

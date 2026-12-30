@@ -618,6 +618,8 @@ export function buildPluginArtifact(options) {
     developmentPluginRoot: developmentRoot,
   });
   t.after(() => restarted.close());
+  assert.equal((await restarted.planPluginTransferOffers(offers))[0].action, "same");
+  assert.equal((await restarted.planPluginTransfer([materialized.artifact]))[0].action, "same");
   const restartedOffers = await restarted.listPluginTransferOffers();
   assert.equal(restartedOffers.length, 1);
   assert.equal(restartedOffers[0].version, offers[0].version);

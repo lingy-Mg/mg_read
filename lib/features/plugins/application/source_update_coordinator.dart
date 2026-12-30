@@ -1,4 +1,4 @@
-/// 首次空闲和定期检查已安装的 Node 来源。下载与安装共用管理锁，
+/// 首次空闲和定期检查已安装的 Node 来源，按 ID 排除开发项目和同步开发副本。下载与安装共用管理锁，
 /// Runtime 在发布前重新确认空闲，已开始阅读或播放时只暂存到下次启动。
 /// 自动检查和安装共用失败退避，手动查询不会把尚未安装的更新记为成功。
 library;
@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:mgread_plugin_runtime/mgread_plugin_runtime.dart';
 import 'package:mg_read/core/settings/settings.dart';
 import 'package:mg_read/features/app_update/application/update_check_result.dart';
+
 import 'plugin_runtime_connection.dart';
 import 'source_collection_import.dart';
 import 'source_install_progress.dart';
@@ -26,6 +27,23 @@ final sourceUpdateCoordinatorProvider = Provider<SourceUpdateCoordinator>(
     installed: () async => (await ref.read(pluginRuntimeConnectionProvider.future)).plugins,
   ),
 );
+
+/// A development project shadows the installed source with the same ID.
+/// Synced development builds carry the Runtime's reserved version marker
+/// even when their status is active, disabled or pending.
+Map<String, PluginRuntimePlugin> _releaseSources(List<PluginRuntimePlugin> plugins) {
+  final protected = {
+    for (final plugin in plugins)
+      if (plugin.status == 'development' ||
+          plugin.activeVersion?.contains('-devsync.') == true ||
+          plugin.pendingVersion?.contains('-devsync.') == true)
+        plugin.id,
+  };
+  return {
+    for (final plugin in plugins)
+      if (plugin.engine == 'node' && !protected.contains(plugin.id)) plugin.id: plugin,
+  };
+}
 
 final class SourceUpdateCoordinator {
   SourceUpdateCoordinator({
@@ -77,11 +95,26 @@ final class SourceUpdateCoordinator {
     await _saveTiming();
     try {
       if (!allowed()) return;
+      // A hot reload or directory switch can replace a source while the
+      // catalog is loading or while an earlier check is waiting for idle.
+      final current = _releaseSources(await installed());
+      if (!allowed()) return;
+      final eligible = updates.where((update) {
+        final plugin = current[update.plugin.id];
+        return plugin != null && plugin.activeVersion != update.plugin.version && plugin.pendingVersion != update.plugin.version;
+      }).toList();
+      if (eligible.isEmpty) {
+        _pending = null;
+        _downloadPending = false;
+        _timing.complete(_clock(), success: true);
+        await _saveTiming();
+        return;
+      }
       var started = false;
       Future<List<PluginTransferImportResult>?> run() {
         started = true;
         return progress.install(
-          updates,
+          eligible,
           gateway,
           updating: true,
           // Let a foreground transfer finish if a reader opens. The Runtime
@@ -147,10 +180,7 @@ final class SourceUpdateCoordinator {
     try {
       final plugins = await installed();
       if (!force && mayStartAutomatic?.call() == false) return const UpdateCheckResult(UpdateCheckStatus.skipped);
-      final node = {
-        for (final plugin in plugins)
-          if (plugin.engine == 'node') plugin.id: plugin,
-      };
+      final node = _releaseSources(plugins);
       if (node.isEmpty) return const UpdateCheckResult(UpdateCheckStatus.upToDate, value: []);
       final catalogPlugins = (await catalog.loadCatalog()).plugins;
       final collection = SourceCollection([
