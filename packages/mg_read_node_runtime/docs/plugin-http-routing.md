@@ -60,7 +60,7 @@ Runtime 或站点，也没有证明某个进程退出。没有监听器、服务
 ## 已确认的独立缺陷与最小补丁
 
 原系统代理路径只靠 NO_PROXY 的 localhost/127.0.0.1/::1，遗漏其他 IPv4 回环目标。
-固定 Undici 7.29.0 只按主机/后缀/可选端口匹配，不支持 CIDR；补 `127.0.0.0/8` 或 `127.*` 无效。
+固定 Undici 7.30.5 只按主机/后缀/可选端口匹配，不支持 CIDR，补 `127.0.0.0/8` 或 `127.*` 无效。
 
 补丁在系统 dispatcher 每次 dispatch 时对 URL 规范化后的字面量 `127.0.0.0/8`、`::1`、localhost
 使用直连 Agent，覆盖重定向下一跳；其余系统规则保持交给 EnvHttpProxyAgent。
@@ -147,6 +147,6 @@ CONNECT 方法、连接参数、DNS lookup、TCP 地址、状态与 errno 因果
 `system` 只读取当前 shell 环境，不读取 Windows 注册表，不代表运行中 App 的启动快照；
 必须先用现场确认值准备环境，或显式传入现场代理 URL。不要将此独立进程当作 Android 真机或 App 验收。
 
-Undici 官方观测接口见 [DiagnosticsChannel](https://github.com/nodejs/undici/blob/v7.29.0/docs/docs/api/DiagnosticsChannel.md)。
+Undici 官方观测接口见 [DiagnosticsChannel](https://github.com/nodejs/undici/blob/v7.30.5/docs/docs/api/DiagnosticsChannel.md)。
 连接事件与请求只松散关联，连接池复用不保证每次请求都有新连接事件；并发现场应保留 trace、
 request/CONNECT 和时间，必要时隔离一次请求再捕获。

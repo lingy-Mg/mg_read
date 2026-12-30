@@ -12,8 +12,8 @@
 | Windows bundled Node/npm | `26.10.0` / `11.19.1` |
 | macOS bundled Node/npm | `26.10.0` / `11.19.1` |
 | Windows/macOS Bun | `1.4.4`；官方 `@oven` 分发包，SHA-512 固定 |
-| TypeScript | `5.9.3` |
-| `@types/node` | `24.13.3` |
+| TypeScript | `6.0.3` |
+| `@types/node` | `24.19.5` |
 | protocol marker | `1.2` |
 
 每个后端只接受自己的精确引擎版本（Node 或 Bun）；不得回退用户 PATH 或全局 Node。插件 `engines.node` 统一声明 `>=24`，
