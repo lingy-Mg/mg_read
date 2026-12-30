@@ -5,7 +5,9 @@ library;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:mg_read/shared/presentation/theme/app_tv_theme.dart';
+
 import '../app_navigation_destination.dart';
 import '../tv_source_navigation_scope.dart';
 import 'tv_destination_action.dart';
@@ -40,7 +42,7 @@ class TvTopNavigation extends StatelessWidget {
       final active = value == AppNavigationDestination.home && homeSelected != null
           ? homeSelected!
           : value == selected && (value != AppNavigationDestination.discover || source?.showContent != true);
-      return TvDestinationAction(
+      final tab = TvDestinationAction(
         key: Key('app-nav-${value.name}'),
         destination: value,
         current: selected,
@@ -57,6 +59,15 @@ class TvTopNavigation extends StatelessWidget {
         },
         child: Text(label, style: Theme.of(context).textTheme.titleLarge),
       );
+      // At either end, page-wide traversal can pick a control diagonally below the strip.
+      final rtl = Directionality.of(context) == TextDirection.rtl;
+      final outward = switch (value) {
+        AppNavigationDestination.home => rtl ? LogicalKeyboardKey.arrowRight : LogicalKeyboardKey.arrowLeft,
+        AppNavigationDestination.profile => rtl ? LogicalKeyboardKey.arrowLeft : LogicalKeyboardKey.arrowRight,
+        AppNavigationDestination.discover => null,
+      };
+      if (outward == null) return tab;
+      return Shortcuts(shortcuts: {SingleActivator(outward): Intent.doNothing}, child: tab);
     }
 
     return SafeArea(

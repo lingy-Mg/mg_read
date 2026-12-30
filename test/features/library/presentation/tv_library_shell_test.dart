@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -121,12 +122,32 @@ void main() {
     expect(find.text('剧集收藏'), findsNothing);
   });
 
+  testWidgets('holding Left on Home keeps focus in the tab strip until Down enters the shelf', (tester) async {
+    await _mount(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    final home = _navFocus(tester, 'home');
+    expect(home.hasPrimaryFocus, isTrue);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(home.hasPrimaryFocus, isTrue);
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(home.hasPrimaryFocus, isTrue);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<TvLibraryHero>(), isNotNull);
+  });
+
   testWidgets('TV destination tabs stop at settings and activate on focus', (tester) async {
     final requested = <AppNavigationDestination>[];
     await _mount(tester, callbacks: LibraryHomeCallbacks(onNavigationSelected: requested.add));
     _navFocus(tester, 'home').requestFocus();
     await tester.pumpAndSettle();
-    for (final id in ['discover', 'settings']) {
+    for (final id in ['discover', 'settings', 'settings']) {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       await tester.pumpAndSettle();
       expect(FocusManager.instance.primaryFocus, _navFocus(tester, id));
