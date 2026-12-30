@@ -12,6 +12,7 @@ description: 制作、修复、迁移和验证 MgRead 小说、漫画、音频�
 
 - **制作**　[选择开发形式](references/source-plugin-contract.md#选择开发形式)。按单个条目判断内容类型。
 - **修复**　导入失败、仍是旧版先查[文件与激活](references/source-plugin-contract.md#识别文件与激活版本)。其他问题查[首个断点](references/source-repair-workflow.md#先定位首个断点)。
+- **官网不可用**　制作、修复或复查时，按[官网故障与恢复](references/source-repair-workflow.md#官网故障与恢复)暂标错误、跟踪复查并在持续失败时提醒移除。
 - **验收**　[检查命令](references/source-testing-workflow.md) · [全链路通过标准](references/source-testing-workflow.md#全链路通过标准) · [批量检查](references/source-batch-audit.md)
 - **生命周期**　[迁移](references/source-migration-workflow.md#先做可行性审计) · [退役](references/source-retirement-workflow.md#确认精确目标)
 
