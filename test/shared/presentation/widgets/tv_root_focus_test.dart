@@ -88,7 +88,7 @@ void main() {
     expect(opened, 1);
   });
 
-  testWidgets('Up from the right side returns only to Home and back resets the full scroll', (tester) async {
+  testWidgets('Left stays on a single right-aligned item, Up returns to Home and back resets the scroll', (tester) async {
     final scroll = ScrollController();
     final home = FocusNode();
     final content = FocusNode();
@@ -146,6 +146,9 @@ void main() {
     await tester.pumpAndSettle();
     content.requestFocus();
     await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(content.hasPrimaryFocus, isTrue);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
     await tester.pumpAndSettle();
     expect(home.hasFocus, isTrue);

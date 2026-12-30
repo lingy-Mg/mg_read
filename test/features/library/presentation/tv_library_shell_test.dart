@@ -183,6 +183,37 @@ void main() {
     }
   });
 
+  testWidgets('Left and Right stay on the current row of cards or More buttons, including the short last row', (tester) async {
+    await _mount(tester, data: _videoShelf(count: 6));
+    Finder item(String action, int index) => find.byKey(Key('tv-$action-video-$index'));
+    FocusNode focus(String action, int index) =>
+        tester.widget<Focus>(find.descendant(of: item(action, index), matching: find.byType(Focus)).first).focusNode!;
+    Future<void> move(LogicalKeyboardKey key, String action, int index) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus, focus(action, index), reason: '$key should land on $action $index');
+    }
+
+    await tester.ensureVisible(item('card', 0));
+    focus('card', 0).requestFocus();
+    await tester.pumpAndSettle();
+    // At 1280×720 there are four columns, then only two in the last row.
+    for (final (first, last) in [(0, 3), (4, 5)]) {
+      if (first != 0) await move(LogicalKeyboardKey.arrowDown, 'card', first);
+      await move(LogicalKeyboardKey.arrowLeft, 'card', first);
+      for (var i = first + 1; i <= last; i++) {
+        await move(LogicalKeyboardKey.arrowRight, 'card', i);
+      }
+      await move(LogicalKeyboardKey.arrowRight, 'card', last);
+      await move(LogicalKeyboardKey.arrowDown, 'more', last);
+      await move(LogicalKeyboardKey.arrowRight, 'more', last);
+      for (var i = last - 1; i >= first; i--) {
+        await move(LogicalKeyboardKey.arrowLeft, 'more', i);
+      }
+      await move(LogicalKeyboardKey.arrowLeft, 'more', first);
+    }
+  });
+
   testWidgets('remote directions traverse a long TV shelf without jumping back to the hero', (tester) async {
     final books = List.generate(
       100,
@@ -525,12 +556,12 @@ FocusNode _navFocus(WidgetTester tester, String id) => tester
     )
     .focusNode!;
 
-TvLibraryData _videoShelf() => TvLibraryData(
+TvLibraryData _videoShelf({int count = 100}) => TvLibraryData(
   LibraryHomeViewData(
     isPresentationFixture: true,
     continueReading: null,
     books: List.generate(
-      100,
+      count,
       (i) => LibraryBookListItemViewData(
         id: 'video-$i',
         title: '影片 $i',

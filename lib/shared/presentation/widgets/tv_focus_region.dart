@@ -9,6 +9,7 @@ library;
 
 import 'package:flutter/material.dart';
 import 'package:mg_read/shared/presentation/tv_mode_scope.dart';
+
 import 'tv_destination_action.dart';
 import 'tv_focus_traversal.dart';
 import 'tv_focusable.dart';
@@ -144,7 +145,7 @@ TvDestinationAction? _destination(FocusNode node) => node.context?.findAncestorW
 FocusNode? selectedTvNavigationNode(FocusScopeNode scope) =>
     scope.traversalDescendants.where((node) => _destination(node)?.selected == true).firstOrNull;
 
-/// Crossing upward from content lands on the active outer tab.
+/// Left and Right stay in the current row within a pane. Up from content returns to the active outer tab.
 class TvPageTraversalPolicy extends ReadingOrderTraversalPolicy {
   TvPageTraversalPolicy() : this._(_TvTraversalRequest());
   TvPageTraversalPolicy._(this._request) : super(requestFocusCallback: _request.call);
@@ -153,18 +154,57 @@ class TvPageTraversalPolicy extends ReadingOrderTraversalPolicy {
   @override
   bool inDirection(FocusNode currentNode, TraversalDirection direction) {
     _request.fromContentUp = direction == TraversalDirection.up && _destination(currentNode) == null;
+    final horizontal = direction == TraversalDirection.left || direction == TraversalDirection.right;
+    if (horizontal && currentNode.context?.findAncestorWidgetOfExactType<TvFocusable>() != null) {
+      _request.rowOrigin = currentNode;
+    }
     try {
-      return super.inDirection(currentNode, direction);
+      final moved = super.inDirection(currentNode, direction);
+      if (!_request.blocked) return moved;
+      // Flutter records the move before requesting focus. A rejected diagonal
+      // must not consume the first press back towards the previous column.
+      invalidateScopeData(currentNode.nearestScope!);
+      return false;
     } finally {
       _request.fromContentUp = false;
+      _request.rowOrigin = null;
+      _request.blocked = false;
     }
   }
 }
 
 class _TvTraversalRequest {
   bool fromContentUp = false;
+  FocusNode? rowOrigin;
+  bool blocked = false;
+
+  bool _allowsHorizontalMove(FocusNode origin, FocusNode target) {
+    final sourcePane = Scrollable.maybeOf(origin.context!, axis: Axis.vertical);
+    final targetPane = Scrollable.maybeOf(target.context!, axis: Axis.vertical);
+    if (sourcePane != targetPane) {
+      // A card can scroll behind a header or another grid. Only independent
+      // side-by-side panes (e.g. filters and results) may cross at different heights.
+      if (sourcePane == null || targetPane == null) return false;
+      Rect bounds(ScrollableState pane) {
+        final box = pane.context.findRenderObject()!;
+        return MatrixUtils.transformRect(box.getTransformTo(null), box.paintBounds);
+      }
+
+      final a = bounds(sourcePane);
+      final b = bounds(targetPane);
+      return a.right <= b.left || b.right <= a.left;
+    }
+    final from = origin.rect;
+    final to = target.rect;
+    return !from.isEmpty && !to.isEmpty && from.top < to.bottom && to.top < from.bottom;
+  }
 
   void call(FocusNode node, {ScrollPositionAlignmentPolicy? alignmentPolicy, double? alignment, Duration? duration, Curve? curve}) {
+    final origin = rowOrigin;
+    if (origin != null && !_allowsHorizontalMove(origin, node)) {
+      blocked = true;
+      return;
+    }
     final scope = node.nearestScope;
     final navigationTab = _destination(node) != null;
     if (fromContentUp && scope != null && navigationTab) {

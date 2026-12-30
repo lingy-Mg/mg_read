@@ -154,6 +154,33 @@ void main() {
     });
   }
 
+  testWidgets('holding Right at the last poster cannot jump up a row or delay the next Left', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1920, 1080);
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_host(scale: 1, onPressed: (_) {}));
+    await tester.pumpAndSettle();
+    FocusNode poster(int index) {
+      final action = find.ancestor(of: _tile(index), matching: find.byType(TvFocusable)).first;
+      return tester.widget<Focus>(find.descendant(of: action, matching: find.byType(Focus)).first).focusNode!;
+    }
+
+    // The last row has five posters under two full rows of eight.
+    final last = poster(20);
+    last.requestFocus();
+    await tester.pumpAndSettle();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(last.hasPrimaryFocus, isTrue);
+    await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowRight);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(last.hasPrimaryFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await tester.pumpAndSettle();
+    expect(poster(19).hasPrimaryFocus, isTrue);
+  });
+
   testWidgets('TV resizing reflows the focused poster and uses the new row length', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1280, 720);
