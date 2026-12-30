@@ -111,13 +111,7 @@ class _AudioDetailsSheet extends StatelessWidget {
                   child: Row(
                     children: <Widget>[
                       Expanded(
-                        child: Text(
-                          '音频详情',
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            color: AudioPlayerColors.ink,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
+                        child: Text('音频详情', style: theme.textTheme.titleLarge),
                       ),
                       MotionIconButtonSurface(
                         child: IconButton(
@@ -141,17 +135,12 @@ class _AudioDetailsSheet extends StatelessWidget {
                         children: <Widget>[
                           SizedBox.square(
                             dimension: 110,
-                            child: AudioSurfacePanel(
-                              padding: const EdgeInsets.all(3),
-                              borderRadius: BorderRadius.circular(20),
-                              tone: AudioSurfaceTone.accent,
-                              child: ClipRRect(
-                                key: const Key('audio-details-artwork'),
-                                borderRadius: BorderRadius.circular(17),
-                                child:
-                                    artworkBuilder?.call(context, track) ??
-                                    const AudioPlayerCoverPlaceholder(),
-                              ),
+                            child: ClipRRect(
+                              key: const Key('audio-details-artwork'),
+                              borderRadius: BorderRadius.circular(16),
+                              child:
+                                  artworkBuilder?.call(context, track) ??
+                                  const AudioPlayerCoverPlaceholder(),
                             ),
                           ),
                           const SizedBox(width: 16),
@@ -164,11 +153,7 @@ class _AudioDetailsSheet extends StatelessWidget {
                                   key: const Key('audio-details-title'),
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.titleLarge?.copyWith(
-                                    color: AudioPlayerColors.ink,
-                                    fontWeight: FontWeight.w600,
-                                    height: 1.18,
-                                  ),
+                                  style: theme.textTheme.titleLarge,
                                 ),
                                 if (creator.isNotEmpty) ...<Widget>[
                                   const SizedBox(height: 9),
@@ -184,27 +169,27 @@ class _AudioDetailsSheet extends StatelessWidget {
                                   ),
                                 ],
                                 const SizedBox(height: 12),
-                                DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: AudioPlayerColors.accentSoft,
-                                    borderRadius: BorderRadius.circular(99),
-                                  ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 11,
-                                      vertical: 5,
+                                Row(
+                                  children: <Widget>[
+                                    Icon(
+                                      snapshot.playing
+                                          ? Icons.equalizer_rounded
+                                          : Icons.pause_rounded,
+                                      color: AudioPlayerColors.selected,
+                                      size: 16,
                                     ),
-                                    child: Text(
-                                      snapshot.playing ? '正在播放' : '已暂停',
-                                      key: const Key('audio-details-status'),
-                                      style: theme.textTheme.labelMedium
-                                          ?.copyWith(
-                                            color:
-                                                AudioPlayerColors.accentPressed,
-                                            fontWeight: FontWeight.w600,
-                                          ),
+                                    const SizedBox(width: 5),
+                                    Flexible(
+                                      child: Text(
+                                        snapshot.playing ? '正在播放' : '已暂停',
+                                        key: const Key('audio-details-status'),
+                                        style: theme.textTheme.labelMedium
+                                            ?.copyWith(
+                                              color: AudioPlayerColors.selected,
+                                            ),
+                                      ),
                                     ),
-                                  ),
+                                  ],
                                 ),
                               ],
                             ),
@@ -232,17 +217,10 @@ class _AudioDetailsSheet extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 24),
-                      Text(
-                        '当前章节',
-                        style: theme.textTheme.titleMedium?.copyWith(
-                          color: AudioPlayerColors.ink,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
+                      Text('当前章节', style: theme.textTheme.titleMedium),
                       const SizedBox(height: 10),
                       AudioSurfacePanel(
                         borderRadius: BorderRadius.circular(16),
-                        tone: AudioSurfaceTone.accent,
                         child: Padding(
                           padding: const EdgeInsets.all(15),
                           child: Column(
@@ -255,7 +233,6 @@ class _AudioDetailsSheet extends StatelessWidget {
                                 overflow: TextOverflow.ellipsis,
                                 style: theme.textTheme.bodyLarge?.copyWith(
                                   color: AudioPlayerColors.ink,
-                                  fontWeight: FontWeight.w600,
                                   height: 1.35,
                                 ),
                               ),
@@ -263,8 +240,7 @@ class _AudioDetailsSheet extends StatelessWidget {
                               Text(
                                 '第 ${displayedIndex + 1} 集',
                                 style: theme.textTheme.bodySmall?.copyWith(
-                                  color: AudioPlayerColors.accentPressed,
-                                  fontWeight: FontWeight.w600,
+                                  color: AudioPlayerColors.muted,
                                 ),
                               ),
                               const SizedBox(height: 14),
@@ -343,10 +319,7 @@ class _DetailStat extends StatelessWidget {
             value,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.labelLarge?.copyWith(
-              color: AudioPlayerColors.ink,
-              fontWeight: FontWeight.w600,
-            ),
+            style: theme.textTheme.labelLarge,
           ),
           const SizedBox(height: 4),
           Text(
@@ -383,10 +356,13 @@ class _ResourceUrlRow extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        const Icon(
-          Icons.link_rounded,
-          size: 20,
-          color: AudioPlayerColors.accent,
+        const SizedBox(
+          height: AudioPlayerMetrics.minimumTapTarget,
+          child: Icon(
+            Icons.link_rounded,
+            size: 20,
+            color: AudioPlayerColors.muted,
+          ),
         ),
         const SizedBox(width: 9),
         Expanded(
@@ -400,7 +376,6 @@ class _ResourceUrlRow extends StatelessWidget {
                       title,
                       style: theme.textTheme.labelMedium?.copyWith(
                         color: AudioPlayerColors.muted,
-                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
@@ -408,12 +383,7 @@ class _ResourceUrlRow extends StatelessWidget {
                     child: IconButton(
                       key: copyKey,
                       tooltip: copyMessage,
-                      visualDensity: VisualDensity.compact,
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints.tightFor(
-                        width: 32,
-                        height: 32,
-                      ),
+                      visualDensity: VisualDensity.standard,
                       onPressed: () => _copyValue(context, value, copyMessage),
                       icon: const Icon(Icons.copy_rounded, size: 18),
                     ),
@@ -483,10 +453,13 @@ class _DecodedResourceRowState extends State<_DecodedResourceRow> {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        const Icon(
-          Icons.data_object_rounded,
-          size: 20,
-          color: AudioPlayerColors.accent,
+        const SizedBox(
+          height: AudioPlayerMetrics.minimumTapTarget,
+          child: Icon(
+            Icons.data_object_rounded,
+            size: 20,
+            color: AudioPlayerColors.muted,
+          ),
         ),
         const SizedBox(width: 9),
         Expanded(
@@ -500,7 +473,6 @@ class _DecodedResourceRowState extends State<_DecodedResourceRow> {
                       '解码参数',
                       style: theme.textTheme.labelMedium?.copyWith(
                         color: AudioPlayerColors.muted,
-                        fontWeight: FontWeight.w600,
                       ),
                     ),
                   ),
@@ -509,12 +481,7 @@ class _DecodedResourceRowState extends State<_DecodedResourceRow> {
                       child: IconButton(
                         key: const Key('audio-details-resource-decoded-copy'),
                         tooltip: '复制解码参数',
-                        visualDensity: VisualDensity.compact,
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints.tightFor(
-                          width: 32,
-                          height: 32,
-                        ),
+                        visualDensity: VisualDensity.standard,
                         onPressed: () =>
                             _copyValue(context, decoded, '解码参数已复制'),
                         icon: const Icon(Icons.copy_rounded, size: 18),

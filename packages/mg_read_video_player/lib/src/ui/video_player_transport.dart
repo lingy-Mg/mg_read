@@ -51,7 +51,7 @@ class VideoPlayerTransport extends StatelessWidget {
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Colors.transparent, Color(0x85000000), Color(0xE6000000)],
+          colors: [Colors.transparent, Color(0x99000000), Color(0xCC000000)],
           stops: [0, .36, 1],
         ),
       ),
@@ -98,7 +98,8 @@ class VideoPlayerTransport extends StatelessWidget {
                   semanticsLabel: '播放速度 $rateLabel',
                   style: const TextStyle(
                     fontSize: 14,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: videoPlayerMedium,
+                    fontFeatures: [FontFeature.tabularFigures()],
                   ),
                 ),
               ),
@@ -243,7 +244,7 @@ class VideoPlayerTransport extends StatelessWidget {
                           '选集',
                           style: TextStyle(
                             fontSize: 15,
-                            fontWeight: FontWeight.w600,
+                            fontWeight: videoPlayerRegular,
                           ),
                         ),
                       )
@@ -298,7 +299,7 @@ Widget videoPlayerControl(
         foregroundColor: Colors.white,
         disabledForegroundColor: Colors.white30,
         minimumSize: const Size.square(48),
-        backgroundColor: circular ? const Color(0x52000000) : null,
+        backgroundColor: circular ? const Color(0x78000000) : null,
         padding: const EdgeInsets.all(8),
         shape: circular
             ? const CircleBorder()

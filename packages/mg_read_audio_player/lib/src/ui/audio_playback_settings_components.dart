@@ -1,17 +1,11 @@
 /// Visual building blocks for the cohesive playback-adjustment sheet.
 ///
 /// Responsibilities:
-/// - Render the session summary, distinct control cards and completion action.
+/// - Render the session summary, control groups and completion action.
 /// - Provide accessible, animated rate, volume and sleep-timer controls.
 ///
 /// This part contains no media state or controller calls.
 part of 'audio_playback_settings_sheet.dart';
-
-abstract final class _SettingsTokens {
-  static const neutralControl = AudioPlayerColors.control;
-  static const selected = AudioPlayerColors.accentSoft;
-  static const cardRadius = 16.0;
-}
 
 final class _SettingsHandle extends StatelessWidget {
   const _SettingsHandle();
@@ -41,41 +35,32 @@ final class _SettingsHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(24, 2, 14, 4),
+    padding: const EdgeInsets.fromLTRB(20, 2, 12, 4),
     child: Row(
       children: <Widget>[
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Text(
-                '音乐播放设置',
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  color: AudioPlayerColors.ink,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: -0.4,
+              Text('音乐播放设置', style: Theme.of(context).textTheme.titleLarge),
+              if (hasRememberPosition) ...[
+                const SizedBox(height: 3),
+                Text(
+                  '续播与屏幕偏好会自动保存',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: AudioPlayerColors.muted,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                hasRememberPosition ? '续播与屏幕偏好会自动保存' : '调整当前播放体验',
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: AudioPlayerColors.muted),
-              ),
+              ],
             ],
           ),
         ),
         MotionIconButtonSurface(
-          child: IconButton.filledTonal(
+          child: IconButton(
             key: const Key('audio-settings-close'),
             tooltip: '关闭音乐播放设置',
             onPressed: onClose,
-            style: IconButton.styleFrom(
-              backgroundColor: _SettingsTokens.neutralControl,
-              foregroundColor: AudioPlayerColors.ink,
-            ),
-            icon: const Icon(Icons.close_rounded, size: 21),
+            icon: const Icon(Icons.close_rounded),
           ),
         ),
       ],
@@ -108,8 +93,6 @@ final class _SessionSummary extends StatelessWidget {
       label: '当前播放调节摘要',
       child: AudioSurfacePanel(
         key: const Key('audio-settings-summary'),
-        borderRadius: BorderRadius.circular(18),
-        tone: AudioSurfaceTone.accent,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 11),
           child: Row(
@@ -120,7 +103,7 @@ final class _SessionSummary extends StatelessWidget {
                     height: 28,
                     child: VerticalDivider(
                       width: 1,
-                      color: AudioPlayerColors.track,
+                      color: AudioPlayerColors.divider,
                     ),
                   ),
                 Expanded(
@@ -163,10 +146,7 @@ final class _SummaryItem extends StatelessWidget {
           key: ValueKey(value),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-            color: AudioPlayerColors.accentPressed,
-            fontWeight: FontWeight.w600,
-          ),
+          style: Theme.of(context).textTheme.titleSmall,
         ),
       ),
       const SizedBox(height: 1),
@@ -180,86 +160,43 @@ final class _SummaryItem extends StatelessWidget {
   );
 }
 
-final class _SettingsCard extends StatelessWidget {
-  const _SettingsCard({
+final class _SettingsGroup extends StatelessWidget {
+  const _SettingsGroup({
     required this.icon,
     required this.title,
-    required this.value,
+    this.value,
     required this.child,
     super.key,
   });
 
   final IconData icon;
   final String title;
-  final String value;
+  final String? value;
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => AudioSurfacePanel(
-    borderRadius: BorderRadius.circular(_SettingsTokens.cardRadius),
-
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(14, 12, 14, 13),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: <Widget>[
+      Row(
         children: <Widget>[
-          Row(
-            children: <Widget>[
-              _SettingsIcon(icon: icon),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  title,
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    color: AudioPlayerColors.ink,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: _SettingsTokens.neutralControl,
-                  borderRadius: BorderRadius.circular(99),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 6,
-                  ),
-                  child: Text(
-                    value,
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      color: AudioPlayerColors.ink,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                ),
-              ),
-            ],
+          Icon(icon, size: 20, color: AudioPlayerColors.muted),
+          const SizedBox(width: 9),
+          Expanded(
+            child: Text(title, style: Theme.of(context).textTheme.titleMedium),
           ),
-          const SizedBox(height: 10),
-          child,
+          if (value case final label?)
+            Text(
+              label,
+              style: Theme.of(
+                context,
+              ).textTheme.bodySmall?.copyWith(color: AudioPlayerColors.muted),
+            ),
         ],
       ),
-    ),
-  );
-}
-
-final class _SettingsIcon extends StatelessWidget {
-  const _SettingsIcon({required this.icon});
-
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: 36,
-    child: DecoratedBox(
-      decoration: BoxDecoration(
-        color: AudioPlayerColors.accentSoft,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Icon(icon, size: 19, color: AudioPlayerColors.accentPressed),
-    ),
+      const SizedBox(height: 12),
+      child,
+    ],
   );
 }
 
@@ -382,14 +319,13 @@ final class _VolumeControl extends StatelessWidget {
   Widget build(BuildContext context) => Row(
     children: <Widget>[
       MotionIconButtonSurface(
-        child: IconButton.filledTonal(
+        child: IconButton(
           key: const Key('audio-volume-mute'),
           tooltip: volume > 0 ? '静音' : '恢复音量',
           onPressed: onToggleMute,
           style: IconButton.styleFrom(
             minimumSize: const Size.square(AudioPlayerMetrics.minimumTapTarget),
-            backgroundColor: _SettingsTokens.neutralControl,
-            foregroundColor: AudioPlayerColors.ink,
+            foregroundColor: AudioPlayerColors.muted,
           ),
           icon: Icon(
             volume > 0 ? Icons.volume_up_rounded : Icons.volume_off_rounded,
@@ -403,12 +339,12 @@ final class _VolumeControl extends StatelessWidget {
           children: <Widget>[
             SliderTheme(
               data: SliderTheme.of(context).copyWith(
-                activeTrackColor: AudioPlayerColors.accent,
+                activeTrackColor: AudioPlayerColors.muted,
                 inactiveTrackColor: AudioPlayerColors.track,
                 thumbColor: AudioPlayerColors.accent,
                 overlayColor: AudioPlayerColors.accentSoft,
-                trackHeight: 5,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
+                trackHeight: 4,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
               ),
               child: MotionSlider(
                 key: const Key('audio-volume-slider'),
@@ -519,21 +455,23 @@ final class _TimerOption extends StatelessWidget {
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: selected
-                ? _SettingsTokens.selected
-                : _SettingsTokens.neutralControl,
+                ? AudioPlayerColors.selectedSurface
+                : AudioPlayerColors.surface,
             borderRadius: BorderRadius.circular(12),
             border: selected
-                ? Border.all(color: AudioPlayerColors.accent, width: 1.2)
+                ? Border.all(color: AudioPlayerColors.selected)
                 : null,
           ),
           child: Text(
             label,
             maxLines: 1,
-            style: Theme.of(context).textTheme.labelMedium?.copyWith(
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
               color: selected
-                  ? AudioPlayerColors.accentPressed
-                  : AudioPlayerColors.ink,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w600,
+                  ? AudioPlayerColors.selected
+                  : AudioPlayerColors.muted,
+              fontWeight: selected
+                  ? Theme.of(context).textTheme.labelLarge?.fontWeight
+                  : null,
             ),
           ),
         ),
@@ -563,14 +501,12 @@ final class _SettingsFooter extends StatelessWidget {
           key: const Key('audio-settings-done'),
           onPressed: onDone,
           style: FilledButton.styleFrom(
-            backgroundColor: AudioPlayerColors.accent,
-            foregroundColor: AudioPlayerColors.backgroundBottom,
+            backgroundColor: AudioPlayerColors.selectedSurface,
+            foregroundColor: AudioPlayerColors.selected,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
             ),
-            textStyle: Theme.of(
-              context,
-            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+            textStyle: Theme.of(context).textTheme.titleMedium,
           ),
           child: const Text('完成'),
         ),

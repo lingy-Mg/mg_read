@@ -97,10 +97,24 @@ final class AudioPlayerLayout extends StatelessWidget {
   );
 
   Widget _portrait(BoxConstraints body, double height) {
-    final short = height < 620;
+    final short = height < AudioPlayerMetrics.compactHeight;
+    final coverPadding = EdgeInsets.only(
+      top: short
+          ? 12
+          : height < 760
+          ? 16
+          : 28,
+      bottom: short ? 16 : 28,
+    );
+    // Reserve the normal-size controls and shortcuts inside the scroll
+    // viewport. Longer titles and enlarged type can still scroll.
+    const controlsHeight = 344.0;
     final coverSize = math.min(
       body.maxWidth,
-      (height - 436).clamp(short ? 120.0 : 156.0, 360.0),
+      (body.maxHeight - coverPadding.vertical - controlsHeight).clamp(
+        short ? 120.0 : 156.0,
+        360.0,
+      ),
     );
     return Column(
       key: const Key('audio-portrait-layout'),
@@ -108,14 +122,7 @@ final class AudioPlayerLayout extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Padding(
-          padding: EdgeInsets.only(
-            top: short
-                ? 12
-                : height < 760
-                ? 16
-                : 28,
-            bottom: short ? 16 : 28,
-          ),
+          padding: coverPadding,
           child: Center(child: coverBuilder(coverSize)),
         ),
         _controls(),
@@ -145,7 +152,7 @@ final class AudioPlayerLayout extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 _controls(compact: true),
-                const SizedBox(height: 8),
+                SizedBox(height: body.maxHeight < 300 ? 4 : 8),
                 shortcuts,
               ],
             ),

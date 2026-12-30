@@ -93,7 +93,7 @@ final class VideoSessionStatusLayer extends StatelessWidget {
                       style: TextStyle(
                         fontSize: large ? 24 : 16,
                         color: Colors.white,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: videoPlayerMedium,
                       ),
                     ),
                   ),
@@ -139,7 +139,9 @@ final class VideoSessionStatusLayer extends StatelessWidget {
                           style: TextStyle(
                             color: videoPlayerForeground,
                             fontSize: large ? 25 : 17,
-                            fontWeight: FontWeight.w600,
+                            fontWeight: failure
+                                ? videoPlayerMedium
+                                : videoPlayerRegular,
                             height: 1.45,
                           ),
                         ),
@@ -278,7 +280,7 @@ class _RecoveryActionState extends State<_RecoveryAction> {
         widget.title,
         style: TextStyle(
           fontSize: widget.large ? 21 : 15,
-          fontWeight: FontWeight.w600,
+          fontWeight: widget.primary ? videoPlayerMedium : videoPlayerRegular,
         ),
       ),
     );

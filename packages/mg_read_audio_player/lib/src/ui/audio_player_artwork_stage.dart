@@ -174,9 +174,9 @@ class _AudioPlayerCoverState extends State<AudioPlayerCover> {
           borderRadius: BorderRadius.circular(12),
           boxShadow: const <BoxShadow>[
             BoxShadow(
-              color: Color(0x50000000),
-              blurRadius: 32,
-              offset: Offset(0, 18),
+              color: Color(0x29000000),
+              blurRadius: 16,
+              offset: Offset(0, 5),
             ),
           ],
         ),
@@ -279,7 +279,6 @@ final class AudioPlayerCoverPlaceholder extends StatelessWidget {
                           style: Theme.of(context).textTheme.labelSmall
                               ?.copyWith(
                                 color: Colors.white.withValues(alpha: 0.86),
-                                fontWeight: FontWeight.w500,
                                 letterSpacing: compact ? 1.2 : 2.2,
                               ),
                         ),

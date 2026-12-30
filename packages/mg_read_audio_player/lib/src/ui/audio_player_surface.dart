@@ -8,7 +8,7 @@ import 'package:flutter/material.dart';
 
 import 'audio_player_theme.dart';
 
-enum AudioSurfaceTone { soft, strong, accent, warning }
+enum AudioSurfaceTone { soft, strong, warning }
 
 final class AudioSurfacePanel extends StatelessWidget {
   const AudioSurfacePanel({
@@ -33,7 +33,6 @@ final class AudioSurfacePanel extends StatelessWidget {
       color: switch (tone) {
         AudioSurfaceTone.soft => AudioPlayerColors.surface,
         AudioSurfaceTone.strong => AudioPlayerColors.surfaceStrong,
-        AudioSurfaceTone.accent => AudioPlayerColors.control,
         AudioSurfaceTone.warning => AudioPlayerColors.warningSoft,
       },
       child: Padding(padding: padding ?? EdgeInsets.zero, child: child),

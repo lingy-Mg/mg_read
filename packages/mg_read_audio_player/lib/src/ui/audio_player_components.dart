@@ -66,7 +66,7 @@ final class AudioPlayerTopBar extends StatelessWidget {
                       : '已暂停',
                   style: Theme.of(context).textTheme.labelSmall?.copyWith(
                     color: AudioPlayerColors.muted,
-                    letterSpacing: 1.4,
+                    letterSpacing: 0.6,
                   ),
                 ),
               ],
@@ -77,10 +77,7 @@ final class AudioPlayerTopBar extends StatelessWidget {
                 collectionTitle!,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: AudioPlayerColors.ink,
-                ),
+                style: Theme.of(context).textTheme.titleSmall,
               ),
             ],
           ],
@@ -135,13 +132,7 @@ final class AudioPlayerMetadata extends StatelessWidget {
               key: const Key('audio-track-title'),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.headlineSmall?.copyWith(
-                fontSize: 25,
-                color: AudioPlayerColors.ink,
-                fontWeight: FontWeight.w600,
-                height: 1.22,
-                letterSpacing: -0.6,
-              ),
+              style: theme.textTheme.headlineSmall?.copyWith(height: 1.3),
             ),
             const SizedBox(height: 10),
             Row(
@@ -164,7 +155,7 @@ final class AudioPlayerMetadata extends StatelessWidget {
                     key: const Key('audio-track-position'),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelSmall?.copyWith(
+                    style: theme.textTheme.bodySmall?.copyWith(
                       color: AudioPlayerColors.muted,
                       fontFeatures: const <FontFeature>[
                         FontFeature.tabularFigures(),
@@ -240,8 +231,14 @@ class _AudioProgressControlState extends State<AudioProgressControl> {
               onPointerCancel: (_) => _clear(),
               child: MotionSlider(
                 key: const Key('audio-progress-slider'),
-                padding: const EdgeInsets.symmetric(
-                  vertical: 20,
+                // The 28 px overlay plus 8 px on either side keeps a 44 px
+                // drag target on short screens without pushing labels below it.
+                padding: EdgeInsets.symmetric(
+                  vertical:
+                      MediaQuery.sizeOf(context).height <
+                          AudioPlayerMetrics.compactHeight
+                      ? 8
+                      : 20,
                   horizontal: 4,
                 ),
                 min: 0,
@@ -463,8 +460,17 @@ class _QuickAction extends StatelessWidget {
         child: InkWell(
           onTap: onPressed,
           borderRadius: BorderRadius.circular(12),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Container(
+            constraints: const BoxConstraints(
+              minHeight: AudioPlayerMetrics.minimumTapTarget,
+            ),
+            padding: EdgeInsets.symmetric(
+              vertical:
+                  MediaQuery.sizeOf(context).height <
+                      AudioPlayerMetrics.compactHeight
+                  ? 3
+                  : 8,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
@@ -481,7 +487,7 @@ class _QuickAction extends StatelessWidget {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
                     color: active
                         ? AudioPlayerColors.ink
                         : AudioPlayerColors.muted,
@@ -527,9 +533,8 @@ final class AudioInlineFailure extends StatelessWidget {
               children: <Widget>[
                 Text(
                   failure.message,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
                     color: AudioPlayerColors.warning,
-                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 const SizedBox(height: 3),

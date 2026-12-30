@@ -100,7 +100,7 @@ class VideoPlayerTvChrome extends StatelessWidget {
                       colors: [
                         Colors.transparent,
                         Color(0xB8000000),
-                        Color(0xF5000000),
+                        Color(0xE6000000),
                       ],
                       stops: [0, .31, 1],
                     ),
@@ -169,7 +169,7 @@ class VideoPlayerTvChrome extends StatelessWidget {
       ),
       _TvAction(
         'backward',
-        short ? '−10秒' : '后退 10 秒',
+        short ? '−10秒' : '后退10秒',
         Icons.replay_10_rounded,
         () => controller.skip(const Duration(seconds: -10)),
         description: '后退 10 秒',
@@ -177,7 +177,7 @@ class VideoPlayerTvChrome extends StatelessWidget {
       ),
       _TvAction(
         'forward',
-        short ? '+10秒' : '前进 10 秒',
+        short ? '+10秒' : '前进10秒',
         Icons.forward_10_rounded,
         () => controller.skip(const Duration(seconds: 10)),
         description: '前进 10 秒',
@@ -458,7 +458,7 @@ class _TvActionBarState extends State<_TvActionBar> {
           children: [
             Icon(action.icon, size: compact || widget.short ? 27 : 31),
             if (!compact) ...[
-              const SizedBox(height: 3),
+              const SizedBox(height: 5),
               Text(
                 action.label,
                 maxLines: 2,
@@ -467,7 +467,7 @@ class _TvActionBarState extends State<_TvActionBar> {
                 style: TextStyle(
                   fontSize: widget.short ? 16 : 18,
                   height: 1.2,
-                  fontWeight: FontWeight.w600,
+                  fontWeight: videoPlayerRegular,
                 ),
               ),
             ],

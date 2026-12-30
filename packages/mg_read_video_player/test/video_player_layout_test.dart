@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mg_read_video_player/mg_read_video_player.dart';
@@ -249,6 +250,19 @@ void main() {
 
     expect(find.byType(GridView), findsNothing);
     expect(find.byType(ListView), findsOneWidget);
+    // A light host's bottom sheet can supply dark text even inside the
+    // player's dark Theme. Check the resolved title against the panel.
+    final title = find.descendant(
+      of: find.byKey(const Key('video-player-episode-sheet')),
+      matching: find.text('选集'),
+    );
+    final panel = Theme.of(tester.element(title)).colorScheme.surface;
+    final ink = tester.renderObject<RenderParagraph>(title).text.style!.color!;
+    final foreground = Color.alphaBlend(ink, panel).computeLuminance();
+    expect(
+      (foreground + .05) / (panel.computeLuminance() + .05),
+      greaterThanOrEqualTo(4.5),
+    );
     expect(tester.takeException(), isNull);
   });
 

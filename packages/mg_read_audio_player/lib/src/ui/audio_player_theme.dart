@@ -34,11 +34,13 @@ abstract final class AudioPlayerColors {
   static const scrim = Color(0x99000000);
   // Upper bound on ambient luminance, including white and saturated covers.
   static const artworkBackdropTint = Color(0xD6000000);
-  static const accentBorder = Color(0x406D7785);
+  static const selected = Color(0xFFA5CEEF);
+  static const selectedSurface = Color(0xFF263849);
 }
 
 abstract final class AudioPlayerMetrics {
   static const pageMaxWidth = 480.0;
+  static const compactHeight = 620.0;
   static const sheetRadius = 24.0;
   static const cardRadius = 16.0;
   static const minimumTapTarget = 44.0;
@@ -67,10 +69,8 @@ ThemeData audioPlayerTheme(ThemeData base) {
     scaffoldBackgroundColor: AudioPlayerColors.backgroundBottom,
     canvasColor: Colors.transparent,
     dividerColor: AudioPlayerColors.divider,
-    textTheme: base.textTheme.apply(
-      bodyColor: AudioPlayerColors.ink,
-      displayColor: AudioPlayerColors.ink,
-    ),
+    dividerTheme: const DividerThemeData(color: AudioPlayerColors.divider),
+    textTheme: _playerTextTheme(base.textTheme),
     iconTheme: const IconThemeData(color: AudioPlayerColors.ink),
     iconButtonTheme: IconButtonThemeData(
       style: IconButton.styleFrom(
@@ -99,6 +99,32 @@ ThemeData audioPlayerTheme(ThemeData base) {
             : AudioPlayerColors.track,
       ),
     ),
+  );
+}
+
+TextTheme _playerTextTheme(TextTheme base) {
+  // The host can supply a package-qualified MiSans VF family. Its named
+  // weights differ from the system typefaces used by standalone players.
+  final family = base.bodyMedium?.fontFamily?.split('/').last;
+  final miSans = family == 'MiSans' || family == 'MiSansVF';
+  final regular = miSans ? const FontWeight(330) : FontWeight.w400;
+  final medium = miSans ? const FontWeight(380) : FontWeight.w500;
+  final heading = miSans ? const FontWeight(450) : FontWeight.w500;
+  final text = base.apply(
+    bodyColor: AudioPlayerColors.ink,
+    displayColor: AudioPlayerColors.ink,
+  );
+  return text.copyWith(
+    headlineSmall: text.headlineSmall?.copyWith(fontWeight: heading),
+    titleLarge: text.titleLarge?.copyWith(fontSize: 18, fontWeight: heading),
+    titleMedium: text.titleMedium?.copyWith(fontWeight: medium),
+    titleSmall: text.titleSmall?.copyWith(fontWeight: medium),
+    bodyLarge: text.bodyLarge?.copyWith(fontWeight: regular),
+    bodyMedium: text.bodyMedium?.copyWith(fontWeight: regular),
+    bodySmall: text.bodySmall?.copyWith(fontWeight: regular),
+    labelLarge: text.labelLarge?.copyWith(fontWeight: medium),
+    labelMedium: text.labelMedium?.copyWith(fontWeight: regular),
+    labelSmall: text.labelSmall?.copyWith(fontWeight: regular),
   );
 }
 

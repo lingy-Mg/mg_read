@@ -66,7 +66,7 @@ Widget _host({
 }) {
   return MaterialApp(
     debugShowCheckedModeBanner: false,
-    theme: ThemeData.light(useMaterial3: true),
+    theme: ThemeData(fontFamily: 'MiSans', useMaterial3: true),
     builder: (context, child) => MediaQuery(
       data: const MediaQueryData().copyWith(
         size: size,

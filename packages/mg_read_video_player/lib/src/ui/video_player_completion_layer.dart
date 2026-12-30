@@ -53,7 +53,7 @@ final class VideoPlayerCompletionLayer extends StatelessWidget {
               '本集播放完毕',
               style: TextStyle(
                 fontSize: large ? 24 : 18,
-                fontWeight: FontWeight.w600,
+                fontWeight: videoPlayerMedium,
                 color: Colors.white,
               ),
             ),
@@ -79,7 +79,6 @@ final class VideoPlayerCompletionLayer extends StatelessWidget {
                 horizontal: compact ? 12 : 20,
                 vertical: compact ? 10 : 18,
               ),
-              showShadow: false,
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -88,7 +87,7 @@ final class VideoPlayerCompletionLayer extends StatelessWidget {
                     style: TextStyle(
                       color: videoPlayerForeground,
                       fontSize: 17,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: videoPlayerMedium,
                     ),
                   ),
                   if (showNext) ...[

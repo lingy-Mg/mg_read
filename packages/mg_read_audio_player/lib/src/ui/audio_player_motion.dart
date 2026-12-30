@@ -305,11 +305,9 @@ class _SeekFifteenIcon extends StatelessWidget {
           ),
           Text(
             '15',
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-              height: 1,
-            ),
+            style: Theme.of(
+              context,
+            ).textTheme.labelLarge?.copyWith(fontSize: 10, height: 1),
           ),
         ],
       ),

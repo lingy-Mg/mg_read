@@ -41,28 +41,44 @@ Future<void> showAudioQueueSheet(
         snapshot: snapshot,
         controller: controller,
         artworkBuilder: artworkBuilder,
+        itemExtent: _queueItemExtent(sheetContext),
       ),
     ),
   ),
 );
+
+// Keep the initial chapter offset and list layout on the same row height.
+// A two-line tile has 26 px of vertical padding and a 2 px label gap.
+double _queueItemExtent(BuildContext context) {
+  final text = Theme.of(context).textTheme;
+  final scaler = MediaQuery.textScalerOf(context);
+  double lineHeight(TextStyle? style, double size) =>
+      (scaler.scale(style?.fontSize ?? size) * (style?.height ?? 1.5))
+          .ceilToDouble();
+  return math.max(
+    76.0,
+    30 + lineHeight(text.bodyMedium, 14) + lineHeight(text.bodySmall, 12),
+  );
+}
 
 class _AudioQueueSheet extends StatefulWidget {
   const _AudioQueueSheet({
     required this.snapshot,
     required this.controller,
     required this.artworkBuilder,
+    required this.itemExtent,
   });
 
   final AudioPlayerSnapshot snapshot;
   final AudioPlayerController controller;
   final AudioQueueArtworkBuilder? artworkBuilder;
+  final double itemExtent;
 
   @override
   State<_AudioQueueSheet> createState() => _AudioQueueSheetState();
 }
 
 class _AudioQueueSheetState extends State<_AudioQueueSheet> {
-  static const _itemExtent = 76.0;
   late final ScrollController _scrollController;
 
   @override
@@ -75,7 +91,7 @@ class _AudioQueueSheetState extends State<_AudioQueueSheet> {
     _scrollController = ScrollController(
       initialScrollOffset: currentIndex <= 1
           ? 0
-          : math.max(0, currentIndex * _itemExtent - _itemExtent),
+          : (currentIndex - 1) * widget.itemExtent,
     );
   }
 
@@ -123,11 +139,7 @@ class _AudioQueueSheetState extends State<_AudioQueueSheet> {
                           children: <Widget>[
                             Text(
                               '章节列表',
-                              style: Theme.of(context).textTheme.titleLarge
-                                  ?.copyWith(
-                                    color: AudioPlayerColors.ink,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                              style: Theme.of(context).textTheme.titleLarge,
                             ),
                             const SizedBox(height: 3),
                             Text(
@@ -157,7 +169,7 @@ class _AudioQueueSheetState extends State<_AudioQueueSheet> {
                           key: const Key('audio-queue-list'),
                           controller: _scrollController,
                           padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-                          itemExtent: _itemExtent,
+                          itemExtent: widget.itemExtent,
                           itemCount: snapshot.queueEntries.length,
                           itemBuilder: (context, index) {
                             final entry = snapshot.queueEntries[index];
@@ -215,19 +227,20 @@ class _AudioQueueTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final titleStyle =
-        (Theme.of(context).textTheme.bodyMedium ??
-                DefaultTextStyle.of(context).style)
-            .copyWith(
-              color: entry.isLocked
-                  ? AudioPlayerColors.subtle
-                  : AudioPlayerColors.ink,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-            );
+    final text = Theme.of(context).textTheme;
+    final titleStyle = (text.bodyMedium ?? DefaultTextStyle.of(context).style)
+        .copyWith(
+          color: entry.isLocked
+              ? AudioPlayerColors.subtle
+              : AudioPlayerColors.ink,
+          fontWeight: selected ? text.titleSmall?.fontWeight : null,
+        );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: MotionMaterial(
-        color: selected ? AudioPlayerColors.accentSoft : Colors.transparent,
+        color: selected
+            ? AudioPlayerColors.selectedSurface
+            : Colors.transparent,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           onTap: onTap,
@@ -271,7 +284,7 @@ class _AudioQueueTile extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.bodySmall?.copyWith(
                           color: selected
-                              ? AudioPlayerColors.accentPressed
+                              ? AudioPlayerColors.selected
                               : AudioPlayerColors.muted,
                         ),
                       ),
@@ -284,7 +297,7 @@ class _AudioQueueTile extends StatelessWidget {
                       : Icons.play_arrow_rounded,
                   size: 20,
                   color: selected
-                      ? AudioPlayerColors.accent
+                      ? AudioPlayerColors.selected
                       : AudioPlayerColors.subtle,
                 ),
               ],

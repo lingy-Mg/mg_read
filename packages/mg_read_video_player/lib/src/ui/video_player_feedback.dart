@@ -63,7 +63,9 @@ final class VideoPlayerFeedback extends StatelessWidget {
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: videoPlayerForeground,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: detail == null
+                          ? videoPlayerMedium
+                          : videoPlayerRegular,
                       fontSize: large
                           ? 20
                           : tvMode
@@ -99,8 +101,8 @@ final class VideoPlayerFeedback extends StatelessWidget {
                 style: TextStyle(
                   color: Colors.white,
                   fontWeight: time != null || tvMode
-                      ? FontWeight.w600
-                      : FontWeight.w400,
+                      ? videoPlayerMedium
+                      : videoPlayerRegular,
                   fontSize: large
                       ? 25
                       : tvMode

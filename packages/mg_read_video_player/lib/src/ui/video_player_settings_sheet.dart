@@ -155,7 +155,7 @@ final class _VideoPlayerSettingsSheetState
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const Padding(
-          padding: EdgeInsets.only(left: 2, bottom: 4),
+          padding: EdgeInsets.only(bottom: 6),
           child: Text(
             '播放速度',
             style: TextStyle(color: videoPlayerSecondary, fontSize: 12),
@@ -252,7 +252,7 @@ final class _VideoPlayerSettingsSheetState
       title: '播放设置',
       closeKey: const Key('video-player-settings-close'),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
         child: LayoutBuilder(
           builder: (context, constraints) {
             final wide =
@@ -283,7 +283,6 @@ final class _VideoPlayerSettingsSheetState
                 advance,
                 fit,
                 enhancement,
-                const _MenuDivider(),
                 guide,
                 const _MenuDivider(),
                 episodes,
@@ -319,8 +318,8 @@ class _MenuDivider extends StatelessWidget {
   const _MenuDivider();
   @override
   Widget build(BuildContext context) => const Padding(
-    padding: EdgeInsets.symmetric(vertical: 7),
-    child: Divider(height: 1, color: Color(0x14FFFFFF)),
+    padding: EdgeInsets.symmetric(vertical: 10),
+    child: Divider(height: 1),
   );
 }
 
@@ -341,17 +340,17 @@ final class _EpisodeAction extends StatelessWidget {
   Widget build(BuildContext context) => TextButton.icon(
     onPressed: enabled ? onPressed : null,
     style: TextButton.styleFrom(
-      foregroundColor: videoPlayerSecondary,
-      backgroundColor: const Color(0x08FFFFFF),
+      foregroundColor: videoPlayerForeground,
+      backgroundColor: videoPlayerControlSurface,
       disabledForegroundColor: const Color(0x55FFFFFF),
       minimumSize: Size(44, videoPlayerUsesPointerControls(context) ? 32 : 44),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
     ),
     icon: Icon(icon, size: 16),
     label: Text(
       label,
-      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+      style: const TextStyle(fontSize: 13, fontWeight: videoPlayerRegular),
     ),
   );
 }
@@ -376,13 +375,13 @@ final class _SettingsRow extends StatelessWidget {
     color: Colors.transparent,
     child: InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(5),
+      borderRadius: BorderRadius.circular(8),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 4),
+        padding: const EdgeInsets.symmetric(vertical: 6),
         child: Row(
           children: [
             Icon(icon, color: videoPlayerSecondary, size: 19),
-            const SizedBox(width: 10),
+            const SizedBox(width: 12),
             Expanded(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -393,10 +392,10 @@ final class _SettingsRow extends StatelessWidget {
                     style: const TextStyle(
                       color: videoPlayerForeground,
                       fontSize: 14,
-                      fontWeight: FontWeight.w500,
+                      fontWeight: videoPlayerRegular,
                     ),
                   ),
-                  const SizedBox(height: 2),
+                  const SizedBox(height: 3),
                   Text.rich(
                     key: detailHint == null
                         ? null
@@ -408,8 +407,8 @@ final class _SettingsRow extends StatelessWidget {
                           TextSpan(
                             text: '  $hint',
                             style: const TextStyle(
-                              color: Colors.white38,
-                              fontSize: 10,
+                              color: videoPlayerSecondary,
+                              fontSize: 11,
                             ),
                           ),
                       ],

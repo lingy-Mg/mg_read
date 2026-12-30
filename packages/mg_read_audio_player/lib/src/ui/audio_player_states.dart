@@ -173,10 +173,7 @@ final class AudioErrorView extends StatelessWidget {
                               Text(
                                 title,
                                 textAlign: TextAlign.center,
-                                style: theme.textTheme.titleLarge?.copyWith(
-                                  color: AudioPlayerColors.ink,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                                style: theme.textTheme.titleLarge,
                               ),
                               const SizedBox(height: 9),
                               Text(
@@ -232,7 +229,6 @@ final class AudioErrorView extends StatelessWidget {
                                                 ?.copyWith(
                                                   color:
                                                       AudioPlayerColors.muted,
-                                                  fontWeight: FontWeight.w600,
                                                 ),
                                           ),
                                           const SizedBox(height: 3),

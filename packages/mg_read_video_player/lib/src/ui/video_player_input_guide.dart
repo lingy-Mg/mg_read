@@ -17,7 +17,7 @@ Future<void> showVideoPlayerInputGuide(BuildContext context) {
       title: pointer ? '鼠标与快捷键' : '手势指南',
       closeKey: const Key('video-player-guide-close'),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -43,7 +43,7 @@ Future<void> showVideoPlayerInputGuide(BuildContext context) {
                         input,
                         style: const TextStyle(
                           fontSize: 13,
-                          fontWeight: FontWeight.w600,
+                          fontWeight: videoPlayerRegular,
                           color: videoPlayerForeground,
                         ),
                       ),
@@ -108,7 +108,7 @@ class _TapZones extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: const Color(0xFF272727),
+      color: videoPlayerControlSurface,
       borderRadius: BorderRadius.circular(8),
     ),
     child: Row(

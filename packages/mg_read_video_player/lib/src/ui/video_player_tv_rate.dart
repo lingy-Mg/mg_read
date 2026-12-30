@@ -28,7 +28,11 @@ class _TvRatePicker extends StatelessWidget {
                     '播放速度',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600),
+                    style: TextStyle(
+                      color: videoPlayerForeground,
+                      fontSize: 24,
+                      fontWeight: videoPlayerMedium,
+                    ),
                   ),
                 ),
                 FilledButton(
@@ -98,9 +102,12 @@ class _TvRatePicker extends StatelessWidget {
               Flexible(
                 child: Text(
                   videoPlayerRateLabel(option),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 22,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: option == rate
+                        ? videoPlayerMedium
+                        : videoPlayerRegular,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ),

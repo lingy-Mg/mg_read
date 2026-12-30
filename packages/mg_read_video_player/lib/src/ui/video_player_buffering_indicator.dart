@@ -75,7 +75,6 @@ final class _VideoPlayerBufferingIndicatorState
             child: VideoPlayerGlassPanel(
               borderRadius: BorderRadius.circular(8),
               padding: const EdgeInsets.all(10),
-              showShadow: false,
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[

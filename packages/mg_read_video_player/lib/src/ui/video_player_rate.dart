@@ -27,7 +27,7 @@ Future<double?> showVideoPlayerRatePicker(BuildContext context, double rate) =>
         title: '播放速度',
         closeKey: const Key('video-player-rate-close'),
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 16),
           child: VideoPlayerRateChoices(
             rate: rate,
             focusCurrentRate: true,
@@ -87,16 +87,13 @@ final class VideoPlayerRateChoices extends StatelessWidget {
                   ),
                   selected: rate == option,
                   showCheckmark: false,
-                  selectedColor: videoPlayerAccent.withValues(alpha: .18),
-                  backgroundColor: const Color(0x0AFFFFFF),
-                  side: BorderSide(
-                    color: rate == option
-                        ? videoPlayerAccent.withValues(alpha: .65)
-                        : const Color(0x14FFFFFF),
-                    width: .5,
-                  ),
+                  selectedColor: videoPlayerSelectedSurface,
+                  backgroundColor: videoPlayerControlSurface,
+                  side: rate == option
+                      ? const BorderSide(color: videoPlayerSelectionMark)
+                      : BorderSide.none,
                   shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(5),
+                    borderRadius: BorderRadius.circular(8),
                   ),
                   visualDensity: pointer
                       ? VisualDensity.compact
@@ -107,11 +104,13 @@ final class VideoPlayerRateChoices extends StatelessWidget {
                   padding: EdgeInsets.zero,
                   labelPadding: EdgeInsets.zero,
                   labelStyle: TextStyle(
-                    color: rate == option ? Colors.white : videoPlayerSecondary,
+                    color: rate == option
+                        ? videoPlayerForeground
+                        : videoPlayerSecondary,
                     fontSize: labelSize,
                     fontWeight: rate == option
-                        ? FontWeight.w700
-                        : FontWeight.w500,
+                        ? videoPlayerMedium
+                        : videoPlayerRegular,
                   ),
                   onSelected: (_) => onSelected(option),
                 ),

@@ -21,9 +21,16 @@ const Color videoPlayerBackground = Color(0xFF080808);
 const Color videoPlayerForeground = Color(0xFFF5F5F5);
 const Color videoPlayerSecondary = Color(0xFFB3B3B3);
 const Color videoPlayerAccent = Color(0xFFE50914);
+const Color videoPlayerPanel = Color(0xFF181818);
 const Color videoPlayerGlass = Color(0xFA181818);
-const Color videoPlayerGlassBorder = Color(0x24FFFFFF);
+const Color videoPlayerGlassBorder = Color(0x18FFFFFF);
+const Color videoPlayerControlSurface = Color(0x0EFFFFFF);
 const Color videoPlayerSelectedSurface = Color(0x26E50914);
+const Color videoPlayerSelectionMark = Color(0xFFFF8287);
+
+// The player owns a platform-font theme, independent of the host's font axes.
+const FontWeight videoPlayerRegular = FontWeight.w400;
+const FontWeight videoPlayerMedium = FontWeight.w500;
 
 /// Applies the fixed video color system without inheriting host brightness.
 ThemeData videoPlayerTheme() {
@@ -35,7 +42,7 @@ ThemeData videoPlayerTheme() {
       onPrimary: Colors.white,
       secondary: Colors.white,
       onSecondary: Colors.black,
-      surface: Color(0xFF181818),
+      surface: videoPlayerPanel,
       onSurface: videoPlayerForeground,
     ),
   );
@@ -52,7 +59,7 @@ ThemeData videoPlayerTheme() {
       dragHandleColor: Color(0x8CFFFFFF),
       dragHandleSize: Size(36, 4),
     ),
-    dividerTheme: const DividerThemeData(color: Color(0x24FFFFFF)),
+    dividerTheme: const DividerThemeData(color: videoPlayerGlassBorder),
     popupMenuTheme: const PopupMenuThemeData(
       color: Color(0xFF262626),
       surfaceTintColor: Colors.transparent,
@@ -73,8 +80,6 @@ final class VideoPlayerGlassPanel extends StatelessWidget {
     this.borderRadius = const BorderRadius.all(Radius.circular(20)),
     this.padding,
     this.showBorder = true,
-    this.showShadow = true,
-
     super.key,
   });
 
@@ -82,7 +87,6 @@ final class VideoPlayerGlassPanel extends StatelessWidget {
   final BorderRadius borderRadius;
   final EdgeInsetsGeometry? padding;
   final bool showBorder;
-  final bool showShadow;
 
   @override
   Widget build(BuildContext context) => ClipRRect(
@@ -92,15 +96,6 @@ final class VideoPlayerGlassPanel extends StatelessWidget {
         color: videoPlayerGlass,
         borderRadius: borderRadius,
         border: showBorder ? Border.all(color: videoPlayerGlassBorder) : null,
-        boxShadow: showShadow
-            ? const [
-                BoxShadow(
-                  color: Color(0x52000000),
-                  blurRadius: 24,
-                  offset: Offset(0, 10),
-                ),
-              ]
-            : null,
       ),
       child: padding == null ? child : Padding(padding: padding!, child: child),
     ),
@@ -128,7 +123,6 @@ final class VideoPlayerTransientFeedbackPanel extends StatelessWidget {
     decoration: BoxDecoration(
       color: const Color(0xC2131313),
       borderRadius: borderRadius,
-      border: Border.all(color: const Color(0x1FFFFFFF)),
     ),
     child: padding == null ? child : Padding(padding: padding!, child: child),
   );

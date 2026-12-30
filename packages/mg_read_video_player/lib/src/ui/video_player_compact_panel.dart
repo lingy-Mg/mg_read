@@ -31,9 +31,9 @@ class VideoPlayerCompactPanel extends StatelessWidget {
         maxHeight: math.min(560, MediaQuery.sizeOf(context).height * .82),
       ),
       decoration: BoxDecoration(
-        color: const Color(0xFF181818),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0x18FFFFFF)),
+        color: videoPlayerPanel,
+        borderRadius: BorderRadius.circular(12),
+        border: pointer ? Border.all(color: videoPlayerGlassBorder) : null,
       ),
       child: MotionMaterial(
         type: MaterialType.transparency,
@@ -46,8 +46,8 @@ class VideoPlayerCompactPanel extends StatelessWidget {
               if (!pointer && !motionDisabled(context))
                 Center(
                   child: Container(
-                    width: 26,
-                    height: 2,
+                    width: 28,
+                    height: 3,
                     margin: const EdgeInsets.only(top: 8),
                     decoration: BoxDecoration(
                       color: Colors.white30,
@@ -56,7 +56,7 @@ class VideoPlayerCompactPanel extends StatelessWidget {
                   ),
                 ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(14, 4, 6, 4),
+                padding: const EdgeInsets.fromLTRB(16, 6, 6, 4),
                 child: Row(
                   children: [
                     Expanded(
@@ -64,9 +64,8 @@ class VideoPlayerCompactPanel extends StatelessWidget {
                         title,
                         style: TextStyle(
                           color: videoPlayerForeground,
-                          fontSize: pointer ? 14 : 16,
-                          fontWeight: FontWeight.w600,
-                          letterSpacing: .1,
+                          fontSize: pointer ? 15 : 16,
+                          fontWeight: videoPlayerMedium,
                         ),
                       ),
                     ),
@@ -89,7 +88,6 @@ class VideoPlayerCompactPanel extends StatelessWidget {
                   ],
                 ),
               ),
-              const Divider(height: 1, color: Color(0x14FFFFFF)),
               Flexible(child: child),
             ],
           ),

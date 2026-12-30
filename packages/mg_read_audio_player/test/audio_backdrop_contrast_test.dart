@@ -23,10 +23,16 @@ void main() {
         for (final glass in [
           Colors.transparent,
           AudioPlayerColors.surfaceStrong,
+          AudioPlayerColors.surface,
+          AudioPlayerColors.selectedSurface,
           AudioPlayerColors.control,
         ]) {
           final background = Color.alphaBlend(glass, backdrop);
-          for (final ink in [AudioPlayerColors.ink, AudioPlayerColors.muted]) {
+          for (final ink in [
+            AudioPlayerColors.ink,
+            AudioPlayerColors.muted,
+            AudioPlayerColors.selected,
+          ]) {
             final foreground = Color.alphaBlend(ink, background);
             final a = foreground.computeLuminance(),
                 b = background.computeLuminance();

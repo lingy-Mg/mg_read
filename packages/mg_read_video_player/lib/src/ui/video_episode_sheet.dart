@@ -40,12 +40,17 @@ Future<VideoEpisodeChoice?> showVideoEpisodeSheet({
   tvMode: tvMode,
   builder: (_) => VideoTvShortcuts(
     enabled: tvMode,
-    child: _VideoEpisodeSheet(
-      tvMode: tvMode,
-      groups: groups,
-      controller: controller,
-      playbackState: playbackState,
-      loadGroup: loadGroup,
+    // Resolve the header's default text style inside the player theme. The
+    // route's Material can still carry the host's light palette and font.
+    child: MotionMaterial(
+      type: MaterialType.transparency,
+      child: _VideoEpisodeSheet(
+        tvMode: tvMode,
+        groups: groups,
+        controller: controller,
+        playbackState: playbackState,
+        loadGroup: loadGroup,
+      ),
     ),
   ),
 );
@@ -220,8 +225,9 @@ final class _VideoEpisodeSheetState extends State<_VideoEpisodeSheet> {
                     Text(
                       '选集',
                       style: TextStyle(
+                        color: videoPlayerForeground,
                         fontSize: tv ? 24 : 16,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: videoPlayerMedium,
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -484,7 +490,11 @@ final class _EpisodeTile extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         if (selected)
-          _VideoEpisodePlayingIndicator(playbackState: playbackState),
+          _VideoEpisodePlayingIndicator(
+            playbackState: playbackState,
+            // TV focus turns the selected tile white.
+            color: tvMode ? videoPlayerAccent : videoPlayerSelectionMark,
+          ),
         if (selected && hasDuration) const SizedBox(width: 12),
         if (hasDuration)
           Text(
@@ -515,9 +525,11 @@ final class _EpisodeTile extends StatelessWidget {
                     episode.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 21,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: selected
+                          ? videoPlayerMedium
+                          : videoPlayerRegular,
                     ),
                   ),
                 ),
@@ -547,7 +559,7 @@ final class _EpisodeTile extends StatelessWidget {
               ? Icons.play_circle_fill_rounded
               : Icons.play_circle_outline_rounded,
           size: 21,
-          color: selected ? videoPlayerAccent : videoPlayerSecondary,
+          color: selected ? videoPlayerSelectionMark : videoPlayerSecondary,
         ),
         title: Text(
           episode.title,
@@ -556,7 +568,7 @@ final class _EpisodeTile extends StatelessWidget {
           style: TextStyle(
             color: selected ? videoPlayerForeground : videoPlayerSecondary,
             fontSize: 15,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+            fontWeight: selected ? videoPlayerMedium : videoPlayerRegular,
           ),
         ),
         trailing: selected || hasDuration ? trailing : null,
@@ -567,9 +579,13 @@ final class _EpisodeTile extends StatelessWidget {
 }
 
 final class _VideoEpisodePlayingIndicator extends StatefulWidget {
-  const _VideoEpisodePlayingIndicator({required this.playbackState});
+  const _VideoEpisodePlayingIndicator({
+    required this.playbackState,
+    required this.color,
+  });
 
   final ValueListenable<VideoPlaybackBackendState> playbackState;
+  final Color color;
 
   @override
   State<_VideoEpisodePlayingIndicator> createState() =>
@@ -658,14 +674,15 @@ final class _VideoEpisodePlayingIndicatorState
               key: Key('video-player-episode-playing-bar-$index'),
               width: 2.4,
               height: height,
-              child: const DecoratedBox(
-                decoration: BoxDecoration(
-                  color: videoPlayerAccent,
-                  borderRadius: BorderRadius.all(Radius.circular(2)),
-                ),
-              ),
+              child: child,
             );
           }),
+        ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: widget.color,
+            borderRadius: const BorderRadius.all(Radius.circular(2)),
+          ),
         ),
       ),
     ),
@@ -759,11 +776,11 @@ final class _GroupChip extends StatelessWidget {
                       vertical: 4,
                     ),
                     foregroundColor: selected
-                        ? const Color(0xFF181818)
-                        : videoPlayerForeground,
+                        ? videoPlayerForeground
+                        : videoPlayerSecondary,
                     backgroundColor: selected
-                        ? Colors.white
-                        : const Color(0x0DFFFFFF),
+                        ? videoPlayerSelectedSurface
+                        : videoPlayerControlSurface,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(8),
                     ),
@@ -775,7 +792,7 @@ final class _GroupChip extends StatelessWidget {
                   Icon(
                     Icons.check_rounded,
                     size: tv ? 21 : 16,
-                    color: tv ? videoPlayerAccent : const Color(0xFF181818),
+                    color: tv ? videoPlayerAccent : videoPlayerSelectionMark,
                   ),
                   const SizedBox(width: 6),
                 ],
@@ -786,7 +803,9 @@ final class _GroupChip extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: tv ? 19 : 14,
-                      fontWeight: FontWeight.w600,
+                      fontWeight: selected
+                          ? videoPlayerMedium
+                          : videoPlayerRegular,
                     ),
                   ),
                 ),

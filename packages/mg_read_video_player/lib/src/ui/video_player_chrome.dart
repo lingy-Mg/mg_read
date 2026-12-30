@@ -25,7 +25,7 @@ import 'video_player_input_guide.dart';
 import 'video_player_rate.dart';
 import 'video_player_settings_sheet.dart';
 import 'video_player_transport.dart';
-import 'video_player_visuals.dart' show videoPlayerUsesPointerControls;
+import 'video_player_visuals.dart';
 
 /// Package-private overlay for one video session.
 final class VideoPlayerChrome extends StatefulWidget {
@@ -140,11 +140,11 @@ final class _VideoPlayerChromeState extends State<VideoPlayerChrome> {
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
                           colors: [
-                            Color(0xD9000000),
-                            Color(0x80000000),
+                            Color(0xBF000000),
+                            Color(0xA8000000),
                             Colors.transparent,
                           ],
-                          stops: [0, .5, 1],
+                          stops: [0, .62, 1],
                         ),
                       ),
                       child: SafeArea(
@@ -172,7 +172,7 @@ final class _VideoPlayerChromeState extends State<VideoPlayerChrome> {
                                     style: TextStyle(
                                       color: Colors.white,
                                       fontSize: pointer ? 19 : 16,
-                                      fontWeight: FontWeight.w600,
+                                      fontWeight: videoPlayerMedium,
                                     ),
                                   ),
                                   const SizedBox(height: 2),
@@ -184,7 +184,7 @@ final class _VideoPlayerChromeState extends State<VideoPlayerChrome> {
                                             : Icons.pause_rounded,
                                         size: 15,
                                         color: snapshot.playing
-                                            ? const Color(0xFFFF464D)
+                                            ? videoPlayerSelectionMark
                                             : Colors.white70,
                                       ),
                                       const SizedBox(width: 4),
@@ -194,7 +194,7 @@ final class _VideoPlayerChromeState extends State<VideoPlayerChrome> {
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(
-                                            color: Color(0xFFD0D0D0),
+                                            color: Color(0xFFE0E0E0),
                                             fontSize: 13,
                                           ),
                                         ),
@@ -277,7 +277,6 @@ final class _VideoPlayerChromeState extends State<VideoPlayerChrome> {
                             style: IconButton.styleFrom(
                               foregroundColor: Colors.white,
                               backgroundColor: const Color(0x99000000),
-                              side: const BorderSide(color: Color(0x33FFFFFF)),
                               fixedSize: const Size.square(64),
                             ),
                             icon: Icon(

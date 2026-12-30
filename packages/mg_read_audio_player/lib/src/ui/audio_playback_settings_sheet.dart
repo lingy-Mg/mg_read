@@ -8,7 +8,7 @@
 ///
 /// Notes:
 /// - This package-private surface owns only optimistic sheet-local presentation.
-/// - Compact phones may scroll the cards, while completion remains reachable.
+/// - Compact phones may scroll the groups, while completion remains reachable.
 library;
 
 import 'package:mg_read_motion/mg_read_motion.dart';
@@ -171,14 +171,13 @@ final class _AudioPlaybackSettingsSheetState
                 Expanded(
                   child: SingleChildScrollView(
                     key: const Key('audio-settings-scroll'),
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
                     child: Column(
                       children: <Widget>[
-                        _SettingsCard(
+                        _SettingsGroup(
                           key: const Key('audio-rate'),
                           icon: Icons.speed_rounded,
                           title: '播放速度',
-                          value: '${formatAudioRate(_rate)}x',
                           child: _RateTrack(
                             key: _rateAnchor,
                             rates: _rates,
@@ -187,26 +186,24 @@ final class _AudioPlaybackSettingsSheetState
                             onSelected: _setRate,
                           ),
                         ),
-                        const SizedBox(height: 10),
-                        _SettingsCard(
+                        const Divider(height: 32),
+                        _SettingsGroup(
                           key: const Key('audio-volume'),
                           icon: _volumeIcon,
                           title: '播放音量',
-                          value: formatAudioVolume(_volume),
                           child: _VolumeControl(
                             volume: _volume,
                             onToggleMute: _toggleMute,
                             onChanged: _setVolume,
                           ),
                         ),
-                        const SizedBox(height: 10),
-                        _SettingsCard(
+                        const Divider(height: 32),
+                        _SettingsGroup(
                           key: const Key('audio-timer'),
                           icon: _timer == null
                               ? Icons.timer_outlined
                               : Icons.timer_rounded,
                           title: '定时停止',
-                          value: _timerLabel,
                           child: _TimerSelector(
                             key: _timerAnchor,
                             timers: _timers,
@@ -215,9 +212,9 @@ final class _AudioPlaybackSettingsSheetState
                             onSelected: _setTimer,
                           ),
                         ),
-                        const SizedBox(height: 10),
+                        const Divider(height: 32),
                         if (widget.onRememberPositionChanged != null) ...[
-                          _SettingsCard(
+                          _SettingsGroup(
                             key: const Key('audio-remember-position'),
                             icon: Icons.history_rounded,
                             title: '记住上次播放位置',
@@ -229,9 +226,9 @@ final class _AudioPlaybackSettingsSheetState
                                   : _setRememberPosition,
                             ),
                           ),
-                          const SizedBox(height: 10),
+                          const Divider(height: 32),
                         ],
-                        _SettingsCard(
+                        _SettingsGroup(
                           key: const Key('audio-keep-screen-on'),
                           icon: Icons.light_mode_rounded,
                           title: '播放时防止自动锁屏',
@@ -241,7 +238,6 @@ final class _AudioPlaybackSettingsSheetState
                             onChanged: _setKeepScreenOn,
                           ),
                         ),
-                        const SizedBox(height: 10),
                       ],
                     ),
                   ),
@@ -254,8 +250,6 @@ final class _AudioPlaybackSettingsSheetState
       ),
     );
   }
-
-  String get _timerLabel => _timer == null ? '未开启' : '${_timer!.inMinutes} 分钟';
 
   IconData get _volumeIcon {
     if (_volume <= 0) return Icons.volume_off_rounded;

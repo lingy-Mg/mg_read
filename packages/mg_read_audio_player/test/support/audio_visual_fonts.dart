@@ -12,7 +12,7 @@ Future<void> loadAudioVisualFonts() async {
     File('packages/mg_read_reader_ui/assets/fonts/MiSansVF.ttf'),
   ].firstWhere((file) => file.existsSync());
   await (FontLoader(
-    'Roboto',
+    'MiSans',
   )..addFont(font.readAsBytes().then(ByteData.sublistView))).load();
   await (FontLoader(
     'MaterialIcons',

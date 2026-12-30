@@ -241,7 +241,7 @@ final class _VideoPlayerTimelineState extends State<VideoPlayerTimeline> {
                             key: const Key('video-player-hover-time'),
                             style: const TextStyle(
                               color: Colors.white,
-                              fontWeight: FontWeight.w600,
+                              fontWeight: videoPlayerMedium,
                               fontSize: 14,
                               fontFeatures: [FontFeature.tabularFigures()],
                             ),

@@ -29,9 +29,9 @@ ButtonStyle videoPlayerTvButtonStyle(
     ),
     backgroundColor: WidgetStateProperty.resolveWith((states) {
       if (states.contains(WidgetState.focused)) return Colors.white;
-      if (states.contains(WidgetState.hovered)) return const Color(0x50FFFFFF);
+      if (states.contains(WidgetState.hovered)) return const Color(0x36FFFFFF);
       if (selected) return videoPlayerSelectedSurface;
-      return const Color(0x1CFFFFFF);
+      return const Color(0x14FFFFFF);
     }),
     foregroundColor: WidgetStateProperty.resolveWith((states) {
       if (states.contains(WidgetState.disabled)) return Colors.white38;

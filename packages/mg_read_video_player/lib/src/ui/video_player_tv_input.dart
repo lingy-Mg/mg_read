@@ -219,7 +219,7 @@ class _TvTimelineState extends State<_TvTimeline> {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: compact ? 19 : 28,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: videoPlayerMedium,
                         color: Colors.white,
                       ),
                     ),
@@ -254,7 +254,9 @@ class _TvTimelineState extends State<_TvTimeline> {
                   key: const Key('tv-video-time'),
                   style: TextStyle(
                     fontSize: compact ? 16 : 23,
-                    fontWeight: FontWeight.w600,
+                    fontWeight: _preview == null
+                        ? videoPlayerRegular
+                        : videoPlayerMedium,
                     fontFeatures: const [FontFeature.tabularFigures()],
                     color: Colors.white,
                   ),
