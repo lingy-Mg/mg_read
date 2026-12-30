@@ -116,15 +116,19 @@ class _LibraryHomeTopVisualState extends State<LibraryHomeTopVisual> {
                   child: ShaderMask(
                     key: const Key('library-home-reading-readability-scrim'),
                     blendMode: BlendMode.dstIn,
-                    shaderCallback: (Rect bounds) => const LinearGradient(
-                      begin: Alignment.centerLeft,
-                      end: Alignment.centerRight,
-                      colors: <Color>[Color(0x55FFFFFF), Color(0xFFFFFFFF), Color(0xFFFFFFFF)],
-                      stops: <double>[0, 0.32, 1],
-                    ).createShader(bounds),
+                    shaderCallback: (Rect bounds) {
+                      // 径向渐变以短边为基准。宽屏上让模糊范围随文字区一起向左延展。
+                      final bool wide = bounds.width > 2 * bounds.height;
+                      return RadialGradient(
+                        center: wide ? const Alignment(0.24, 0) : const Alignment(0.52, 0.16),
+                        radius: wide ? 0.56 * bounds.width / bounds.height : 0.82,
+                        colors: const <Color>[Color(0xF2FFFFFF), Color(0xCCFFFFFF), Color(0x00FFFFFF)],
+                        stops: const <double>[0, 0.7, 1],
+                      ).createShader(bounds);
+                    },
                     child: BackdropFilter(
                       filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30, tileMode: TileMode.clamp),
-                      child: ColoredBox(color: tokens.coverBackdropScrim),
+                      child: ColoredBox(color: tokens.surface.withValues(alpha: 0.38)),
                     ),
                   ),
                 ),
