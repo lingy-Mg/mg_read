@@ -3,6 +3,7 @@
 /// 职责：
 /// - 验证生产 bootstrap 注入的保存与阅读适配器共享同一预取任务。
 /// - 验证发现阅读和书架阅读共用正文、进度、书签与全局小说设置。
+/// - 从搜索结果直接阅读未入架小说，验证全局偏好的加载与写回。
 /// - 只替换 typed Source gateway，不启动真实 Runtime、窗口或平台设备。
 library;
 
@@ -17,7 +18,7 @@ import 'package:novel_reader_ui/novel_reader_ui.dart';
 
 import 'package:mg_read/app/app_content_library_source_prefetcher_coordinator.dart';
 import 'package:mg_read/app/app_settings_lifecycle.dart';
-import 'package:mg_read/app/app_source_launch_callbacks.dart';
+import 'package:mg_read/app/app_router.dart';
 import 'package:mg_read/app/app_startup.dart';
 import 'package:mg_read/app/bootstrap.dart';
 import 'package:mg_read/core/content_library/content_library.dart';
@@ -30,11 +31,12 @@ import 'package:mg_read/features/plugins/application/source_content_gateway.dart
 import 'package:mg_read/features/reader/application/library_reader_launcher.dart';
 import 'package:mg_read/features/reader/application/reader_launch_request.dart';
 import 'package:mg_read/features/reader/presentation/reader_entry_transition.dart';
+import 'package:mg_read/shared/presentation/theme/app_theme.dart';
 
 import '../core/settings/settings_testkit.dart';
 
 void main() {
-  testWidgets('discovery uses global preferences and adds the open book from the reader without restarting it', (tester) async {
+  testWidgets('search opens an unshelved novel with shared preferences and adding it keeps the reader open', (tester) async {
     late Directory root;
     late ContentLibrary library;
     await tester.runAsync(() async {
@@ -57,33 +59,38 @@ void main() {
     await settings.set(AppSettingKeys.readerPreferences, {'fontSize': 26, 'theme': 'night'});
     await settings.flush();
 
-    final gateway = _GatedSourceContentGateway()..releaseContent();
+    final gateway = _GatedSourceContentGateway()
+      ..releaseCatalog()
+      ..releaseContent();
     final launcher = DeferredLibraryReaderLauncher(
       () async => library,
       gateway,
       AppContentLibrarySourcePrefetcherCoordinator(diagnostics),
       settings,
     );
-    final navigatorKey = GlobalKey<NavigatorState>();
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           appSettingsProvider.overrideWithValue(settings),
+          sourceContentGatewayProvider.overrideWithValue(gateway),
           libraryReaderLauncherProvider.overrideWithValue(launcher),
           discoveryBookshelfSaverProvider.overrideWithValue(ContentLibraryDiscoveryBookshelfSaver(library)),
         ],
-        child: MaterialApp(navigatorKey: navigatorKey, home: const Scaffold()),
+        child: MaterialApp(
+          navigatorKey: appRootNavigatorKey,
+          theme: AppTheme.light(),
+          home: Builder(builder: const SearchRoute().buildContent),
+        ),
       ),
     );
-    final callbacks = AppSourceLaunchCallbacks(navigatorKey.currentContext!, navigatorKey: navigatorKey);
-    final reading = callbacks.bookChapter(
-      source: _source,
-      resume: true,
-      detail: _detail,
-      firstCatalogPage: _catalog,
-      chapter: _catalog.items.single,
-      entryCoverBytes: null,
-    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('source-search-query')), '共享预取');
+    await tester.tap(find.byKey(const Key('source-search-submit')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(_detail.summary.title).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('source-detail-start-reading')));
+
     // File and database completions run outside the widget test clock.
     Future<void> pumpUntil(Finder target) async {
       for (var i = 0; i < 200 && target.evaluate().isEmpty; i++) {
@@ -100,19 +107,20 @@ void main() {
     final preferences = await request.stateStore.loadPreferences();
     expect(preferences?.fontSize, 26);
     expect(preferences?.theme.name, 'night');
-    await request.stateStore.savePreferences(preferences!.copyWith(fontSize: 22));
-    expect(settings.get(AppSettingKeys.readerPreferences)['fontSize'], 22);
-    await tester.runAsync(() async => expect((await library.listLibrary(const LibraryQuery())).items, isEmpty));
     await tester.tapAt(tester.getCenter(find.byType(TextReaderView)));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('reader-toolbar-night-theme')));
+    await tester.pumpAndSettle();
+    expect(settings.get(AppSettingKeys.readerPreferences)['theme'], 'day');
+    expect(settings.get(AppSettingKeys.readerPreferences)['fontSize'], 26);
+    await tester.runAsync(() async => expect((await library.listLibrary(const LibraryQuery())).items, isEmpty));
     await tester.tap(find.text('加入书架'));
     await pumpUntil(find.text('已加入书架'));
     expect(tester.widget<ReaderEntryTransition>(find.byType(ReaderEntryTransition)).request, same(request));
     await tester.runAsync(() async => expect((await library.listLibrary(const LibraryQuery())).items.single.id.value, request.bookId));
     expect(gateway.contentCalls, 1);
-    navigatorKey.currentState!.pop();
+    appRootNavigatorKey.currentState!.pop();
     await tester.pumpAndSettle();
-    await reading;
   });
 
   test('a long discovery session resumes without re-downloading when added, removed and added again', () async {
@@ -347,6 +355,17 @@ final class _GatedSourceContentGateway implements SourceContentGateway {
   void releaseContent() {
     if (!_contentRelease.isCompleted) _contentRelease.complete();
   }
+
+  @override
+  Future<List<PluginSourceDescriptor>> listSources() async => [_source];
+
+  @override
+  Future<PluginSearchSuggestionsResult> searchSuggestions({required String pluginId, String? cursor, int pageSize = 20}) async =>
+      PluginSearchSuggestionsResult(pluginId: pluginId, sourceName: _source.displayName, items: const [], nextCursor: null);
+
+  @override
+  Future<PluginSearchResult> search({required String pluginId, required String query, String? cursor, int pageSize = 20}) async =>
+      PluginSearchResult(pluginId: pluginId, sourceName: _source.displayName, items: [_detail.summary], nextCursor: null, totalCount: 1);
 
   @override
   Future<PluginContentDetail> getDetail({required String pluginId, required String id}) async => _detail;
