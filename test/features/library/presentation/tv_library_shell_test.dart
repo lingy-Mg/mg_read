@@ -214,6 +214,29 @@ void main() {
     }
   });
 
+  testWidgets('Up and Down keep the same shelf column through More and stop above a missing card', (tester) async {
+    await _mount(tester, data: _videoShelf(count: 6));
+    Future<void> move(LogicalKeyboardKey key, String target) async {
+      await tester.sendKeyEvent(key);
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus?.context?.findAncestorWidgetOfExactType<TvFocusable>()?.key, Key('tv-$target'));
+    }
+
+    final card = find.byKey(const Key('tv-card-video-3'));
+    await tester.ensureVisible(card);
+    tester.widget<Focus>(find.descendant(of: card, matching: find.byType(Focus)).first).focusNode!.requestFocus();
+    await tester.pumpAndSettle();
+    await move(LogicalKeyboardKey.arrowDown, 'more-video-3');
+    await move(LogicalKeyboardKey.arrowDown, 'more-video-3');
+    await move(LogicalKeyboardKey.arrowUp, 'card-video-3');
+    await move(LogicalKeyboardKey.arrowLeft, 'card-video-2');
+    await move(LogicalKeyboardKey.arrowLeft, 'card-video-1');
+    await move(LogicalKeyboardKey.arrowDown, 'more-video-1');
+    await move(LogicalKeyboardKey.arrowDown, 'card-video-5');
+    await move(LogicalKeyboardKey.arrowUp, 'more-video-1');
+    await move(LogicalKeyboardKey.arrowUp, 'card-video-1');
+  });
+
   testWidgets('remote directions traverse a long TV shelf without jumping back to the hero', (tester) async {
     final books = List.generate(
       100,

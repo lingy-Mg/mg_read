@@ -154,6 +154,40 @@ void main() {
     });
   }
 
+  for (final orientation in PluginCoverOrientation.values) {
+    testWidgets('TV $orientation keeps the column when holding Down above a gap in the final row', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1920, 1080);
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_host(scale: 1, orientation: orientation, onPressed: (_) {}));
+      await tester.pumpAndSettle();
+      final covers = find.byType(DiscoveryBookCover);
+      FocusNode poster(int index) {
+        final action = find.ancestor(of: covers.at(index), matching: find.byType(TvFocusable)).first;
+        return tester.widget<Focus>(find.descendant(of: action, matching: find.byType(Focus)).first).focusNode!;
+      }
+
+      final columns = orientation == PluginCoverOrientation.landscape ? 4 : 8;
+      final edge = 21 ~/ columns * columns - 1;
+      final current = poster(edge);
+      current.requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(current.hasPrimaryFocus, isTrue);
+      await tester.sendKeyRepeatEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(current.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(poster(edge - columns).hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(current.hasPrimaryFocus, isTrue);
+    });
+  }
+
   testWidgets('holding Right at the last poster cannot jump up a row or delay the next Left', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(1920, 1080);

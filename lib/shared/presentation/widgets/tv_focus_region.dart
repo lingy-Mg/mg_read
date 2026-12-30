@@ -145,7 +145,8 @@ TvDestinationAction? _destination(FocusNode node) => node.context?.findAncestorW
 FocusNode? selectedTvNavigationNode(FocusScopeNode scope) =>
     scope.traversalDescendants.where((node) => _destination(node)?.selected == true).firstOrNull;
 
-/// Left and Right stay in the current row within a pane. Up from content returns to the active outer tab.
+/// Left and Right stay in the row within a pane. Up and Down keep the column
+/// within a grid. Up from content returns to the active outer tab.
 class TvPageTraversalPolicy extends ReadingOrderTraversalPolicy {
   TvPageTraversalPolicy() : this._(_TvTraversalRequest());
   TvPageTraversalPolicy._(this._request) : super(requestFocusCallback: _request.call);
@@ -153,29 +154,23 @@ class TvPageTraversalPolicy extends ReadingOrderTraversalPolicy {
 
   @override
   bool inDirection(FocusNode currentNode, TraversalDirection direction) {
-    _request.fromContentUp = direction == TraversalDirection.up && _destination(currentNode) == null;
-    final horizontal = direction == TraversalDirection.left || direction == TraversalDirection.right;
-    if (horizontal && currentNode.context?.findAncestorWidgetOfExactType<TvFocusable>() != null) {
-      _request.rowOrigin = currentNode;
-    }
+    _request.move = (currentNode, direction);
     try {
       final moved = super.inDirection(currentNode, direction);
       if (!_request.blocked) return moved;
       // Flutter records the move before requesting focus. A rejected diagonal
-      // must not consume the first press back towards the previous column.
+      // must not consume the first press in the opposite direction.
       invalidateScopeData(currentNode.nearestScope!);
       return false;
     } finally {
-      _request.fromContentUp = false;
-      _request.rowOrigin = null;
+      _request.move = null;
       _request.blocked = false;
     }
   }
 }
 
 class _TvTraversalRequest {
-  bool fromContentUp = false;
-  FocusNode? rowOrigin;
+  (FocusNode, TraversalDirection)? move;
   bool blocked = false;
 
   bool _allowsHorizontalMove(FocusNode origin, FocusNode target) {
@@ -199,16 +194,32 @@ class _TvTraversalRequest {
     return !from.isEmpty && !to.isEmpty && from.top < to.bottom && to.top < from.bottom;
   }
 
+  bool _allowsVerticalMove(FocusNode origin, FocusNode target) {
+    final from = origin.rect;
+    final to = target.rect;
+    if (!from.isEmpty && !to.isEmpty && from.left < to.right && to.left < from.right) return true;
+    // SliverGrid also backs GridView. Poster grids that size each tile to its
+    // content use Wrap. Keep exits to filters, navigation and retry actions.
+    Widget? grid(FocusNode node) =>
+        node.context?.findAncestorWidgetOfExactType<SliverGrid>() ?? node.context?.findAncestorWidgetOfExactType<Wrap>();
+    final source = grid(origin);
+    return source == null || source != grid(target);
+  }
+
   void call(FocusNode node, {ScrollPositionAlignmentPolicy? alignmentPolicy, double? alignment, Duration? duration, Curve? curve}) {
-    final origin = rowOrigin;
-    if (origin != null && !_allowsHorizontalMove(origin, node)) {
-      blocked = true;
-      return;
-    }
-    final scope = node.nearestScope;
     final navigationTab = _destination(node) != null;
-    if (fromContentUp && scope != null && navigationTab) {
-      node = selectedTvNavigationNode(scope) ?? node;
+    if (move case (final origin, final direction)) {
+      if (origin.context?.findAncestorWidgetOfExactType<TvFocusable>() != null) {
+        blocked = switch (direction) {
+          TraversalDirection.left || TraversalDirection.right => !_allowsHorizontalMove(origin, node),
+          TraversalDirection.up || TraversalDirection.down => !_allowsVerticalMove(origin, node),
+        };
+        if (blocked) return;
+      }
+      final scope = node.nearestScope;
+      if (direction == TraversalDirection.up && navigationTab && scope != null && _destination(origin) == null) {
+        node = selectedTvNavigationNode(scope) ?? node;
+      }
     }
     requestTvFocus(node, alignmentPolicy: alignmentPolicy, alignment: alignment, navigationTab: navigationTab);
   }
