@@ -33,9 +33,14 @@ export async function search(request: { query: string; cursor: string | null; pa
       if (!sourceUrl(current)) await navigate(page, new URL('/novel/list', SITE), 'cn-lcard__t');
       const url = new URL('/novel/load', SITE);
       url.search = new URLSearchParams({ keyword: query, page: String(pos.page), size: '20' }).toString();
-      const response = await page.fetch({ url: url.href, responseType: 'json', timeoutMs: 20000 });
-      if (response.status !== 200 || (response.url && !sourceUrl(response.url))) blocked();
-      const json = record(response.body), model = record(json.model);
+      // Some browser challenges return HTML at the JSON endpoint.
+      const response = await page.fetch({ url: url.href, responseType: 'text', timeoutMs: 20000 });
+      if ((response.url && !sourceUrl(response.url)) || typeof response.body !== 'string') blocked();
+      checkVerification(response.body);
+      if (response.status !== 200) blocked();
+      let payload: unknown;
+      try { payload = JSON.parse(response.body); } catch { blocked('来源搜索暂未返回有效的公开结果。'); }
+      const json = record(payload), model = record(json.model);
       if (json.code !== 0 || !Array.isArray(model.data)) blocked();
       const items = model.data.map(row => apiSummary(record(row)));
       if (new Set(items.map(x => x.id)).size !== items.length) throw new Error('Search has duplicate upstream IDs.');
@@ -148,13 +153,28 @@ async function navigate(page: Page, url: URL, marker: string) {
   let text = await page.getHtml({ timeoutMs: 20000 });
   if (!text.includes(marker)) {
     try { await page.waitForText({ text: marker, scope: 'html', timeoutMs: 15000 }); }
-    catch { blocked('来源页面暂不可读或需要浏览器验证，请完成验证后重试。'); }
+    catch (error) {
+      const code = record(error).code;
+      if (code === 'cancelled' || code === 'interaction_required') throw error;
+      // Inspect the final document after a timeout. The browser may have navigated during the wait.
+      if (code !== 'timeout') { checkVerification(text); throw error; }
+    }
     text = await page.getHtml({ timeoutMs: 20000 });
   }
   const current = sourceUrl(await page.getUrl());
   if (!current || current.pathname !== url.pathname || current.searchParams.get('id') !== url.searchParams.get('id')) blocked();
   if (Buffer.byteLength(text) > 3 * 1024 * 1024) throw new Error('Source page exceeds the bounded size.');
-  if (/<title[^>]*>[^<]*(?:Just a moment|Access denied|安全验证)/iu.test(text)) blocked('来源需要浏览器验证，请完成验证后重试。'); return text;
+  checkVerification(text);
+  if (!text.includes(marker) || /<title[^>]*>[^<]*Access denied/iu.test(text)) blocked();
+  return text;
+}
+function checkVerification(text: string) {
+  if (!/^\s*</u.test(text)) return;
+  const title = /<title[^>]*>([^<]*)<\/title>/iu.exec(text)?.[1] ?? '';
+  if (/(?:Just a moment|安全验证|人机验证|Checking your browser)/iu.test(title) ||
+      (/请稍候|请稍等/u.test(title) && /Cloudflare/iu.test(text))) {
+    ctx().errors.raise({ code: 'interaction_required', message: '请在 UAA 页面完成浏览器验证后重试。' });
+  }
 }
 function withPage<T>(action: (page: Page) => Promise<T>): Promise<T> {
   const browser = ctx().webview;

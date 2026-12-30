@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/ixdzs-novel",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "爱下电子书：推荐、搜索、完整小说目录与公开文本阅读。",
   "type": "module",
@@ -37,6 +37,11 @@
       "novel"
     ],
     "r18": false
+  },
+  "overrides": {
+    "css-what": "8.1.0",
+    "domutils": "4.1.2",
+    "parse5": "8.1.1"
   },
   "dependencies": {
     "cheerio": "1.1.0"

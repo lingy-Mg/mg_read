@@ -66,6 +66,27 @@ test('discovery snapshots survive rotations of recommendations', async t => {
   assert.equal(next.items[0].content.id, 'book:3'); assert.equal(next.continuation, null);
 });
 
+test('discovery retries a timed-out card once, without retrying denials or chapter requests', async t => {
+  const timeout = () => { throw new DOMException('timed out', 'TimeoutError'); };
+  let attempts = 0;
+  const { requests } = await harness(t, url => {
+    if (url.pathname === '/read/1/' && ++attempts === 1) timeout();
+    if (url.pathname === '/read/1/p7.html') timeout();
+    if (url.pathname === '/read/2/') return new Response('', { status: 403 });
+    if (url.pathname === '/read/3/') timeout();
+  });
+  const root = await plugin.discover({ target: null, cursor: null, collectionId: null, pageSize: 1 });
+  assert.equal(root.document.components[0].children[0].items[0].content.id, 'book:1');
+  assert.equal(attempts, 2);
+  await assert.rejects(plugin.getContent({ id: 'book:1', chapterId: 'chapter:1:7' }), { name: 'TimeoutError' });
+  await assert.rejects(plugin.getDetail({ id: 'book:2' }), { code: 'source_access_blocked' });
+  await assert.rejects(plugin.getDetail({ id: 'book:3' }), { name: 'TimeoutError' });
+  const calls = path => requests.filter(u => new URL(u).pathname === path).length;
+  assert.equal(calls('/read/1/p7.html'), 1);
+  assert.equal(calls('/read/2/'), 1);
+  assert.equal(calls('/read/3/'), 2);
+});
+
 test('duplicate and oversized catalogs are rejected without truncation', async t => {
   await harness(t, u => u.pathname === '/novel/clist/' ? Response.json({ data: [rows[1], rows[1]] }) : null);
   await assert.rejects(plugin.getChapters({ id: 'book:1' }), /duplicate/);
@@ -79,6 +100,46 @@ test('challenge pages fail without constructing verification URLs; large text is
   assert.equal(requests.length, 2);
   await harness(t, u => /\/p\d+\.html$/u.test(u.pathname) ? new Response(`<section><p>${'文'.repeat(20000)}</p></section>`) : null);
   await assert.rejects(plugin.getContent({ id: 'book:1', chapterId: 'chapter:1:7' }), /not been truncated/);
+});
+
+async function openRenderedChapter(t, { path = '/read/1/p7.html', html, waitError } = {}) {
+  const { h } = await harness(t, url => url.pathname === '/read/1/p7.html' ? new Response('<script>loadReader()</script>') : null);
+  const webview = {
+    async withPage(options, run) {
+      assert.equal(options.visible, false);
+      return run({
+        async navigate(url) { assert.equal(url, 'https://ixdzs8.com/read/1/p7.html'); },
+        async waitForSelector(selector) {
+          assert.equal(selector, 'section');
+          if (waitError) throw Object.assign(new Error('wait failed'), { code: waitError });
+        },
+        async getUrl() { return new URL(path, 'https://ixdzs8.com').href; },
+        async getHtml() { return html ?? '<section><h1>标题</h1><p>虚构正文。</p></section>'; },
+      });
+    },
+  };
+  await plugin.activate({ ...h.context, webview });
+  return plugin.getContent({ id: 'book:1', chapterId: 'chapter:1:7' });
+}
+
+test('script-only chapters use one hidden page on the canonical URL and require matching public content', async t => {
+  assert.equal((await openRenderedChapter(t)).text, '虚构正文。');
+  for (const path of ['/read/1/p11.html', 'https://unrelated.invalid/read/1/p7.html']) {
+    await assert.rejects(openRenderedChapter(t, { path }), { code: 'source_access_blocked' });
+  }
+  await assert.rejects(openRenderedChapter(t, { html: '<p>缺少正文</p>', waitError: 'timeout' }), { code: 'source_access_blocked' });
+  await assert.rejects(openRenderedChapter(t, { html: '<title>安全验证</title>', waitError: 'timeout' }), { code: 'interaction_required' });
+  await assert.rejects(openRenderedChapter(t, { waitError: 'cancelled' }), { code: 'cancelled' });
+});
+
+test('redirected static chapters cannot borrow another chapter body', async t => {
+  await harness(t, url => {
+    if (url.pathname !== '/read/1/p7.html') return;
+    const res = new Response('<section><p>不同章节。</p></section>');
+    Object.defineProperty(res, 'url', { value: 'https://ixdzs8.com/read/1/p11.html' });
+    return res;
+  });
+  await assert.rejects(plugin.getContent({ id: 'book:1', chapterId: 'chapter:1:7' }), { code: 'source_access_blocked' });
 });
 
 test('source None and nopic placeholders are not registered as real covers', async t => {

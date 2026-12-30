@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import iconv from 'iconv-lite';
 import * as plugin from '../dist/index.mjs';
-import { createSourceTestHarness } from '@mgread/source-testkit';
+import { createSourceTestHarness, probeResourceGroups } from '@mgread/source-testkit';
 
 const row = (id, key, options = {}) => `<tr itemprop="chapter"><td>${options.number ?? key}</td><td><span itemprop="headline">${options.noLink ? '该章节已被锁定' :
   `<a itemprop="url" ${options.locked ? 'rel' : 'href'}="http://${options.locked ? 'my' : 'www'}.jjwxc.net/${options.locked ? 'onebook_vip' : 'onebook'}.php?novelid=${id}&chapterid=${key}">虚构章节${key}</a>${options.locked ? '[VIP]' : ''}`}</span></td><td>虚构提要</td><td itemprop="wordCount">0</td><td>0</td><td>2026-11-06 08:15:00</td></tr>`;
@@ -52,6 +52,58 @@ test('official metadata decodes correctly and preserves zero rather than convert
   assert.equal(d.title, '虚构作品1'); assert.equal(d.author, '虚构作者'); assert.equal(d.wordCount, 0); assert.equal(d.status, 'ongoing');
   assert.equal(d.description, '虚构简介'); assert.deepEqual(d.categories, ['原创-言情-古色古香-剧情']);
   assert.equal(h.resourceRequests[0].url, 'https://i1-static.jjwxc.net/tmp/backend/authorspace/fiction.jpg');
+  assert.equal(h.resourceRequests[0].resourceTransform, undefined);
+});
+test('the i0 CDN accepts only the observed static author-cover path', async t => {
+  const path = 'i0-static.jjwxc.net/tmp/backend/authorspace/s1/12/12345/1234567/20251201090100_300_420.jpg';
+  const cases = [path, path.replace('s1/', 'other/'), path.replace('i0-', 'i10-'), path + '?redirect=1',
+    'i0-static.jjwxc.net/authorimagespace.php?path=MTIz&imageName=20241231235500.jpg'];
+  const { h } = await harness(t, u => {
+    const id = u.searchParams.get('novelid');
+    return response(info(id).replace('i1-static.jjwxc.net/tmp/backend/authorspace/fiction.jpg', cases[Number(id) - 1]));
+  });
+  assert.ok((await plugin.getDetail({ id: 'book:1' })).coverUrl);
+  for (const id of ['book:2', 'book:3', 'book:4', 'book:5']) assert.equal((await plugin.getDetail({ id })).coverUrl, null);
+  assert.deepEqual(h.resourceRequests.map(r => r.url), ['https://' + path]);
+});
+test('official generated and author-uploaded covers preserve the exact public URL', async t => {
+  const covers = [
+    'https://i9-static.jjwxc.net/novelimage.php?novelid=1&coverid=222&ver=0123456789abcdef0123456789abcdef',
+    'https://i4-static.jjwxc.net/authorimagespace.php?path=MTIzNDU2Nw==&imageName=20241231235500.JPG',
+  ];
+  const { h } = await harness(t, u => {
+    const id = u.searchParams.get('novelid');
+    if (!id) return null;
+    return response(info(id).replace(/src="[^"]+"/u, 'src="' + covers[Number(id) - 1].replaceAll('&', '&amp;') + '"'));
+  });
+  const detail = await plugin.getDetail({ id: 'book:1' });
+  assert.ok(detail.coverUrl);
+  assert.ok((await plugin.getDetail({ id: 'book:2' })).coverUrl);
+  assert.deepEqual(h.resourceRequests.map(r => r.url), covers);
+  assert.ok(h.resourceRequests.every(r => r.resourceTransform === 'sniff-image-content-type-v1'));
+  assert.ok(h.resourceRequests.every(r => r.kind === 'image' && r.headers.referer === 'https://www.jjwxc.net/'));
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+  const groups = await probeResourceGroups({ requests: h.resourceRequests, detail,
+    fetch: async () => new Response(png, { headers: { 'Content-Type': 'image/jpeg' } }) });
+  assert.equal(groups.cover.status, 'passed');
+  assert.equal(groups.cover.surfaces[0].contentType, 'image/png');
+});
+test('cover endpoints reject mismatched books, duplicate parameters and non-image paths', async t => {
+  const version = 'a'.repeat(32);
+  for (const path of [
+    'novelimage.php?novelid=2&coverid=3&ver=' + version,
+    'novelimage.php?novelid=1&coverid=3&ver=' + version + '&novelid=1',
+    'novelimage.php?novelid=1&coverid=3&ver=not-a-version',
+    'authorimagespace.php?path=Li4v&imageName=20241231235500.jpg',
+    'authorimagespace.php?path=MTIz&imageName=..%2F20241231235500.jpg',
+    'authorimagespace.php?path=MTIz&imageName=20241231235500.jpg&url=https://unrelated.invalid',
+    'fiction.jpg?redirect=1',
+    'other.php?path=MTIz&imageName=20241231235500.jpg',
+  ]) {
+    const { h } = await harness(t, () => response(info('1').replace('tmp/backend/authorspace/fiction.jpg', path)));
+    assert.equal((await plugin.getDetail({ id: 'book:1' })).coverUrl, null, path);
+    assert.equal(h.resourceRequests.length, 0);
+  }
 });
 test('catalog keeps upstream keys, volumes, VIP and unavailable chapter rows without using array indexes', async t => {
   await harness(t); const c = await plugin.getChapters({ id: 'book:1' });

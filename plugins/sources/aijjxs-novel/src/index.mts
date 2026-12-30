@@ -131,7 +131,16 @@ async function getPage(url: URL, body?: string) {
   if (url.origin !== SITE) throw new Error('Source URL is outside its origin.');
   const r = await ctx().http.fetch(url, { method: body === undefined ? 'GET' : 'POST', ...(body === undefined ? {} : { body }),
     headers: { Accept: 'text/html', Referer: `${SITE}/`, 'Content-Type': 'application/x-www-form-urlencoded',
-      'User-Agent': `MgRead-Source/${ctx().plugin.version} (${ctx().plugin.id})` }, signal: AbortSignal.timeout(15000) });
+      'User-Agent': `MgRead-Source/${ctx().plugin.version} (${ctx().plugin.id})` }, signal: AbortSignal.timeout(15000) })
+    .catch((error: unknown) => {
+      // Keep the original transport failure and the user's configured route. Never replay a search.
+      const cause = error instanceof TypeError ? error.cause : null;
+      if (cause && typeof cause === 'object' && 'code' in cause) {
+        if (cause.code === 'ECONNRESET') throw new TypeError('久久小说网连接被重置，请检查网络和来源代理设置。', { cause });
+        if (cause.code === 'UND_ERR_CONNECT_TIMEOUT') throw new TypeError('久久小说网连接超时，请检查网络或稍后重试。', { cause });
+      }
+      throw error;
+    });
   const final = sourceUrl(r.url || url.href);
   if (!r.ok || !final) ctx().errors.raise({ code: 'source_access_blocked', message: `久久小说网暂不可用（HTTP ${r.status}）。` });
   const text = await r.text(); if (Buffer.byteLength(text) > 2 * 1024 * 1024) throw new Error('Source page exceeds the bounded size.');

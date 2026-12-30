@@ -31,6 +31,18 @@ async function harness(t, custom) {
   } });
   t.after(() => h.cleanup()); return { h, requests };
 }
+test('connection failures preserve the cause and never replay a search or swallow cancellation', async t => {
+  for (const [code, hint] of [['ECONNRESET', '久久小说网连接被重置'], ['UND_ERR_CONNECT_TIMEOUT', '久久小说网连接超时']]) {
+    const cause = Object.assign(new Error('network error'), { code });
+    const { requests } = await harness(t, () => { throw new TypeError('fetch failed', { cause }); });
+    await assert.rejects(plugin.search({ query: '虚构', cursor: null, pageSize: 2 }),
+      e => e instanceof TypeError && e.cause === cause && e.message.includes(hint));
+    assert.deepEqual(requests.map(url => new URL(url).pathname), ['/e/search/index.php']);
+  }
+  const cancelled = new DOMException('cancelled', 'AbortError');
+  await harness(t, () => { throw cancelled; });
+  await assert.rejects(plugin.getDetail({ id: 'book:1' }), e => e === cancelled);
+});
 test('catalog search takes only result titles, excluding cover links and recommendations', async t => {
   await harness(t, u => u.pathname === '/e/search/index.php' ? response(
     '<div class="catalog"><div class="listbg m-has-cat"><a class="img" href="/txt/8.html"></a>' +

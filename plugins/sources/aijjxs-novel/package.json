@@ -1,6 +1,6 @@
 {
   "name": "@mgread-plugin/aijjxs-novel",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "private": true,
   "description": "久久小说网：推荐、搜索、完整章节目录与公开在线阅读。",
   "type": "module",
@@ -30,6 +30,8 @@
     "displayName": "久久小说网",
     "description": "久久小说网提供玄幻、都市、穿越、言情等网络小说，支持搜索、完整章节目录和公开在线阅读。",
     "sourceUrl": "https://www.aijjxs.com/",
+    "sourceState": "invalid",
+    "sourceStateReason": "官网已倒闭",
     "pluginApi": 1,
     "packageMode": "single-file",
     "icon": "assets/icon.png",
@@ -37,6 +39,11 @@
       "novel"
     ],
     "r18": false
+  },
+  "overrides": {
+    "css-what": "8.1.0",
+    "domutils": "4.1.2",
+    "parse5": "8.1.1"
   },
   "dependencies": {
     "cheerio": "1.1.0"

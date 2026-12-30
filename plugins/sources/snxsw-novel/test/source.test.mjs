@@ -35,6 +35,30 @@ async function harness(t, custom) {
   } });
   t.after(() => h.cleanup()); return { h, requests };
 }
+test('connection failures preserve the cause and never replay a search or swallow cancellation', async t => {
+  for (const [code, hint] of [['ECONNRESET', '少年小说网连接被重置'], ['UND_ERR_CONNECT_TIMEOUT', '少年小说网连接超时']]) {
+    const cause = Object.assign(new Error('network error'), { code });
+    const { requests } = await harness(t, () => { throw new TypeError('fetch failed', { cause }); });
+    await assert.rejects(plugin.search({ query: '虚构', cursor: null, pageSize: 2 }),
+      e => e instanceof TypeError && e.cause === cause && e.message.includes(hint));
+    assert.deepEqual(requests.map(url => new URL(url).pathname), ['/search.html']);
+  }
+  const cancelled = new DOMException('cancelled', 'AbortError');
+  await harness(t, () => { throw cancelled; });
+  await assert.rejects(plugin.getDetail({ id: 'book:1' }), e => e === cancelled);
+});
+test('domain sale pages cannot appear as an empty search or an ordinary missing book', async t => {
+  const sale = '<title>snxsw.com</title><p>域名正在出售中</p><p>正在生成出售页</p>';
+  for (const status of [200, 404]) {
+    await harness(t, () => new Response(sale, { status }));
+    await assert.rejects(plugin.search({ query: '虚构', cursor: null, pageSize: 2 }),
+      e => e.code === 'source_access_blocked' && e.message.includes('域名出售页'));
+  }
+  await harness(t, () => new Response('<title>snxsw.com</title><aside>正在出售中，生成出售页</aside>', { status: 404 }));
+  await assert.rejects(plugin.getDetail({ id: 'book:1' }), /HTTP 404/);
+  await harness(t, () => new Response(sale + root(1)));
+  assert.equal((await plugin.getDetail({ id: 'book:1' })).title, '虚构作品1');
+});
 test('search slices real results without including footer recommendations or losing the remainder', async t => {
   await harness(t); const first = await plugin.search({ query: '虚构', cursor: null, pageSize: 2 });
   assert.deepEqual(first.items.map(x => x.id), ['book:1', 'book:2']);

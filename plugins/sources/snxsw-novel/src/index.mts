@@ -166,10 +166,31 @@ async function getText(url: URL, body?: string) {
   if (url.origin !== SITE) throw new Error('Source URL is outside its origin.');
   const r = await ctx().http.fetch(url, { method: body === undefined ? 'GET' : 'POST', ...(body === undefined ? {} : { body }),
     headers: { Accept: 'text/html', Referer: `${SITE}/`, 'Content-Type': 'application/x-www-form-urlencoded',
-      'User-Agent': `MgRead-Source/${ctx().plugin.version} (${ctx().plugin.id})` }, signal: AbortSignal.timeout(15000) });
-  if (!r.ok || (r.url && new URL(r.url).origin !== SITE)) ctx().errors.raise({ code: 'source_access_blocked', message: `少年小说网暂不可用（HTTP ${r.status}）。` });
+      'User-Agent': `MgRead-Source/${ctx().plugin.version} (${ctx().plugin.id})` }, signal: AbortSignal.timeout(15000) })
+    .catch((error: unknown) => {
+      // Keep the original transport failure and the user's configured route. Never replay a search.
+      const cause = error instanceof TypeError ? error.cause : null;
+      if (cause && typeof cause === 'object' && 'code' in cause) {
+        if (cause.code === 'ECONNRESET') throw new TypeError('少年小说网连接被重置，请检查网络和来源代理设置。', { cause });
+        if (cause.code === 'UND_ERR_CONNECT_TIMEOUT') throw new TypeError('少年小说网连接超时，请检查网络或稍后重试。', { cause });
+      }
+      throw error;
+    });
+  const unavailable = () => ctx().errors.raise({ code: 'source_access_blocked', message: `少年小说网暂不可用（HTTP ${r.status}）。` });
+  if ((r.url && !sourceUrl(r.url)) || (!r.ok && r.status !== 404)) return unavailable();
   const text = await r.text(); if (Buffer.byteLength(text) > 2 * 1024 * 1024) throw new Error('Source page exceeds the bounded size.');
+  if (isDomainSalePage(text)) return ctx().errors.raise({ code: 'source_access_blocked', message: '少年小说网返回了域名出售页，当前无法读取作品，请稍后再试。' });
+  if (!r.ok) return unavailable();
   if (/<title[^>]*>[^<]*(?:Just a moment|安全验证|访问限制)/iu.test(text)) ctx().errors.raise('source_access_blocked'); return text;
+}
+function isDomainSalePage(text: string) {
+  if (!text.includes('正在出售中')) return false;
+  const $ = load(text);
+  if ($('title').first().text().trim().toLowerCase() !== 'snxsw.com' ||
+      $('meta[property="og:novel:book_name"],.word_read,.section-list,.txt-list,a[href^="/book/"]').length) return false;
+  $('script,style,template,aside').remove();
+  const notice = $('body').text();
+  return notice.includes('正在出售中') && notice.includes('生成出售页');
 }
 function sourceUrl(value: string) { try { const u = new URL(value, SITE); return u.origin === SITE && !u.username && !u.password ? u : null; } catch { return null; } }
 function slicePage(ids: string[], offset: number, size: number, scope: string) {

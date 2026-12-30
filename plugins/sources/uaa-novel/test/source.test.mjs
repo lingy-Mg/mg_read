@@ -79,3 +79,33 @@ test('foreign cover descriptors are never registered and refresh invalidates cat
   assert.equal((await plugin.getDetail({ id: `book:${BOOK}` })).coverUrl, null); assert.equal(h.resourceRequests.length, 0);
   assert.equal((await plugin.getChapters({ id: `book:${BOOK}`, refresh: true })).items[2].isLocked, false);
 });
+
+test('verification pages in discovery or search request user interaction, without showing a background window', async t => {
+  const challenge = '<!doctype html><title>Just a moment...</title><p>等待验证</p>';
+  const root = { target: null, collectionId: null, cursor: null, pageSize: 2 };
+  await setup(t, url => url.pathname === '/novel/list' ? challenge : undefined);
+  await assert.rejects(plugin.discover(root), { code: 'interaction_required' });
+  await setup(t, url => url.pathname === '/novel/load' ? challenge : undefined);
+  await assert.rejects(plugin.search({ query: '虚构', cursor: null, pageSize: 2 }), { code: 'interaction_required' });
+  await setup(t, url => url.pathname === '/novel/load' ? '<title>Access denied</title>' : undefined);
+  await assert.rejects(plugin.search({ query: '虚构', cursor: null, pageSize: 2 }), { code: 'source_access_blocked' });
+});
+
+test('a completed browser navigation after a wait timeout uses the fresh page', async t => {
+  const { h } = await setup(t);
+  let reads = 0;
+  await plugin.activate({ ...h.context, webview: {
+    async withPage(options, action) {
+      assert.equal(options.visible, false);
+      return action({
+        async navigate(url) { assert.equal(url, 'https://www.uaa.com/novel/list'); },
+        async getHtml() { return ++reads === 1 ? '<title>Just a moment...</title>' : cards(); },
+        async waitForText() { throw Object.assign(new Error('not ready'), { code: 'timeout' }); },
+        async getUrl() { return 'https://www.uaa.com/novel/list'; },
+      });
+    },
+  } });
+  const result = await plugin.discover({ target: null, collectionId: null, cursor: null, pageSize: 2 });
+  assert.equal(collectDiscoveryContent(result).length, 2);
+  assert.equal(reads, 2);
+});

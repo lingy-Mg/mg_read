@@ -1,6 +1,6 @@
 /**
  * 爱下电子书来源：站点推荐/搜索/详情、POST 完整目录和公开 HTML 正文。
- * activate 注入 Context 并清空有界详情、目录及推荐快照；所有 IO 经 ctx.http 或资源代理。
+ * activate 注入 Context 并清空有界缓存；元数据走 HTTP，脚本壳仅由宿主 WebView 在原章节地址打开。
  * 作品使用官方数字书号；章节使用接口提供的 ordernum（站点 pN.html 的章节键），不使用数组下标。
  * 不读取、拼接或重放验证令牌；只有正文 section 可公开读取时返回文本，挑战页明确失败。
  */
@@ -79,15 +79,45 @@ export async function getContent(request: { id: string; chapterId: string }) {
   if (!match || match[1] !== id) throw new Error('Chapter identity does not match its book.');
   const entry = (await catalog(id)).find(chapter => chapter.id === request.chapterId);
   if (!entry) throw new Error('Chapter is not in the source catalog.');
-  const $ = load(await getText(new URL(`/read/${id}/p${match[2]}.html`, SITE)));
+  const $ = await chapterPage(new URL(entry.url));
   const section = $('section').first().clone();
   section.find('script,style,nav,h1,h2').remove(); section.find('br').replaceWith('\n'); section.find('p').append('\n');
   const text = section.text().replace(/\u00a0/gu, ' ').split(/\n+/u).map(clean).filter(Boolean).join('\n\n');
-  if (!text || /^(?:请完成验证|访问限制|Just a moment)/iu.test(text)) return ctx().errors.raise({
+  if (/^(?:请完成验证|Just a moment)/iu.test(text)) verificationRequired();
+  if (!text || /^访问限制/u.test(text)) return ctx().errors.raise({
     code: 'source_access_blocked', message: '爱下电子书未返回公开正文，页面可能需要站点验证。',
   });
   if (Buffer.byteLength(text, 'utf8') > 48 * 1024) throw new Error('Chapter body exceeds the host text limit; it has not been truncated.');
   return { chapterId: request.chapterId, contentKind: 'novel', title: entry.title, updatedAt: null, text, pages: [], media: null };
+}
+
+async function chapterPage(url: URL) {
+  const $ = load(await getText(url));
+  // A script-only response can render a public chapter in an ordinary browser.
+  // Never replay page parameters or try browser navigation for access denials.
+  if ($('section').length || !$('script').length) return $;
+  const body = $('body').clone();
+  body.find('script').remove();
+  if (body.children().length || clean(body.text())) return $;
+  return ctx().webview.withPage({ visible: false, timeoutMs: 45000 }, async page => {
+    await page.navigate(url.href, { timeoutMs: 15000 });
+    try {
+      await page.waitForSelector('section', { timeoutMs: 15000 });
+    } catch (error) {
+      if (!(error instanceof Error && 'code' in error && error.code === 'timeout')) throw error;
+    }
+    const html = await page.getHtml({ timeoutMs: 10000 });
+    const current = sourceUrl(await page.getUrl());
+    if (current?.pathname !== url.pathname) {
+      return ctx().errors.raise({ code: 'source_access_blocked', message: '爱下电子书未停留在请求的章节。' });
+    }
+    const rendered = load(html);
+    if (/(?:Just a moment|安全验证|人机验证)/iu.test(rendered('title').text())) verificationRequired();
+    return rendered;
+  });
+}
+function verificationRequired(): never {
+  return ctx().errors.raise({ code: 'interaction_required', message: '请在爱下电子书页面完成站点验证后重试。' });
 }
 
 async function detail(id: string) {
@@ -178,11 +208,26 @@ function cover(value: string) {
 }
 async function getText(url: URL, init: RequestInit = {}) {
   if (url.origin !== SITE) throw new Error('Source URL is outside its origin.');
+  // Discovery hydrates multiple book cards. Retry only a timed-out metadata GET,
+  // never a chapter, a catalog POST, an access denial or a cancelled request.
+  try {
+    return await requestText(url, init);
+  } catch (error) {
+    const metadata = url.pathname === '/' || /^\/read\/\d+\/$/u.test(url.pathname);
+    if (!metadata || init.method || !(error instanceof Error && error.name === 'TimeoutError')) throw error;
+    return requestText(url, init);
+  }
+}
+async function requestText(url: URL, init: RequestInit) {
   const response = await ctx().http.fetch(url, { ...init, headers: init.headers ?? sourceHeaders(), signal: AbortSignal.timeout(15000) });
   if (!response.ok || (response.url && new URL(response.url).origin !== SITE)) ctx().errors.raise({ code: 'source_access_blocked', message: `爱下电子书页面暂不可用（HTTP ${response.status}）。` });
+  if (url.pathname.endsWith('.html') && response.url && sourceUrl(response.url)?.pathname !== url.pathname) {
+    return ctx().errors.raise({ code: 'source_access_blocked', message: '爱下电子书未返回请求的章节。' });
+  }
   const text = await response.text();
   if (Buffer.byteLength(text) > 2 * 1024 * 1024) throw new Error('Source response exceeds the bounded metadata size.');
-  if (/<title[^>]*>[^<]*(?:Just a moment|访问限制|安全验证)/iu.test(text)) ctx().errors.raise('source_access_blocked');
+  if (/<title[^>]*>[^<]*(?:Just a moment|安全验证|人机验证)/iu.test(text)) verificationRequired();
+  if (/<title[^>]*>[^<]*访问限制/iu.test(text)) ctx().errors.raise('source_access_blocked');
   return text;
 }
 function sourceHeaders() { return { Accept: 'text/html,application/json', Referer: `${SITE}/`, 'User-Agent': `MgRead-Source/${ctx().plugin.version} (${ctx().plugin.id})` }; }

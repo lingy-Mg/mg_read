@@ -96,7 +96,7 @@ function parseDetail($: ReturnType<typeof load>, id: string) {
 }
 function summary(data: Awaited<ReturnType<typeof detail>>) {
   return { id: `book:${data.id}`, title: data.title, contentKind: 'novel', coverOrientation: 'portrait', author: data.author,
-    url: `${MOBILE}/book2/${data.id}`, coverUrl: cover(data.cover), description: data.description?.slice(0, 180) ?? null,
+    url: `${MOBILE}/book2/${data.id}`, coverUrl: cover(data.cover, data.id), description: data.description?.slice(0, 180) ?? null,
     language: 'zh-CN', status: data.status, access: 'unknown', wordCount: data.words, chapterCount: data.chapterCount, publishedAt: null, updatedAt: null, latestChapter: null,
     categories: data.category ? [data.category] : [], tags: [], attributes: [] };
 }
@@ -143,11 +143,31 @@ function officialChapterUrl(raw: string) {
     // HTTP links in the desktop catalog identify the same official HTTPS page; no request is made here.
     u.protocol = 'https:'; return u; } catch { return null; }
 }
-function cover(value: string) {
+function isCoverPath(u: URL, book: string) {
+  if (u.hostname === 'i0-static.jjwxc.net') {
+    return !u.search && /^\/tmp\/backend\/authorspace\/s1\/\d+\/\d+\/\d+\/\d{14}_300_420\.jpg$/u.test(u.pathname);
+  }
+  const params = u.searchParams;
+  if (u.pathname === '/novelimage.php') {
+    return params.size === 3 && params.get('novelid') === book && /^\d+$/u.test(params.get('coverid') ?? '') &&
+      /^[0-9a-f]{32}$/iu.test(params.get('ver') ?? '');
+  }
+  if (u.pathname === '/authorimagespace.php') {
+    // The official path is the base64 form of a numeric author ID, not an arbitrary file path.
+    const path = params.get('path') ?? '';
+    const author = Buffer.from(path, 'base64');
+    return params.size === 2 && author.toString('base64') === path && /^[1-9]\d*$/u.test(author.toString()) &&
+      /^\d{14}\.(?:jpe?g|png|gif|webp)$/iu.test(params.get('imageName') ?? '');
+  }
+  return !u.search && /^\/[A-Za-z0-9_./%-]+\.(?:jpe?g|png|gif|webp)$/iu.test(u.pathname);
+}
+function cover(value: string, book: string) {
   let u: URL; try { u = new URL(value, DESKTOP); } catch { return null; }
-  if (u.protocol !== 'https:' || !/^i[1-9]-static\.jjwxc\.net$/u.test(u.hostname) || u.username || u.password || u.port || u.search || u.hash ||
-    !/^\/[A-Za-z0-9_./%-]+\.(?:jpe?g|png|gif|webp)$/iu.test(u.pathname)) return null;
-  return ctx().resource.proxy({ kind: 'image', url: u.href, headers: { Accept: 'image/*', Referer: `${DESKTOP}/` } });
+  if (u.protocol !== 'https:' || !/^i[0-9]-static\.jjwxc\.net$/u.test(u.hostname) || u.username || u.password || u.port || u.hash ||
+    !isCoverPath(u, book)) return null;
+  // The dynamic cover endpoints can declare JPEG while serving PNG bytes.
+  return ctx().resource.proxy({ kind: 'image', url: u.href, headers: { Accept: 'image/*', Referer: `${DESKTOP}/` },
+    ...(u.search ? { resourceTransform: 'sniff-image-content-type-v1' as const } : {}) });
 }
 async function getHtml(url: URL) {
   if (![MOBILE, DESKTOP].includes(url.origin)) throw new Error('Source URL is outside the official read-only origins.');
