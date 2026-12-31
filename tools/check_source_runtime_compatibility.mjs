@@ -11,6 +11,7 @@ import { createWriteStream } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mapSources } from './source_compatibility_scheduler.mjs';
+import { offlineTestCommand } from './source_compatibility_command.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const options = new Map(process.argv.slice(2).map(arg => {
@@ -87,11 +88,8 @@ await mapSources(names, concurrency, async name => {
   let manifest;
   try { manifest = JSON.parse(await readFile(resolve(cwd, 'package.json'), 'utf8')); }
   catch (error) { if (error.code === 'ENOENT') return; throw error; }
-  const match = /node\s+--test\s+(.+)$/.exec(manifest.scripts?.test ?? '');
-  if (!match) throw Error(`No declared offline Node test entry for ${name}`);
-  const files = match[1].trim().split(/\s+/);
-  if (files.some(file => !/^test\/[\w./*-]+\.mjs$/.test(file) || file.includes('live'))) throw Error(`Unsupported test path in ${name}`);
-  const row = { source: name, pluginId: manifest.mgread.id, tests: files, results: {}, startedAt: new Date().toISOString() };
+  const command = offlineTestCommand(name, manifest.scripts?.test);
+  const row = { source: name, pluginId: manifest.mgread.id, tests: command.files, results: {}, startedAt: new Date().toISOString() };
   if (options.has('--install-dependencies')) {
     row.install = await execute(executables.node, [resolve(nodeDir, 'node_modules/npm/bin/npm-cli.js'), 'ci', '--no-audit', '--no-fund'], cwd, `${name}-install.log`);
   }
@@ -100,7 +98,7 @@ await mapSources(names, concurrency, async name => {
   }
   if ((!row.install || row.install.exitCode === 0) && (!row.build || row.build.exitCode === 0)) {
     for (const engine of engines === 'both' ? ['node', 'bun'] : [engines]) {
-      row.results[engine] = await execute(executables[engine], engine === 'bun' ? ['test', '--timeout', '120000', ...files] : ['--test', ...files], cwd, `${name}-${engine}.log`);
+      row.results[engine] = await execute(executables[engine], command[engine], cwd, `${name}-${engine}.log`);
     }
   }
   row.completedAt = new Date().toISOString();

@@ -427,7 +427,7 @@ jobs:
       - name: Verify every source on Node and Bun
         shell: pwsh
         run: |
-          & ./packages/mg_read_node_runtime/tools/node-v26.10.0-win-x64/node.exe --test tools/source_compatibility_scheduler.test.mjs
+          & ./packages/mg_read_node_runtime/tools/node-v26.10.0-win-x64/node.exe --test tools/source_compatibility_scheduler.test.mjs tools/source_compatibility_command.test.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & ./packages/mg_read_node_runtime/tools/node-v26.10.0-win-x64/node.exe tools/check_source_runtime_compatibility.mjs --install-dependencies --engine=both --concurrency=2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

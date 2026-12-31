@@ -222,9 +222,8 @@ final class AppSettingsManager {
         }
         _loadDocument(_documents[document.kind]!, document);
       }
-      _snapshot = SettingsSnapshot.withDefaults(
-        _registry.defaultValues,
-      ).replaceGroups({for (final entry in _documents.entries) entry.key: entry.value.decodedValues});
+      _snapshot = SettingsSnapshot.withDefaults(_registry.defaultValues)
+          .replaceGroups({for (final entry in _documents.entries) entry.key: entry.value.decodedValues});
       _state = SettingsState.ready;
       _recomputeOperationalState();
       span?.complete(
